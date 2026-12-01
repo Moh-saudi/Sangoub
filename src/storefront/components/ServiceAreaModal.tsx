@@ -502,15 +502,15 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
           </div>
 
           {isOutsideZone && (
-            <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] font-bold text-red-700 flex items-center justify-between gap-2">
-              <span>{serviceZonesConfig.outsideMessage}</span>
+            <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] font-bold text-red-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="leading-relaxed">{serviceZonesConfig.outsideMessage}</span>
               {zoneMatch.nearestZone && (
                 <button
                   type="button"
                   onClick={() => handleJumpToZone(zoneMatch.nearestZone!)}
-                  className="shrink-0 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-black hover:bg-red-700 cursor-pointer"
+                  className="self-start sm:self-center shrink-0 px-3 py-1.5 rounded-lg bg-red-600 text-white text-[10px] font-black hover:bg-red-700 cursor-pointer"
                 >
-                  اقرب منطقة: {zoneMatch.nearestZone.name}
+                  أقرب منطقة: {zoneMatch.nearestZone.name}
                 </button>
               )}
             </div>

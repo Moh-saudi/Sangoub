@@ -1,11 +1,11 @@
-export const CSP_REPORT_ONLY =
-  "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self' https://tracker.metricool.com https://*.clarity.ms https://www.merchant.geidea.net; connect-src 'self' https://tvnsqatkaqyubeznhnmu.supabase.co wss://tvnsqatkaqyubeznhnmu.supabase.co https://*.googleapis.com https://*.firebaseio.com https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.merchant.geidea.net https://www.el7lm.com https://*.clarity.ms https://tracker.metricool.com https://*.r2.cloudflarestorage.com; frame-src 'self' https://www.merchant.geidea.net https://www.google.com; frame-ancestors 'self'";
+export const CSP_POLICY =
+  "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self' https://tracker.metricool.com https://*.clarity.ms https://www.merchant.geidea.net; worker-src 'self' blob:; connect-src 'self' https://tvnsqatkaqyubeznhnmu.supabase.co wss://tvnsqatkaqyubeznhnmu.supabase.co https://*.googleapis.com https://*.firebaseio.com https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.merchant.geidea.net https://www.el7lm.com https://*.clarity.ms https://tracker.metricool.com https://*.r2.cloudflarestorage.com; frame-src 'self' https://www.merchant.geidea.net https://www.google.com; frame-ancestors 'self'";
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Frame-Options": "SAMEORIGIN",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)",
-  "Content-Security-Policy-Report-Only": CSP_REPORT_ONLY,
+  "Content-Security-Policy": CSP_POLICY,
 };
 
 export function withSecurityHeaders(response: Response): Response {
