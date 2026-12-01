@@ -49,6 +49,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   const [detectedCity, setDetectedCity] = useState<string>(serviceArea.city || '');
   const [isResolving, setIsResolving] = useState<boolean>(false);
   const [extraBuildingDetails, setExtraBuildingDetails] = useState<string>(serviceArea.details || '');
+  const [addressTitle, setAddressTitle] = useState<string>('المنزل');
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const selectedPlace = useRef<{lat:number;lng:number} | null>(null);
@@ -283,12 +284,19 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
       const baseAddr = uniqueAddress([resolvedAddress]);
       const details = extraBuildingDetails.trim();
       const finalAddress = details && !baseAddr.includes(details) ? `${baseAddr} (${details})` : baseAddr;
-      await saveDeliveryLocation({
-        id: user ? `account_${user.id}` : 'guest_location', name: finalAddress,
-        deliveryTime: '', active: true,
-        ...(pointSelected ? {latitude: currentCoords.lat, longitude: currentCoords.lng} : {}),
-        city: detectedCity, details,
-      });
+      await saveDeliveryLocation(
+        {
+          id: user ? `account_${user.id}` : 'guest_location',
+          name: finalAddress,
+          deliveryTime: '',
+          active: true,
+          ...(pointSelected ? { latitude: currentCoords.lat, longitude: currentCoords.lng } : {}),
+          city: detectedCity,
+          details,
+          title: addressTitle,
+        },
+        { title: addressTitle }
+      );
       onClose();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ العنوان؛ حاول مجددًا.'); }
     finally { setIsSaving(false); }
@@ -442,6 +450,23 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
               onChange={e => { manualAddress.current = true; reverseRequest.current++; clearTimeout(reverseTimer.current); reverseAbort.current?.abort(); setIsResolving(false); setResolvedAddress(e.target.value); }}
               className="w-full border rounded-xl p-2 mt-1" placeholder="اسم الشارع، المنطقة، وأقرب علامة مميزة" />
           </label>
+          {/* Address Label Selector (المنزل / العمل / أخرى) */}
+          <div className="flex items-center gap-1.5">
+            {['المنزل', 'العمل', 'موقع آخر'].map((lbl) => (
+              <button
+                key={lbl}
+                type="button"
+                onClick={() => setAddressTitle(lbl)}
+                className={`px-3 py-1 rounded-full text-[11px] font-black border transition-all cursor-pointer ${
+                  addressTitle === lbl
+                    ? 'bg-[#FF5900] text-white border-[#FF5900]'
+                    : 'bg-[#F9FAFB] text-[#374151] border-[#E5E7EB] hover:border-[#FF5900]/50'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
           {/* Optional Extra Building Details Input */}
           <div className="relative">
             <Building size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />

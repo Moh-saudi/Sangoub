@@ -1,29 +1,31 @@
+import { uploadCustomerAvatar } from '../../lib/customerAvatar';
+import { authenticatedApi } from '../../lib/authenticatedApi';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
-import { 
-  User, 
-  Settings, 
-  Gift, 
-  FileText, 
-  Trophy, 
-  Tag, 
-  Zap, 
-  HelpCircle, 
-  Info, 
-  Briefcase, 
-  ChevronLeft, 
+import {
+  User,
+  Settings,
+  Gift,
+  FileText,
+  Trophy,
+  Tag,
+  Zap,
+  HelpCircle,
+  Info,
+  Briefcase,
+  ChevronLeft,
   ChevronRight,
   ArrowRight,
   ArrowLeft,
-  MapPin, 
-  Bell, 
-  Globe, 
-  LogOut, 
-  Edit2, 
-  Calendar, 
-  Trash2, 
-  Plus, 
-  Check, 
+  MapPin,
+  Bell,
+  Globe,
+  LogOut,
+  Edit2,
+  Calendar,
+  Trash2,
+  Plus,
+  Check,
   AlertCircle,
   Loader2,
   Mail,
@@ -40,19 +42,21 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { saveCustomerProfile } from '../../lib/customerProfile';
+import { deleteOwnCustomerAccount } from '../../lib/customerAccountDeletion';
 import { disableWebPushNotifications, enableWebPushNotifications } from '../../lib/webPushNotifications';
 import { PartnerRegisterModal } from '../components/PartnerRegisterModal';
-import { 
-  getSavedCards, 
-  saveBankCard, 
-  deleteSavedCard, 
-  setDefaultCard, 
-  validateCardNumber, 
-  validateCardExpiry, 
-  formatCardNumber, 
-  detectCardBrand, 
-  type SavedBankCard, 
-  type CardBrand 
+import {
+  getSavedCards,
+  saveBankCard,
+  deleteSavedCard,
+  setDefaultCard,
+  validateCardNumber,
+  validateCardExpiry,
+  formatCardNumber,
+  detectCardBrand,
+  type SavedBankCard,
+  type CardBrand
 } from '../../lib/savedCards';
 
 interface AccountPageProps {
@@ -68,7 +72,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onOpenAreaModal,
   isMobile = false,
 }) => {
-  const { user, setUser, serviceArea, navigate, activeCoupons, unreadNotificationsCount, setIsNotificationsModalOpen, clearCart } = useStore();
+  const {
+    user,
+    setUser,
+    serviceArea,
+    savedAddresses,
+    selectSavedAddress,
+    deleteSavedAddress,
+    navigate,
+    activeCoupons,
+    unreadNotificationsCount,
+    setIsNotificationsModalOpen,
+    clearCart,
+  } = useStore();
   const [currentView, setCurrentView] = useState<AccountView>('main');
   const [isPartnerModalOpen, setIsPartnerModalOpen] = useState(false);
   const [showCouponsModal, setShowCouponsModal] = useState(false);
@@ -99,7 +115,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     try {
       const stored = localStorage.getItem('sangoub_notifications_enabled');
       if (stored !== null) return stored === 'true';
-    } catch {}
+    } catch { }
     return typeof Notification !== 'undefined' && Notification.permission === 'granted';
   });
   const [isNotificationBusy, setIsNotificationBusy] = useState(false);
@@ -247,58 +263,39 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const userInitial = (user?.fullName || firstName || 'س').trim().charAt(0).toUpperCase();
 
-  const handleAvatarFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setFeedbackMsg({ type: 'error', text: 'يرجى اختيار ملف صورة صالح (JPG, PNG, WebP).' });
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setFeedbackMsg({ type: 'error', text: 'حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 5 ميجابايت.' });
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = reader.result as string;
-      setAvatarUrl(base64); // Instant preview in UI
-      setIsEditingInfo(true);
-      setBusy(true);
-
-      try {
-        const res = await fetch('/api/user-avatar', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: base64,
-            contentType: file.type || 'image/jpeg',
-            userId: user?.id || 'usr-' + Date.now(),
-          }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          if (data.url) {
-            setAvatarUrl(data.url);
-            setFeedbackMsg({
-              type: 'success',
-              text: 'تم رفع الصورة وحفظها في Cloudflare R2 ✓ اضغط حفظ لتأكيد التغييرات.',
-            });
-            return;
-          }
-        }
-        setFeedbackMsg({ type: 'success', text: 'تم تحميل الصورة، اضغط على "حفظ" لتأكيد التغيير.' });
-      } catch {
-        setFeedbackMsg({ type: 'success', text: 'تم تحميل الصورة، اضغط على "حفظ" لتأكيد التغيير.' });
-      } finally {
-        setBusy(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    if (!file || !user || user.isGuest || busy) return;
+    const owner = user.id;
+    setBusy(true); setFeedbackMsg(null);
+    try {
+      const url = await uploadCustomerAvatar(supabase, file, authenticatedApi);
+      const {data} = await supabase.auth.getSession();
+      if (data.session?.user.id !== owner) return;
+      setAvatarUrl(url); setIsEditingInfo(true);
+      setFeedbackMsg({type:'success',text:'تم رفع الصورة إلى Cloudflare. اضغط حفظ لتأكيد التغيير.'});
+    } catch (error: any) {
+      setFeedbackMsg({type:'error',text:error.message || 'تعذر رفع الصورة. أعد المحاولة.'});
+    } finally { setBusy(false); e.target.value = ''; }
   };
+
+
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    let active = true;
+    const owner = user.id;
+    void supabase.auth.getUser().then(({data}) => {
+      if (!active || data.user?.id !== owner) return;
+      const metadata = data.user.user_metadata || {};
+      setDob(typeof metadata.birth_date === 'string' ? metadata.birth_date : '');
+      setGender(['male','female'].includes(metadata.gender) ? metadata.gender : '');
+      setHasWhatsApp(typeof metadata.has_whatsapp === 'boolean' ? metadata.has_whatsapp : true);
+      setReceiveOffers(typeof metadata.receive_offers === 'boolean' ? metadata.receive_offers : true);
+      setSubscribeNewsletter(typeof metadata.subscribe_newsletter === 'boolean' ? metadata.subscribe_newsletter : true);
+      if (metadata.avatar_removed === true) setAvatarUrl('');
+    });
+    return () => { active = false; };
+  }, [user?.id, user?.isGuest]);
 
   const handleSaveAccountInfo = async () => {
     setBusy(true);
@@ -315,30 +312,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         throw new Error('يرجى إدخال رقم هاتف مصري صحيح (11 رقماً).');
       }
 
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        await supabase.auth.updateUser({
-          data: {
-            full_name: combinedFullName,
-            phone: phone.trim(),
-            avatar_url: avatarUrl || undefined,
-          },
-        });
-        await supabase.from('profiles').upsert({
-          id: session.user.id,
-          full_name: combinedFullName,
-          phone: phone.trim(),
-          email: email.trim() || session.user.email || '',
-          avatar_url: avatarUrl || null,
-        });
-      }
+      const saved = await saveCustomerProfile(supabase, {
+        fullName: combinedFullName, phone: phone.trim(), email: email.trim(),
+        avatarUrl: avatarUrl || null, birthDate: dob, gender,
+        hasWhatsApp, receiveOffers, subscribeNewsletter,
+      }, new URL('/account', window.location.origin).toString());
 
       if (user) {
         setUser({
           ...user,
           fullName: combinedFullName,
           phone: phone.trim(),
-          email: email.trim() || user.email || '',
+          email: saved.confirmedEmail,
           avatarUrl: avatarUrl || undefined,
         });
       }
@@ -350,10 +335,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           parsed.avatarUrl = avatarUrl;
           localStorage.setItem('sangoub_guest_profile', JSON.stringify(parsed));
         }
-      } catch {}
+      } catch { }
 
       setIsEditingInfo(false);
-      setFeedbackMsg({ type: 'success', text: 'تم حفظ بيانات الحساب بنجاح ✓' });
+      setEmail(saved.confirmedEmail);
+      setFeedbackMsg({ type: 'success', text: saved.pendingEmail
+        ? 'تم حفظ البيانات. أرسلنا رابط تأكيد إلى بريدك الجديد؛ لا يتغير بريد الدخول قبل التأكيد.'
+        : 'تم حفظ بيانات الحساب بنجاح' });
     } catch (err: any) {
       setFeedbackMsg({ type: 'error', text: err.message || 'حدث خطأ أثناء الحفظ.' });
     } finally {
@@ -370,7 +358,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           console.warn('Could not disable web push token before logout:', error);
         }
       }
-      await supabase.auth.signOut({ scope: 'global' }).catch(() => {});
+      await supabase.auth.signOut({ scope: 'global' }).catch(() => { });
       localStorage.removeItem('sangoub_last_phone');
       localStorage.removeItem('sangoub_last_order');
       sessionStorage.clear();
@@ -384,7 +372,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       setAvatarError(false);
       setUser(null);
       setCurrentView('main');
-    } catch {}
+    } catch { }
   };
 
   const handleNotificationToggle = async () => {
@@ -397,12 +385,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       if (notificationsEnabled) {
         await disableWebPushNotifications();
         setNotificationsEnabled(false);
-        try { localStorage.setItem('sangoub_notifications_enabled', 'false'); } catch {}
+        try { localStorage.setItem('sangoub_notifications_enabled', 'false'); } catch { }
         setFeedbackMsg({ type: 'success', text: 'تم إيقاف إشعارات هذا الجهاز.' });
       } else {
         await enableWebPushNotifications();
         setNotificationsEnabled(true);
-        try { localStorage.setItem('sangoub_notifications_enabled', 'true'); } catch {}
+        try { localStorage.setItem('sangoub_notifications_enabled', 'true'); } catch { }
         setFeedbackMsg({ type: 'success', text: 'تم تفعيل إشعارات سنجوب بنجاح ✓' });
       }
     } catch (error) {
@@ -435,11 +423,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {feedbackMsg && (
-          <div className={`p-3 my-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-all ${
-            feedbackMsg.type === 'success'
+          <div className={`p-3 my-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-all ${feedbackMsg.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
               : 'bg-red-50 text-red-800 border border-red-200'
-          }`}>
+            }`}>
             <div className="flex items-center gap-2">
               {feedbackMsg.type === 'success' ? <Check size={16} /> : <AlertCircle size={16} />}
               <span>{feedbackMsg.text}</span>
@@ -584,9 +571,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {feedbackMsg && (
-          <div className={`p-3 mb-4 rounded-xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-all ${
-            feedbackMsg.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
-          }`}>
+          <div className={`p-3 mb-4 rounded-xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-all ${feedbackMsg.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
+            }`}>
             <div className="flex items-center gap-2">
               {feedbackMsg.type === 'success' ? <Check size={16} /> : <AlertCircle size={16} />}
               <span>{feedbackMsg.text}</span>
@@ -812,7 +798,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               <input
                 type="checkbox"
                 checked={receiveOffers}
-                onChange={(e) => setReceiveOffers(e.target.checked)}
+                onChange={(e) => { setReceiveOffers(e.target.checked); setIsEditingInfo(true); }}
                 className="w-4 h-4 mt-0.5 text-[#FF5900] rounded-sm focus:ring-[#FF5900]"
               />
               <span className="text-xs font-bold text-[#374151] leading-relaxed">
@@ -824,7 +810,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               <input
                 type="checkbox"
                 checked={subscribeNewsletter}
-                onChange={(e) => setSubscribeNewsletter(e.target.checked)}
+                onChange={(e) => { setSubscribeNewsletter(e.target.checked); setIsEditingInfo(true); }}
                 className="w-4 h-4 mt-0.5 text-[#FF5900] rounded-sm focus:ring-[#FF5900]"
               />
               <span className="text-xs font-bold text-[#374151] leading-relaxed">
@@ -838,10 +824,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (window.confirm('هل أنت متأكد من رغبتك في حذف الحساب؟ هذا الإجراء لا يمكن التراجع عنه.')) {
-                  handleLogout();
-                }
+                if (!user || user.isGuest || busy) return;
+                if (!window.confirm('هل أنت متأكد من رغبتك في حذف الحساب؟ هذا الإجراء لا يمكن التراجع عنه.')) return;
+                const owner = user.id;
+                setBusy(true); setFeedbackMsg(null);
+                void deleteOwnCustomerAccount(owner).then(async () => {
+                  const { data } = await supabase.auth.getSession();
+                  if (data.session?.user.id === owner) await handleLogout();
+                }).catch((error) => setFeedbackMsg({type:'error',text:error.message || 'تعذر حذف الحساب. أعد المحاولة.'}))
+                  .finally(() => setBusy(false));
               }}
+              disabled={busy}
               className="w-full py-3 rounded-full border border-[#D1D5DB] hover:border-red-500 hover:text-red-600 text-sm font-black text-[#111827] bg-white transition-all cursor-pointer shadow-2xs"
             >
               حذف الحساب
@@ -872,30 +865,83 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {/* Empty State or Addresses List */}
-        {user?.ministry ? (
+        {savedAddresses.length > 0 || user?.ministry ? (
           <div className="space-y-3">
-            <div className="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-xs flex items-start justify-between">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#FFF2EC] text-[#FF5900] flex items-center justify-center shrink-0">
-                  <MapPin size={18} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-black text-[#FF5900] bg-[#FFF2EC] px-2 py-0.5 rounded-md">
-                      العنوان المعتمد
-                    </span>
+            {(savedAddresses.length > 0
+              ? savedAddresses
+              : [
+                  {
+                    id: 'primary',
+                    title: 'العنوان المعتمد',
+                    fullAddress: user?.ministry || serviceArea.name,
+                    details: serviceArea.details || '',
+                    isDefault: true,
+                  },
+                ]
+            ).map((addr) => {
+              const isCurrent =
+                addr.isDefault ||
+                (serviceArea.name && addr.fullAddress.trim() === serviceArea.name.trim());
+              return (
+                <div
+                  key={addr.id}
+                  className={`bg-white rounded-2xl p-4 border shadow-xs flex items-start justify-between gap-3 transition-all ${
+                    isCurrent ? 'border-[#FF5900]' : 'border-[#E5E7EB]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isCurrent ? 'bg-[#FF5900] text-white' : 'bg-[#FFF2EC] text-[#FF5900]'
+                      }`}
+                    >
+                      <MapPin size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-black text-[#FF5900] bg-[#FFF2EC] px-2 py-0.5 rounded-md">
+                          {addr.title || 'عنواني'}
+                        </span>
+                        {isCurrent && (
+                          <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <Check size={11} strokeWidth={3} />
+                            معتمد للتوصيل
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-[#111827] mt-1.5 leading-relaxed">
+                        {addr.fullAddress}
+                      </p>
+                      {addr.details && (
+                        <p className="text-xs text-[#6B7280] font-medium mt-1">
+                          {addr.details}
+                        </p>
+                      )}
+                      {!isCurrent && (
+                        <button
+                          type="button"
+                          onClick={() => void selectSavedAddress(addr.id)}
+                          className="mt-2 px-3 py-1 rounded-lg bg-[#FFF2EC] hover:bg-[#FF5900] text-[#FF5900] hover:text-white text-xs font-black transition-all cursor-pointer"
+                        >
+                          توصيل إلى هذا العنوان
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-sm font-bold text-[#111827] mt-1.5 leading-relaxed">
-                    {user.ministry}
-                  </p>
-                  {(user.floorNumber || user.roomNumber) && (
-                    <p className="text-xs text-[#6B7280] font-medium mt-1">
-                      {[user.floorNumber && `الدور: ${user.floorNumber}`, user.roomNumber && `المكتب/الشقة: ${user.roomNumber}`].filter(Boolean).join(' - ')}
-                    </p>
+
+                  {savedAddresses.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteSavedAddress(addr.id)}
+                      className="p-2 rounded-xl text-[#9CA3AF] hover:text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
+                      aria-label="حذف العنوان"
+                    >
+                      <Trash2 size={16} />
+                    </button>
                   )}
                 </div>
-              </div>
-            </div>
+              );
+            })}
 
             <button
               type="button"
@@ -903,7 +949,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               className="w-full py-3 rounded-full border border-[#D1D5DB] hover:border-[#FF5900] text-sm font-bold text-[#111827] bg-white transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
             >
               <Plus size={16} className="text-[#FF5900]" />
-              <span>تغيير أو إضافة عنوان جديد</span>
+              <span>إضافة عنوان جديد</span>
             </button>
           </div>
         ) : (
@@ -976,11 +1022,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
         {/* Feedback Message */}
         {feedbackMsg && (
-          <div className={`p-3 mb-4 rounded-xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-all ${
-            feedbackMsg.type === 'success'
+          <div className={`p-3 mb-4 rounded-xl text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-all ${feedbackMsg.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
               : 'bg-red-50 text-red-800 border border-red-200'
-          }`}>
+            }`}>
             <div className="flex items-center gap-2">
               {feedbackMsg.type === 'success' ? <Check size={16} /> : <AlertCircle size={16} />}
               <span>{feedbackMsg.text}</span>
@@ -1319,7 +1364,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   // ══════════════════════════════════════════════════════════════════
   return (
     <div className={`w-full ${isMobile ? 'px-4 py-3' : 'max-w-xl mx-auto px-6 py-8'} select-none pb-24`} dir="rtl">
-      
+
       {/* User Header Profile Row */}
       <div className="flex items-center justify-between pb-4 pt-1">
         <div className="flex items-center gap-3.5">
@@ -1330,12 +1375,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             title="تعديل الصورة والبيانات"
           >
             {user?.avatarUrl && !avatarError ? (
-              <img 
-                src={user.avatarUrl} 
-                alt="" 
+              <img
+                src={user.avatarUrl}
+                alt=""
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarError(true)}
-                className="w-full h-full object-cover" 
+                className="w-full h-full object-cover"
               />
             ) : user && !user.isGuest ? (
               <span className="text-base font-black text-[#FF5900]">{userInitial}</span>
@@ -1424,7 +1469,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
       {/* Main Account Navigation List */}
       <div className="bg-white rounded-2xl border border-[#F0F1F3] divide-y divide-[#F0F1F3] overflow-hidden shadow-xs mt-3">
-        
+
         {/* Rewards - Solid */}
         <div className="w-full flex items-center justify-between p-4 bg-white text-right cursor-default select-none">
           <div className="flex items-center gap-3">
@@ -1570,14 +1615,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               <span className="text-[11px] text-[#6B7280]">تواصل فوري عبر الواتساب</span>
             </div>
           </div>
-          <div 
+          <div
             className="w-9 h-9 rounded-full bg-[#25D366] text-white flex items-center justify-center shadow-xs group-hover:bg-[#20ba59] group-hover:scale-105 transition-all shrink-0"
             title="تواصل معنا عبر واتساب"
           >
-            <svg 
-              viewBox="0 0 24 24" 
-              width="20" 
-              height="20" 
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
               fill="currentColor"
               className="text-white"
             >
@@ -1684,7 +1729,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        try { navigator.clipboard.writeText(coupon.code); } catch {}
+                        try { navigator.clipboard.writeText(coupon.code); } catch { }
                         setCopiedCouponCode(coupon.code);
                         setTimeout(() => setCopiedCouponCode(null), 2000);
                       }}

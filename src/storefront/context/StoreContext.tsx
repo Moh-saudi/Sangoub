@@ -33,6 +33,18 @@ export interface ServiceArea {
   city?: string;
   street?: string;
   details?: string;
+  title?: string;
+}
+
+export interface SavedAddress {
+  id: string;
+  title: string;
+  fullAddress: string;
+  city?: string;
+  details?: string;
+  latitude?: number;
+  longitude?: number;
+  isDefault?: boolean;
 }
 
 export interface MartBannerConfig {
@@ -106,10 +118,13 @@ export interface StoreContextType {
     }
   ) => void;
 
-  // Service Area
+  // Service Area & Saved Addresses
   serviceArea: ServiceArea;
   setServiceArea: (area: ServiceArea) => void;
-  saveDeliveryLocation: (area: ServiceArea) => Promise<void>;
+  saveDeliveryLocation: (area: ServiceArea, options?: { title?: string }) => Promise<void>;
+  savedAddresses: SavedAddress[];
+  selectSavedAddress: (addressId: string) => Promise<void>;
+  deleteSavedAddress: (addressId: string) => Promise<void>;
   availableAreas: readonly ServiceArea[];
   serviceZonesConfig: ServiceZonesConfig;
 
@@ -232,13 +247,97 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const availableAreas: readonly ServiceArea[] = [];
 
+  const savedAddressesStorageKey = user?.id ? `sangoub_saved_addresses:${user.id}` : 'sangoub_saved_addresses_guest';
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(() => {
+    try {
+      const raw = localStorage.getItem('sangoub_saved_addresses_guest');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const persistSavedAddressesLocal = useCallback((list: SavedAddress[], uid?: string) => {
+    try {
+      const key = uid ? `sangoub_saved_addresses:${uid}` : 'sangoub_saved_addresses_guest';
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadAddresses = async () => {
+      try {
+        const rawLocal = localStorage.getItem(savedAddressesStorageKey);
+        if (rawLocal) {
+          const parsed = JSON.parse(rawLocal);
+          if (Array.isArray(parsed) && parsed.length > 0 && active) {
+            setSavedAddresses(parsed);
+          }
+        }
+      } catch {}
+
+      if (user?.id && !user.isGuest) {
+        try {
+          const { data, error } = await supabase
+            .from('customer_addresses')
+            .select('id, title, full_address, city, details, coordinates, is_default')
+            .eq('customer_id', user.id)
+            .order('created_at', { ascending: false });
+          if (!error && Array.isArray(data) && active) {
+            if (data.length > 0) {
+              const mapped: SavedAddress[] = data.map((row: any) => ({
+                id: String(row.id),
+                title: String(row.title || 'عنواني'),
+                fullAddress: String(row.full_address || ''),
+                city: row.city || '',
+                details: row.details || '',
+                latitude: row.coordinates?.latitude,
+                longitude: row.coordinates?.longitude,
+                isDefault: Boolean(row.is_default),
+              }));
+              setSavedAddresses(mapped);
+              persistSavedAddressesLocal(mapped, user.id);
+              return;
+            }
+          }
+        } catch {}
+      }
+
+      // If no list yet but user has ministry/serviceArea, ensure it appears as initial entry
+      if (active) {
+        setSavedAddresses((prev) => {
+          if (prev.length > 0) return prev;
+          const initialAddr = user?.ministry || (serviceArea.id !== 'default_map' ? serviceArea.name : '');
+          if (!initialAddr) return prev;
+          const seed: SavedAddress[] = [{
+            id: `addr-${Date.now()}`,
+            title: 'العنوان المعتمد',
+            fullAddress: initialAddr,
+            city: serviceArea.city || '',
+            details: serviceArea.details || '',
+            latitude: serviceArea.latitude ?? user?.coordinates?.latitude,
+            longitude: serviceArea.longitude ?? user?.coordinates?.longitude,
+            isDefault: true,
+          }];
+          persistSavedAddressesLocal(seed, user?.id);
+          return seed;
+        });
+      }
+    };
+    void loadAddresses();
+    return () => { active = false; };
+  }, [user?.id, user?.isGuest, savedAddressesStorageKey, persistSavedAddressesLocal]);
+
   const setServiceArea = (area: ServiceArea) => {
     setServiceAreaState(area);
     if (user?.id) { try { sessionStorage.removeItem(pendingDeliveryAddressKey); } catch { } }
     try { localStorage.setItem(user?.id ? `${STORAGE_KEYS.AREA}:${user.id}` : STORAGE_KEYS.AREA, JSON.stringify(area)); } catch { }
   };
 
-  const saveDeliveryLocation = async (area: ServiceArea) => {
+  const saveDeliveryLocation = async (area: ServiceArea, options?: { title?: string }) => {
     if (!usableDeliveryAddress(area.name)) throw new Error('اكتب اسم الشارع والمنطقة وتفاصيل التوصيل.');
     if (serviceZonesConfig.strictMode && area.latitude !== undefined && area.longitude !== undefined) {
       const check = findMatchingServiceZone(area.latitude, area.longitude, serviceZonesConfig);
@@ -246,10 +345,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         throw new Error(serviceZonesConfig.outsideMessage);
       }
     }
+    const addrTitle = (options?.title || area.title || 'عنواني').trim() || 'عنواني';
+    const coordsObj = area.latitude !== undefined && area.longitude !== undefined
+      ? { latitude: area.latitude, longitude: area.longitude }
+      : undefined;
+
+    let savedId = `addr-${Date.now()}`;
+
     if (user && !user.isGuest) {
       const address = {
         fullAddress: area.name, city: area.city || '', details: area.details || '',
-        ...(area.latitude !== undefined && area.longitude !== undefined ? { coordinates: { latitude: area.latitude, longitude: area.longitude } } : {})
+        ...(coordsObj ? { coordinates: coordsObj } : {})
       };
 
       try {
@@ -260,13 +366,109 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.warn('Supabase address update notice:', err);
       }
 
+      try {
+        const { data: rpcRow, error: rpcErr } = await supabase.rpc('save_customer_address', {
+          p_address: {
+            title: addrTitle,
+            fullAddress: area.name,
+            city: area.city || '',
+            details: area.details || '',
+            coordinates: coordsObj || null,
+          },
+          p_make_default: true,
+        });
+        if (!rpcErr && rpcRow?.id) {
+          savedId = String(rpcRow.id);
+        }
+      } catch (err) {
+        console.warn('save_customer_address notice:', err);
+      }
+
       setUser(previous => previous ? {
         ...previous, ministry: area.name.slice(0, 120), defaultAddress: address,
         coordinates: address.coordinates
       } : previous);
     }
+
+    setSavedAddresses((prev) => {
+      const filtered = prev
+        .filter((a) => a.fullAddress.trim() !== area.name.trim())
+        .map((a) => ({ ...a, isDefault: false }));
+      const next: SavedAddress[] = [
+        {
+          id: savedId,
+          title: addrTitle,
+          fullAddress: area.name,
+          city: area.city || '',
+          details: area.details || '',
+          latitude: area.latitude,
+          longitude: area.longitude,
+          isDefault: true,
+        },
+        ...filtered,
+      ];
+      persistSavedAddressesLocal(next, user?.id);
+      return next;
+    });
+
     if (!user) { try { sessionStorage.setItem(pendingDeliveryAddressKey, JSON.stringify(area)); } catch { } }
     setServiceArea(area);
+  };
+
+  const selectSavedAddress = async (addressId: string) => {
+    const target = savedAddresses.find((a) => a.id === addressId);
+    if (!target) return;
+
+    const updatedList = savedAddresses.map((a) => ({
+      ...a,
+      isDefault: a.id === addressId,
+    }));
+    setSavedAddresses(updatedList);
+    persistSavedAddressesLocal(updatedList, user?.id);
+
+    const newArea: ServiceArea = {
+      id: user ? `account_${user.id}` : 'guest_location',
+      name: target.fullAddress,
+      deliveryTime: '',
+      active: true,
+      latitude: target.latitude,
+      longitude: target.longitude,
+      city: target.city,
+      details: target.details,
+      title: target.title,
+    };
+    setServiceArea(newArea);
+
+    if (user && !user.isGuest) {
+      try {
+        await supabase.from('profiles').update({ ministry: target.fullAddress.slice(0, 120) }).eq('id', user.id);
+        await supabase.from('customer_addresses').update({ is_default: false }).eq('customer_id', user.id);
+        await supabase.from('customer_addresses').update({ is_default: true }).eq('id', addressId).eq('customer_id', user.id);
+      } catch {}
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              ministry: target.fullAddress.slice(0, 120),
+              coordinates:
+                target.latitude !== undefined && target.longitude !== undefined
+                  ? { latitude: target.latitude, longitude: target.longitude }
+                  : prev.coordinates,
+            }
+          : prev
+      );
+    }
+  };
+
+  const deleteSavedAddress = async (addressId: string) => {
+    const next = savedAddresses.filter((a) => a.id !== addressId);
+    setSavedAddresses(next);
+    persistSavedAddressesLocal(next, user?.id);
+    if (user && !user.isGuest) {
+      try {
+        await supabase.from('customer_addresses').delete().eq('id', addressId).eq('customer_id', user.id);
+      } catch {}
+    }
   };
 
   // 3. Dynamic Admin App Content Controls (Synced with Admin App Content / CategoryManager)
@@ -1423,6 +1625,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         serviceArea,
         setServiceArea,
         saveDeliveryLocation,
+        savedAddresses,
+        selectSavedAddress,
+        deleteSavedAddress,
         availableAreas,
         serviceZonesConfig,
         cartItems,
