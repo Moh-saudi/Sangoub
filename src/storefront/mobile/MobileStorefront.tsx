@@ -15,10 +15,10 @@ import { formatEGP } from '../../utils/orderCalculations';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
 import { getStoreLogo, matchStoreId, isProductOrderableNow } from '../../utils/storeAssets';
 import type { Product } from '../../types';
-import { 
-  matchProductToCategory, 
-  getCategoryProductCount, 
-  getCategoryMerchants 
+import {
+  matchProductToCategory,
+  getCategoryProductCount,
+  getCategoryMerchants
 } from '../../utils/categoryMatching';
 import {
   MapPin,
@@ -54,11 +54,11 @@ import {
   Check
 } from 'lucide-react';
 
-import { 
-  STORE_TYPES, 
-  SUPERMARKET_CATEGORY_TEMPLATES, 
-  getActiveStoreTypes, 
-  getSupermarketCategories 
+import {
+  STORE_TYPES,
+  SUPERMARKET_CATEGORY_TEMPLATES,
+  getActiveStoreTypes,
+  getSupermarketCategories
 } from '../../constants/taxonomy';
 
 interface MobileStorefrontProps {
@@ -219,11 +219,11 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
     return Array.isArray(homeSections) && homeSections.length > 0
       ? homeSections
       : [
-          { type: 'slider' as const, enabled: true },
-          { type: 'stores' as const, enabled: true },
-          { type: 'offers' as const, enabled: true },
-          { type: 'products' as const, enabled: true }
-        ];
+        { type: 'slider' as const, enabled: true },
+        { type: 'stores' as const, enabled: true },
+        { type: 'offers' as const, enabled: true },
+        { type: 'products' as const, enabled: true }
+      ];
   }, [homeSections]);
 
   // Comprehensive Search across products, categories, offers, and stores
@@ -525,9 +525,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
                     },
                   });
                 }}
-                className={`absolute inset-0 transition-opacity duration-300 ease-in-out cursor-pointer ${
-                  isActive ? 'opacity-100 pointer-events-auto z-10' : 'opacity-0 pointer-events-none z-0'
-                }`}
+                className={`absolute inset-0 transition-opacity duration-300 ease-in-out cursor-pointer ${isActive ? 'opacity-100 pointer-events-auto z-10' : 'opacity-0 pointer-events-none z-0'
+                  }`}
                 style={{ background: slide.bgGradient || 'linear-gradient(135deg, #131921 0%, #1F2937 100%)' }}
               >
                 {hasImage ? (
@@ -631,9 +630,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             {activeSlides.map((_, i) => (
               <span
                 key={i}
-                className={`h-1 rounded-full transition-all duration-300 ${
-                  currentSlide === i ? 'w-3.5 bg-[#FF5900]' : 'w-1 bg-white/40'
-                }`}
+                className={`h-1 rounded-full transition-all duration-300 ${currentSlide === i ? 'w-3.5 bg-[#FF5900]' : 'w-1 bg-white/40'
+                  }`}
               />
             ))}
           </div>
@@ -900,11 +898,10 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             <button
               type="button"
               onClick={handleCopyCoupon}
-              className={`px-3 py-1.5 rounded-xl text-[10.5px] font-black flex items-center gap-1 transition-all shadow-xs cursor-pointer shrink-0 ${
-                couponCopied || appliedCoupon?.code === featuredCoupon.code
-                  ? 'bg-[#10B981] text-white'
-                  : 'bg-[#FF5900] active:scale-95 text-white'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-[10.5px] font-black flex items-center gap-1 transition-all shadow-xs cursor-pointer shrink-0 ${couponCopied || appliedCoupon?.code === featuredCoupon.code
+                ? 'bg-[#10B981] text-white'
+                : 'bg-[#FF5900] active:scale-95 text-white'
+                }`}
             >
               {couponCopied || appliedCoupon?.code === featuredCoupon.code ? (
                 <>
@@ -936,22 +933,20 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             <button
               type="button"
               onClick={() => { setActiveFilter('all'); setSelectedCategory(null); }}
-              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-all ${
-                activeFilter === 'all' && !selectedCategory
-                  ? 'bg-[#111827] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition-all ${activeFilter === 'all' && !selectedCategory
+                ? 'bg-[#111827] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
+                }`}
             >
               الكل
             </button>
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'popular' ? 'all' : 'popular')}
-              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all ${
-                activeFilter === 'popular'
-                  ? 'bg-[#FF5900] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all ${activeFilter === 'popular'
+                ? 'bg-[#FF5900] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
+                }`}
             >
               <Flame size={11} />
               <span>الأكثر طلباً</span>
@@ -959,11 +954,10 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'offers' ? 'all' : 'offers')}
-              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all ${
-                activeFilter === 'offers'
-                  ? 'bg-[#FF5900] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all ${activeFilter === 'offers'
+                ? 'bg-[#FF5900] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
+                }`}
             >
               <Tag size={11} />
               <span>عروض التوفير</span>
@@ -971,11 +965,10 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'fast_delivery' ? 'all' : 'fast_delivery')}
-              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all ${
-                activeFilter === 'fast_delivery'
-                  ? 'bg-[#059669] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all ${activeFilter === 'fast_delivery'
+                ? 'bg-[#059669] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280]'
+                }`}
             >
               <Clock size={11} />
               <span>سريع التوصيل</span>
@@ -1004,6 +997,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
           ) : filteredProducts.length > 0 ? (
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
+                {filteredProducts.slice(0, visibleCount).map((product) => renderProductArticle(product))}
                 {filteredProducts.slice(0, visibleCount).map((product, idx) => renderProductArticle(product, idx))}
               </div>
               {/* Infinite Scroll Sentinel */}
@@ -1035,7 +1029,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F7F7F8] text-[#1F2937] pb-24 font-['Cairo',sans-serif] select-none" dir="rtl">
-      
+
       {/* ══════════════════════════════════════════════════════════════
           1. TALABAT MOBILE NATIVE APP BAR (STICKY FIXED)
           ══════════════════════════════════════════════════════════════ */}
@@ -1043,10 +1037,10 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-[#F0F1F3] px-3.5 pt-2 pb-2.5 shadow-xs w-full sangoub-sticky-header"
         style={{ position: 'sticky', top: 0, zIndex: 50 }}
       >
-        
+
         {/* Top Mini Row: Brand (Right in RTL), Expanded Centered Location, Bell (Left in RTL) */}
         <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-2">
-          
+
           {/* 1. Sangoub Avatar & Brand (Right side in RTL - Click to Home) */}
           <button
             type="button"
@@ -1056,9 +1050,9 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             title="الرئيسية"
           >
             <div className="w-8 h-8 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-center overflow-hidden shadow-2xs">
-              <img 
+              <img
                 src="/brand/sangoub-mark-white-128.png"
-                alt="سنجوب Sangoub" 
+                alt="سنجوب Sangoub"
                 className="w-full h-full object-contain"
               />
             </div>
@@ -1252,6 +1246,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             {/* Matching Products Grid */}
             {filteredProducts.length > 0 ? (
               <div className="grid grid-cols-2 gap-2">
+                {filteredProducts.map((product) => renderProductArticle(product))}
                 {filteredProducts.map((product, idx) => renderProductArticle(product, idx))}
               </div>
             ) : (
@@ -1311,7 +1306,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             role="button"
             tabIndex={0}
             aria-label="سلة المشتريات السريعة"
-            onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();handleOpenCart()}}}
+            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleOpenCart() } }}
             onClick={handleOpenCart}
             className="bg-[#FF5900] text-white p-3 rounded-2xl shadow-xl flex items-center justify-between cursor-pointer active:scale-98 transition-all"
           >
@@ -1382,9 +1377,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         <button
           type="button"
           onClick={() => { setSelectedCategory(null); setActiveFilter('all'); navigate('/'); }}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${
-            currentPath === '/' ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
-          }`}
+          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${currentPath === '/' ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
+            }`}
         >
           <Home size={19} strokeWidth={currentPath === '/' ? 2.5 : 1.8} />
           <span className="text-[10px] mt-0.5">الرئيسية</span>
@@ -1393,9 +1387,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         <button
           type="button"
           onClick={() => navigate('/stores')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${
-            currentPath.startsWith('/stores') ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
-          }`}
+          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${currentPath.startsWith('/stores') ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
+            }`}
         >
           <StoreIcon size={19} strokeWidth={currentPath.startsWith('/stores') ? 2.5 : 1.8} />
           <span className="text-[10px] mt-0.5">المتاجر</span>
@@ -1404,9 +1397,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         <button
           type="button"
           onClick={() => navigate('/my-orders')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${
-            isOrdersPage ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
-          }`}
+          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${isOrdersPage ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
+            }`}
         >
           <Clock size={19} strokeWidth={isOrdersPage ? 2.5 : 1.8} />
           <span className="text-[10px] mt-0.5">طلباتي</span>
@@ -1415,9 +1407,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         <button
           type="button"
           onClick={() => navigate('/account')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${
-            isAccountPage ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
-          }`}
+          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-2xl transition-all cursor-pointer ${isAccountPage ? 'text-[#FF5900] font-black' : 'text-[#6B7280] font-bold hover:text-[#111827]'
+            }`}
         >
           <User size={19} strokeWidth={isAccountPage ? 2.5 : 1.8} />
           <span className="text-[10px] mt-0.5">حسابي</span>

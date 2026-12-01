@@ -16,6 +16,12 @@ import {
   type StoreTypeDefinition
 } from '../../constants/taxonomy';
 import { defaultCustomerHome, type HomeSection } from '../../types/appContent';
+import {
+  DEFAULT_SERVICE_ZONES_CONFIG,
+  findMatchingServiceZone,
+  parseServiceZonesConfig,
+  type ServiceZonesConfig,
+} from '../../utils/serviceZones';
 
 export interface ServiceArea {
   id: string;
@@ -105,6 +111,7 @@ export interface StoreContextType {
   setServiceArea: (area: ServiceArea) => void;
   saveDeliveryLocation: (area: ServiceArea) => Promise<void>;
   availableAreas: readonly ServiceArea[];
+  serviceZonesConfig: ServiceZonesConfig;
 
   // Cart
   cartItems: CartItem[];
@@ -233,6 +240,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const saveDeliveryLocation = async (area: ServiceArea) => {
     if (!usableDeliveryAddress(area.name)) throw new Error('اكتب اسم الشارع والمنطقة وتفاصيل التوصيل.');
+    if (serviceZonesConfig.strictMode && area.latitude !== undefined && area.longitude !== undefined) {
+      const check = findMatchingServiceZone(area.latitude, area.longitude, serviceZonesConfig);
+      if (!check.allowed) {
+        throw new Error(serviceZonesConfig.outsideMessage);
+      }
+    }
     if (user && !user.isGuest) {
       const address = {
         fullAddress: area.name, city: area.city || '', details: area.details || '',
@@ -281,6 +294,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
   const [martBanner, setMartBanner] = useState<MartBannerConfig>(DEFAULT_MART_BANNER);
   const [sliderShowArrows, setSliderShowArrows] = useState(true);
+  const [serviceZonesConfig, setServiceZonesConfig] = useState<ServiceZonesConfig>(() => {
+    try {
+      const cached = typeof window !== 'undefined' ? localStorage.getItem('sangoub_cached_app_content') : null;
+      if (cached) return parseServiceZonesConfig(cached);
+    } catch {}
+    return DEFAULT_SERVICE_ZONES_CONFIG;
+  });
   const [homeSections, setHomeSections] = useState<{ type: HomeSection; enabled: boolean }[]>(() => {
     try {
       const cached = typeof window !== 'undefined' ? localStorage.getItem('sangoub_cached_app_content') : null;
@@ -314,7 +334,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
       }
-    } catch {}
+    } catch { }
     return [];
   });
   const [rawStores, setRawStores] = useState<Store[]>(() => {
@@ -326,7 +346,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         }
       }
-    } catch {}
+    } catch { }
     return [];
   });
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(() => {
@@ -336,7 +356,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const s = localStorage.getItem('sangoub_cached_stores_v3');
         if (p && s) return false;
       }
-    } catch {}
+    } catch { }
     return true;
   });
   const [catalogError, setCatalogError] = useState('');
@@ -560,7 +580,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setRawStores(orderedStores);
           try {
             localStorage.setItem('sangoub_cached_stores_v3', JSON.stringify(orderedStores));
-          } catch {}
+          } catch { }
         }
       } catch (err) {
         console.warn('[Supabase Catalog] Fetch error:', err);
@@ -644,6 +664,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       if (data) {
+        setServiceZonesConfig(parseServiceZonesConfig(data));
         if (data.martBanner) {
           setMartBanner(data.martBanner);
         }
@@ -941,7 +962,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const { data: row } = await supabase.from('app_content').select('content').eq('id', true).maybeSingle();
         let content: any = row?.content;
         if (typeof content === 'string') {
-          try { content = JSON.parse(content); } catch {}
+          try { content = JSON.parse(content); } catch { }
         }
         if (content && Array.isArray(content.coupons) && content.coupons.length > 0) {
           const now = Date.now();
@@ -969,7 +990,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return;
           }
         }
-      } catch {}
+      } catch { }
 
       // 2. Direct Supabase query fallback (Cloudflare SPA native)
       try {
@@ -1015,7 +1036,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const { data: row } = await supabase.from('app_content').select('content').eq('id', true).maybeSingle();
       let content: any = row?.content;
       if (typeof content === 'string') {
-        try { content = JSON.parse(content); } catch {}
+        try { content = JSON.parse(content); } catch { }
       }
       if (content && Array.isArray(content.coupons)) {
         const found = content.coupons.find((c: any) => String(c.code).toUpperCase() === clean);
@@ -1067,7 +1088,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return { success: true, message: `تم تفعيل خصم ${found.discountType === 'percent' ? found.value + '%' : discountAmount + ' ج.م'} بنجاح!` };
         }
       }
-    } catch {}
+    } catch { }
 
     // 2. Direct Supabase verification fallback
     try {
@@ -1403,6 +1424,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setServiceArea,
         saveDeliveryLocation,
         availableAreas,
+        serviceZonesConfig,
         cartItems,
         addToCart,
         updateQuantity,

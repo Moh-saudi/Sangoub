@@ -9,34 +9,34 @@ import { formatEGP } from '../../utils/orderCalculations';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
 import { getStoreLogo, matchStoreId, isProductOrderableNow } from '../../utils/storeAssets';
 import type { Product } from '../../types';
-import { 
-  matchProductToCategory, 
-  getCategoryProductCount, 
-  getCategoryMerchants 
+import {
+  matchProductToCategory,
+  getCategoryProductCount,
+  getCategoryMerchants
 } from '../../utils/categoryMatching';
-import { 
-  getActiveStoreTypes, 
-  getSupermarketCategories 
+import {
+  getActiveStoreTypes,
+  getSupermarketCategories
 } from '../../constants/taxonomy';
-import { 
-  Sparkles, 
-  Coffee, 
-  UtensilsCrossed, 
-  Milk, 
-  Apple, 
-  Pizza, 
-  Tag, 
-  Copy, 
-  Check, 
-  Percent, 
-  HeartPulse, 
-  Flame, 
-  Clock, 
-  Star, 
-  Bike, 
-  ShieldCheck, 
-  Plus, 
-  Zap, 
+import {
+  Sparkles,
+  Coffee,
+  UtensilsCrossed,
+  Milk,
+  Apple,
+  Pizza,
+  Tag,
+  Copy,
+  Check,
+  Percent,
+  HeartPulse,
+  Flame,
+  Clock,
+  Star,
+  Bike,
+  ShieldCheck,
+  Plus,
+  Zap,
   ShoppingBag,
   ChevronLeft,
   Sandwich
@@ -47,16 +47,16 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
-  const { 
+  const {
     currentPath,
-    products, 
-    stores, 
+    products,
+    stores,
     isLoadingCatalog,
     martBanner,
     supermarketCategories,
     activeStoreTypes,
-    applyCoupon, 
-    appliedCoupon, 
+    applyCoupon,
+    appliedCoupon,
     activeCoupons,
     navigate,
     cartItems,
@@ -71,11 +71,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
     return Array.isArray(homeSections) && homeSections.length > 0
       ? homeSections
       : [
-          { type: 'slider' as const, enabled: true },
-          { type: 'stores' as const, enabled: true },
-          { type: 'offers' as const, enabled: true },
-          { type: 'products' as const, enabled: true }
-        ];
+        { type: 'slider' as const, enabled: true },
+        { type: 'stores' as const, enabled: true },
+        { type: 'offers' as const, enabled: true },
+        { type: 'products' as const, enabled: true }
+      ];
   }, [homeSections]);
 
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -499,11 +499,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
             <button
               type="button"
               onClick={handleCopyCoupon}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow-xs cursor-pointer ${
-                couponCopied || appliedCoupon?.code === featuredCoupon.code
-                  ? 'bg-[#10B981] text-white'
-                  : 'bg-[#FF5900] hover:bg-[#E04E00] text-white active:scale-95'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow-xs cursor-pointer ${couponCopied || appliedCoupon?.code === featuredCoupon.code
+                ? 'bg-[#10B981] text-white'
+                : 'bg-[#FF5900] hover:bg-[#E04E00] text-white active:scale-95'
+                }`}
             >
               {couponCopied || appliedCoupon?.code === featuredCoupon.code ? (
                 <>
@@ -531,12 +530,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
                 {selectedCategory
                   ? `قسم ${selectedCategory}`
                   : activeFilter === 'offers'
-                  ? 'عروض وتخفيضات اليوم'
-                  : activeFilter === 'popular'
-                  ? 'الأكثر طلباً بالعاصمة'
-                  : activeFilter === 'fast_delivery'
-                  ? 'أسرع توصيل للمكاتب'
-                  : 'قائمة الأصناف المتاحة'}
+                    ? 'عروض وتخفيضات اليوم'
+                    : activeFilter === 'popular'
+                      ? 'الأكثر طلباً بالعاصمة'
+                      : activeFilter === 'fast_delivery'
+                        ? 'أسرع توصيل للمكاتب'
+                        : 'قائمة الأصناف المتاحة'}
               </span>
             </h2>
           </div>
@@ -545,11 +544,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
             <button
               type="button"
               onClick={() => { setActiveFilter('all'); setSelectedCategory(null); }}
-              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                activeFilter === 'all' && !selectedCategory
-                  ? 'bg-[#111827] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:text-[#111827]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${activeFilter === 'all' && !selectedCategory
+                ? 'bg-[#111827] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:text-[#111827]'
+                }`}
             >
               الكل
             </button>
@@ -557,11 +555,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'popular' ? 'all' : 'popular')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${
-                activeFilter === 'popular'
-                  ? 'bg-[#FF5900] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:border-[#FF5900]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${activeFilter === 'popular'
+                ? 'bg-[#FF5900] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:border-[#FF5900]'
+                }`}
             >
               <Flame size={12} />
               <span>الأكثر طلباً</span>
@@ -570,11 +567,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'offers' ? 'all' : 'offers')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${
-                activeFilter === 'offers'
-                  ? 'bg-[#FF5900] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:border-[#FF5900]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${activeFilter === 'offers'
+                ? 'bg-[#FF5900] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:border-[#FF5900]'
+                }`}
             >
               <Tag size={12} />
               <span>عروض التوفير</span>
@@ -583,11 +579,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'fast_delivery' ? 'all' : 'fast_delivery')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${
-                activeFilter === 'fast_delivery'
-                  ? 'bg-[#059669] text-white shadow-xs'
-                  : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:border-[#059669]'
-              }`}
+              className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 cursor-pointer ${activeFilter === 'fast_delivery'
+                ? 'bg-[#059669] text-white shadow-xs'
+                : 'bg-white border border-[#E5E7EB] text-[#6B7280] hover:border-[#059669]'
+                }`}
             >
               <Bike size={12} />
               <span>أسرع توصيل</span>
@@ -674,7 +669,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
   );
   return (
     <div className="min-h-screen bg-[#F7F7F8] pb-28 sm:pb-20 text-[#1F2937] overflow-x-hidden" dir="rtl">
-      
+
       {/* ── Main Container ── */}
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-6">
         {/* Dynamic Sections Ordered by Admin */}
@@ -698,11 +693,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
 
       {/* 10. STICKY FLOATING CART BAR ON MOBILE */}
       {cartItemCount > 0 && (
-        <div 
+        <div
           className="sm:hidden fixed bottom-16 inset-x-3.5 z-40 animate-fade-in-up"
           dir="rtl"
         >
-          <div 
+          <div
             onClick={() => navigate('/cart')}
             className="bg-[#FF5900] text-white p-3 rounded-2xl shadow-xl flex items-center justify-between cursor-pointer active:scale-98 transition-all"
           >

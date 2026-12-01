@@ -1,7 +1,8 @@
 import { placeAddress, uniqueAddress, usableDeliveryAddress } from '../../services/deliveryAddress';
 import { searchOsm } from '../../services/osmClient';
 import { OSM_CONFIG } from '../../services/osmRouting';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { computeZonesBoundingBox, findMatchingServiceZone, type ServiceZone } from '../../utils/serviceZones';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useStore, type ServiceArea } from '../context/StoreContext';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -31,7 +32,7 @@ interface SearchResult {
 }
 
 export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onClose }) => {
-  const { serviceArea, saveDeliveryLocation, user } = useStore();
+  const { serviceArea, saveDeliveryLocation, user, serviceZonesConfig } = useStore();
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -65,6 +66,28 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   const [showResultsDropdown, setShowResultsDropdown] = useState<boolean>(false);
   const [isLocatingUser, setIsLocatingUser] = useState<boolean>(false);
   const searchTimeoutRef = useRef<any>(null);
+
+  const activeZones = useMemo(
+    () => (serviceZonesConfig?.zones || []).filter((z) => z.active),
+    [serviceZonesConfig]
+  );
+
+  const zoneMatch = useMemo(
+    () => findMatchingServiceZone(currentCoords.lat, currentCoords.lng, serviceZonesConfig),
+    [currentCoords.lat, currentCoords.lng, serviceZonesConfig]
+  );
+
+  const isOutsideZone = serviceZonesConfig.strictMode && !zoneMatch.allowed;
+
+  const handleJumpToZone = (zone: ServiceZone) => {
+    const [lat, lng] = zone.center;
+    setPointSelected(true);
+    setCurrentCoords({ lat, lng });
+    setError('');
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo([lat, lng], 14, { duration: 0.8 });
+    }
+  };
 
   const reverseGeocode = useCallback((lat: number, lng: number) => {
     const request = ++reverseRequest.current;
@@ -128,10 +151,14 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
       const initialLat = serviceArea.latitude ?? 30.025;
       const initialLng = serviceArea.longitude ?? 31.725;
+      const bounds = computeZonesBoundingBox(serviceZonesConfig.zones);
 
       const map = L.map(mapContainerRef.current, {
         center: [initialLat, initialLng],
-        zoom: 15,
+        zoom: 14,
+        minZoom: 11,
+        maxBounds: bounds,
+        maxBoundsViscosity: 0.85,
         zoomControl: false,
       });
 
@@ -139,6 +166,25 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
       attribution: OSM_CONFIG.attribution,
         maxZoom: 19,
       }).addTo(map);
+
+      // Render active delivery zones visually on the map
+      for (const z of activeZones) {
+        const zoneColor = z.color || '#FF5900';
+        const style: L.PathOptions = {
+          color: zoneColor,
+          weight: 1.5,
+          fillColor: zoneColor,
+          fillOpacity: 0.1,
+        };
+        const overlay =
+          z.type === 'polygon' && Array.isArray(z.polygon) && z.polygon.length >= 3
+            ? L.polygon(z.polygon, style)
+            : L.circle(z.center, { ...style, radius: z.radiusMeters });
+        if ('bindTooltip' in overlay) {
+          (overlay as L.Path).bindTooltip(z.name, { sticky: true });
+        }
+        overlay.addTo(map);
+      }
 
       // Add Zoom Control
       L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -344,6 +390,29 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
               ))}
             </div>
           )}
+
+          {/* Active Service Zones Quick-Jump Pills */}
+          {activeZones.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2">
+              {activeZones.map((zone) => {
+                const isMatched = zoneMatch.matchedZone?.id === zone.id;
+                return (
+                  <button
+                    key={zone.id}
+                    type="button"
+                    onClick={() => handleJumpToZone(zone)}
+                    className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black border transition-all cursor-pointer ${
+                      isMatched
+                        ? 'bg-[#FF5900] text-white border-[#FF5900] shadow-2xs'
+                        : 'bg-white text-[#374151] border-[#E5E7EB] hover:border-[#FF5900]/50'
+                    }`}
+                  >
+                    {zone.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Interactive Map Canvas with Floating Center Pin */}
@@ -419,6 +488,20 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
             </div>
           </div>
 
+          {isOutsideZone && (
+            <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] font-bold text-red-700 flex items-center justify-between gap-2">
+              <span>{serviceZonesConfig.outsideMessage}</span>
+              {zoneMatch.nearestZone && (
+                <button
+                  type="button"
+                  onClick={() => handleJumpToZone(zoneMatch.nearestZone!)}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-black hover:bg-red-700 cursor-pointer"
+                >
+                  اقرب منطقة: {zoneMatch.nearestZone.name}
+                </button>
+              )}
+            </div>
+          )}
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
           <label className="block text-xs font-bold">
             الشارع والمنطقة أو أقرب علامة مميزة
@@ -443,7 +526,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
           <button
             type="button"
             onClick={handleConfirmLocation}
-            disabled={isSaving || isResolving || !usableDeliveryAddress(resolvedAddress)}
+            disabled={isSaving || isResolving || isOutsideZone || !usableDeliveryAddress(resolvedAddress)}
             className="w-full h-11 bg-[#FF5900] hover:bg-[#E04E00] active:scale-98 disabled:opacity-50 text-white text-xs font-black rounded-xl sm:rounded-2xl transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Check size={15} strokeWidth={2.5} />

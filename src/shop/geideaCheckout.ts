@@ -1,38 +1,11 @@
 let loading: Promise<void> | null = null;
 
 const GEIDEA_CONFIG = {
-  merchantPublicKey: '3448c010-87b1-41e7-9771-cac444268cfb',
-  apiPassword: 'ecba1701-4889-4357-ba09-4d8d864f6d64',
-  baseUrl: 'https://api.merchant.geidea.net',
+  merchantPublicKey: import.meta.env?.VITE_GEIDEA_MERCHANT_PUBLIC_KEY || '3448c010-87b1-41e7-9771-cac444268cfb',
   sessionProxyUrl: 'https://www.el7lm.com/api/geidea/create-session',
   callbackUrl: 'https://sangoub.el7lm.com/checkout/success',
   returnUrl: 'https://sangoub.el7lm.com/checkout/success',
 };
-
-function formatTimestamp(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(
-    date.getDate()
-  )} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
-async function computeHmacSha256(secret: string, message: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, enc.encode(message));
-  const bytes = new Uint8Array(signature);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
 
 export interface CreateSessionParams {
   orderId: string;
@@ -104,25 +77,14 @@ export async function createGeideaPaymentSession(params: CreateSessionParams): P
 }
 
 /**
- * 🔍 جلب وتأكيد تفاصيل وحالة العملية رسمياً من خوادم جيديا عبر Geidea Fetch API
- * المرجع: https://docs.geidea.net/docs/fetch-1
+ * 🔍 جلب وتأكيد تفاصيل وحالة العملية عبر خادم التطبيق الآمن (بدون كشف مفاتيح جيديا في المتصفح)
  */
 export async function fetchGeideaOrderDetails(orderIdOrReference: string): Promise<any> {
   try {
-    const authHeader = btoa(`${GEIDEA_CONFIG.merchantPublicKey}:${GEIDEA_CONFIG.apiPassword}`);
-    const isGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderIdOrReference);
-    const endpoint = isGuid
-      ? `${GEIDEA_CONFIG.baseUrl}/pgw/api/v1/direct/order/${orderIdOrReference}`
-      : `${GEIDEA_CONFIG.baseUrl}/pgw/api/v1/direct/order?MerchantReferenceId=${encodeURIComponent(orderIdOrReference)}`;
-
-    const res = await fetch(endpoint, {
+    const res = await fetch(`/api/geidea/checkout?orderId=${encodeURIComponent(orderIdOrReference)}`, {
       method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Basic ${authHeader}`,
-      },
+      headers: { Accept: 'application/json' },
     });
-
     if (res.ok) {
       const data = await res.json().catch(() => null);
       return data?.order || data?.orders?.[0] || data;

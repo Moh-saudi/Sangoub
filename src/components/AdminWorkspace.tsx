@@ -21,6 +21,7 @@ import { FleetIntelligence } from "./FleetIntelligence";
 import { CustomerAndPriceIntelligence } from "./CustomerAndPriceIntelligence";
 import { NotificationCenter } from "./NotificationCenter";
 import { AdminProductGalleryManager } from "./AdminProductGalleryManager";
+import { AdminServiceZonesManager } from "./AdminServiceZonesManager";
 import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon } from "lucide-react";
 
 const sections = [
@@ -39,6 +40,7 @@ const sections = [
   { id: "offers", label: "عروض المنتجات", hint: "المنتجات المخفّضة على الموقع", icon: Tag },
   { id: "visitors", label: "عدد الزوار", hint: "إجمالي زوار الموقع وزوار اليوم", icon: LayoutDashboard },
   { id: "content", label: "واجهة التطبيق والحملات", hint: "الأقسام والسلايدر والتشغيل", icon: PanelsTopLeft },
+  { id: "service-zones", label: "مناطق التغطية والخريطة", hint: "تقييد نطاق التوصيل على الخريطة", icon: MapPin },
   { id: "coupons", label: "أكواد الخصم", hint: "قسائم خصم الطلبات", icon: TicketPercent },
   { id: "users", group: "الحسابات والتشغيل", label: "سجل المناديب والتجار والمستخدمين", hint: "الاعتماد والفحص الطبي والجنائي ولوكيشن GPS", icon: UserRoundCog },
   { id: "partners", label: "طلبات الشراكة", hint: "انضمام المتاجر والتعاقد", icon: Handshake },
@@ -272,6 +274,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
         {tab === "visitors" && <VisitorStats />}
         {tab === "notifications" && <NotificationCenter stores={stores} />}
         {tab === "content" && <AppContentManager stores={stores} products={products} />}
+        {tab === "service-zones" && <AdminServiceZonesManager />}
         {tab === "coupons" && <CouponManager coupons={coupons} orders={orders} stores={stores} />}
         {["orders", "partners", "jobs"].includes(tab) && (
           isValidElement(children)
