@@ -247,7 +247,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const availableAreas: readonly ServiceArea[] = [];
 
-  const savedAddressesStorageKey = user?.id ? `sangoub_saved_addresses:${user.id}` : 'sangoub_saved_addresses_guest';
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(() => {
     try {
       const raw = localStorage.getItem('sangoub_saved_addresses_guest');
@@ -265,71 +264,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem(key, JSON.stringify(list));
     } catch {}
   }, []);
-
-  useEffect(() => {
-    let active = true;
-    const loadAddresses = async () => {
-      try {
-        const rawLocal = localStorage.getItem(savedAddressesStorageKey);
-        if (rawLocal) {
-          const parsed = JSON.parse(rawLocal);
-          if (Array.isArray(parsed) && parsed.length > 0 && active) {
-            setSavedAddresses(parsed);
-          }
-        }
-      } catch {}
-
-      if (user?.id && !user.isGuest) {
-        try {
-          const { data, error } = await supabase
-            .from('customer_addresses')
-            .select('id, title, full_address, city, details, coordinates, is_default')
-            .eq('customer_id', user.id)
-            .order('created_at', { ascending: false });
-          if (!error && Array.isArray(data) && active) {
-            if (data.length > 0) {
-              const mapped: SavedAddress[] = data.map((row: any) => ({
-                id: String(row.id),
-                title: String(row.title || 'عنواني'),
-                fullAddress: String(row.full_address || ''),
-                city: row.city || '',
-                details: row.details || '',
-                latitude: row.coordinates?.latitude,
-                longitude: row.coordinates?.longitude,
-                isDefault: Boolean(row.is_default),
-              }));
-              setSavedAddresses(mapped);
-              persistSavedAddressesLocal(mapped, user.id);
-              return;
-            }
-          }
-        } catch {}
-      }
-
-      // If no list yet but user has ministry/serviceArea, ensure it appears as initial entry
-      if (active) {
-        setSavedAddresses((prev) => {
-          if (prev.length > 0) return prev;
-          const initialAddr = user?.ministry || (serviceArea.id !== 'default_map' ? serviceArea.name : '');
-          if (!initialAddr) return prev;
-          const seed: SavedAddress[] = [{
-            id: `addr-${Date.now()}`,
-            title: 'العنوان المعتمد',
-            fullAddress: initialAddr,
-            city: serviceArea.city || '',
-            details: serviceArea.details || '',
-            latitude: serviceArea.latitude ?? user?.coordinates?.latitude,
-            longitude: serviceArea.longitude ?? user?.coordinates?.longitude,
-            isDefault: true,
-          }];
-          persistSavedAddressesLocal(seed, user?.id);
-          return seed;
-        });
-      }
-    };
-    void loadAddresses();
-    return () => { active = false; };
-  }, [user?.id, user?.isGuest, savedAddressesStorageKey, persistSavedAddressesLocal]);
 
   const setServiceArea = (area: ServiceArea) => {
     setServiceAreaState(area);
@@ -1432,6 +1366,72 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // 6. User Profile via Supabase Authentication (Sole Source of Truth)
   const [user, setUser] = useState<Profile | null>(null);
+
+  const savedAddressesStorageKey = user?.id ? `sangoub_saved_addresses:${user.id}` : 'sangoub_saved_addresses_guest';
+
+  useEffect(() => {
+    let active = true;
+    const loadAddresses = async () => {
+      try {
+        const rawLocal = localStorage.getItem(savedAddressesStorageKey);
+        if (rawLocal) {
+          const parsed = JSON.parse(rawLocal);
+          if (Array.isArray(parsed) && parsed.length > 0 && active) {
+            setSavedAddresses(parsed);
+          }
+        }
+      } catch {}
+
+      if (user?.id && !user.isGuest) {
+        try {
+          const { data, error } = await supabase
+            .from('customer_addresses')
+            .select('id, title, full_address, city, details, coordinates, is_default')
+            .eq('customer_id', user.id)
+            .order('created_at', { ascending: false });
+          if (!error && Array.isArray(data) && active) {
+            if (data.length > 0) {
+              const mapped: SavedAddress[] = data.map((row: any) => ({
+                id: String(row.id),
+                title: String(row.title || 'عنواني'),
+                fullAddress: String(row.full_address || ''),
+                city: row.city || '',
+                details: row.details || '',
+                latitude: row.coordinates?.latitude,
+                longitude: row.coordinates?.longitude,
+                isDefault: Boolean(row.is_default),
+              }));
+              setSavedAddresses(mapped);
+              persistSavedAddressesLocal(mapped, user.id);
+              return;
+            }
+          }
+        } catch {}
+      }
+
+      if (active) {
+        setSavedAddresses((prev) => {
+          if (prev.length > 0) return prev;
+          const initialAddr = user?.ministry || (serviceArea.id !== 'default_map' ? serviceArea.name : '');
+          if (!initialAddr) return prev;
+          const seed: SavedAddress[] = [{
+            id: `addr-${Date.now()}`,
+            title: 'العنوان المعتمد',
+            fullAddress: initialAddr,
+            city: serviceArea.city || '',
+            details: serviceArea.details || '',
+            latitude: serviceArea.latitude ?? user?.coordinates?.latitude,
+            longitude: serviceArea.longitude ?? user?.coordinates?.longitude,
+            isDefault: true,
+          }];
+          persistSavedAddressesLocal(seed, user?.id);
+          return seed;
+        });
+      }
+    };
+    void loadAddresses();
+    return () => { active = false; };
+  }, [user?.id, user?.isGuest, savedAddressesStorageKey, persistSavedAddressesLocal]);
 
   useEffect(() => {
     let active = true;
