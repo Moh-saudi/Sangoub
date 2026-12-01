@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { customerNotificationDelivery, recipientNotificationData } from './customerNotificationDelivery.ts';
+
+test('native payload selects the installed order/promotion channel and bundled chime', () => {
+  for (const type of ['operational', 'alert', 'promo', 'general']) {
+    const payload = customerNotificationDelivery(type);
+    const promotional = type === 'promo' || type === 'general';
+    assert.equal(payload.android.priority, promotional ? 'normal' : 'high');
+    assert.equal(payload.android.notification?.channelId, promotional ? 'sangoub_offers_v1' : 'sangoub_orders_v1');
+    assert.equal(payload.android.notification?.visibility, 'private');
+    assert.equal(payload.android.notification?.sound, 'sangoub_chime');
+    assert.equal(payload.apns.payload?.aps.sound, 'sangoub_chime.wav');
+  }
+});
+
+test('recipient identity is set by the device owner and does not mutate the campaign data', () => {
+  const shared = { screen: 'orders', targetId: 'order-1', userId: 'untrusted-overwrite' };
+  assert.equal(recipientNotificationData(shared, 'account-a').userId, 'account-a');
+  assert.equal(recipientNotificationData(shared, 'account-b').userId, 'account-b');
+  assert.equal(shared.userId, 'untrusted-overwrite');
+});
+
+test('Android and iOS contain the identical short PCM chime and its Xcode resource entry', () => {
+  const android = readFileSync(new URL('../mobile_app/android/app/src/main/res/raw/sangoub_chime.wav', import.meta.url));
+  const ios = readFileSync(new URL('../mobile_app/ios/Runner/sangoub_chime.wav', import.meta.url));
+  const foreground = readFileSync(new URL('../mobile_app/assets/sounds/sangoub_chime.wav', import.meta.url));
+  assert.deepEqual(android, ios);
+  assert.deepEqual(android, foreground);
+  assert.equal(android.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(android.readUInt16LE(20), 1);
+  assert.equal(android.readUInt32LE(24), 44100);
+  assert.equal(android.readUInt16LE(34), 16);
+  const seconds = android.readUInt32LE(40) / android.readUInt32LE(28);
+  assert.ok(Math.abs(seconds - 1.24) < 0.001);
+  assert.match(readFileSync(new URL('../mobile_app/ios/Runner.xcodeproj/project.pbxproj', import.meta.url), 'utf8'), /sangoub_chime.wav in Resources/);
+});
