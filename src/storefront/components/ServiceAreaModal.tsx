@@ -1,7 +1,7 @@
 import { placeAddress, uniqueAddress, usableDeliveryAddress } from '../../services/deliveryAddress';
 import { searchOsm } from '../../services/osmClient';
 import { OSM_CONFIG } from '../../services/osmRouting';
-import { computeZonesBoundingBox, findMatchingServiceZone, type ServiceZone } from '../../utils/serviceZones';
+import { computeZonesBoundingBox, findMatchingServiceZone } from '../../utils/serviceZones';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useStore, type ServiceArea } from '../context/StoreContext';
 import L from 'leaflet';
@@ -67,27 +67,12 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   const [isLocatingUser, setIsLocatingUser] = useState<boolean>(false);
   const searchTimeoutRef = useRef<any>(null);
 
-  const activeZones = useMemo(
-    () => (serviceZonesConfig?.zones || []).filter((z) => z.active),
-    [serviceZonesConfig]
-  );
-
   const zoneMatch = useMemo(
     () => findMatchingServiceZone(currentCoords.lat, currentCoords.lng, serviceZonesConfig),
     [currentCoords.lat, currentCoords.lng, serviceZonesConfig]
   );
 
   const isOutsideZone = serviceZonesConfig.strictMode && !zoneMatch.allowed;
-
-  const handleJumpToZone = (zone: ServiceZone) => {
-    const [lat, lng] = zone.center;
-    setPointSelected(true);
-    setCurrentCoords({ lat, lng });
-    setError('');
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.flyTo([lat, lng], 14, { duration: 0.8 });
-    }
-  };
 
   const reverseGeocode = useCallback((lat: number, lng: number) => {
     const request = ++reverseRequest.current;
@@ -179,25 +164,6 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
       attribution: OSM_CONFIG.attribution,
         maxZoom: 19,
       }).addTo(map);
-
-      // Render active delivery zones visually on the map
-      for (const z of activeZones) {
-        const zoneColor = z.color || '#FF5900';
-        const style: L.PathOptions = {
-          color: zoneColor,
-          weight: 1.5,
-          fillColor: zoneColor,
-          fillOpacity: 0.1,
-        };
-        const overlay =
-          z.type === 'polygon' && Array.isArray(z.polygon) && z.polygon.length >= 3
-            ? L.polygon(z.polygon, style)
-            : L.circle(z.center, { ...style, radius: z.radiusMeters });
-        if ('bindTooltip' in overlay) {
-          (overlay as L.Path).bindTooltip(z.name, { sticky: true });
-        }
-        overlay.addTo(map);
-      }
 
       // Add Zoom Control
       L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -403,29 +369,6 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
               ))}
             </div>
           )}
-
-          {/* Active Service Zones Quick-Jump Pills */}
-          {activeZones.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2">
-              {activeZones.map((zone) => {
-                const isMatched = zoneMatch.matchedZone?.id === zone.id;
-                return (
-                  <button
-                    key={zone.id}
-                    type="button"
-                    onClick={() => handleJumpToZone(zone)}
-                    className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black border transition-all cursor-pointer ${
-                      isMatched
-                        ? 'bg-[#FF5900] text-white border-[#FF5900] shadow-2xs'
-                        : 'bg-white text-[#374151] border-[#E5E7EB] hover:border-[#FF5900]/50'
-                    }`}
-                  >
-                    {zone.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         {/* Interactive Map Canvas with Floating Center Pin */}
@@ -441,13 +384,13 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
           {/* Floating Center Pin */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-[400] flex flex-col items-center">
-            <div className="bg-[#111827] text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg whitespace-nowrap mb-1 flex items-center gap-1 border border-white/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF5900] animate-ping" />
-              <span>{isResolving ? 'جاري قراءة العنوان...' : 'نقطة توصيل طلبك'}</span>
+            <div className={`text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg whitespace-nowrap mb-1 flex items-center gap-1 border border-white/20 ${isOutsideZone ? 'bg-red-600' : 'bg-[#111827]'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full animate-ping ${isOutsideZone ? 'bg-white' : 'bg-[#FF5900]'}`} />
+              <span>{isOutsideZone ? 'خارج النطاق' : isResolving ? 'جاري قراءة العنوان...' : 'نقطة توصيل طلبك'}</span>
             </div>
 
             <svg
-              className="w-9 h-9 text-[#FF5900] drop-shadow-md"
+              className={`w-9 h-9 drop-shadow-md ${isOutsideZone ? 'text-red-600' : 'text-[#FF5900]'}`}
               viewBox="0 0 24 24"
               fill="currentColor"
             >
@@ -501,20 +444,6 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
             </div>
           </div>
 
-          {isOutsideZone && (
-            <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] font-bold text-red-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="leading-relaxed">{serviceZonesConfig.outsideMessage}</span>
-              {zoneMatch.nearestZone && (
-                <button
-                  type="button"
-                  onClick={() => handleJumpToZone(zoneMatch.nearestZone!)}
-                  className="self-start sm:self-center shrink-0 px-3 py-1.5 rounded-lg bg-red-600 text-white text-[10px] font-black hover:bg-red-700 cursor-pointer"
-                >
-                  أقرب منطقة: {zoneMatch.nearestZone.name}
-                </button>
-              )}
-            </div>
-          )}
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
           <label className="block text-xs font-bold">
             الشارع والمنطقة أو أقرب علامة مميزة

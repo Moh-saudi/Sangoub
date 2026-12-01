@@ -18,8 +18,7 @@ export interface ServiceZonesConfig {
   zones: ServiceZone[];
 }
 
-export const DEFAULT_OUTSIDE_MESSAGE =
-  'عذراً، هذه النقطة خارج نطاق التوصيل حالياً. نخدم فقط: مدينة بدر، حدائق العاصمة، زهرة العاصمة، الحي الحكومي والأحياء السكنية (R1 – R8).';
+export const DEFAULT_OUTSIDE_MESSAGE = 'خارج النطاق';
 
 export const DEFAULT_SERVICE_ZONES: ServiceZone[] = [
   {
