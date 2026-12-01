@@ -10,7 +10,7 @@ export async function requestOsm(action:'route'|'search',body:object,options:Osm
  if(!response.ok)throw Object.assign(new Error(result.error||'خدمة الخرائط غير متاحة.'),{status:response.status});return result;
 }
 export async function searchOsm(body:{query?:string;coordinates?:{latitude:number;longitude:number}},options:OsmClientOptions={}){
- const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),5000);
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),9000);
  const abort=()=>controller.abort();options.signal?.addEventListener('abort',abort,{once:true});
  if(options.signal?.aborted)controller.abort();
  try{

@@ -108,8 +108,21 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
         if (!address) throw new Error('لم يُعثر على اسم الشارع؛ اكتب عنوان التوصيل يدويًا.');
         setResolvedAddress(address);
         setDetectedCity(place.address?.city || place.address?.town || place.address?.state || '');
-      } catch (err) {
-        if (request === reverseRequest.current) setError(err instanceof Error ? err.message : 'تعذر قراءة العنوان؛ اكتبه يدويًا.');
+      } catch (err: any) {
+        if (request !== reverseRequest.current) return;
+        const isAborted = err?.name === 'AbortError' || err?.message === 'Aborted';
+        if (isAborted) {
+          // Timeout or aborted request: never show raw "Aborted" to the user
+          const fallbackMatch = findMatchingServiceZone(lat, lng, serviceZonesConfig);
+          if (fallbackMatch.matchedZone) {
+            setResolvedAddress((prev) => prev || fallbackMatch.matchedZone!.name);
+            setDetectedCity((prev) => prev || fallbackMatch.matchedZone!.city);
+          } else {
+            setError('تعذر قراءة اسم الشارع تلقائياً؛ يمكنك كتابة العنوان يدوياً.');
+          }
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'تعذر قراءة العنوان؛ اكتبه يدويًا.');
       } finally {
         if (request === reverseRequest.current) setIsResolving(false);
       }
