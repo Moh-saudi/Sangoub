@@ -1,7 +1,7 @@
 import { placeAddress, uniqueAddress, usableDeliveryAddress } from '../../services/deliveryAddress';
 import { searchOsm } from '../../services/osmClient';
 import { OSM_CONFIG } from '../../services/osmRouting';
-import { computeZonesBoundingBox, findMatchingServiceZone } from '../../utils/serviceZones';
+import { findMatchingServiceZone } from '../../utils/serviceZones';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useStore, type ServiceArea } from '../context/StoreContext';
 import L from 'leaflet';
@@ -96,18 +96,13 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
       } catch (err: any) {
         if (request !== reverseRequest.current) return;
         const isAborted = err?.name === 'AbortError' || err?.message === 'Aborted';
-        if (isAborted) {
-          // Timeout or aborted request: never show raw "Aborted" to the user
-          const fallbackMatch = findMatchingServiceZone(lat, lng, serviceZonesConfig);
-          if (fallbackMatch.matchedZone) {
-            setResolvedAddress((prev) => prev || fallbackMatch.matchedZone!.name);
-            setDetectedCity((prev) => prev || fallbackMatch.matchedZone!.city);
-          } else {
-            setError('تعذر قراءة اسم الشارع تلقائياً؛ يمكنك كتابة العنوان يدوياً.');
-          }
-          return;
-        }
-        setError(err instanceof Error ? err.message : 'تعذر قراءة العنوان؛ اكتبه يدويًا.');
+        setError(
+          isAborted
+            ? 'تعذر قراءة اسم الشارع تلقائيًا؛ اكتب العنوان يدويًا.'
+            : err instanceof Error
+            ? err.message
+            : 'تعذر قراءة العنوان؛ اكتبه يدويًا.'
+        );
       } finally {
         if (request === reverseRequest.current) setIsResolving(false);
       }
@@ -149,14 +144,10 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
       const initialLat = serviceArea.latitude ?? 30.025;
       const initialLng = serviceArea.longitude ?? 31.725;
-      const bounds = computeZonesBoundingBox(serviceZonesConfig.zones);
 
       const map = L.map(mapContainerRef.current, {
         center: [initialLat, initialLng],
-        zoom: 14,
-        minZoom: 11,
-        maxBounds: bounds,
-        maxBoundsViscosity: 0.85,
+        zoom: 15,
         zoomControl: false,
       });
 
