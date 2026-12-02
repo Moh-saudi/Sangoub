@@ -2,6 +2,42 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { operationsApi } from './operationsApi';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 import { playAirportChime } from '../utils/audioAlerts';
+import { matchStoreId } from '../utils/storeAssets';
+
+function mapSupabaseOrder(row: any) {
+  const items = Array.isArray(row.items)
+    ? row.items
+    : typeof row.items === 'string'
+      ? (() => { try { return JSON.parse(row.items); } catch { return []; } })()
+      : [];
+  const status = row.order_status || row.status || 'received';
+  return {
+    id: row.id,
+    orderNumber: row.order_number || row.orderNumber || String(row.id || '').slice(-6).toUpperCase(),
+    storeId: row.store_id || row.storeId || '',
+    storeIds: Array.isArray(row.store_ids) ? row.store_ids : row.store_id ? [row.store_id] : [],
+    storeName: row.store_name || row.storeName || '',
+    customerId: row.customer_id || row.user_id || '',
+    customerName: row.customer_name || row.customerName || 'عميل سنجوب',
+    customerPhone: row.customer_phone || row.customerPhone || row.phone || '',
+    address: row.address || row.delivery_address || '',
+    notes: row.notes || '',
+    items,
+    subtotal: Number(row.subtotal ?? row.total ?? 0),
+    deliveryFee: Number(row.delivery_fee ?? row.deliveryFee ?? 0),
+    serviceFee: Number(row.service_fee ?? row.serviceFee ?? 0),
+    total: Number(row.total ?? 0),
+    paymentMethod: row.payment_method || row.paymentMethod || 'cash',
+    paymentStatus: row.payment_status || row.paymentStatus || 'pending',
+    orderStatus: status,
+    restaurantStatus: row.restaurant_status || (status === 'received' || status === 'pending' ? 'pending' : status),
+    courierId: row.courier_id || row.courierId || undefined,
+    courierName: row.courier_name || row.courierName || undefined,
+    courierPhone: row.courier_phone || row.courierPhone || undefined,
+    createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+  };
+}
+
 export function useActivePortalOrders(uid: string | undefined, storeId?: string) {
   const [items, setItems] = useState<any[]>([]),
     [loading, setLoading] = useState(true),
@@ -33,14 +69,50 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
       }
       inflight = true;
       try {
-        const result = await operationsApi('operations', {
-          action: 'portal-active',
-          ...(targetStoreUuid ? { storeId: targetStoreUuid } : storeId ? { storeId } : {}),
-          ...(uid && !storeId ? { courierId: uid } : {})
-        });
+        let loadedItems: any[] = [];
+        let apiFailed = false;
+        try {
+          const result = await operationsApi('operations', {
+            action: 'portal-active',
+            ...(targetStoreUuid ? { storeId: targetStoreUuid } : storeId ? { storeId } : {}),
+            ...(uid && !storeId ? { courierId: uid } : {})
+          });
+          if (Array.isArray(result?.items)) {
+            loadedItems = result.items;
+          }
+          if (active) setTruncated(result?.truncated === true);
+        } catch (apiErr: any) {
+          apiFailed = true;
+          if (apiErr?.status === 403) throw apiErr;
+        }
+
+        // Fallback / Supplement from Supabase `orders` table when operationsApi returns empty or fails
+        if (loadedItems.length === 0) {
+          let sbQuery = supabase
+            .from('orders')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(80);
+          if (uid && !storeId) {
+            sbQuery = sbQuery.eq('courier_id', uid);
+          }
+          const { data: sbRows, error: sbErr } = await sbQuery;
+          if (!sbErr && Array.isArray(sbRows)) {
+            const mapped = sbRows.map(mapSupabaseOrder).filter((o) => {
+              if (o.orderStatus === 'delivered' || o.orderStatus === 'cancelled') return false;
+              if (!storeId) return true;
+              const matchPrimary = o.storeId && (matchStoreId(o.storeId, storeId) || (targetStoreUuid && matchStoreId(o.storeId, targetStoreUuid)));
+              const matchMulti = Array.isArray(o.storeIds) && o.storeIds.some((sid: string) => matchStoreId(sid, storeId) || (targetStoreUuid && matchStoreId(sid, targetStoreUuid)));
+              return Boolean(matchPrimary || matchMulti);
+            });
+            loadedItems = mapped;
+          } else if (apiFailed) {
+            throw sbErr || new Error('supabase_orders_unavailable');
+          }
+        }
+
         if (active) {
-          setItems(Array.isArray(result?.items) ? result.items : []);
-          setTruncated(result?.truncated === true);
+          setItems(loadedItems);
           setError('');
           setUpdatedAt(new Date().toISOString());
         }

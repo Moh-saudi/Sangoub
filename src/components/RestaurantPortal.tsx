@@ -3901,22 +3901,23 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       </section>
       {/* Merchant Product Offer Modal */}
       {merchantOfferProduct && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in" dir="rtl">
-          <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
-            <header className="px-5 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4" dir="rtl">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
+            <header className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center shadow-xs">
-                  <Tag size={18} />
+                <div className="w-9 h-9 rounded-xl bg-[#FF5900] text-white flex items-center justify-center">
+                  <Tag size={17} />
                 </div>
                 <div>
                   <h3 className="font-black text-slate-900 text-sm">إدارة عرض وتخفيض الصنف</h3>
-                  <p className="text-[11px] text-slate-400">تحديد سعر البيع المخفض والسعر الأصلي للظهور في عروض المتجر</p>
+                  <p className="text-xs text-slate-500">تحديد سعر البيع المخفض والسعر الأصلي</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMerchantOfferProduct(null)}
-                className="w-8 h-8 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-600 cursor-pointer"
+                aria-label="إغلاق"
+                className="w-9 h-9 rounded-xl bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-700 cursor-pointer"
               >
                 <X size={15} />
               </button>

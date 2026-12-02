@@ -37,6 +37,7 @@ import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import { CustomerPOSReceipt } from './CustomerPOSReceipt';
 import { supabase } from '../lib/supabase';
 import { operationsApi } from '../lib/operationsApi';
+import { matchStoreId } from '../utils/storeAssets';
 
 export interface MerchantOrdersKanbanProps {
   orders: Order[];
@@ -106,6 +107,7 @@ export function MerchantOrdersKanban({
   // Local courier assignment inside drawer
   const [selectedCourierId, setSelectedCourierId] = useState('');
   const [assigningCourier, setAssigningCourier] = useState(false);
+  const [courierRequiredNotice, setCourierRequiredNotice] = useState('');
 
   // Edit item quantity state in drawer
   const [itemQuantities, setItemQuantities] = useState<Record<string, number>>({});
@@ -128,22 +130,23 @@ export function MerchantOrdersKanban({
     return map;
   }, [products]);
 
-  // Store-isolated couriers
+  // Store-isolated couriers (match both slug & UUID)
   const storeFleet = useMemo(() => {
     return couriers.filter((c: any) => {
       const sId = c.storeId || c.store_id;
       if (!sId) return true; // platform or unassigned
-      return sId === currentStoreId;
+      return matchStoreId(sId, currentStoreId) || sId === currentStoreId;
     });
   }, [couriers, currentStoreId]);
 
-  // Relevant store orders (orders containing items from this store or storeId matched)
+  // Relevant store orders (match both slug & UUID)
   const storeOrders = useMemo(() => {
     return orders.filter(order => {
       if (order.storeIds && order.storeIds.length > 0) {
-        return order.storeIds.includes(currentStoreId);
+        return order.storeIds.some(sid => matchStoreId(sid, currentStoreId) || sid === currentStoreId);
       }
-      return order.storeId === currentStoreId;
+      if (!order.storeId) return true;
+      return matchStoreId(order.storeId, currentStoreId) || order.storeId === currentStoreId;
     });
   }, [orders, currentStoreId]);
 
@@ -300,14 +303,22 @@ export function MerchantOrdersKanban({
 
   // Handle Order Stage Progression
   async function handleAdvanceStage(order: Order, targetStage: 'review' | 'preparing' | 'ready') {
+    if (targetStage === 'ready' && !order.courierId) {
+      setCourierRequiredNotice('يرجى اختيار المندوب (حقل مطلوب) قبل الانتقال إلى مرحلة جاهز للتوصيل.');
+      setSelectedOrder(order);
+      showToast('اختر المندوب أولاً لإتمام الانتقال لمرحلة جاهز للتوصيل', 'error');
+      return;
+    }
+
+    setCourierRequiredNotice('');
     setProcessingOrderIds(prev => ({ ...prev, [order.id]: true }));
     try {
       if (targetStage === 'preparing') {
         await onChange(order.id, currentStoreId, 'preparing');
-        showToast(`تم قبول الطلب #${order.orderNumber} وبدء التجهيز ⚙️`, 'success');
+        showToast(`تم قبول الطلب #${order.orderNumber} وبدء التجهيز`, 'success');
       } else if (targetStage === 'ready') {
         await onChange(order.id, currentStoreId, 'ready');
-        showToast(`تم تجهيز الطلب #${order.orderNumber} وهو جاهز للتوصيل ✓`, 'success');
+        showToast(`تم تجهيز الطلب #${order.orderNumber} وهو جاهز للتوصيل`, 'success');
       } else if (targetStage === 'review') {
         // Move to review or mark note reviewed
         showToast(`تمت مراجعة أصناف الطلب #${order.orderNumber}`, 'success');
@@ -330,30 +341,38 @@ export function MerchantOrdersKanban({
 
   // Assign courier directly
   async function handleAssignCourierToOrder(order: Order, courierId: string) {
-    if (!courierId) return;
+    if (!courierId) {
+      setCourierRequiredNotice('يرجى اختيار المندوب (حقل مطلوب) أولاً.');
+      return;
+    }
+    setCourierRequiredNotice('');
     setAssigningCourier(true);
     try {
       const courier = storeFleet.find(c => c.id === courierId);
+      const resolvedName = courierId === '__platform__'
+        ? 'مندوب منصة سنجوب'
+        : (courier?.name || courier?.full_name || 'كابتن توصيل');
+      const resolvedPhone = courierId === '__platform__' ? '' : (courier?.phone || '');
       if (onAssignCourier) {
-        await onAssignCourier(order.id, courierId, courier?.name || courier?.full_name, courier?.phone);
+        await onAssignCourier(order.id, courierId, resolvedName, resolvedPhone);
       } else {
         await operationsApi('operations', {
           action: 'assign-courier',
           orderId: order.id,
           courierId,
-          courierName: courier?.name || courier?.full_name || 'كابتن توصيل',
-          courierPhone: courier?.phone || '',
+          courierName: resolvedName,
+          courierPhone: resolvedPhone,
           orderNumber: order.orderNumber,
           nextStatus: 'ready'
         });
       }
-      showToast(`تم إسناد الطلب #${order.orderNumber} إلى الكابتن ${courier?.name || courier?.full_name || ''} بنجاح 🚀`, 'success');
+      showToast(`تم إسناد الطلب #${order.orderNumber} إلى ${resolvedName} بنجاح`, 'success');
       if (selectedOrder && selectedOrder.id === order.id) {
         setSelectedOrder({
           ...selectedOrder,
           courierId,
-          courierName: courier?.name || courier?.full_name,
-          courierPhone: courier?.phone,
+          courierName: resolvedName,
+          courierPhone: resolvedPhone,
           orderStatus: 'ready',
         });
       }
@@ -982,10 +1001,12 @@ export function MerchantOrdersKanban({
           storeFleet={storeFleet}
           itemQuantities={itemQuantities}
           onAdjustQuantity={adjustItemQuantity}
-          onClose={() => setSelectedOrder(null)}
+          onClose={() => { setSelectedOrder(null); setCourierRequiredNotice(''); }}
           onPrint={() => setPrintingOrder(selectedOrder)}
           onAdvance={stage => handleAdvanceStage(selectedOrder, stage)}
           onAssignCourier={courierId => handleAssignCourierToOrder(selectedOrder, courierId)}
+          courierRequiredNotice={courierRequiredNotice}
+          onClearCourierNotice={() => setCourierRequiredNotice('')}
           isProcessing={Boolean(processingOrderIds[selectedOrder.id])}
           isAssigningCourier={assigningCourier}
         />
@@ -1350,6 +1371,8 @@ interface OrderDetailsDrawerProps {
   onPrint: () => void;
   onAdvance: (targetStage: 'review' | 'preparing' | 'ready') => Promise<void>;
   onAssignCourier: (courierId: string) => Promise<void>;
+  courierRequiredNotice?: string;
+  onClearCourierNotice?: () => void;
   isProcessing: boolean;
   isAssigningCourier: boolean;
 }
@@ -1364,12 +1387,15 @@ function OrderDetailsDrawer({
   onPrint,
   onAdvance,
   onAssignCourier,
+  courierRequiredNotice,
+  onClearCourierNotice,
   isProcessing,
   isAssigningCourier,
 }: OrderDetailsDrawerProps) {
   const [selectedCourier, setSelectedCourier] = useState(order.courierId || '');
+  const [localCourierError, setLocalCourierError] = useState('');
 
-  // Calculate distinct items and total pieces
+  // Status Badge Helper
   const distinctCount = order.items?.length || 0;
   const totalPieces = (order.items || []).reduce(
     (sum, it) => sum + (itemQuantities[it.id] !== undefined ? itemQuantities[it.id] : it.quantity || 1),
@@ -1379,12 +1405,12 @@ function OrderDetailsDrawer({
   // Status Badge Helper
   const statusBadge = useMemo(() => {
     const s = order.orderStatus;
-    if (s === 'delivered') return { label: 'تم التسليم بنجاح ✓', bg: 'bg-emerald-100 text-emerald-800' };
-    if (s === 'with_courier' || s === 'picked_up' || s === 'assigned') return { label: 'مع المندوب 🚚', bg: 'bg-indigo-100 text-indigo-800' };
-    if (s === 'ready') return { label: 'جاهز للتوصيل ✓', bg: 'bg-emerald-100 text-emerald-800' };
-    if (s === 'preparing') return { label: 'قيد التجهيز ⚙️', bg: 'bg-blue-100 text-blue-800' };
-    if (order.notes && order.notes.trim()) return { label: 'قيد المراجعة ⏱', bg: 'bg-amber-100 text-amber-800' };
-    return { label: 'طلب جديد 🔔', bg: 'bg-red-100 text-red-800' };
+    if (s === 'delivered') return { label: 'تم التسليم بنجاح', bg: 'bg-emerald-100 text-emerald-800' };
+    if (s === 'with_courier' || s === 'picked_up' || s === 'assigned') return { label: 'مع المندوب', bg: 'bg-indigo-100 text-indigo-800' };
+    if (s === 'ready') return { label: 'جاهز للتوصيل', bg: 'bg-emerald-100 text-emerald-800' };
+    if (s === 'preparing') return { label: 'قيد التجهيز', bg: 'bg-blue-100 text-blue-800' };
+    if (order.notes && order.notes.trim()) return { label: 'قيد المراجعة', bg: 'bg-amber-100 text-amber-800' };
+    return { label: 'طلب جديد', bg: 'bg-red-100 text-red-800' };
   }, [order.orderStatus, order.notes]);
 
   return (
@@ -1618,11 +1644,11 @@ function OrderDetailsDrawer({
 
           {/* Courier Assignment Section (Visible if order is preparing or ready) */}
           {(order.orderStatus === 'preparing' || order.orderStatus === 'ready') && (
-            <div className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2.5">
+            <div className={`bg-white rounded-2xl p-3.5 border space-y-2.5 ${(courierRequiredNotice || localCourierError) ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-slate-200'}`}>
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black text-slate-900 font-['Cairo'] flex items-center gap-1.5">
                   <Truck size={14} className="text-indigo-600" />
-                  <span>تعيين مندوب للتوصيل</span>
+                  <span>تعيين مندوب للتوصيل <span className="text-rose-600">*</span></span>
                 </h4>
                 {order.courierName && (
                   <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
@@ -1631,25 +1657,44 @@ function OrderDetailsDrawer({
                 )}
               </div>
 
+              {(courierRequiredNotice || localCourierError) && (
+                <p role="alert" className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
+                  {courierRequiredNotice || localCourierError}
+                </p>
+              )}
+
               <div className="flex items-center gap-2">
                 <select
+                  required
+                  aria-label="اختيار المندوب المطلوب"
                   value={selectedCourier}
-                  onChange={e => setSelectedCourier(e.target.value)}
-                  className="flex-1 h-9 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-orange-500 cursor-pointer"
+                  onChange={e => {
+                    setSelectedCourier(e.target.value);
+                    setLocalCourierError('');
+                    onClearCourierNotice?.();
+                  }}
+                  className={`flex-1 h-10 px-3 text-xs bg-slate-50 border rounded-xl text-slate-800 focus:outline-none focus:border-[#FF5900] cursor-pointer ${(courierRequiredNotice || localCourierError) ? 'border-rose-400' : 'border-slate-200'}`}
                 >
-                  <option value="">اختر مندوباً من أسطول المتجر...</option>
+                  <option value="">اختر المندوب (مطلوب)…</option>
                   {storeFleet.map((c: any) => (
                     <option key={c.id} value={c.id}>
                       {c.name || c.full_name || 'مندوب'} {c.phone ? `(${c.phone})` : ''}
                     </option>
                   ))}
+                  <option value="__platform__">مندوب منصة سنجوب (توصيل عام)</option>
                 </select>
 
                 <button
                   type="button"
-                  disabled={!selectedCourier || isAssigningCourier}
-                  onClick={() => onAssignCourier(selectedCourier)}
-                  className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+                  disabled={isAssigningCourier}
+                  onClick={() => {
+                    if (!selectedCourier) {
+                      setLocalCourierError('يرجى اختيار المندوب أولاً (حقل مطلوب).');
+                      return;
+                    }
+                    void onAssignCourier(selectedCourier);
+                  }}
+                  className="h-10 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
                 >
                   {isAssigningCourier ? <RotateCw size={13} className="animate-spin" /> : <Send size={13} />}
                   <span>تكليف</span>
@@ -1665,7 +1710,7 @@ function OrderDetailsDrawer({
           <button
             type="button"
             onClick={onPrint}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs shrink-0"
+            className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
             title="طباعة فاتورة حرارية أو تقرير POS"
           >
             <Printer size={15} />
@@ -1678,7 +1723,7 @@ function OrderDetailsDrawer({
               type="button"
               disabled={isProcessing}
               onClick={() => onAdvance('preparing')}
-              className="flex-1 h-10 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
+              className="flex-1 h-10 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               {isProcessing ? <RotateCw size={14} className="animate-spin" /> : <Check size={16} />}
               <span>قبول الطلب وبدء التجهيز</span>
@@ -1686,11 +1731,21 @@ function OrderDetailsDrawer({
           ) : order.orderStatus === 'preparing' ? (
             <button
               type="button"
-              disabled={isProcessing}
-              onClick={() => onAdvance('ready')}
-              className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
+              disabled={isProcessing || isAssigningCourier}
+              onClick={async () => {
+                if (!selectedCourier && !order.courierId) {
+                  setLocalCourierError('يرجى اختيار المندوب (حقل مطلوب) قبل تأكيد جاهزية الطلب.');
+                  return;
+                }
+                if (selectedCourier && selectedCourier !== order.courierId) {
+                  await onAssignCourier(selectedCourier);
+                  return;
+                }
+                await onAdvance('ready');
+              }}
+              className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
-              {isProcessing ? <RotateCw size={14} className="animate-spin" /> : <CheckCircle2 size={16} />}
+              {isProcessing || isAssigningCourier ? <RotateCw size={14} className="animate-spin" /> : <CheckCircle2 size={16} />}
               <span>تأكيد جاهزية الطلب للتسليم</span>
             </button>
           ) : (

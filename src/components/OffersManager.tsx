@@ -1668,7 +1668,7 @@ export function OffersManager({
                   })
                   .map((p) => {
                     const productStore = stores.find((s) => matchStoreId(s.id, p.storeId) || s.id === p.storeId);
-                    const isStoreClosed = productStore?.status === 'closed';
+                    const isStoreClosed = !fixedStoreId && productStore?.status === 'closed';
                     const hasOffer = typeof p.originalPrice === 'number' && p.originalPrice > p.price;
 
                     return (
@@ -1681,18 +1681,12 @@ export function OffersManager({
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-lg bg-slate-100 overflow-hidden shrink-0 border border-slate-200/80">
-                            {p.imageUrl ? (
-                              <img src={p.imageUrl} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-slate-300 text-sm">
-                                🍽️
-                              </div>
-                            )}
+                          <div className="w-10 h-10 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200">
+                            <MerchantProductImage src={p.imageUrl} name={p.name} className="w-full h-full object-contain p-1" />
                           </div>
                           <div className="min-w-0">
                             <h4 className="text-xs font-bold text-slate-900 truncate">{p.name}</h4>
-                            <span className="text-[10px] text-slate-400 block truncate">
+                            <span className="text-[11px] text-slate-500 block truncate">
                               {p.category} {productStore?.name ? `· ${productStore.name}` : p.storeName ? `· ${p.storeName}` : ''}
                             </span>
                           </div>
@@ -1703,12 +1697,12 @@ export function OffersManager({
                             {formatEGP(p.price)}
                           </strong>
                           {isStoreClosed ? (
-                            <span className="text-[8px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1 py-0.2 rounded inline-block mt-0.5">
-                              متجر مغلق 🚫
+                            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded inline-block mt-0.5">
+                              متجر مغلق
                             </span>
                           ) : hasOffer ? (
-                            <span className="text-[8px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded inline-block mt-0.5">
-                              عرض نشط حالياً 🔥
+                            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded inline-block mt-0.5">
+                              عرض نشط
                             </span>
                           ) : null}
                         </div>

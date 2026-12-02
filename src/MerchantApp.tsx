@@ -457,23 +457,67 @@ export default function MerchantApp() {
   }
 
   async function merchantMutation(input:object){setError('');try{await operationsApi('operations',input);await Promise.all([refreshMerchant.current(),feed.refresh()]);}catch(e){setError(customerMessage(e,'تعذر حفظ التعديل.'));throw e;}}
-  async function handleKitchenChange(id:string,_storeId:string,stage:'preparing'|'ready'){await merchantMutation({action:'legacy-prepare',id,next:stage});}
+  async function handleKitchenChange(id: string, _storeId: string, stage: 'preparing' | 'ready') {
+    setError('');
+    const { error: sbErr } = await supabase
+      .from('orders')
+      .update({ status: stage, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (sbErr) {
+      // Fall back to operationsApi if direct Supabase update failed
+      await merchantMutation({ action: 'legacy-prepare', id, next: stage });
+      return;
+    }
+    try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage }); } catch {}
+    await Promise.all([refreshMerchant.current(), feed.refresh()]);
+  }
+
   async function handleAssignCourier(orderId: string, courierId: string, courierName?: string, courierPhone?: string) {
+    setError('');
     const courier = couriers.find((c) => c.id === courierId);
     const feedItems = Array.isArray(feed?.items) ? feed.items : [];
     const allKnownOrders = [...feedItems, ...(orders || []), ...(history || [])];
     const targetOrder = allKnownOrders.find((o) => o.id === orderId);
     const resolvedName = courierName || courier?.name || 'كابتن توصيل';
     const resolvedPhone = courierPhone || courier?.phone || '';
-    await merchantMutation({
-      action: 'assign-courier',
-      orderId,
-      courierId,
-      courierName: resolvedName,
-      courierPhone: resolvedPhone,
-      orderNumber: targetOrder?.orderNumber || '',
-      nextStatus: 'ready'
-    });
+    const isPlatformFleet = courierId === '__platform__';
+
+    const { error: sbErr } = await supabase
+      .from('orders')
+      .update({
+        ...(isPlatformFleet ? {} : { courier_id: courierId }),
+        courier_name: resolvedName,
+        courier_phone: resolvedPhone,
+        status: 'ready',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', orderId);
+
+    if (sbErr) {
+      await merchantMutation({
+        action: 'assign-courier',
+        orderId,
+        courierId,
+        courierName: resolvedName,
+        courierPhone: resolvedPhone,
+        orderNumber: targetOrder?.orderNumber || '',
+        nextStatus: 'ready',
+      });
+      return;
+    }
+
+    try {
+      await operationsApi('operations', {
+        action: 'assign-courier',
+        orderId,
+        courierId,
+        courierName: resolvedName,
+        courierPhone: resolvedPhone,
+        orderNumber: targetOrder?.orderNumber || '',
+        nextStatus: 'ready',
+      });
+    } catch {}
+    await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
   async function handleUpdateOrderStatus(_id:string,_status:Order['orderStatus']){setError('حالة التوصيل يحدّثها المندوب، وتجهيز الطلب يتم من أزرار إدارة وتجهيز الطلبات.');}
   function updateProductsState(updater: (prev: Product[]) => Product[]) {
@@ -756,10 +800,10 @@ export default function MerchantApp() {
     const activeItems = Array.isArray(feed?.items) ? feed.items : [];
 
     return (
-      <div className="merchant-portal min-h-screen bg-slate-100 font-cairo" dir="rtl">
-        {/* Top Operational Header (Compact & Harmonized) */}
-        <header className="bg-slate-900 text-white sticky top-0 z-40 border-b border-slate-800 shadow-sm">
-          <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 h-13 flex items-center justify-between gap-3">
+      <div className="merchant-portal min-h-screen flex flex-col bg-[#F8FAFC] font-['Tajawal',sans-serif]" dir="rtl">
+        {/* Top Operational Header (DESIGN.md Operate Mode) */}
+        <header className="bg-slate-900 text-white sticky top-0 z-40 border-b border-slate-800">
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 h-14 flex items-center justify-between gap-3">
             {/* Store & Mascot Info */}
             <div className="flex items-center gap-2.5 min-w-0">
               {profile.role === 'admin' && safeStores.length > 0 ? (
@@ -768,10 +812,10 @@ export default function MerchantApp() {
                   <button
                     type="button"
                     onClick={() => setIsStoreSwitcherOpen((prev) => !prev)}
-                    className="flex items-center gap-2 bg-slate-800 hover:bg-slate-750 text-white border border-slate-700/80 hover:border-amber-400/60 rounded-lg px-2.5 py-1 text-xs font-bold transition-all cursor-pointer shadow-2xs group"
+                    className="h-9 flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 hover:border-orange-500/60 rounded-xl px-2.5 text-xs font-bold transition-colors cursor-pointer group"
                     title="تبديل المتجر لإدارة طلباته وقائمته"
                   >
-                    <div className="w-6 h-6 rounded-md bg-white border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center p-0.5 shadow-2xs">
+                    <div className="w-6 h-6 rounded-lg bg-white border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center p-0.5">
                       {((userStore?.id && typeof localStorage !== 'undefined' && localStorage.getItem(`sangoub_custom_logo_${userStore.id}`)) || userStore?.logoUrl || userStore?.logo) ? (
                         <img
                           src={(userStore?.id && typeof localStorage !== 'undefined' && localStorage.getItem(`sangoub_custom_logo_${userStore.id}`)) || userStore?.logoUrl || userStore?.logo}
@@ -779,18 +823,15 @@ export default function MerchantApp() {
                           className="w-full h-full object-contain"
                         />
                       ) : (
-                        <span className="text-xs">🏪</span>
+                        <StoreIcon size={14} className="text-[#FF5900]" />
                       )}
                     </div>
 
                     <div className="flex items-center gap-1.5 min-w-0 text-right">
-                      {userStore?.id === 'a0000000-0000-0000-0000-000000000001' && (
-                        <span className="text-amber-400 text-xs shrink-0 font-bold">⭐</span>
-                      )}
-                      <span className="truncate max-w-[140px] sm:max-w-[210px] text-slate-100 text-[11px] sm:text-xs">
+                      <span className="truncate max-w-[140px] sm:max-w-[210px] text-slate-100 text-xs">
                         {userStore?.name || 'اختر المتجر'}
                       </span>
-                      <span className="text-[9px] text-amber-400 bg-amber-500/10 border border-amber-400/20 px-1 py-0.2 rounded font-bold hidden sm:inline">
+                      <span className="text-[10px] text-amber-300 bg-amber-500/15 border border-amber-400/25 px-1.5 py-0.5 rounded-md font-bold hidden sm:inline">
                         المدير
                       </span>
                     </div>
@@ -798,15 +839,15 @@ export default function MerchantApp() {
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
                         userStore?.status === 'open'
-                          ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
+                          ? 'bg-emerald-400'
                           : 'bg-rose-400'
                       }`}
                     />
 
                     <ChevronDown
-                      size={13}
-                      className={`text-slate-400 group-hover:text-amber-400 transition-transform duration-200 shrink-0 ${
-                        isStoreSwitcherOpen ? 'rotate-180 text-amber-400' : ''
+                      size={14}
+                      className={`text-slate-400 group-hover:text-white transition-transform duration-200 shrink-0 ${
+                        isStoreSwitcherOpen ? 'rotate-180 text-white' : ''
                       }`}
                     />
                   </button>
@@ -947,45 +988,46 @@ export default function MerchantApp() {
                 </div>
               )}
 
-              <p className="text-[10px] text-slate-400 truncate hidden md:block">
-                المسؤول: {profile.fullName || profile.email} {profile.duty ? `(${profile.duty === "manager" ? "مدير المتجر" : "مسؤول التحضير"})` : ""}
+              <p className="text-xs text-slate-300 truncate hidden md:block">
+                {profile.fullName || profile.email} {profile.duty ? `• ${profile.duty === "manager" ? "مدير المتجر" : "مسؤول التحضير"}` : ""}
               </p>
             </div>
 
-            {/* Actions: Live Sync / Update Badge + Cheerful Mascot Support + Logout */}
+            {/* Actions: Live Sync / Update Badge + Support + Logout */}
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => void triggerPwaUpdate()}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+                className={`h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border transition-colors cursor-pointer ${
                   !feed.online
-                    ? "bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20"
+                    ? "bg-rose-500/15 text-rose-200 border-rose-500/30 hover:bg-rose-500/25"
                     : feed.live
-                    ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20"
-                    : "bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                    ? "bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25"
+                    : "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
                 }`}
                 title="تحديث المنظومة: اضغط للتحقق الفوري وتنزيل أحدث نسخة"
               >
-                <RefreshCw size={12} className={feed.live ? "text-emerald-400" : !feed.online ? "text-rose-400" : "text-amber-400"} />
-                <span className="text-[10px] font-bold text-slate-200 hidden md:inline">
-                  {feed.live ? "محدّث لحظياً ↻" : "تحديث التطبيق ↻"}
+                <RefreshCw size={13} className={feed.live ? "text-emerald-400" : !feed.online ? "text-rose-400" : "text-amber-400"} />
+                <span className="text-xs font-bold hidden md:inline">
+                  {feed.live ? "محدّث لحظياً" : "تحديث"}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsHelpOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-black rounded-lg transition-transform active:scale-95 shadow-2xs cursor-pointer"
+                className="h-9 inline-flex items-center gap-1.5 px-3 bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer"
               >
                 <img src={SANGOUB_WINK} alt="سنجوب" className="w-4 h-4 object-contain" />
-                <span className="hidden sm:inline">دعم سنجوب</span>
+                <span className="hidden sm:inline">دعم الشركاء</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleLogout}
                 title="تسجيل الخروج"
-                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                aria-label="تسجيل الخروج"
+                className="h-9 w-9 inline-flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
               >
                 <LogOut size={16} />
               </button>
@@ -994,7 +1036,7 @@ export default function MerchantApp() {
         </header>
 
         {/* Main Portal Body */}
-        <main className="max-w-[1600px] mx-auto p-3 sm:p-5 lg:p-6">
+        <main className="flex-1 w-full max-w-[1600px] mx-auto p-3 sm:p-5 lg:p-6">
           {(error || feed.error) && !userStore && (
             <ErrorState message={error || feed.error} retry={() => { void refreshMerchant.current(); void feed.refresh(); }} />
           )}
@@ -1040,9 +1082,38 @@ export default function MerchantApp() {
           )}
         </main>
 
+        {/* Compact Operate Footer */}
+        <footer className="bg-white border-t border-slate-200 mt-auto">
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+            <div className="flex items-center gap-2">
+              <span className="font-['Cairo'] font-extrabold text-slate-900">بوابة شركاء سنجوب</span>
+              {userStore && (
+                <>
+                  <span className="text-slate-300">•</span>
+                  <span className="font-bold text-slate-700">{userStore.name}</span>
+                </>
+              )}
+              <span className="text-slate-300 hidden sm:inline">•</span>
+              <span className="hidden sm:inline text-slate-500">
+                {feed.online ? 'الاتصال بالخدمة نشط' : 'وضع عدم الاتصال'}
+              </span>
+            </div>
 
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsHelpOpen(true)}
+                className="text-slate-700 hover:text-[#FF5900] font-bold transition-colors cursor-pointer"
+              >
+                مركز مساعدة الشركاء
+              </button>
+              <span className="text-slate-300">•</span>
+              <span className="text-slate-500">© 2026 سنجوب</span>
+            </div>
+          </div>
+        </footer>
 
-        {/* Cheerful Help Modal */}
+        {/* Partner Support Modal */}
         {isHelpOpen && <SangoubHelpModal onClose={() => setIsHelpOpen(false)} />}
       </div>
     );
@@ -1222,33 +1293,30 @@ function SangoubHelpModal({ onClose }: { onClose: () => void }) {
   )}`;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-cairo" dir="rtl">
-      <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden animate-fadeIn text-xs">
-        {/* Mascot Banner */}
-        <div className="bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 p-6 text-white relative">
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-4 left-4 text-white/80 hover:text-white p-1 rounded-full bg-black/10 hover:bg-black/20 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
-
-          <div className="flex items-center gap-4">
-            <div className="w-20 h-20 bg-white/20 rounded-2xl p-2 backdrop-blur-xs shrink-0 flex items-center justify-center">
-              <img src={SANGOUB_MASCOT} alt="سنجوب المبتسم" className="w-16 h-16 object-contain" />
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-['Tajawal',sans-serif]" dir="rtl">
+      <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden text-xs">
+        {/* Clean Operate Header */}
+        <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between border-b border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 bg-white/10 rounded-xl p-1.5 shrink-0 flex items-center justify-center">
+              <img src={SANGOUB_MASCOT} alt="سنجوب" className="w-8 h-8 object-contain" />
             </div>
             <div>
-              <div className="inline-flex items-center gap-1 bg-white/20 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold mb-1">
-                <Sparkles size={11} />
-                <span>دعم شركاء سنجوب</span>
-              </div>
-              <h3 className="text-base font-black">أهلاً بك يا شريكنا العزيز!</h3>
-              <p className="text-[11px] text-orange-100 mt-0.5">
-                سنجوب وفريق العمليات هنا لمساعدتك في كل ما يخص متجرك وطلباتك ومنتجاتك!
+              <h3 className="text-sm font-black font-['Cairo']">دعم شركاء سنجوب</h3>
+              <p className="text-xs text-slate-300 mt-0.5">
+                تواصل مباشر مع غرفة العمليات وإرشادات إدارة الطلبات.
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق نافذة الدعم"
+            className="w-9 h-9 text-slate-300 hover:text-white rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <X size={16} />
+          </button>
         </div>
 
         {/* Modal Body */}
