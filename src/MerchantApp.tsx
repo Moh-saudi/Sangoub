@@ -1,6 +1,7 @@
 import { supabase, signInWithSupabaseGoogle, signOutFromSupabase, getSupabaseStores, getSupabaseProducts, resolveSupabaseStoreUuid } from './lib/supabase';
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
 import { normalizeOrder } from './utils/orderIntegration';
+import { matchStoreId } from './utils/storeAssets';
 import { PreparationTasks } from './components/PreparationTasks';
 import { LoadingState, ErrorState, EmptyState, ConnectionState } from './components/ui/DataStates';
 import { operationsApi } from './lib/operationsApi';
@@ -90,7 +91,7 @@ export default function MerchantApp() {
   const [isStoreSwitcherOpen, setIsStoreSwitcherOpen] = useState(false);
   const [storeSearchQuery, setStoreSearchQuery] = useState("");
 
-  const feed=useActivePortalOrders(access==='merchant'?identity?.uid:undefined,profile?.storeId);
+  const feed=useActivePortalOrders(access==='merchant'?(identity?.uid||profile?.id):undefined,profile?.storeId);
   const [catalogLoading,setCatalogLoading]=useState(() => {
     try {
       const cached = localStorage.getItem('sangoub_merchant_cached_products_v1');
@@ -105,7 +106,61 @@ export default function MerchantApp() {
   const historyGeneration=useRef(0);
   const verifiedMerchantId=useRef("");
   useEffect(()=>{historyGeneration.current++;setHistory([]);setHistoryCursor(null);setHistoryBusy(false);setHistoryLoaded(false)},[identity?.uid,profile?.storeId,access]);
-  async function loadHistory(){if(historyBusy)return;const generation=historyGeneration.current;setHistoryBusy(true);try{const result=await operationsApi('operations',{action:'portal-history',...(historyCursor?{cursor:historyCursor}:{})});if(generation!==historyGeneration.current)return;setHistory(prev=>[...new Map([...prev,...result.items.map(normalizeOrder)].map(o=>[o.id,o])).values()]);setHistoryCursor(result.nextCursor);setHistoryLoaded(true)}catch{if(generation===historyGeneration.current)setError('تعذر تحميل السجل؛ أعد المحاولة.')}finally{if(generation===historyGeneration.current)setHistoryBusy(false)}}
+  async function loadHistory() {
+    if (historyBusy) return;
+    const generation = historyGeneration.current;
+    setHistoryBusy(true);
+    try {
+      let loadedHistory: Order[] = [];
+      let nextCursor: string | null = null;
+      try {
+        const result = await operationsApi('operations', { action: 'portal-history', ...(historyCursor ? { cursor: historyCursor } : {}) });
+        if (Array.isArray(result?.items)) {
+          loadedHistory = result.items.map(normalizeOrder);
+        }
+        nextCursor = result?.nextCursor ?? null;
+      } catch {
+        // Fallback to Supabase orders table for history
+        const targetStoreUuid = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+        const { data: sbRows, error: sbErr } = await supabase
+          .from('orders')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (sbErr) throw sbErr;
+        if (Array.isArray(sbRows)) {
+          loadedHistory = sbRows
+            .map((row: any) => normalizeOrder({
+              ...row,
+              orderNumber: row.order_number || row.orderNumber,
+              storeId: row.store_id || row.storeId || '',
+              storeIds: Array.isArray(row.store_ids) ? row.store_ids : row.store_id ? [row.store_id] : [],
+              customerName: row.customer_name || row.customerName || 'عميل سنجوب',
+              customerPhone: row.customer_phone || row.customerPhone || row.phone || '',
+              orderStatus: row.order_status || row.status || 'delivered',
+              paymentMethod: row.payment_method || row.paymentMethod || 'cash',
+              paymentStatus: row.payment_status || row.paymentStatus || 'paid',
+              createdAt: row.created_at || row.createdAt,
+            }))
+            .filter((o: Order) => {
+              if (o.orderStatus !== 'delivered' && o.orderStatus !== 'cancelled') return false;
+              if (!profile?.storeId) return true;
+              const matchPrimary = o.storeId && (matchStoreId(o.storeId, profile.storeId) || (targetStoreUuid && matchStoreId(o.storeId, targetStoreUuid)));
+              const matchMulti = Array.isArray(o.storeIds) && o.storeIds.some((sid: string) => matchStoreId(sid, profile.storeId!) || (targetStoreUuid && matchStoreId(sid, targetStoreUuid)));
+              return Boolean(matchPrimary || matchMulti);
+            });
+        }
+      }
+      if (generation !== historyGeneration.current) return;
+      setHistory((prev) => [...new Map([...prev, ...loadedHistory].map((o) => [o.id, o])).values()]);
+      setHistoryCursor(nextCursor);
+      setHistoryLoaded(true);
+    } catch {
+      if (generation === historyGeneration.current) setError('تعذر تحميل السجل؛ أعد المحاولة.');
+    } finally {
+      if (generation === historyGeneration.current) setHistoryBusy(false);
+    }
+  }
   useEffect(()=>{if(access==='merchant'&&profile?.storeId&&!historyLoaded&&!historyBusy){void loadHistory();}},[access,profile?.storeId]);
   const refreshMerchant=useRef<()=>Promise<void>>(async()=>{});
     useEffect(() => {
@@ -157,6 +212,7 @@ export default function MerchantApp() {
           const { data: prof } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
           if (active) {
             verifiedMerchantId.current = uid;
+            setIdentity({ uid, email: user.email || '' } as any);
             setProfile({
               id: uid,
               fullName: prof?.full_name || authority.displayName || (authority.role === 'admin' ? 'مدير المنظومة (معاينة المتجر)' : 'مدير المتجر'),
@@ -279,15 +335,16 @@ export default function MerchantApp() {
 
         let catalog: Product[] = [];
         let cursor: string | null = null;
+        let fallbackDashboard: any = null;
         if (Array.isArray(sbProducts) && sbProducts.length > 0) {
           catalog = sbProducts;
         } else {
           // Fallback to operationsApi if direct Supabase catalog was empty
           try {
-            const result = await operationsApi('operations', { action: 'store-dashboard', storeId: currentStoreId, includeOrders: false });
-            if (Array.isArray(result?.products) && result.products.length > 0) {
-              catalog = result.products;
-              cursor = result?.productsNextCursor;
+            fallbackDashboard = await operationsApi('operations', { action: 'store-dashboard', storeId: currentStoreId, includeOrders: false });
+            if (Array.isArray(fallbackDashboard?.products) && fallbackDashboard.products.length > 0) {
+              catalog = fallbackDashboard.products;
+              cursor = fallbackDashboard?.productsNextCursor;
             }
           } catch {}
         }
@@ -320,7 +377,7 @@ export default function MerchantApp() {
               status: c.courier_status === 'active' ? 'available' : 'busy'
             })));
           }
-          const rawStores = (Array.isArray(sbStores) && sbStores.length > 0) ? sbStores : (Array.isArray(result?.stores) && result.stores.length > 0 ? result.stores : []);
+          const rawStores = (Array.isArray(sbStores) && sbStores.length > 0) ? sbStores : (Array.isArray(fallbackDashboard?.stores) && fallbackDashboard.stores.length > 0 ? fallbackDashboard.stores : []);
           const stoppageKey = 'sangoub_store_stoppage_' + currentStoreId;
           let activeStoppage = null;
           try {
@@ -796,7 +853,7 @@ export default function MerchantApp() {
       status: 'open',
       category: 'متجر',
     } as Store;
-    const userStore = safeStores.find((s) => s.id === profile?.storeId) || safeStores[0] || fallbackStore;
+    const userStore = safeStores.find((s) => matchStoreId(s.id, profile?.storeId) || s.id === profile?.storeId) || safeStores[0] || fallbackStore;
     const activeItems = Array.isArray(feed?.items) ? feed.items : [];
 
     return (
