@@ -124,7 +124,7 @@ export default function MerchantApp() {
         const targetStoreUuid = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
         const { data: sbRows, error: sbErr } = await supabase
           .from('orders')
-          .select('*')
+          .select('*, order_items(*)')
           .order('created_at', { ascending: false })
           .limit(100);
         if (sbErr) throw sbErr;
@@ -137,6 +137,12 @@ export default function MerchantApp() {
               storeIds: Array.isArray(row.store_ids) ? row.store_ids : row.store_id ? [row.store_id] : [],
               customerName: row.customer_name || row.customerName || 'عميل سنجوب',
               customerPhone: row.customer_phone || row.customerPhone || row.phone || '',
+              total: Number(row.total_amount ?? row.total ?? 0),
+              items: Array.isArray(row.items) && row.items.length > 0 ? row.items : (Array.isArray(row.order_items) ? row.order_items.map((it: any) => ({
+                id: it.id || it.product_id || '',
+                product: { id: it.product_id || '', name: it.product_name || it.name || 'منتج', price: Number(it.unit_price ?? it.price ?? 0), imageUrl: it.image_url || '', storeId: row.store_id || '', category: it.category || 'عام', inStock: true },
+                quantity: Math.max(1, Number(it.quantity ?? it.qty ?? 1)),
+              })) : []),
               orderStatus: row.order_status || row.status || 'delivered',
               paymentMethod: row.payment_method || row.paymentMethod || 'cash',
               paymentStatus: row.payment_status || row.paymentStatus || 'paid',

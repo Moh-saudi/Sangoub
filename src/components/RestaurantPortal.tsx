@@ -2038,7 +2038,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           {activeTab === "kitchen" && (
             <section aria-label="استقبال وإدارة الطلبات الحية">
               <MerchantOrdersKanban
-                orders={orders.filter(o => o.fulfillmentVersion !== 2)}
+                orders={orders}
                 stores={stores}
                 fixedStoreId={userStore.id}
                 userStore={userStore}

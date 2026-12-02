@@ -5,12 +5,28 @@ import { playAirportChime } from '../utils/audioAlerts';
 import { matchStoreId } from '../utils/storeAssets';
 
 function mapSupabaseOrder(row: any) {
-  const items = Array.isArray(row.items)
+  const rawItems = Array.isArray(row.items) && row.items.length > 0
     ? row.items
-    : typeof row.items === 'string'
-      ? (() => { try { return JSON.parse(row.items); } catch { return []; } })()
-      : [];
+    : Array.isArray(row.order_items)
+      ? row.order_items.map((it: any) => ({
+          id: it.id || it.product_id || String(Math.random()),
+          product: {
+            id: it.product_id || it.id || '',
+            name: it.product_name || it.name || 'منتج',
+            price: Number(it.unit_price ?? it.price ?? 0),
+            imageUrl: it.image_url || it.product?.imageUrl || '',
+            storeId: row.store_id || '',
+            category: it.category || 'عام',
+            inStock: true,
+          },
+          quantity: Math.max(1, Number(it.quantity ?? it.qty ?? 1)),
+          price: Number(it.unit_price ?? it.price ?? 0),
+        }))
+      : typeof row.items === 'string'
+        ? (() => { try { return JSON.parse(row.items); } catch { return []; } })()
+        : [];
   const status = row.order_status || row.status || 'received';
+  const totalVal = Number(row.total_amount ?? row.total ?? 0);
   return {
     id: row.id,
     orderNumber: row.order_number || row.orderNumber || String(row.id || '').slice(-6).toUpperCase(),
@@ -19,14 +35,17 @@ function mapSupabaseOrder(row: any) {
     storeName: row.store_name || row.storeName || '',
     customerId: row.customer_id || row.user_id || '',
     customerName: row.customer_name || row.customerName || 'عميل سنجوب',
+    profileName: row.customer_name || row.profile_name || row.customerName || 'عميل سنجوب',
     customerPhone: row.customer_phone || row.customerPhone || row.phone || '',
+    phone: row.customer_phone || row.phone || '',
     address: row.address || row.delivery_address || '',
+    deliveryAddress: row.delivery_address || row.address || '',
     notes: row.notes || '',
-    items,
-    subtotal: Number(row.subtotal ?? row.total ?? 0),
+    items: rawItems,
+    subtotal: Number(row.subtotal ?? totalVal),
     deliveryFee: Number(row.delivery_fee ?? row.deliveryFee ?? 0),
     serviceFee: Number(row.service_fee ?? row.serviceFee ?? 0),
-    total: Number(row.total ?? 0),
+    total: totalVal,
     paymentMethod: row.payment_method || row.paymentMethod || 'cash',
     paymentStatus: row.payment_status || row.paymentStatus || 'pending',
     orderStatus: status,
@@ -86,29 +105,33 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
           if (apiErr?.status === 403) throw apiErr;
         }
 
-        // Fallback / Supplement from Supabase `orders` table when operationsApi returns empty or fails
-        if (loadedItems.length === 0) {
-          let sbQuery = supabase
-            .from('orders')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(80);
-          if (uid && !storeId) {
-            sbQuery = sbQuery.eq('courier_id', uid);
+        // Always supplement from Supabase `orders` table (with `order_items`) so orders without fulfillment tickets still show
+        let sbQuery = supabase
+          .from('orders')
+          .select('*, order_items(*)')
+          .order('created_at', { ascending: false })
+          .limit(80);
+        if (uid && !storeId) {
+          sbQuery = sbQuery.eq('courier_id', uid);
+        }
+        const { data: sbRows, error: sbErr } = await sbQuery;
+        if (!sbErr && Array.isArray(sbRows)) {
+          const mapped = sbRows.map(mapSupabaseOrder).filter((o) => {
+            if (o.orderStatus === 'delivered' || o.orderStatus === 'cancelled') return false;
+            if (!storeId) return true;
+            const matchPrimary = o.storeId && (matchStoreId(o.storeId, storeId) || (targetStoreUuid && matchStoreId(o.storeId, targetStoreUuid)));
+            const matchMulti = Array.isArray(o.storeIds) && o.storeIds.some((sid: string) => matchStoreId(sid, storeId) || (targetStoreUuid && matchStoreId(sid, targetStoreUuid)));
+            return Boolean(matchPrimary || matchMulti);
+          });
+          const merged = new Map<string, any>();
+          for (const item of mapped) merged.set(item.id, item);
+          for (const item of loadedItems) {
+            const existing = merged.get(item.id);
+            merged.set(item.id, existing ? { ...existing, ...item, items: item.items?.length ? item.items : existing.items, total: item.total || existing.total } : item);
           }
-          const { data: sbRows, error: sbErr } = await sbQuery;
-          if (!sbErr && Array.isArray(sbRows)) {
-            const mapped = sbRows.map(mapSupabaseOrder).filter((o) => {
-              if (o.orderStatus === 'delivered' || o.orderStatus === 'cancelled') return false;
-              if (!storeId) return true;
-              const matchPrimary = o.storeId && (matchStoreId(o.storeId, storeId) || (targetStoreUuid && matchStoreId(o.storeId, targetStoreUuid)));
-              const matchMulti = Array.isArray(o.storeIds) && o.storeIds.some((sid: string) => matchStoreId(sid, storeId) || (targetStoreUuid && matchStoreId(sid, targetStoreUuid)));
-              return Boolean(matchPrimary || matchMulti);
-            });
-            loadedItems = mapped;
-          } else if (apiFailed) {
-            throw sbErr || new Error('supabase_orders_unavailable');
-          }
+          loadedItems = Array.from(merged.values());
+        } else if (apiFailed && loadedItems.length === 0) {
+          throw sbErr || new Error('supabase_orders_unavailable');
         }
 
         if (active) {
