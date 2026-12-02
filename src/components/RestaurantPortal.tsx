@@ -69,6 +69,7 @@ import {
   Camera,
   Move,
   Archive,
+  RotateCcw,
   Download,
   LayoutGrid,
   Table2,
@@ -120,6 +121,7 @@ interface RestaurantPortalProps {
   onUpdateProductPrice: (productId: string, newPrice: number) => Promise<void>;
   onLinkProduct: (catalogId: string, price: number, existingProductId?:string) => Promise<void>;
   onArchiveProduct: (id: string, archived: boolean) => Promise<void>;
+  onUpdateProductImage?: (productId: string, imageUrl: string) => Promise<void>;
   productsNextCursor?: string | null;
   onLoadMoreProducts?: () => void;
   productsLoading?: boolean;
@@ -149,7 +151,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   onUpdateProductStock,
   onUpdateProductInventory,
   onUpdateProductPrice,
-  onLinkProduct, onArchiveProduct, productsNextCursor, onLoadMoreProducts, productsLoading,
+  onLinkProduct, onArchiveProduct, onUpdateProductImage, productsNextCursor, onLoadMoreProducts, productsLoading,
   onToggleStoreStatus,
   feedOnline,
   feedLive,
@@ -378,6 +380,10 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const [storeOfferSearch, setStoreOfferSearch] = useState("");
 
   async function handleSelectSmartImage(productId: string, imageUrl: string) {
+    if (typeof onUpdateProductImage === 'function') {
+      await onUpdateProductImage(productId, imageUrl);
+      return;
+    }
     try {
       await supabase.from('products').update({ image_url: imageUrl }).eq('id', productId);
       await supabase.from('catalog_products').update({ image_url: imageUrl }).eq('id', productId);
@@ -393,10 +399,6 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       } catch {}
     } catch (err) {
       console.warn('Supabase product image update error:', err);
-    }
-    const targetProd = products.find(p => p.id === productId);
-    if (targetProd) {
-      targetProd.imageUrl = imageUrl;
     }
     if (typeof onRefreshProducts === 'function') {
       onRefreshProducts();
@@ -727,30 +729,61 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
 
 
-  // Product sort state: newest = index desc (Supabase returns insertion order), or by name/price/availability
+  // Product sort & filter state
   const [productViewMode, setProductViewMode] = useState<'grid' | 'table'>('grid');
   const [productSort, setProductSort] = useState<'newest' | 'oldest' | 'name' | 'price_asc' | 'price_desc' | 'available'>('newest');
+  const [menuStatusFilter, setMenuStatusFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'discounted' | 'no_image'>('all');
+  const [stockBusyId, setStockBusyId] = useState<string | null>(null);
+
+  const storeProductStats = useMemo(() => {
+    const active = storeProducts.filter((p) => !p.archived);
+    const archived = storeProducts.length - active.length;
+    const inStock = active.filter((p) => p.inStock).length;
+    const outOfStock = active.length - inStock;
+    const discounted = active.filter((p) => Boolean(p.originalPrice && p.originalPrice > p.price)).length;
+    const noImage = active.filter((p) => !p.imageUrl || !p.imageUrl.trim()).length;
+    return { active: active.length, archived, inStock, outOfStock, discounted, noImage };
+  }, [storeProducts]);
+
+  const storeCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of storeProducts) {
+      if (inventoryView === 'archived' ? !p.archived : p.archived) continue;
+      const cat = (p.category || 'أخرى').trim();
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [storeProducts, inventoryView]);
 
   const filteredProducts = useMemo(() => {
+    const query = productSearch.toLowerCase().trim();
     const filtered = storeProducts.filter((p) => {
-      const matchCat = selectedCategory === "all" || p.category === selectedCategory;
-      const matchQuery =
-        !productSearch.trim() ||
-        p.name.toLowerCase().includes(productSearch.toLowerCase().trim()) ||
-        p.description?.toLowerCase().includes(productSearch.toLowerCase().trim());
-      return matchCat && matchQuery && (inventoryView === "archived" ? p.archived : !p.archived);
+      const matchArchive = inventoryView === 'archived' ? p.archived : !p.archived;
+      if (!matchArchive) return false;
+      const matchCat = selectedCategory === 'all' || (p.category || 'أخرى').trim() === selectedCategory;
+      if (!matchCat) return false;
+      if (menuStatusFilter === 'in_stock' && !p.inStock) return false;
+      if (menuStatusFilter === 'out_of_stock' && p.inStock) return false;
+      if (menuStatusFilter === 'discounted' && !(p.originalPrice && p.originalPrice > p.price)) return false;
+      if (menuStatusFilter === 'no_image' && p.imageUrl && p.imageUrl.trim()) return false;
+      if (!query) return true;
+      return (
+        p.name.toLowerCase().includes(query) ||
+        (p.description || '').toLowerCase().includes(query) ||
+        (p.category || '').toLowerCase().includes(query)
+      );
     });
-    // Sort
+
+    if (productSort === 'newest') return filtered;
+    if (productSort === 'oldest') return [...filtered].reverse();
     return [...filtered].sort((a, b) => {
-      if (productSort === 'newest') return 0; // Supabase returns newest-first already (see order below)
-      if (productSort === 'oldest') return 0;
       if (productSort === 'name') return a.name.localeCompare(b.name, 'ar');
       if (productSort === 'price_asc') return a.price - b.price;
       if (productSort === 'price_desc') return b.price - a.price;
       if (productSort === 'available') return (b.inStock ? 1 : 0) - (a.inStock ? 1 : 0);
       return 0;
     });
-  }, [storeProducts, selectedCategory, productSearch, inventoryView, productSort]);
+  }, [storeProducts, selectedCategory, productSearch, inventoryView, productSort, menuStatusFilter]);
 
   // Effective Commission Rate (default 10% from Supabase if not configured)
   const effectiveCommissionRate = userStore?.commissionRate ?? 10;
@@ -2046,84 +2079,189 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           )}
 
           {/* ════════════════════════════════════════════════════════════════════════
-              PAGE: MENU & PRODUCTS
+              PAGE: MENU & PRODUCTS (Operate UI/UX)
               ════════════════════════════════════════════════════════════════════════ */}
           {activeTab === "menu" && (
             <section className="space-y-4" aria-label="إدارة أصناف المنيو وتحديث الأسعار">
-              {/* Header Controls (Compact & Clean) */}
-              <div className="bg-white rounded-xl p-3 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900">منتجات وأسعار {userStore.name}</h3>
-                  <p className="text-[10px] text-slate-500 mt-0.5">
-                    إدارة قائمة المنتجات والأسعار وتحديثها بالملفات أو الكتالوج.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!canManage || !connected}
-                    onClick={() => setIsImportModalOpen(true)}
-                    className="h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                    title="استيراد وتحديث المنتجات بملف Excel"
-                  >
-                    <FileSpreadsheet size={13} />
-                    <span>رفع Excel</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!canManage || !connected}
-                    onClick={() => setIsAddingItem(true)}
-                    className="h-8 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                  >
-                    <Plus size={13} />
-                    <span>إضافة منتج</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Search & Category Filter Pills */}
-              {storeProducts.length > 0 && (
-                <>
-                  <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between">
-                    <div className="relative w-full sm:w-72">
-                      <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        placeholder="ابحث عن وجبة أو صنف..."
-                        value={productSearch}
-                        onChange={(e) => setProductSearch(e.target.value)}
-                        className="w-full pl-3 pr-9 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5 self-start sm:self-auto text-xs font-bold">
-                      {["all", ...productCategories].map((cat) => (
-                        <button
-                          key={cat}
-                          onClick={() => setSelectedCategory(cat)}
-                          className={`px-3 py-1 rounded-xl transition-all cursor-pointer ${
-                            selectedCategory === cat
-                              ? "bg-slate-900 text-white shadow-xs"
-                              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                          }`}
-                        >
-                          {cat === "all" ? "جميع الأصناف" : cat}
-                        </button>
-                      ))}
-                    </div>
+              {/* Header & Primary Actions */}
+              <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col gap-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                      منتجات وأسعار {userStore.name}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      تحكم فوري في الأسعار، الصور، التوفر، والعروض الترويجية.
+                    </p>
                   </div>
 
-                  {/* Toolbar: Sort + Grid/Table Toggle + Status Filter + Excel Export Icon Only */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-600">
-                        <Filter size={13} className="shrink-0 text-slate-400" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {typeof onRefreshProducts === 'function' && (
+                      <button
+                        type="button"
+                        disabled={productsLoading}
+                        onClick={onRefreshProducts}
+                        className="h-10 px-3 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        title="تحديث قائمة المنتجات"
+                        aria-label="تحديث قائمة المنتجات"
+                      >
+                        <RefreshCw size={14} className={productsLoading ? 'animate-spin' : ''} />
+                        <span className="hidden sm:inline">تحديث</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={!canManage || !connected}
+                      onClick={() => setIsImportModalOpen(true)}
+                      className="h-10 px-3.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      title="استيراد وتحديث المنتجات بملف Excel"
+                    >
+                      <FileSpreadsheet size={15} />
+                      <span>رفع Excel</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!canManage || !connected}
+                      onClick={() => setIsAddingItem(true)}
+                      className="h-10 px-4 bg-[#FF5900] hover:bg-[#e55000] text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus size={15} />
+                      <span>إضافة منتج</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Quick Status Filter Chips */}
+                {storeProducts.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => { setInventoryView('active'); setMenuStatusFilter('all'); }}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        inventoryView === 'active' && menuStatusFilter === 'all'
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+                      }`}
+                    >
+                      <span>الكل</span>
+                      <span className="font-mono text-[11px] opacity-80">{storeProductStats.active}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => { setInventoryView('active'); setMenuStatusFilter('in_stock'); }}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        inventoryView === 'active' && menuStatusFilter === 'in_stock'
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      <span>متوفر</span>
+                      <span className="font-mono text-[11px] opacity-85">{storeProductStats.inStock}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => { setInventoryView('active'); setMenuStatusFilter('out_of_stock'); }}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        inventoryView === 'active' && menuStatusFilter === 'out_of_stock'
+                          ? 'bg-rose-700 text-white'
+                          : 'bg-rose-50/70 text-rose-800 hover:bg-rose-100 border border-rose-200/80'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                      <span>غير متوفر</span>
+                      <span className="font-mono text-[11px] opacity-85">{storeProductStats.outOfStock}</span>
+                    </button>
+
+                    {storeProductStats.discounted > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setInventoryView('active'); setMenuStatusFilter('discounted'); }}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          inventoryView === 'active' && menuStatusFilter === 'discounted'
+                            ? 'bg-orange-600 text-white'
+                            : 'bg-orange-50/80 text-orange-800 hover:bg-orange-100 border border-orange-200/80'
+                        }`}
+                      >
+                        <Tag size={12} />
+                        <span>عليها خصم</span>
+                        <span className="font-mono text-[11px] opacity-85">{storeProductStats.discounted}</span>
+                      </button>
+                    )}
+
+                    {storeProductStats.noImage > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setInventoryView('active'); setMenuStatusFilter('no_image'); }}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          inventoryView === 'active' && menuStatusFilter === 'no_image'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
+                        }`}
+                      >
+                        <Camera size={12} />
+                        <span>بدون صورة</span>
+                        <span className="font-mono text-[11px] opacity-85">{storeProductStats.noImage}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => { setInventoryView('archived'); setMenuStatusFilter('all'); }}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 mr-auto ${
+                        inventoryView === 'archived'
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
+                      }`}
+                    >
+                      <Archive size={12} />
+                      <span>المؤرشفة</span>
+                      <span className="font-mono text-[11px] opacity-80">{storeProductStats.archived}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Search, Dynamic Categories & Toolbar */}
+              {storeProducts.length > 0 && (
+                <div className="bg-white rounded-2xl p-3 border border-slate-200 space-y-3">
+                  <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center justify-between">
+                    {/* Search Input */}
+                    <div className="relative w-full lg:w-80 shrink-0">
+                      <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        aria-label="ابحث في منتجات المتجر"
+                        placeholder="ابحث بالاسم، الوصف، أو التصنيف…"
+                        value={productSearch}
+                        onChange={(e) => setProductSearch(e.target.value)}
+                        className="w-full h-10 pl-9 pr-10 text-xs font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:border-[#FF5900] focus:bg-white transition-colors"
+                      />
+                      {productSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setProductSearch('')}
+                          aria-label="مسح البحث"
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Toolbar Controls */}
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 text-xs">
+                      <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 h-10 text-slate-700">
+                        <Filter size={14} className="shrink-0 text-slate-400" />
                         <select
+                          aria-label="ترتيب المنتجات"
                           value={productSort}
                           onChange={(e) => setProductSort(e.target.value as any)}
-                          className="bg-transparent font-bold text-xs focus:outline-none cursor-pointer text-slate-700 min-w-[105px]"
+                          className="bg-transparent font-bold text-xs focus:outline-none cursor-pointer text-slate-800 min-w-[115px]"
                         >
                           <option value="newest">الأحدث أولاً</option>
                           <option value="oldest">الأقدم أولاً</option>
@@ -2134,404 +2272,337 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                         </select>
                       </div>
 
-                      <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5">
+                      <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 h-10">
                         <button
                           type="button"
                           onClick={() => setProductViewMode('grid')}
-                          className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                          className={`h-8 px-2.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1 font-bold ${
                             productViewMode === 'grid'
-                              ? 'bg-slate-900 text-white shadow-2xs'
-                              : 'text-slate-400 hover:text-slate-700'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800'
                           }`}
-                          title="عرض الشبكة"
+                          title="عرض البطاقات"
+                          aria-label="عرض البطاقات"
                         >
                           <LayoutGrid size={14} />
+                          <span className="hidden sm:inline text-[11px]">بطاقات</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setProductViewMode('table')}
-                          className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                          className={`h-8 px-2.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1 font-bold ${
                             productViewMode === 'table'
-                              ? 'bg-slate-900 text-white shadow-2xs'
-                              : 'text-slate-400 hover:text-slate-700'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800'
                           }`}
                           title="عرض الجدول"
+                          aria-label="عرض الجدول"
                         >
                           <Table2 size={14} />
-                        </button>
-                      </div>
-
-                      <div className="flex gap-1 font-bold">
-                        <button
-                          onClick={() => setInventoryView('active')}
-                          className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                            inventoryView === 'active'
-                              ? 'bg-slate-900 text-white'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          المتاحة ({filteredProducts.length})
-                        </button>
-                        <button
-                          onClick={() => setInventoryView('archived')}
-                          className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                            inventoryView === 'archived'
-                              ? 'bg-slate-900 text-white'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          المؤرشفة
+                          <span className="hidden sm:inline text-[11px]">جدول</span>
                         </button>
                       </div>
 
                       {productsNextCursor && (
                         <button
+                          type="button"
                           disabled={productsLoading}
                           onClick={onLoadMoreProducts}
-                          className="px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 font-bold cursor-pointer"
+                          className="h-10 px-3 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 font-bold cursor-pointer disabled:opacity-50"
                         >
                           {productsLoading ? 'جارٍ التحميل…' : 'تحميل المزيد'}
                         </button>
                       )}
-                    </div>
 
-                    {/* زر التصدير إلى إكسيل: أيقونة فقط مع tooltip كما طلب المستخدم تماماً */}
-                    <button
-                      type="button"
-                      onClick={() => exportProductsToExcel(filteredProducts, userStore.name)}
-                      className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold flex items-center justify-center transition-all shadow-2xs cursor-pointer"
-                      title="تصدير قائمة المنتجات إلى ملف Excel معتمد بتوقيع سنجوب"
-                    >
-                      <FileSpreadsheet size={15} className="text-emerald-700" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => exportProductsToExcel(filteredProducts, userStore.name)}
+                        className="h-10 w-10 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                        title="تصدير قائمة المنتجات إلى ملف Excel"
+                        aria-label="تصدير قائمة المنتجات إلى ملف Excel"
+                      >
+                        <FileSpreadsheet size={16} className="text-emerald-700" />
+                      </button>
+                    </div>
                   </div>
-                </>
+
+                  {/* Dynamic Category Pills (Only categories present in this store) */}
+                  {storeCategories.length > 1 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory('all')}
+                        className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          selectedCategory === 'all'
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        جميع التصنيفات ({inventoryView === 'archived' ? storeProductStats.archived : storeProductStats.active})
+                      </button>
+                      {storeCategories.map((cat) => (
+                        <button
+                          key={cat.name}
+                          type="button"
+                          onClick={() => setSelectedCategory(cat.name)}
+                          className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                            selectedCategory === cat.name
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{cat.name}</span>
+                          <span className="font-mono text-[10px] opacity-75">{cat.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
 
-{menuError && <p role="alert" className="text-red-700">{menuError}</p>}
-          {activeTab === 'menu' && isAddingItem && canManage && (
-            <MerchantCatalogPicker
-              products={storeProducts}
-              onLink={onLinkProduct}
-              onClose={() => setIsAddingItem(false)}
-            />
-          )}
-          {activeTab === 'menu' && isImportModalOpen && canManage && userStore && (
-            <BulkProductImportModal
-              stores={stores}
-              selectedStoreId={userStore.id}
-              onClose={() => setIsImportModalOpen(false)}
-              onSuccess={(count) => {
-                if (typeof onRefreshProducts === 'function') {
-                  onRefreshProducts();
-                } else if (typeof onLoadMoreProducts === 'function') {
-                  onLoadMoreProducts();
-                }
-              }}
-            />
-          )}
-
-          {filteredProducts.length === 0 && (
-            <EmptyState
-              message={
-                productSearch
-                  ? "لا توجد أصناف تطابق البحث؛ جرّب اسمًا آخر."
-                  : "لا توجد أصناف في هذه القائمة. اختر منتجات موجودة من الكتالوج العام."
-              }
-            />
-          )}
-
-          {/* 1. عرض البطاقات / الشبكة المدمجة (Compact Grid View) */}
-          {productViewMode === 'grid' && filteredProducts.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filteredProducts.map((prod) => (
-                <div
-                  key={prod.id}
-                  className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between space-y-2.5"
-                >
-                  {/* رأس الكارت: الصورة المصغرة والمعلومات بخط مناسب وأنيق */}
-                  <div className="flex items-start gap-2.5">
-                    <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-slate-100 bg-slate-50 relative group">
-                      <MerchantProductImage src={prod.imageUrl} name={prod.name} />
-                      <button
-                        type="button"
-                        disabled={!canManage || !connected}
-                        onClick={() => setSmartImageProduct(prod)}
-                        className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white cursor-pointer"
-                        title="تغيير أو اختيار صورة بالاسم أو جوجل"
-                      >
-                        <Sparkles size={12} className="text-amber-300" />
-                      </button>
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <h4 className="text-xs font-bold text-slate-900 truncate" title={prod.name}>
-                          {prod.name}
-                        </h4>
-                        <span className="text-[9px] text-amber-800 font-bold bg-amber-50 px-1.5 py-0.2 rounded shrink-0">
-                          {prod.category}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5 leading-snug">
-                        {prod.description || "لا يوجد وصف مدخل لهذا الصنف"}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* الجزء الأوسط: السعر والأيقونات السريعة (بدون نصوص طويلة) */}
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-slate-400 font-bold">السعر:</span>
-                      {editingPriceId === prod.id ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            min={1}
-                            value={tempPrice}
-                            onChange={(e) => setTempPrice(Number(e.target.value))}
-                            className="w-16 px-1.5 py-0.5 text-xs font-black border border-orange-500 rounded-lg text-slate-900 bg-white"
-                            autoFocus
-                          />
-                          <button
-                            onClick={() => handleSavePrice(prod.id)}
-                            className="p-1 bg-emerald-600 text-white rounded-md cursor-pointer"
-                            title="حفظ السعر"
-                          >
-                            <Check size={11} />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-black text-slate-900 text-xs sm:text-sm">
-                            {formatEGP(prod.price)}
-                          </span>
-                          {Boolean(prod.originalPrice && prod.originalPrice > prod.price) && (
-                            <>
-                              <del className="text-[10px] text-slate-400 font-mono">
-                                {formatEGP(prod.originalPrice!)}
-                              </del>
-                              <span className="text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1 py-0.2 rounded-md">
-                                خصم {Math.round((1 - prod.price / prod.originalPrice!) * 100)}%
-                              </span>
-                            </>
-                          )}
-                          <button
-                            onClick={() => {
-                              setEditingPriceId(prod.id);
-                              setTempPrice(prod.price);
-                            }}
-                            disabled={!canManage || !connected || prod.archived}
-                            className="p-0.5 text-slate-400 hover:text-orange-600 transition cursor-pointer"
-                            title="تعديل السعر المباشر"
-                          >
-                            <Edit2 size={11} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* أيقونات سريعة: عرض خاص + بحث الصورة بالاسم + أرشفة */}
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={!canManage || !connected || prod.archived}
-                        onClick={() => {
-                          setMerchantOfferProduct(prod);
-                          setMerchantOfferOrig(prod.originalPrice || prod.price);
-                          setMerchantOfferPrice(prod.originalPrice && prod.originalPrice > prod.price ? prod.price : Math.round(prod.price * 0.8));
-                        }}
-                        className={`p-1 rounded-lg border transition cursor-pointer ${
-                          Boolean(prod.originalPrice && prod.originalPrice > prod.price)
-                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                            : 'bg-slate-50 hover:bg-orange-50 text-slate-500 hover:text-orange-600 border-slate-200'
-                        }`}
-                        title={Boolean(prod.originalPrice && prod.originalPrice > prod.price) ? "تعديل أو إلغاء العرض والخصم" : "إضافة عرض وتخفيض خاص"}
-                      >
-                        <Tag size={12} className={Boolean(prod.originalPrice && prod.originalPrice > prod.price) ? "text-rose-600 fill-rose-100" : ""} />
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!canManage || !connected}
-                        onClick={() => setSmartImageProduct(prod)}
-                        className="p-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
-                        title="بحث ذكي عن صورة بالاسم أو Google Images"
-                      >
-                        <Sparkles size={12} className="text-amber-600" />
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!canManage || !connected}
-                        onClick={async () => {
-                          setMenuError('');
-                          try {
-                            await onArchiveProduct(prod.id, !prod.archived);
-                          } catch (e) {
-                            setMenuError((e as Error).message);
-                          }
-                        }}
-                        className="p-1 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 transition cursor-pointer"
-                        title={prod.archived ? "استعادة الصنف" : "أرشفة الصنف"}
-                      >
-                        <Archive size={12} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {priceSuccessId === prod.id && (
-                    <p className="text-[10px] text-emerald-600 font-bold text-center bg-emerald-50 py-0.5 rounded animate-in fade-in">
-                      ✓ تم تحديث السعر
-                    </p>
-                  )}
-
-                  {/* زر التوفر للطلب بالمتجر */}
-                  <button
-                    disabled={!canManage || !connected || prod.archived}
-                    onClick={() => onUpdateProductStock(prod.id, !prod.inStock)}
-                    className={`w-full py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-1.5 border cursor-pointer ${
-                      prod.inStock
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                        : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
-                    }`}
-                    title="تبديل حالة التوفر للطلب بالمتجر"
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${prod.inStock ? "bg-emerald-500" : "bg-rose-500"}`} />
-                    <span>{prod.inStock ? "متوفر للطلب" : "غير متوفر حالياً"}</span>
+              {menuError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center justify-between gap-2">
+                  <span>{menuError}</span>
+                  <button type="button" onClick={() => setMenuError('')} className="text-rose-600 hover:text-rose-900 p-1 cursor-pointer" aria-label="إغلاق التنبيه">
+                    <X size={14} />
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
+              )}
 
-          {/* 2. عرض الجدول المتقدم (Enterprise Table View) */}
-          {productViewMode === 'table' && filteredProducts.length > 0 && (
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-right border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-black text-slate-500">
-                      <th className="py-3 px-3.5 w-14 text-center">الصورة</th>
-                      <th className="py-3 px-3.5">اسم الصنف والوصف</th>
-                      <th className="py-3 px-3.5 w-28">التصنيف</th>
-                      <th className="py-3 px-3.5 w-32">السعر</th>
-                      <th className="py-3 px-3.5 w-32 text-center">حالة التوفر</th>
-                      <th className="py-3 px-3.5 w-24 text-center">الإجراءات</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {filteredProducts.map((prod) => (
-                      <tr key={prod.id} className="hover:bg-slate-50/60 transition-colors">
-                        <td className="py-2 px-3.5 text-center">
+              {activeTab === 'menu' && isAddingItem && canManage && (
+                <MerchantCatalogPicker
+                  products={storeProducts}
+                  onLink={onLinkProduct}
+                  onClose={() => setIsAddingItem(false)}
+                />
+              )}
+
+              {activeTab === 'menu' && isImportModalOpen && canManage && userStore && (
+                <BulkProductImportModal
+                  stores={stores}
+                  selectedStoreId={userStore.id}
+                  onClose={() => setIsImportModalOpen(false)}
+                  onSuccess={() => {
+                    if (typeof onRefreshProducts === 'function') {
+                      onRefreshProducts();
+                    } else if (typeof onLoadMoreProducts === 'function') {
+                      onLoadMoreProducts();
+                    }
+                  }}
+                />
+              )}
+
+              {filteredProducts.length === 0 && (
+                <EmptyState
+                  message={
+                    productSearch || selectedCategory !== 'all' || menuStatusFilter !== 'all'
+                      ? "لا توجد أصناف تطابق التصفية الحالية؛ جرّب مسح البحث أو تغيير التصنيف."
+                      : inventoryView === 'archived'
+                        ? "لا توجد أصناف مؤرشفة حالياً."
+                        : "لا توجد أصناف في هذه القائمة. أضف منتجات من الكتالوج العام أو ملف Excel."
+                  }
+                />
+              )}
+
+              {/* 1. Grid View (Operate Cards) */}
+              {productViewMode === 'grid' && filteredProducts.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                  {filteredProducts.map((prod) => {
+                    const hasDiscount = Boolean(prod.originalPrice && prod.originalPrice > prod.price);
+                    const discountPct = hasDiscount
+                      ? Math.round((1 - prod.price / prod.originalPrice!) * 100)
+                      : 0;
+                    const isStockBusy = stockBusyId === prod.id;
+
+                    return (
+                      <article
+                        key={prod.id}
+                        className={`bg-white rounded-2xl border transition-colors flex flex-col overflow-hidden ${
+                          prod.archived
+                            ? 'border-slate-200 opacity-80'
+                            : prod.inStock
+                              ? 'border-slate-200 hover:border-slate-300'
+                              : 'border-rose-200/80 bg-rose-50/10'
+                        }`}
+                      >
+                        {/* Prominent Product Media Frame */}
+                        <div className="relative h-36 w-full bg-slate-50 border-b border-slate-100 overflow-hidden group">
+                          <MerchantProductImage
+                            src={prod.imageUrl}
+                            name={prod.name}
+                            className="w-full h-full object-contain p-2.5 transition-transform duration-300 group-hover:scale-105"
+                          />
+
+                          {/* Top-right badges */}
+                          <div className="absolute top-2.5 right-2.5 flex flex-wrap gap-1 pointer-events-none">
+                            {hasDiscount && (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black">
+                                خصم {discountPct}%
+                              </span>
+                            )}
+                            {prod.archived && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-800 text-white text-[10px] font-bold">
+                                مؤرشف
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Always-accessible Image Edit Button (Mobile & Desktop) */}
                           <button
                             type="button"
                             disabled={!canManage || !connected}
                             onClick={() => setSmartImageProduct(prod)}
-                            className="w-10 h-10 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 relative group inline-block shadow-2xs cursor-pointer"
-                            title="تغيير أو اختيار صورة"
+                            className="absolute top-2.5 left-2.5 h-8 px-2.5 rounded-lg bg-white/95 hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-200/90 shadow-2xs text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40"
+                            title="تغيير أو اختيار صورة بالاسم أو جوجل"
+                            aria-label={`تغيير صورة ${prod.name}`}
                           >
-                            <MerchantProductImage src={prod.imageUrl} name={prod.name} />
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                              <Sparkles size={11} className="text-amber-300" />
-                            </div>
+                            <Camera size={13} />
+                            <span>صورة</span>
                           </button>
-                        </td>
-                        <td className="py-2 px-3.5">
-                          <div className="font-bold text-slate-900 text-xs">{prod.name}</div>
-                          {prod.description && (
-                            <div className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">
-                              {prod.description}
-                            </div>
+                        </div>
+
+                        {/* Card Content */}
+                        <div className="p-3.5 flex-1 flex flex-col gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-amber-800 font-bold bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-md truncate max-w-[70%]">
+                              {prod.category || 'أخرى'}
+                            </span>
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${prod.inStock ? 'text-emerald-700' : 'text-rose-700'}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${prod.inStock ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                              {prod.inStock ? 'متوفر' : 'غير متوفر'}
+                            </span>
+                          </div>
+
+                          <div className="min-h-[2.6rem]">
+                            <h3 className="text-sm font-extrabold text-slate-900 line-clamp-2 leading-snug" title={prod.name}>
+                              {prod.name}
+                            </h3>
+                            {prod.description && (
+                              <p className="text-xs text-slate-500 line-clamp-1 mt-1">
+                                {prod.description}
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Price Row */}
+                          <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 mt-auto">
+                            {editingPriceId === prod.id ? (
+                              <div className="flex items-center gap-1.5 w-full">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  step="0.5"
+                                  value={tempPrice}
+                                  onChange={(e) => setTempPrice(Number(e.target.value))}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') void handleSavePrice(prod.id);
+                                    if (e.key === 'Escape') setEditingPriceId(null);
+                                  }}
+                                  aria-label={`السعر الجديد لـ ${prod.name}`}
+                                  className="flex-1 min-w-0 h-9 px-2.5 text-sm font-mono font-black border border-[#FF5900] rounded-lg text-slate-900 bg-white focus:outline-none"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSavePrice(prod.id)}
+                                  className="w-9 h-9 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+                                  title="حفظ السعر"
+                                  aria-label="حفظ السعر"
+                                >
+                                  <Check size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingPriceId(null)}
+                                  className="w-9 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+                                  title="إلغاء"
+                                  aria-label="إلغاء تعديل السعر"
+                                >
+                                  <X size={15} />
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
+                                  <span className="font-mono font-black text-slate-900 text-base">
+                                    {formatEGP(prod.price)}
+                                  </span>
+                                  {hasDiscount && (
+                                    <del className="text-xs text-slate-400 font-mono">
+                                      {formatEGP(prod.originalPrice!)}
+                                    </del>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingPriceId(prod.id);
+                                    setTempPrice(prod.price);
+                                  }}
+                                  disabled={!canManage || !connected || prod.archived}
+                                  className="h-8 px-2.5 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                                  title="تعديل السعر"
+                                  aria-label={`تعديل سعر ${prod.name}`}
+                                >
+                                  <Edit2 size={12} />
+                                  <span>تعديل</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+
+                          {priceSuccessId === prod.id && (
+                            <p className="text-[11px] text-emerald-700 font-bold text-center bg-emerald-50 border border-emerald-200 py-1 rounded-lg">
+                              ✓ تم تحديث السعر بنجاح
+                            </p>
                           )}
-                        </td>
-                        <td className="py-2 px-3.5">
-                          <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md inline-block">
-                            {prod.category}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3.5">
-                          {editingPriceId === prod.id ? (
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="number"
-                                min={1}
-                                value={tempPrice}
-                                onChange={(e) => setTempPrice(Number(e.target.value))}
-                                className="w-16 px-1.5 py-0.5 text-xs font-black border border-orange-500 rounded-lg text-slate-900 bg-white"
-                                autoFocus
-                              />
-                              <button
-                                onClick={() => handleSavePrice(prod.id)}
-                                className="p-1 bg-emerald-600 text-white rounded-md cursor-pointer"
-                                title="حفظ"
-                              >
-                                <Check size={11} />
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-black text-slate-900 text-xs">
-                                {formatEGP(prod.price)}
-                              </span>
-                              <button
-                                onClick={() => {
-                                  setEditingPriceId(prod.id);
-                                  setTempPrice(prod.price);
-                                }}
-                                disabled={!canManage || !connected || prod.archived}
-                                className="text-slate-400 hover:text-orange-600 p-0.5 transition cursor-pointer"
-                                title="تعديل السعر"
-                              >
-                                <Edit2 size={11} />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-2 px-3.5 text-center">
-                          <button
-                            disabled={!canManage || !connected || prod.archived}
-                            onClick={() => onUpdateProductStock(prod.id, !prod.inStock)}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                              prod.inStock
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
-                                : "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
-                            }`}
-                            title="تبديل حالة التوفر"
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${prod.inStock ? "bg-emerald-500" : "bg-rose-500"}`} />
-                            <span>{prod.inStock ? "متوفر" : "غير متوفر"}</span>
-                          </button>
-                        </td>
-                        <td className="py-2 px-3.5 text-center">
-                          <div className="inline-flex items-center gap-1">
+
+                          {/* Touch-friendly Action Bar */}
+                          <div className="flex items-center gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              disabled={!canManage || !connected || prod.archived || isStockBusy}
+                              onClick={async () => {
+                                setStockBusyId(prod.id);
+                                setMenuError('');
+                                try {
+                                  await onUpdateProductStock(prod.id, !prod.inStock);
+                                } catch (e) {
+                                  setMenuError((e as Error).message || 'تعذر تحديث حالة التوفر');
+                                } finally {
+                                  setStockBusyId(null);
+                                }
+                              }}
+                              className={`flex-1 h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border cursor-pointer disabled:opacity-50 ${
+                                prod.inStock
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                                  : "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
+                              }`}
+                              title="تبديل حالة التوفر للطلب بالمتجر"
+                            >
+                              <span className={`w-2 h-2 rounded-full ${prod.inStock ? "bg-emerald-500" : "bg-rose-500"}`} />
+                              <span>{isStockBusy ? 'جارٍ التحديث…' : prod.inStock ? "متوفر للطلب" : "غير متوفر"}</span>
+                            </button>
+
                             <button
                               type="button"
                               disabled={!canManage || !connected || prod.archived}
                               onClick={() => {
                                 setMerchantOfferProduct(prod);
                                 setMerchantOfferOrig(prod.originalPrice || prod.price);
-                                setMerchantOfferPrice(prod.originalPrice && prod.originalPrice > prod.price ? prod.price : Math.round(prod.price * 0.8));
+                                setMerchantOfferPrice(hasDiscount ? prod.price : Math.round(prod.price * 0.8));
                               }}
-                              className={`p-1 rounded-lg border transition cursor-pointer ${
-                                Boolean(prod.originalPrice && prod.originalPrice > prod.price)
+                              className={`w-9 h-9 rounded-xl border transition-colors flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0 ${
+                                hasDiscount
                                   ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                                  : 'bg-slate-50 hover:bg-orange-50 text-slate-500 hover:text-orange-600 border-slate-200'
+                                  : 'bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border-slate-200'
                               }`}
-                              title={Boolean(prod.originalPrice && prod.originalPrice > prod.price) ? "تعديل أو إلغاء العرض" : "إضافة عرض وتخفيض"}
+                              title={hasDiscount ? "تعديل أو إلغاء العرض والخصم" : "إضافة عرض وتخفيض خاص"}
+                              aria-label={hasDiscount ? `تعديل عرض ${prod.name}` : `إضافة عرض لـ ${prod.name}`}
                             >
-                              <Tag size={11} className={Boolean(prod.originalPrice && prod.originalPrice > prod.price) ? "text-rose-600 fill-rose-100" : ""} />
+                              <Tag size={15} className={hasDiscount ? "text-rose-600" : ""} />
                             </button>
 
-                            <button
-                              type="button"
-                              disabled={!canManage || !connected}
-                              onClick={() => setSmartImageProduct(prod)}
-                              className="p-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
-                              title="بحث عن صورة بالاسم أو صور جوجل"
-                            >
-                              <Sparkles size={11} className="text-amber-600" />
-                            </button>
                             <button
                               type="button"
                               disabled={!canManage || !connected}
@@ -2543,22 +2614,224 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                   setMenuError((e as Error).message);
                                 }
                               }}
-                              className="p-1 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 transition cursor-pointer"
+                              className="w-9 h-9 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 transition-colors flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
                               title={prod.archived ? "استعادة الصنف" : "أرشفة الصنف"}
+                              aria-label={prod.archived ? `استعادة ${prod.name}` : `أرشفة ${prod.name}`}
                             >
-                              <Archive size={11} />
+                              {prod.archived ? <RotateCcw size={15} /> : <Archive size={15} />}
                             </button>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 2. Enterprise Table View */}
+              {productViewMode === 'table' && filteredProducts.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-xs font-black text-slate-600">
+                          <th className="py-3 px-4 w-16 text-center">الصورة</th>
+                          <th className="py-3 px-4">اسم الصنف والوصف</th>
+                          <th className="py-3 px-4 w-32">التصنيف</th>
+                          <th className="py-3 px-4 w-44">السعر</th>
+                          <th className="py-3 px-4 w-36 text-center">حالة التوفر</th>
+                          <th className="py-3 px-4 w-32 text-center">الإجراءات</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {filteredProducts.map((prod) => {
+                          const hasDiscount = Boolean(prod.originalPrice && prod.originalPrice > prod.price);
+                          const discountPct = hasDiscount
+                            ? Math.round((1 - prod.price / prod.originalPrice!) * 100)
+                            : 0;
+                          const isStockBusy = stockBusyId === prod.id;
+
+                          return (
+                            <tr key={prod.id} className="hover:bg-slate-50/70 transition-colors">
+                              <td className="py-2.5 px-4 text-center">
+                                <button
+                                  type="button"
+                                  disabled={!canManage || !connected}
+                                  onClick={() => setSmartImageProduct(prod)}
+                                  className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 relative group inline-flex items-center justify-center cursor-pointer"
+                                  title="تغيير أو اختيار صورة"
+                                  aria-label={`تغيير صورة ${prod.name}`}
+                                >
+                                  <MerchantProductImage
+                                    src={prod.imageUrl}
+                                    name={prod.name}
+                                    className="w-full h-full object-contain p-1"
+                                  />
+                                  <span className="absolute bottom-0.5 left-0.5 w-5 h-5 rounded-md bg-white/95 border border-slate-200 flex items-center justify-center text-slate-700 shadow-2xs">
+                                    <Camera size={10} />
+                                  </span>
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <div className="font-bold text-slate-900 text-sm">{prod.name}</div>
+                                {prod.description && (
+                                  <div className="text-xs text-slate-500 line-clamp-1 mt-0.5">
+                                    {prod.description}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-md inline-block">
+                                  {prod.category || 'أخرى'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-4">
+                                {editingPriceId === prod.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      step="0.5"
+                                      value={tempPrice}
+                                      onChange={(e) => setTempPrice(Number(e.target.value))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') void handleSavePrice(prod.id);
+                                        if (e.key === 'Escape') setEditingPriceId(null);
+                                      }}
+                                      className="w-20 h-8 px-2 text-xs font-mono font-black border border-[#FF5900] rounded-lg text-slate-900 bg-white focus:outline-none"
+                                      autoFocus
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleSavePrice(prod.id)}
+                                      className="w-8 h-8 bg-emerald-600 text-white rounded-lg flex items-center justify-center cursor-pointer"
+                                      title="حفظ"
+                                    >
+                                      <Check size={13} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingPriceId(null)}
+                                      className="w-8 h-8 bg-slate-100 text-slate-700 rounded-lg flex items-center justify-center cursor-pointer"
+                                      title="إلغاء"
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono font-black text-slate-900 text-sm">
+                                      {formatEGP(prod.price)}
+                                    </span>
+                                    {hasDiscount && (
+                                      <>
+                                        <del className="text-[11px] text-slate-400 font-mono">
+                                          {formatEGP(prod.originalPrice!)}
+                                        </del>
+                                        <span className="text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-md">
+                                          -{discountPct}%
+                                        </span>
+                                      </>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingPriceId(prod.id);
+                                        setTempPrice(prod.price);
+                                      }}
+                                      disabled={!canManage || !connected || prod.archived}
+                                      className="text-slate-400 hover:text-[#FF5900] p-1.5 rounded-lg hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-40"
+                                      title="تعديل السعر"
+                                    >
+                                      <Edit2 size={13} />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-4 text-center">
+                                <button
+                                  type="button"
+                                  disabled={!canManage || !connected || prod.archived || isStockBusy}
+                                  onClick={async () => {
+                                    setStockBusyId(prod.id);
+                                    setMenuError('');
+                                    try {
+                                      await onUpdateProductStock(prod.id, !prod.inStock);
+                                    } catch (e) {
+                                      setMenuError((e as Error).message || 'تعذر تحديث حالة التوفر');
+                                    } finally {
+                                      setStockBusyId(null);
+                                    }
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                    prod.inStock
+                                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
+                                      : "bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100"
+                                  }`}
+                                  title="تبديل حالة التوفر"
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${prod.inStock ? "bg-emerald-500" : "bg-rose-500"}`} />
+                                  <span>{isStockBusy ? '…' : prod.inStock ? "متوفر" : "غير متوفر"}</span>
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-4 text-center">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={!canManage || !connected || prod.archived}
+                                    onClick={() => {
+                                      setMerchantOfferProduct(prod);
+                                      setMerchantOfferOrig(prod.originalPrice || prod.price);
+                                      setMerchantOfferPrice(hasDiscount ? prod.price : Math.round(prod.price * 0.8));
+                                    }}
+                                    className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 ${
+                                      hasDiscount
+                                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                        : 'bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border-slate-200'
+                                    }`}
+                                    title={hasDiscount ? "تعديل أو إلغاء العرض" : "إضافة عرض وتخفيض"}
+                                  >
+                                    <Tag size={13} className={hasDiscount ? "text-rose-600" : ""} />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={!canManage || !connected}
+                                    onClick={() => setSmartImageProduct(prod)}
+                                    className="w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                                    title="تغيير صورة المنتج"
+                                  >
+                                    <Camera size={13} className="text-amber-700" />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={!canManage || !connected}
+                                    onClick={async () => {
+                                      setMenuError('');
+                                      try {
+                                        await onArchiveProduct(prod.id, !prod.archived);
+                                      } catch (e) {
+                                        setMenuError((e as Error).message);
+                                      }
+                                    }}
+                                    className="w-8 h-8 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                                    title={prod.archived ? "استعادة الصنف" : "أرشفة الصنف"}
+                                  >
+                                    {prod.archived ? <RotateCcw size={13} /> : <Archive size={13} />}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
           )}
-        </section>
-      )}
 
       {/* ════════════════════════════════════════════════════════════════════════
           2.4 تبويب العروض والتخفيضات الترويجية (تصميم احترافي مخصص لمنظومة العروض والفلاتر)

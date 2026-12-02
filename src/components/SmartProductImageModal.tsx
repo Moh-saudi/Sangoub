@@ -72,7 +72,41 @@ export function SmartProductImageModal({
     }
   }
 
-  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function compressImageFile(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read_failed'));
+      reader.onload = () => {
+        const rawDataUrl = reader.result as string;
+        const img = new Image();
+        img.onerror = () => resolve(rawDataUrl);
+        img.onload = () => {
+          const maxDim = 640;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/webp', 0.82);
+          resolve(compressed.startsWith('data:image/webp') ? compressed : canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -86,17 +120,14 @@ export function SmartProductImageModal({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const dataUrl = event.target?.result as string;
+    try {
+      const dataUrl = await compressImageFile(file);
       if (dataUrl) {
         await handleApply(dataUrl);
       }
-    };
-    reader.onerror = () => {
+    } catch {
       setUploadError('تعذر قراءة ملف الصورة، يرجى المحاولة مرة أخرى.');
-    };
-    reader.readAsDataURL(file);
+    }
   }
 
   const googleImagesUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
@@ -278,6 +309,17 @@ export function SmartProductImageModal({
                           alt={cleanName}
                           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
                           loading="lazy"
+                          onError={(e) => {
+                            const imgEl = e.currentTarget;
+                            imgEl.style.display = 'none';
+                            const parent = imgEl.parentElement;
+                            if (parent && !parent.querySelector('.img-broken-badge')) {
+                              const fallback = document.createElement('span');
+                              fallback.className = 'img-broken-badge text-[10px] font-bold text-slate-400';
+                              fallback.textContent = 'تعذر تحميل الصورة';
+                              parent.appendChild(fallback);
+                            }
+                          }}
                         />
                         {sourceTag && (
                           <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-slate-900/80 text-white text-[9px] font-bold backdrop-blur-xs flex items-center gap-0.5">

@@ -476,26 +476,106 @@ export default function MerchantApp() {
     });
   }
   async function handleUpdateOrderStatus(_id:string,_status:Order['orderStatus']){setError('حالة التوصيل يحدّثها المندوب، وتجهيز الطلب يتم من أزرار إدارة وتجهيز الطلبات.');}
-  async function handleUpdateProductStock(id:string,inStock:boolean){
-    try { await supabase.from('products').update({ is_available: inStock }).eq('id', id); } catch {}
-    try { await merchantMutation({action:'set-product-stock',id,inStock}); } catch {}
+  function updateProductsState(updater: (prev: Product[]) => Product[]) {
+    setProducts((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem('sangoub_merchant_cached_products_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   }
-  async function handleUpdateProductInventory(id:string,updates:{stockQuantity?:number;minStockAlert?:number;maxPerOrder?:number;inStock?:boolean}){
+
+  async function handleUpdateProductStock(id: string, inStock: boolean) {
+    const previous = products.find((p) => p.id === id);
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, inStock } : p)));
+    try {
+      const { error: sbErr } = await supabase.from('products').update({ is_available: inStock }).eq('id', id);
+      if (sbErr) throw sbErr;
+      try { await operationsApi('operations', { action: 'set-product-stock', id, inStock }); } catch {}
+    } catch (e) {
+      if (previous) {
+        updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
+      }
+      setError(customerMessage(e, 'تعذر تحديث حالة التوفر.'));
+      throw e;
+    }
+  }
+
+  async function handleUpdateProductInventory(id: string, updates: { stockQuantity?: number; minStockAlert?: number; maxPerOrder?: number; inStock?: boolean }) {
+    const previous = products.find((p) => p.id === id);
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
     try {
       const sbPatch: Record<string, any> = {};
       if (typeof updates.inStock === 'boolean') sbPatch.is_available = updates.inStock;
-      if (Object.keys(sbPatch).length > 0) await supabase.from('products').update(sbPatch).eq('id', id);
-    } catch {}
-    try { await merchantMutation({action:'set-product-inventory',id,...updates}); } catch {}
+      if (Object.keys(sbPatch).length > 0) {
+        const { error: sbErr } = await supabase.from('products').update(sbPatch).eq('id', id);
+        if (sbErr) throw sbErr;
+      }
+      try { await operationsApi('operations', { action: 'set-product-inventory', id, ...updates }); } catch {}
+    } catch (e) {
+      if (previous) {
+        updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
+      }
+      setError(customerMessage(e, 'تعذر تحديث بيانات المخزون.'));
+      throw e;
+    }
   }
-  async function handleUpdateProductPrice(id:string,price:number){
-    try { await supabase.from('products').update({ price }).eq('id', id); } catch {}
-    await merchantMutation({action:'set-product-price',id,price});
+
+  async function handleUpdateProductPrice(id: string, price: number) {
+    const previous = products.find((p) => p.id === id);
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, price } : p)));
+    try {
+      const { error: sbErr } = await supabase.from('products').update({ price }).eq('id', id);
+      if (sbErr) throw sbErr;
+      try { await operationsApi('operations', { action: 'set-product-price', id, price }); } catch {}
+    } catch (e) {
+      if (previous) {
+        updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
+      }
+      setError(customerMessage(e, 'تعذر تحديث السعر.'));
+      throw e;
+    }
   }
-  async function handleLinkProduct(catalogProductId:string,price:number,existingProductId?:string){await merchantMutation({action:'link-catalog-product',catalogProductId,price,...(existingProductId?{existingProductId}:{})});}
-  async function handleArchiveProduct(id:string,archived:boolean){
-    try { await supabase.from('products').update({ archived, is_available: !archived }).eq('id', id); } catch {}
-    await merchantMutation({action:'set-product-archived',id,archived});
+
+  async function handleLinkProduct(catalogProductId: string, price: number, existingProductId?: string) {
+    await merchantMutation({ action: 'link-catalog-product', catalogProductId, price, ...(existingProductId ? { existingProductId } : {}) });
+  }
+
+  async function handleArchiveProduct(id: string, archived: boolean) {
+    const previous = products.find((p) => p.id === id);
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, archived, inStock: !archived } : p)));
+    try {
+      const { error: sbErr } = await supabase.from('products').update({ archived, is_available: !archived }).eq('id', id);
+      if (sbErr) throw sbErr;
+      try { await operationsApi('operations', { action: 'set-product-archived', id, archived }); } catch {}
+    } catch (e) {
+      if (previous) {
+        updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
+      }
+      setError(customerMessage(e, 'تعذر تحديث حالة الأرشفة.'));
+      throw e;
+    }
+  }
+
+  async function handleUpdateProductImage(id: string, imageUrl: string) {
+    const targetProd = products.find((p) => p.id === id);
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, imageUrl } : p)));
+    try {
+      await supabase.from('products').update({ image_url: imageUrl }).eq('id', id);
+      await supabase.from('catalog_products').update({ image_url: imageUrl }).eq('id', id);
+      if (targetProd?.catalogProductId) {
+        await supabase.from('catalog_products').update({ image_url: imageUrl }).eq('id', targetProd.catalogProductId);
+        await supabase.from('products').update({ image_url: imageUrl }).eq('catalog_product_id', targetProd.catalogProductId);
+      }
+      if (targetProd?.name) {
+        try {
+          await supabase.from('master_spu').update({ images: [imageUrl] }).ilike('name_ar', `%${targetProd.name.trim()}%`);
+        } catch {}
+      }
+    } catch (err) {
+      console.warn('Supabase product image update error:', err);
+    }
   }
   async function handleToggleStoreStatus(storeIdToToggle?: string) {
     const targetStoreId = storeIdToToggle || profile?.storeId || (stores[0]?.id) || '27d12743-8106-4ef0-ba3c-84abefdb75d6';
@@ -948,6 +1028,7 @@ export default function MerchantApp() {
               onLoadMoreProducts={() => { if (catalogLoading) return; catalogPages.current++; setCatalogLoading(true); void refreshMerchant.current(); }}
               onLinkProduct={handleLinkProduct}
               onArchiveProduct={handleArchiveProduct}
+              onUpdateProductImage={handleUpdateProductImage}
               onToggleStoreStatus={handleToggleStoreStatus}
               onRefreshProducts={() => void refreshMerchant.current()}
             />
