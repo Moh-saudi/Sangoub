@@ -779,7 +779,7 @@ export function OffersManager({
   };
 
   return (
-    <div className="space-y-6" dir="rtl">
+    <div className="space-y-3.5" dir="rtl">
       {/* ── Feedback Toast Alert ── */}
       {feedbackMsg && (
         <div
@@ -805,24 +805,19 @@ export function OffersManager({
       )}
 
       {/* ════════════════════════════════════════════════════════════
-          1. HEADER & INLINE STATUS CHIPS (Operate Mode)
+          1. COMPACT HEADER & APPROVAL STATUS CHIPS
           ════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col gap-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                عروض وتخفيضات {currentStore ? currentStore.name : 'المنتجات'}
-              </h2>
-              {metrics.avgDiscount > 0 && (
-                <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-800 border border-orange-200/80 text-[11px] font-bold">
-                  متوسط الخصم {metrics.avgDiscount}%
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              إدارة الخصومات والعروض الموسمية (نسبة الخصم من 5% إلى 85% وتُراجع قبل النشر).
-            </p>
+      <div className="bg-white rounded-2xl p-3.5 border border-slate-200 flex flex-col gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <h2 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+              عروض وتخفيضات {currentStore ? currentStore.name : 'المنتجات'}
+            </h2>
+            {metrics.avgDiscount > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-800 border border-orange-200/80 text-[11px] font-bold">
+                متوسط الخصم {metrics.avgDiscount}%
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -830,11 +825,11 @@ export function OffersManager({
               href={currentStore ? `/stores/${getStoreSlug(currentStore)}` : '/offers'}
               target="_blank"
               rel="noopener noreferrer"
-              className="h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               title="معاينة ظهور العروض في واجهة المتجر للعملاء"
             >
-              <ExternalLink size={14} />
-              <span>معاينة بالمتجر</span>
+              <ExternalLink size={13} />
+              <span>معاينة</span>
             </a>
 
             <button
@@ -843,33 +838,32 @@ export function OffersManager({
                 setPickerSearch('');
                 setIsPickerOpen(true);
               }}
-              className="h-10 px-4 rounded-xl bg-[#FF5900] hover:bg-[#e55000] text-white text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3.5 rounded-xl bg-[#FF5900] hover:bg-[#e55000] text-white text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus size={15} />
-              <span>إضافة عرض جديد</span>
+              <Plus size={14} />
+              <span>إضافة عرض</span>
             </button>
           </div>
         </div>
 
-        {/* Inline Interactive Status Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100 text-xs">
           <button
             type="button"
             onClick={() => { setApprovalFilter('all'); setStatusFilter('all'); }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
               approvalFilter === 'all' && statusFilter === 'all'
                 ? 'bg-slate-900 text-white'
                 : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
             }`}
           >
-            <span>كل العروض</span>
+            <span>الكل</span>
             <span className="font-mono text-[11px] opacity-80">{metrics.totalOffers}</span>
           </button>
 
           <button
             type="button"
             onClick={() => { setApprovalFilter('pending'); setStatusFilter('all'); }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
               approvalFilter === 'pending'
                 ? 'bg-amber-600 text-white'
                 : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
@@ -883,7 +877,7 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => { setApprovalFilter('approved'); setStatusFilter('all'); }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
               approvalFilter === 'approved'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'
@@ -897,7 +891,7 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => { setApprovalFilter('rejected'); setStatusFilter('all'); }}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
               approvalFilter === 'rejected'
                 ? 'bg-rose-700 text-white'
                 : 'bg-rose-50/80 text-rose-800 hover:bg-rose-100 border border-rose-200/80'
@@ -907,183 +901,117 @@ export function OffersManager({
             <span>مرفوضة</span>
             <span className="font-mono text-[11px] opacity-85">{metrics.rejectedOffers}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setOfferScope(offerScope === 'all' ? 'promotional' : 'all')}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 mr-auto ${
+              offerScope === 'promotional'
+                ? 'bg-orange-600 text-white'
+                : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <Sparkles size={12} />
+            <span>صفقات كبرى</span>
+          </button>
         </div>
       </div>
 
       {/* ════════════════════════════════════════════════════════════
-          3. TAILORED FILTER & SEARCH TOOLBAR
+          2. UNIFIED SEARCH, FILTER & VIEW BAR
           ════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-2xs space-y-3.5">
-        <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
-          {/* Search Box */}
-          <div className="relative w-full md:w-80 lg:w-96">
-            <Search size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="ابحث بالاسم، اسم العرض، أو اسم المناسبة…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-3 pr-10 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 font-bold text-slate-900"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          {/* Primary Approval Workflow Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 text-xs font-bold scrollbar-none">
-            {[
-              { id: 'all', label: 'الكل', count: metrics.totalOffers },
-              { id: 'pending', label: 'بانتظار الاعتماد', count: metrics.pendingOffers },
-              { id: 'approved', label: 'معتمدة ونشطة', count: metrics.approvedOffers },
-              { id: 'rejected', label: 'مرفوضة', count: metrics.rejectedOffers },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setApprovalFilter(tab.id as any)}
-                className={`px-3 py-1.5 rounded-xl shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
-                  approvalFilter === tab.id
-                    ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-md text-[10px] ${
-                    approvalFilter === tab.id ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Secondary Quick Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 text-xs font-bold scrollbar-none border-t border-slate-100 pt-2.5">
-          <span className="text-[10px] text-slate-400 font-bold ml-1 shrink-0">حالة التوفر:</span>
-          {[
-            { id: 'all', label: 'كل الحالات' },
-            { id: 'in_stock', label: 'متاح للطلب' },
-            { id: 'occasion', label: 'مناسبات ومواسم' },
-            { id: 'hot', label: 'خصم 30%+' },
-            { id: 'out_of_stock', label: 'موقوف مؤقتاً' },
-          ].map((tab) => (
+      <div className="bg-white rounded-2xl p-3 border border-slate-200 flex flex-col lg:flex-row gap-2.5 lg:items-center justify-between">
+        <div className="relative w-full lg:w-72 shrink-0">
+          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            aria-label="ابحث في العروض"
+            placeholder="ابحث بالاسم أو اسم العرض…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-9 pl-8 pr-9 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#FF5900]/20 focus:border-[#FF5900] font-bold text-slate-900"
+          />
+          {searchQuery && (
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setStatusFilter(tab.id as any)}
-              className={`px-2.5 py-1 rounded-lg shrink-0 text-[11px] font-bold transition-all cursor-pointer ${
-                statusFilter === tab.id
-                  ? 'bg-orange-600 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+              onClick={() => setSearchQuery('')}
+              aria-label="مسح البحث"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
             >
-              <span>{tab.label}</span>
+              <X size={13} />
             </button>
-          ))}
+          )}
         </div>
 
-        {/* Secondary Filter Dropdowns */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
-          {/* Discount Tier Filter */}
-          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-            <span className="text-[10px] font-bold text-slate-500">نسبة الخصم:</span>
-            <select
-              value={discountTier}
-              onChange={(e) => setDiscountTier(e.target.value)}
-              className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
-            >
-              <option value="all">كل النسب</option>
-              <option value="10-20">خصم 10% إلى 20%</option>
-              <option value="20-35">خصم 20% إلى 35%</option>
-              <option value="35-50">خصم 35% إلى 50%</option>
-              <option value="50plus">خصم 50%+ (نصف السعر)</option>
-            </select>
-          </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select
+            aria-label="تصفية حسب حالة التوفر"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+          >
+            <option value="all">كل الحالات</option>
+            <option value="in_stock">متاح للطلب</option>
+            <option value="occasion">مناسبات ومواسم</option>
+            <option value="hot">خصم 30%+</option>
+            <option value="out_of_stock">موقوف مؤقتاً</option>
+          </select>
 
-          {/* Category Filter */}
-          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-            <span className="text-[10px] font-bold text-slate-500">التصنيف:</span>
+          <select
+            aria-label="تصفية حسب نسبة الخصم"
+            value={discountTier}
+            onChange={(e) => setDiscountTier(e.target.value)}
+            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+          >
+            <option value="all">كل نسب الخصم</option>
+            <option value="10-20">10% - 20%</option>
+            <option value="20-35">20% - 35%</option>
+            <option value="35-50">35% - 50%</option>
+            <option value="50plus">50%+</option>
+          </select>
+
+          {availableCategories.length > 0 && (
             <select
+              aria-label="تصفية حسب التصنيف"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
+              className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
             >
               <option value="all">كل التصنيفات ({availableCategories.length})</option>
-              {availableCategories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
-          </div>
-
-          {/* Store Status Toggle Filter (Only in Admin view) */}
-          {!fixedStoreId && (
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500">حالة المتاجر:</span>
-              <select
-                value={storeStatusFilter}
-                onChange={(e) => setStoreStatusFilter(e.target.value as any)}
-                className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
-              >
-                <option value="open_only">🟢 المتاجر المفتوحة فقط</option>
-                <option value="all">🏪 كل المتاجر (بما فيها المغلقة)</option>
-              </select>
-            </div>
           )}
 
-          {/* Store Filter (Only in Admin view) */}
           {!fixedStoreId && (
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500">المتجر:</span>
-              <select
-                value={storeFilter}
-                onChange={(e) => setStoreFilter(e.target.value)}
-                className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
-              >
-                <option value="">
-                  {storeStatusFilter === 'open_only'
-                    ? `المتاجر المفتوحة (${filteredStoresList.length})`
-                    : `جميع المتاجر (${filteredStoresList.length})`}
-                </option>
-                {filteredStoresList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.status === 'open' ? '🟢 ' : '🔴 '} {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Sort Selector */}
-          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 mr-auto">
-            <span className="text-[10px] font-bold text-slate-500">الترتيب:</span>
             <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
+              aria-label="تصفية حسب المتجر"
+              value={storeFilter}
+              onChange={(e) => setStoreFilter(e.target.value)}
+              className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
             >
-              <option value="discount_desc">الأعلى نسبة خصم % (مع أولوية التوفر)</option>
-              <option value="savings_desc">الأكبر توفيراً (ج.م)</option>
-              <option value="price_asc">الأقل سعراً بعد الخصم</option>
-              <option value="price_desc">الأعلى سعراً بعد الخصم</option>
-              <option value="store">حسب المتجر</option>
-              <option value="name">الاسم أبجدياً</option>
+              <option value="">كل المتاجر ({filteredStoresList.length})</option>
+              {filteredStoresList.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
             </select>
-          </div>
+          )}
 
-          {/* Reset Filters */}
-          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || (!fixedStoreId && storeStatusFilter !== 'open_only')) && (
+          <select
+            aria-label="ترتيب العروض"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+          >
+            <option value="discount_desc">الأعلى خصماً %</option>
+            <option value="savings_desc">الأكبر توفيراً</option>
+            <option value="price_asc">الأقل سعراً</option>
+            <option value="price_desc">الأعلى سعراً</option>
+            <option value="name">الاسم أبجدياً</option>
+          </select>
+
+          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || offerScope !== 'all') && (
             <button
               type="button"
               onClick={() => {
@@ -1092,82 +1020,39 @@ export function OffersManager({
                 setDiscountTier('all');
                 setCategoryFilter('all');
                 setStoreFilter('');
+                setOfferScope('all');
                 setStoreStatusFilter(fixedStoreId ? 'all' : 'open_only');
               }}
-              className="text-[11px] text-orange-600 hover:text-orange-700 font-bold px-2 py-1 cursor-pointer"
+              className="h-9 px-2.5 text-xs text-rose-600 hover:bg-rose-50 rounded-xl font-bold cursor-pointer"
             >
-              مسح التصفية
+              مسح
             </button>
           )}
-        </div>
-      </div>
 
-      {/* ════════════════════════════════════════════════════════════
-          3.5 VIEW MODE & SCOPE TOGGLE BAR (CARDS VS TABLE)
-          ════════════════════════════════════════════════════════════ */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200">
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Scope Toggle: All Discounted Catalog vs Featured Promotional Deals */}
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold">
+          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 h-9 items-center mr-auto lg:mr-0">
             <button
               type="button"
-              onClick={() => setOfferScope('all')}
-              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-                offerScope === 'all'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
+              onClick={() => handleSetViewMode('cards')}
+              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${
+                viewMode === 'cards' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
               }`}
+              title="عرض البطاقات"
             >
-              <Tag size={13} className={offerScope === 'all' ? 'text-orange-500' : ''} />
-              <span>جميع العروض ({scopedProducts.filter(p => typeof p.originalPrice === 'number' && p.originalPrice > p.price).length})</span>
+              <LayoutGrid size={14} className={viewMode === 'cards' ? 'text-orange-500' : ''} />
+              <span className="hidden sm:inline text-[11px]">بطاقات</span>
             </button>
             <button
               type="button"
-              onClick={() => setOfferScope('promotional')}
-              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-                offerScope === 'promotional'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
+              onClick={() => handleSetViewMode('table')}
+              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${
+                viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
               }`}
+              title="عرض الجدول"
             >
-              <Sparkles size={13} className={offerScope === 'promotional' ? 'text-amber-500' : ''} />
-              <span>الصفقات الترويجية الكبرى</span>
+              <Table2 size={14} className={viewMode === 'table' ? 'text-orange-500' : ''} />
+              <span className="hidden sm:inline text-[11px]">جدول</span>
             </button>
           </div>
-
-          <span className="text-[11px] text-slate-400 font-bold hidden md:inline">
-            معروض {filteredOffers.length} من أصل {allOffers.length}
-          </span>
-        </div>
-
-        {/* View Toggle: Cards vs Table */}
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold self-end sm:self-auto">
-          <button
-            type="button"
-            onClick={() => handleSetViewMode('cards')}
-            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'cards'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-            title="عرض البطاقات"
-          >
-            <LayoutGrid size={14} className={viewMode === 'cards' ? 'text-orange-500' : ''} />
-            <span>بطاقات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSetViewMode('table')}
-            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'table'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-            title="عرض الجدول"
-          >
-            <Table2 size={14} className={viewMode === 'table' ? 'text-orange-500' : ''} />
-            <span>جدول</span>
-          </button>
         </div>
       </div>
 
