@@ -298,7 +298,13 @@ export function MerchantOrdersKanban({
     if (diffHours === 1) return 'منذ ساعة';
     if (diffHours === 2) return 'منذ ساعتين';
     if (diffHours < 11) return `منذ ${diffHours} ساعات`;
-    return `منذ ${diffHours} ساعة`;
+    if (diffHours < 24) return `منذ ${diffHours} ساعة`;
+
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return 'منذ يوم';
+    if (diffDays === 2) return 'منذ يومين';
+    if (diffDays < 11) return `منذ ${diffDays} أيام`;
+    return `منذ ${diffDays} يوم`;
   }
 
   // Handle Order Stage Progression
@@ -968,10 +974,10 @@ export function MerchantOrdersKanban({
       {/* ════════════════════════════════════════════════════════════════════════
           4. FOOTER STATUS BAR & HINT
           ════════════════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+      <div className="bg-white rounded-xl p-3 border border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-orange-500 font-bold">💡 ملاحظة:</span>
-          <span>يمكنك سحب البطاقة لتغيير حالتها أو الضغط على «عرض التفاصيل» للمعاينة والتعديل.</span>
+          <span className="text-[#FF5900] font-bold">ملاحظة:</span>
+          <span>يمكنك سحب البطاقة لتغيير حالتها أو الضغط على «التفاصيل» للمعاينة وتعيين المندوب.</span>
         </div>
 
         <div className="flex items-center gap-2 text-[11px] font-medium text-slate-400">
@@ -1186,7 +1192,7 @@ function KanbanOrderCard({
 }: KanbanOrderCardProps) {
   // Counts: items = distinct products count, pieces = sum of quantity
   const distinctCount = order.items?.length || 0;
-  const totalPieces = (order.items || []).reduce((sum, it) => sum + (it.quantity || 1), 0);
+  const totalPieces = (order.items || []).reduce((sum, it) => sum + Math.max(1, Number(it.quantity ?? (it as any).qty ?? 1)), 0);
 
   // Extract up to 3 thumbnails
   const thumbnails = useMemo(() => {
@@ -1228,18 +1234,18 @@ function KanbanOrderCard({
       className="bg-white rounded-xl p-3 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between gap-2.5 cursor-grab active:cursor-grabbing group"
     >
       {/* Top Header Row: Order Number + Elapsed Time */}
-      <div className="flex items-center justify-between text-xs pb-1.5 border-b border-slate-100">
+      <div className="flex items-center justify-between gap-2 text-xs pb-1.5 border-b border-slate-100">
         <button
           type="button"
           onClick={() => onCopyNumber(order.orderNumber || order.id)}
-          className="font-bold text-slate-800 hover:text-orange-600 flex items-center gap-1 cursor-pointer font-['Cairo'] tracking-tight"
+          className="font-bold text-slate-800 hover:text-[#FF5900] flex items-center gap-1 cursor-pointer font-['Cairo'] tracking-tight min-w-0"
           title="اضغط لنسخ رقم الطلب"
         >
-          <span>#{order.orderNumber || order.id.slice(0, 7)}</span>
-          <Copy size={11} className={isCopied ? 'text-emerald-500' : 'text-slate-400 group-hover:text-slate-600'} />
+          <span dir="ltr" className="tabular-nums truncate max-w-[110px]">#{order.orderNumber || order.id.slice(0, 7)}</span>
+          <Copy size={11} className={`shrink-0 ${isCopied ? 'text-emerald-500' : 'text-slate-400 group-hover:text-slate-600'}`} />
         </button>
 
-        <span className="text-[11px] text-slate-400 flex items-center gap-1 font-medium">
+        <span className="text-[11px] text-slate-500 flex items-center gap-1 font-medium shrink-0 whitespace-nowrap">
           <Clock size={11} />
           <span>{elapsedText}</span>
         </span>
@@ -1273,7 +1279,13 @@ function KanbanOrderCard({
       <div className="flex items-center justify-between pt-1">
         <div>
           <div className="text-xs font-bold text-slate-700">
-            {distinctCount} منتج <span className="text-[10px] text-slate-400 font-normal">({totalPieces} قطعة)</span>
+            {distinctCount > 0 ? (
+              <>
+                {distinctCount} منتج <span className="text-[11px] text-slate-500 font-normal">({totalPieces} قطعة)</span>
+              </>
+            ) : (
+              <span className="text-slate-500 font-medium">طلب سريع</span>
+            )}
           </div>
           <div className="text-sm font-black text-slate-900 font-['Tajawal'] tabular-nums tracking-tight">
             {formatEGP(order.total)}
@@ -1324,13 +1336,13 @@ function KanbanOrderCard({
 
       {/* Card Action Buttons Footer */}
       {!readOnly && (
-        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
           {advanceLabel && (
             <button
               type="button"
               disabled={isProcessing}
               onClick={() => onAdvance(order)}
-              className={`flex-1 h-8 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50 ${advanceBtnClass}`}
+              className={`flex-1 min-w-[110px] min-h-[34px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${advanceBtnClass}`}
             >
               {isProcessing ? (
                 <RotateCw size={13} className="animate-spin" />
@@ -1346,11 +1358,11 @@ function KanbanOrderCard({
           <button
             type="button"
             onClick={() => onOpenDrawer(order)}
-            className="h-8 px-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs shrink-0"
+            className="min-h-[34px] px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             title="عرض كامل التفاصيل والأصناف"
           >
             <Eye size={13} className="text-slate-500" />
-            <span>عرض التفاصيل</span>
+            <span>التفاصيل</span>
           </button>
         </div>
       )}

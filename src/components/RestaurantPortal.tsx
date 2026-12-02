@@ -988,7 +988,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           ════════════════════════════════════════════════════════════ */}
       <div className="flex flex-col md:flex-row gap-5 items-start">
         {/* 1. RIGHT SIDEBAR (Always on the right on md: 768px+) */}
-        <aside className="hidden md:block md:w-64 lg:w-72 bg-white rounded-3xl border border-slate-200/90 shadow-2xs shrink-0 md:sticky md:top-20 overflow-hidden">
+        <aside className="hidden md:block md:w-56 lg:w-60 bg-white rounded-2xl border border-slate-200 shrink-0 md:sticky md:top-16 overflow-hidden">
           {/* Store Brand & Live Status */}
           <div className="p-4 bg-gradient-to-b from-slate-50 to-white border-b border-slate-100">
             <div className="flex items-center gap-3">
