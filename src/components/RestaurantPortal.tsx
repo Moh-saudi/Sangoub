@@ -122,6 +122,7 @@ interface RestaurantPortalProps {
   onLinkProduct: (catalogId: string, price: number, existingProductId?:string) => Promise<void>;
   onArchiveProduct: (id: string, archived: boolean) => Promise<void>;
   onUpdateProductImage?: (productId: string, imageUrl: string) => Promise<void>;
+  onProductUpdate?: (updatedProduct: Product) => void;
   productsNextCursor?: string | null;
   onLoadMoreProducts?: () => void;
   productsLoading?: boolean;
@@ -151,7 +152,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   onUpdateProductStock,
   onUpdateProductInventory,
   onUpdateProductPrice,
-  onLinkProduct, onArchiveProduct, onUpdateProductImage, productsNextCursor, onLoadMoreProducts, productsLoading,
+  onLinkProduct, onArchiveProduct, onUpdateProductImage, onProductUpdate, productsNextCursor, onLoadMoreProducts, productsLoading,
   onToggleStoreStatus,
   feedOnline,
   feedLive,
@@ -1135,7 +1136,6 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
                       <span>مرحباً، {currentProfile.fullName || 'مدير المتجر'}</span>
-                      <span className="text-sm">👋</span>
                     </h2>
                     <span className="text-[10px] text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">
                       لوحة تشغيل: {userStore.name}
@@ -2843,6 +2843,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
             stores={stores}
             products={products}
             orders={orders}
+            onProductUpdate={onProductUpdate}
           />
         </section>
       )}
@@ -2938,8 +2939,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               {[
                 { id: 'all', label: 'جميع الأصناف', count: inventoryMetrics.total },
                 { id: 'in_stock', label: 'متوفر', count: inventoryMetrics.inStock },
-                { id: 'low_stock', label: '⚠️ قارب على النفاد', count: inventoryMetrics.lowStock },
-                { id: 'out_of_stock', label: '🚫 غير متوفر', count: inventoryMetrics.outOfStock },
+                { id: 'low_stock', label: 'قارب على النفاد', count: inventoryMetrics.lowStock },
+                { id: 'out_of_stock', label: 'غير متوفر', count: inventoryMetrics.outOfStock },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -2999,13 +3000,14 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                               <button
                                   type="button"
                                   onClick={() => setSmartImageProduct(p)}
-                                  className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 hover:border-amber-500 overflow-hidden shrink-0 relative group transition-colors cursor-pointer"
+                                  className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 hover:border-amber-500 overflow-hidden shrink-0 relative group transition-colors cursor-pointer"
                                   title="تغيير أو إضافة صورة للصنف"
+                                  aria-label={`تغيير صورة ${p.name}`}
                                 >
-                                  <MerchantProductImage src={p.imageUrl} name={p.name} />
-                                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
-                                    <Sparkles size={14} />
-                                  </div>
+                                  <MerchantProductImage src={p.imageUrl} name={p.name} className="w-full h-full object-contain p-1" />
+                                  <span className="absolute bottom-0.5 left-0.5 w-5 h-5 rounded-md bg-white/95 border border-slate-200 flex items-center justify-center text-slate-700 shadow-2xs">
+                                    <Camera size={10} />
+                                  </span>
                                 </button>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">

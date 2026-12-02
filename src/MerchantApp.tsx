@@ -558,6 +558,10 @@ export default function MerchantApp() {
     }
   }
 
+  function handleProductUpdated(updated: Product) {
+    updateProductsState((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  }
+
   async function handleUpdateProductImage(id: string, imageUrl: string) {
     const targetProd = products.find((p) => p.id === id);
     updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, imageUrl } : p)));
@@ -1029,6 +1033,7 @@ export default function MerchantApp() {
               onLinkProduct={handleLinkProduct}
               onArchiveProduct={handleArchiveProduct}
               onUpdateProductImage={handleUpdateProductImage}
+              onProductUpdate={handleProductUpdated}
               onToggleStoreStatus={handleToggleStoreStatus}
               onRefreshProducts={() => void refreshMerchant.current()}
             />

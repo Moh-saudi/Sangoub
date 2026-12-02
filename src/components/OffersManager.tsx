@@ -36,6 +36,7 @@ import { getStoreSlug } from '../utils/storeAssets';
 import { saveRecord } from '../lib/firebase';
 import { supabase } from '../lib/supabase';
 import { adminApi } from '../lib/adminApi';
+import { MerchantProductImage } from './MerchantProductImage';
 
 export interface OffersManagerProps {
   products: Product[];
@@ -68,10 +69,13 @@ export function OffersManager({
   products,
   stores,
   fixedStoreId,
+  onProductUpdate,
 }: OffersManagerProps) {
   
-  // Store status filter: open_only by default to prevent showing products from closed stores
-  const [storeStatusFilter, setStoreStatusFilter] = useState<'open_only' | 'all'>('open_only');
+  // Store status filter: open_only by default in Admin view; in Merchant view (fixedStoreId), always show store products
+  const [storeStatusFilter, setStoreStatusFilter] = useState<'open_only' | 'all'>(() =>
+    fixedStoreId ? 'all' : 'open_only'
+  );
 
   // Helper to check if a product is in stock and available
   const isProductAvailable = (p: Product) => {
@@ -93,8 +97,8 @@ export function OffersManager({
       const n = (p.name || '').trim().toLowerCase();
       if (n.includes('تجريب') || n.includes('اختبار') || n.includes('test') || n.includes('dummy')) return false;
 
-      // Closed store exclusion if storeStatusFilter is 'open_only' (Default)
-      if (storeStatusFilter === 'open_only') {
+      // Closed store exclusion only applies in Admin multi-store view when storeStatusFilter is 'open_only'
+      if (!fixedStoreId && storeStatusFilter === 'open_only') {
         const store = stores.find((s) => matchStoreId(s.id, p.storeId) || s.id === p.storeId || (s.name && p.storeName === s.name));
         if (store) {
           if (store.status === 'closed' || (store as any).stopped_at || (store as any).is_archived) return false;
@@ -407,6 +411,21 @@ export function OffersManager({
         : product.price;
       const targetOrigPrice = product.originalPrice || product.price;
 
+      const { error: sbErr } = await supabase
+        .from('products')
+        .update({
+          price: Number(targetSalePrice),
+          original_price: Number(targetOrigPrice),
+          offer_status: 'approved',
+          offer_proposed_price: null,
+          offer_rejection_reason: null,
+          badge: product.badge || 'عرض خاص',
+          is_available: true,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', product.id);
+      if (sbErr) throw sbErr;
+
       const payload = {
         storeId: product.storeId,
         name: product.name,
@@ -415,26 +434,31 @@ export function OffersManager({
         offerStatus: 'approved' as const,
         offerProposedPrice: null,
         offerRejectionReason: null,
-        badge: product.badge || '🔥 عرض خاص',
+        badge: product.badge || 'عرض خاص',
         inStock: true,
       };
+      try { await saveRecord('products', product.id, payload); } catch {}
+      try {
+        await adminApi('data', {
+          action: 'save',
+          collection: 'products',
+          id: product.id,
+          data: payload,
+        });
+      } catch {}
 
-      await saveRecord('products', product.id, payload);
+      const updated: Product = {
+        ...product,
+        price: Number(targetSalePrice),
+        originalPrice: Number(targetOrigPrice),
+        offerStatus: 'approved',
+        offerProposedPrice: undefined,
+        offerRejectionReason: undefined,
+        inStock: true,
+      };
+      onProductUpdate?.(updated);
 
-      await adminApi('data', {
-        action: 'save',
-        collection: 'products',
-        id: product.id,
-        data: payload,
-      }).catch((err) => console.warn('adminApi offer approve notice:', err));
-
-      product.price = Number(targetSalePrice);
-      product.originalPrice = Number(targetOrigPrice);
-      product.offerStatus = 'approved';
-      product.offerProposedPrice = undefined;
-      product.offerRejectionReason = undefined;
-
-      showFeedback(`✓ تم اعتماد وتفعيل العرض الترويجي بنجاح على "${product.name}" ونشره لعملاء المتجر!`);
+      showFeedback(`تم اعتماد وتفعيل العرض الترويجي بنجاح على "${product.name}".`);
     } catch (err: any) {
       showFeedback(err?.message || 'تعذر اعتماد العرض. يرجى المحاولة مجدداً.', 'error');
     } finally {
@@ -454,6 +478,19 @@ export function OffersManager({
       setIsSubmitting(true);
       const restorePrice = product.originalPrice || product.price;
 
+      const { error: sbErr } = await supabase
+        .from('products')
+        .update({
+          price: Number(restorePrice),
+          original_price: null,
+          offer_status: 'rejected',
+          offer_proposed_price: null,
+          offer_rejection_reason: reason.trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', product.id);
+      if (sbErr) throw sbErr;
+
       const payload = {
         storeId: product.storeId,
         name: product.name,
@@ -463,21 +500,25 @@ export function OffersManager({
         offerProposedPrice: null,
         offerRejectionReason: reason.trim(),
       };
+      try { await saveRecord('products', product.id, payload); } catch {}
+      try {
+        await adminApi('data', {
+          action: 'save',
+          collection: 'products',
+          id: product.id,
+          data: payload,
+        });
+      } catch {}
 
-      await saveRecord('products', product.id, payload);
-
-      await adminApi('data', {
-        action: 'save',
-        collection: 'products',
-        id: product.id,
-        data: payload,
-      }).catch((err) => console.warn('adminApi offer reject notice:', err));
-
-      product.price = Number(restorePrice);
-      product.originalPrice = undefined;
-      product.offerStatus = 'rejected';
-      product.offerProposedPrice = undefined;
-      product.offerRejectionReason = reason.trim();
+      const updated: Product = {
+        ...product,
+        price: Number(restorePrice),
+        originalPrice: undefined,
+        offerStatus: 'rejected',
+        offerProposedPrice: undefined,
+        offerRejectionReason: reason.trim(),
+      };
+      onProductUpdate?.(updated);
 
       showFeedback(`تم رفض العرض لـ "${product.name}" وتوضيح السبب للتاجر.`);
     } catch (err: any) {
@@ -489,10 +530,12 @@ export function OffersManager({
 
   // Open modal for a new offer on a picked product
   const handlePickProduct = (product: Product) => {
-    const productStore = stores.find(s => matchStoreId(s.id, product.storeId) || s.id === product.storeId);
-    if (productStore && productStore.status === 'closed') {
-      alert(`لا يمكن تفعيل أو إضافة عرض لمتجر مغلق (${productStore.name}). يرجى فتح المتجر أولاً لتفعيل عروضه للعملاء.`);
-      return;
+    if (!fixedStoreId) {
+      const productStore = stores.find(s => matchStoreId(s.id, product.storeId) || s.id === product.storeId);
+      if (productStore && productStore.status === 'closed') {
+        showFeedback(`المتجر (${productStore.name}) مغلق حالياً. يمكنك فتحه أولاً لتفعيل عروضه للعملاء.`, 'error');
+        return;
+      }
     }
 
     setSelectedProduct(product);
@@ -545,26 +588,25 @@ export function OffersManager({
   const handleToggleAvailability = async (product: Product) => {
     try {
       const newStatus = !product.inStock;
-      await saveRecord('products', product.id, {
-        storeId: product.storeId,
-        name: product.name,
-        price: product.price,
-        inStock: newStatus,
-      });
+      const { error: sbErr } = await supabase
+        .from('products')
+        .update({
+          is_available: newStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', product.id);
+      if (sbErr) throw sbErr;
 
       try {
-        await supabase
-          .from('products')
-          .update({
-            is_available: newStatus,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', product.id);
-      } catch (err) {
-        console.warn('Supabase toggle notice:', err);
-      }
+        await saveRecord('products', product.id, {
+          storeId: product.storeId,
+          name: product.name,
+          price: product.price,
+          inStock: newStatus,
+        });
+      } catch {}
 
-      product.inStock = newStatus;
+      onProductUpdate?.({ ...product, inStock: newStatus });
       showFeedback(`تم تحديث حالة الصنف إلى ${newStatus ? 'متوفر بالمخزن' : 'غير متوفر مؤقتاً'}.`);
     } catch (err: any) {
       showFeedback(err?.message || 'تعذر تحديث حالة التوفر.', 'error');
@@ -585,6 +627,21 @@ export function OffersManager({
 
     try {
       setIsSubmitting(true);
+      const { error: sbErr } = await supabase
+        .from('products')
+        .update({
+          price: Number(orig),
+          original_price: null,
+          badge: null,
+          offer_title: null,
+          offer_status: null,
+          offer_proposed_price: null,
+          offer_rejection_reason: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', product.id);
+      if (sbErr) throw sbErr;
+
       const payload = {
         storeId: product.storeId,
         name: product.name,
@@ -599,43 +656,28 @@ export function OffersManager({
         offerRejectionReason: null,
         inStock: product.inStock !== false,
       };
-
-      await saveRecord('products', product.id, payload);
-
-      await adminApi('data', {
-        action: 'save',
-        collection: 'products',
-        id: product.id,
-        data: payload,
-      }).catch((err) => console.warn('adminApi offer cancel notice:', err));
-
+      try { await saveRecord('products', product.id, payload); } catch {}
       try {
-        await supabase
-          .from('products')
-          .update({
-            price: Number(orig),
-            original_price: null,
-            badge: null,
-            offer_title: null,
-            offer_status: null,
-            offer_proposed_price: null,
-            offer_rejection_reason: null,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', product.id);
-      } catch (err) {
-        console.warn('Supabase offer cancel notice:', err);
-      }
+        await adminApi('data', {
+          action: 'save',
+          collection: 'products',
+          id: product.id,
+          data: payload,
+        });
+      } catch {}
 
-      product.price = Number(orig);
-      product.originalPrice = undefined;
-      product.offerTitle = undefined;
-      product.isOccasion = false;
-      product.occasionName = undefined;
-      product.badge = undefined;
-      product.offerStatus = undefined;
-      product.offerProposedPrice = undefined;
-      product.offerRejectionReason = undefined;
+      onProductUpdate?.({
+        ...product,
+        price: Number(orig),
+        originalPrice: undefined,
+        offerTitle: undefined,
+        isOccasion: false,
+        occasionName: undefined,
+        badge: undefined,
+        offerStatus: undefined,
+        offerProposedPrice: undefined,
+        offerRejectionReason: undefined,
+      });
 
       showFeedback(
         isPending
@@ -654,14 +696,16 @@ export function OffersManager({
     e.preventDefault();
     if (!selectedProduct) return;
 
-    const productStore = stores.find(s => matchStoreId(s.id, selectedProduct.storeId) || s.id === selectedProduct.storeId);
-    if (productStore && productStore.status === 'closed') {
-      alert(`لا يمكن تفعيل أو حفظ عرض لمتجر مغلق حالياً (${productStore.name}). يرجى فتح المتجر أولاً لتفعيل عروضه.`);
-      return;
+    if (!fixedStoreId) {
+      const productStore = stores.find(s => matchStoreId(s.id, selectedProduct.storeId) || s.id === selectedProduct.storeId);
+      if (productStore && productStore.status === 'closed') {
+        showFeedback(`المتجر (${productStore.name}) مغلق حالياً. يرجى فتحه أولاً لتفعيل عروضه.`, 'error');
+        return;
+      }
     }
 
     if (formSalePrice <= 0 || formOriginalPrice <= formSalePrice) {
-      alert('السعر قبل الخصم يجب أن يكون أكبر من سعر البيع المخفض.');
+      showFeedback('السعر قبل الخصم يجب أن يكون أكبر من سعر البيع المخفض.', 'error');
       return;
     }
 
@@ -681,7 +725,7 @@ export function OffersManager({
         offerTitle: formOfferTitle.trim() || `${selectedProduct.name} - عرض خاص`,
         isOccasion: Boolean(formIsOccasion),
         occasionName: formIsOccasion && formOccasionName.trim() ? formOccasionName.trim() : undefined,
-        badge: formBadge.trim() || (formIsOccasion ? formOccasionName.trim() : '🔥 عرض خاص'),
+        badge: formBadge.trim() || (formIsOccasion ? formOccasionName.trim() : 'عرض خاص'),
         offerStartDate: formStartDate || undefined,
         offerEndDate: formEndDate || undefined,
         maxPerOrder: Number(formMaxPerOrder) > 0 ? Number(formMaxPerOrder) : undefined,
@@ -691,43 +735,41 @@ export function OffersManager({
         inStock: true,
       };
 
-      await saveRecord('products', selectedProduct.id, payload);
+      const { error: sbErr } = await supabase
+        .from('products')
+        .update({
+          price: activePrice,
+          original_price: Number(formOriginalPrice),
+          is_available: true,
+          badge: payload.badge,
+          offer_title: payload.offerTitle,
+          offer_status: targetStatus,
+          offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
+          offer_rejection_reason: null,
+          offer_start_date: payload.offerStartDate || null,
+          offer_end_date: payload.offerEndDate || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', selectedProduct.id);
+      if (sbErr) throw sbErr;
 
-      await adminApi('data', {
-        action: 'save',
-        collection: 'products',
-        id: selectedProduct.id,
-        data: payload,
-      }).catch((err) => console.warn('adminApi offer save notice:', err));
-
+      try { await saveRecord('products', selectedProduct.id, payload); } catch {}
       try {
-        await supabase
-          .from('products')
-          .update({
-            price: activePrice,
-            original_price: Number(formOriginalPrice),
-            is_available: true,
-            badge: payload.badge,
-            offer_title: payload.offerTitle,
-            offer_status: targetStatus,
-            offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
-            offer_rejection_reason: null,
-            offer_start_date: payload.offerStartDate || null,
-            offer_end_date: payload.offerEndDate || null,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', selectedProduct.id);
-      } catch (err) {
-        console.warn('Supabase offer save warning:', err);
-      }
+        await adminApi('data', {
+          action: 'save',
+          collection: 'products',
+          id: selectedProduct.id,
+          data: payload,
+        });
+      } catch {}
 
-      Object.assign(selectedProduct, payload);
+      onProductUpdate?.({ ...selectedProduct, ...payload });
       setIsModalOpen(false);
 
       if (isMerchantMode) {
-        showFeedback(`🟡 تم إرسال طلب العرض للإدارة المركزية بنجاح! سيتم مراجعته واعتماده قبل ظهوره لعملاء المتجر.`);
+        showFeedback(`تم إرسال طلب العرض للإدارة المركزية بنجاح، وسيتم تفعيله فور الاعتماد.`);
       } else {
-        showFeedback(`🟢 تم تفعيل واعتماد العرض الترويجي بنجاح على "${selectedProduct.name}"!`);
+        showFeedback(`تم تفعيل واعتماد العرض الترويجي بنجاح على "${selectedProduct.name}".`);
       }
     } catch (err: any) {
       showFeedback(err?.message || 'تعذر حفظ بيانات العرض. يرجى التأكد من الاتصال والمحاولة مجدداً.', 'error');
@@ -763,200 +805,108 @@ export function OffersManager({
       )}
 
       {/* ════════════════════════════════════════════════════════════
-          1. HEADER & ACTION BAR
+          1. HEADER & INLINE STATUS CHIPS (Operate Mode)
           ════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-3 py-1 rounded-full bg-orange-100 text-orange-800 text-[11px] font-black border border-orange-200 inline-flex items-center gap-1.5">
-              <Tag size={12} className="text-orange-600" />
-              <span>منظومة العروض والحملات الترويجية</span>
-            </span>
-            {currentStore && (
-              <span className="text-xs font-bold text-slate-500">• فرع: {currentStore.name}</span>
-            )}
+      <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col gap-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                عروض وتخفيضات {currentStore ? currentStore.name : 'المنتجات'}
+              </h2>
+              {metrics.avgDiscount > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-800 border border-orange-200/80 text-[11px] font-bold">
+                  متوسط الخصم {metrics.avgDiscount}%
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              إدارة الخصومات والعروض الموسمية (نسبة الخصم من 5% إلى 85% وتُراجع قبل النشر).
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            عروض وتخفيضات {currentStore ? currentStore.name : 'المنتجات'}
-          </h2>
-          <p className="text-xs text-slate-500 max-w-2xl leading-relaxed">
-            أطلق عروض تخفيض موسمية، صفقات حارّة، وعروض المناسبات الخاصة لأصنافك لجذب عملاء الحي الحكومي وزيادة مبيعات المتجر.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={currentStore ? `/stores/${getStoreSlug(currentStore)}` : '/offers'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="معاينة ظهور العروض في واجهة المتجر للعملاء"
+            >
+              <ExternalLink size={14} />
+              <span>معاينة بالمتجر</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPickerSearch('');
+                setIsPickerOpen(true);
+              }}
+              className="h-10 px-4 rounded-xl bg-[#FF5900] hover:bg-[#e55000] text-white text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus size={15} />
+              <span>إضافة عرض جديد</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <a
-            href={currentStore ? `/stores/${getStoreSlug(currentStore)}` : '/offers'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-            title="معاينة ظهور العروض في واجهة المتجر للعملاء"
+        {/* Inline Interactive Status Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100 text-xs">
+          <button
+            type="button"
+            onClick={() => { setApprovalFilter('all'); setStatusFilter('all'); }}
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              approvalFilter === 'all' && statusFilter === 'all'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
           >
-            <ExternalLink size={14} />
-            <span>معاينة بالمتجر ↗</span>
-          </a>
+            <span>كل العروض</span>
+            <span className="font-mono text-[11px] opacity-80">{metrics.totalOffers}</span>
+          </button>
 
           <button
             type="button"
-            onClick={() => {
-              setPickerSearch('');
-              setIsPickerOpen(true);
-            }}
-            className="px-5 py-2.5 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black flex items-center gap-2 shadow-sm transition active:scale-95 cursor-pointer"
+            onClick={() => { setApprovalFilter('pending'); setStatusFilter('all'); }}
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              approvalFilter === 'pending'
+                ? 'bg-amber-600 text-white'
+                : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
+            }`}
           >
-            <Plus size={16} />
-            <span>إضافة وتفعيل عرض جديد</span>
+            <Clock3 size={12} />
+            <span>بانتظار الاعتماد</span>
+            <span className="font-mono text-[11px] opacity-85">{metrics.pendingOffers}</span>
           </button>
-        </div>
-      </div>
 
-      {/* ════════════════════════════════════════════════════════════
-          1.1 STANDARDIZED OFFERS ROADMAP & GUIDELINES BANNER
-          ════════════════════════════════════════════════════════════ */}
-      <div className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-teal-500/10 rounded-3xl p-5 border border-amber-200/80 shadow-2xs">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-900 flex items-center justify-center shrink-0 mt-0.5">
-            <ShieldCheck size={22} className="text-amber-700" />
-          </div>
-          <div className="space-y-1 text-xs">
-            <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
-              <span>خريطة ومعايير العروض الترويجية والاعتماد المركزي</span>
-              <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full font-bold">
-                ضوابط موحدة
-              </span>
-            </h3>
-            <p className="text-slate-600 leading-relaxed text-[11px]">
-              <strong>1. خصوصية وعزل المتجر:</strong> يقتصر ظهور وإدارة المنتجات حصرياً على أصناف المتجر التابع للشريك، ولا تظهر أصناف المتاجر الأخرى.
-              <br />
-              <strong>2. معايير التسعير:</strong> تتراوح نسبة الخصم بين 5% و 85% ويُشترط أن يكون السعر الأساسي أعلى من سعر التخفيض لحماية حقوق العميل والتاجر.
-              <br />
-              <strong>3. دورة الاعتماد المركزية:</strong> عند إضافة التاجر لأي عرض جديد، يُسجل كـ <span className="font-bold text-amber-800">"قيد مراجعة واعتماد الإدارة المركزية"</span> لحماية واجهة المتجر من أي تسعير خاطئ، ويتم تفعيله مباشرة على المتجر فور مراجعة واعتماد الإدارة.
-            </p>
-          </div>
-        </div>
-      </div>
+          <button
+            type="button"
+            onClick={() => { setApprovalFilter('approved'); setStatusFilter('all'); }}
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              approvalFilter === 'approved'
+                ? 'bg-emerald-700 text-white'
+                : 'bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'
+            }`}
+          >
+            <CheckCircle size={12} />
+            <span>معتمدة ونشطة</span>
+            <span className="font-mono text-[11px] opacity-85">{metrics.approvedOffers}</span>
+          </button>
 
-      {/* ════════════════════════════════════════════════════════════
-          2. METRIC CARDS (INTERACTIVE APPROVAL & CAMPAIGN COUNTERS)
-          ════════════════════════════════════════════════════════════ */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        {/* Card 1: Total Offers */}
-        <button
-          type="button"
-          onClick={() => {
-            setApprovalFilter('all');
-            setStatusFilter('all');
-          }}
-          className={`bg-white rounded-2xl p-4 border text-right transition-all cursor-pointer ${
-            approvalFilter === 'all' && statusFilter === 'all'
-              ? 'border-orange-500 ring-2 ring-orange-500/20 bg-orange-50/20 shadow-xs'
-              : 'border-slate-200 hover:border-slate-300 shadow-2xs'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500">إجمالي العروض</span>
-            <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
-              <Tag size={16} />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-slate-900 font-mono mt-1 block">
-            {metrics.totalOffers}
-          </span>
-          <span className="text-[10px] text-slate-400 font-bold block mt-0.5">صنف بالمنظومة</span>
-        </button>
-
-        {/* Card 2: Pending Approval 🟡 */}
-        <button
-          type="button"
-          onClick={() => {
-            setApprovalFilter('pending');
-            setStatusFilter('all');
-          }}
-          className={`bg-white rounded-2xl p-4 border text-right transition-all cursor-pointer relative ${
-            approvalFilter === 'pending'
-              ? 'border-amber-500 ring-2 ring-amber-500/20 bg-amber-50/30 shadow-xs'
-              : 'border-slate-200 hover:border-slate-300 shadow-2xs'
-          }`}
-        >
-          {metrics.pendingOffers > 0 && (
-            <span className="absolute -top-1 -left-1 w-3 h-3 bg-amber-500 rounded-full animate-ping" />
-          )}
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-amber-700">بانتظار الاعتماد</span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Clock3 size={16} />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-amber-700 font-mono mt-1 block">
-            {metrics.pendingOffers}
-          </span>
-          <span className="text-[10px] text-amber-600 font-bold block mt-0.5">مراجعة الإدارة المركزية</span>
-        </button>
-
-        {/* Card 3: Approved & Live 🟢 */}
-        <button
-          type="button"
-          onClick={() => {
-            setApprovalFilter('approved');
-            setStatusFilter('all');
-          }}
-          className={`bg-white rounded-2xl p-4 border text-right transition-all cursor-pointer ${
-            approvalFilter === 'approved'
-              ? 'border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-50/20 shadow-xs'
-              : 'border-slate-200 hover:border-slate-300 shadow-2xs'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-emerald-700">معتمدة ونشطة</span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle size={16} />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-emerald-700 font-mono mt-1 block">
-            {metrics.approvedOffers}
-          </span>
-          <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">مفعّلة على المتجر للعملاء</span>
-        </button>
-
-        {/* Card 4: Rejected 🔴 */}
-        <button
-          type="button"
-          onClick={() => {
-            setApprovalFilter('rejected');
-            setStatusFilter('all');
-          }}
-          className={`bg-white rounded-2xl p-4 border text-right transition-all cursor-pointer ${
-            approvalFilter === 'rejected'
-              ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/20 shadow-xs'
-              : 'border-slate-200 hover:border-slate-300 shadow-2xs'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-rose-700">مرفوضة من الإدارة</span>
-            <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-              <XCircle size={16} />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-rose-700 font-mono mt-1 block">
-            {metrics.rejectedOffers}
-          </span>
-          <span className="text-[10px] text-rose-500 font-bold block mt-0.5">تتطلب تعديل السعر/الشروط</span>
-        </button>
-
-        {/* Card 5: Average Discount % */}
-        <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-4 shadow-2xs col-span-2 lg:col-span-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-300">متوسط الخصم</span>
-            <div className="w-8 h-8 rounded-xl bg-white/10 text-orange-400 flex items-center justify-center">
-              <Percent size={15} />
-            </div>
-          </div>
-          <span className="text-2xl font-black text-orange-400 font-mono mt-1 block">
-            {metrics.avgDiscount}%
-          </span>
-          <span className="text-[10px] text-slate-300 font-bold block mt-0.5">
-            إجمالي وفر: {formatEGP(metrics.totalSavings)}
-          </span>
+          <button
+            type="button"
+            onClick={() => { setApprovalFilter('rejected'); setStatusFilter('all'); }}
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              approvalFilter === 'rejected'
+                ? 'bg-rose-700 text-white'
+                : 'bg-rose-50/80 text-rose-800 hover:bg-rose-100 border border-rose-200/80'
+            }`}
+          >
+            <XCircle size={12} />
+            <span>مرفوضة</span>
+            <span className="font-mono text-[11px] opacity-85">{metrics.rejectedOffers}</span>
+          </button>
         </div>
       </div>
 
@@ -990,9 +940,9 @@ export function OffersManager({
           <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 text-xs font-bold scrollbar-none">
             {[
               { id: 'all', label: 'الكل', count: metrics.totalOffers },
-              { id: 'pending', label: 'بانتظار الاعتماد 🟡', count: metrics.pendingOffers },
-              { id: 'approved', label: 'معتمدة ونشطة 🟢', count: metrics.approvedOffers },
-              { id: 'rejected', label: 'مرفوضة 🔴', count: metrics.rejectedOffers },
+              { id: 'pending', label: 'بانتظار الاعتماد', count: metrics.pendingOffers },
+              { id: 'approved', label: 'معتمدة ونشطة', count: metrics.approvedOffers },
+              { id: 'rejected', label: 'مرفوضة', count: metrics.rejectedOffers },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1022,10 +972,10 @@ export function OffersManager({
           <span className="text-[10px] text-slate-400 font-bold ml-1 shrink-0">حالة التوفر:</span>
           {[
             { id: 'all', label: 'كل الحالات' },
-            { id: 'in_stock', label: '🟢 متاح للطلب الفوري' },
-            { id: 'occasion', label: '🌙 مناسبات ومواسم' },
-            { id: 'hot', label: '🔥 خصم 30%+ وفر' },
-            { id: 'out_of_stock', label: '⏸️ موقوف مؤقتاً' },
+            { id: 'in_stock', label: 'متاح للطلب' },
+            { id: 'occasion', label: 'مناسبات ومواسم' },
+            { id: 'hot', label: 'خصم 30%+' },
+            { id: 'out_of_stock', label: 'موقوف مؤقتاً' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -1133,7 +1083,7 @@ export function OffersManager({
           </div>
 
           {/* Reset Filters */}
-          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || storeStatusFilter !== 'open_only') && (
+          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || (!fixedStoreId && storeStatusFilter !== 'open_only')) && (
             <button
               type="button"
               onClick={() => {
@@ -1142,7 +1092,7 @@ export function OffersManager({
                 setDiscountTier('all');
                 setCategoryFilter('all');
                 setStoreFilter('');
-                setStoreStatusFilter('open_only');
+                setStoreStatusFilter(fixedStoreId ? 'all' : 'open_only');
               }}
               className="text-[11px] text-orange-600 hover:text-orange-700 font-bold px-2 py-1 cursor-pointer"
             >
@@ -1155,33 +1105,33 @@ export function OffersManager({
       {/* ════════════════════════════════════════════════════════════
           3.5 VIEW MODE & SCOPE TOGGLE BAR (CARDS VS TABLE)
           ════════════════════════════════════════════════════════════ */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200">
         <div className="flex items-center gap-2 flex-wrap">
           {/* Scope Toggle: All Discounted Catalog vs Featured Promotional Deals */}
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 shadow-2xs text-xs font-bold">
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold">
             <button
               type="button"
               onClick={() => setOfferScope('all')}
-              className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 offerScope === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Tag size={13} className={offerScope === 'all' ? 'text-orange-500' : ''} />
-              <span>جميع العروض والخصومات ({scopedProducts.filter(p => typeof p.originalPrice === 'number' && p.originalPrice > p.price).length})</span>
+              <span>جميع العروض ({scopedProducts.filter(p => typeof p.originalPrice === 'number' && p.originalPrice > p.price).length})</span>
             </button>
             <button
               type="button"
               onClick={() => setOfferScope('promotional')}
-              className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 offerScope === 'promotional'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Sparkles size={13} className={offerScope === 'promotional' ? 'text-amber-500' : ''} />
-              <span>الصفقات الترويجية الكبرى ⭐</span>
+              <span>الصفقات الترويجية الكبرى</span>
             </button>
           </div>
 
@@ -1191,32 +1141,32 @@ export function OffersManager({
         </div>
 
         {/* View Toggle: Cards vs Table */}
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 shadow-2xs text-xs font-bold self-end sm:self-auto">
+        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold self-end sm:self-auto">
           <button
             type="button"
             onClick={() => handleSetViewMode('cards')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
               viewMode === 'cards'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
-            title="عرض الكروت"
+            title="عرض البطاقات"
           >
             <LayoutGrid size={14} className={viewMode === 'cards' ? 'text-orange-500' : ''} />
-            <span>عرض كروت 🎴</span>
+            <span>بطاقات</span>
           </button>
           <button
             type="button"
             onClick={() => handleSetViewMode('table')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
               viewMode === 'table'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
             title="عرض الجدول"
           >
             <Table2 size={14} className={viewMode === 'table' ? 'text-orange-500' : ''} />
-            <span>عرض جدول 📊</span>
+            <span>جدول</span>
           </button>
         </div>
       </div>
@@ -1362,12 +1312,12 @@ export function OffersManager({
                       {/* Product Name & Image */}
                       <td className="p-3.5">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 shadow-2xs">
-                            {product.imageUrl ? (
-                              <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-sm">🛍️</div>
-                            )}
+                          <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0">
+                            <MerchantProductImage
+                              src={product.imageUrl}
+                              name={product.name}
+                              className="w-full h-full object-contain p-1"
+                            />
                           </div>
                           <div className="min-w-0 max-w-xs">
                             <strong className="block font-black text-slate-900 truncate" title={product.name}>
@@ -1556,77 +1506,47 @@ export function OffersManager({
                 }`}
               >
                 <div>
-                  {/* Image & Badges Ribbon */}
-                  <div className="h-44 w-full bg-slate-100 relative overflow-hidden">
-                    {product.imageUrl ? (
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-300 text-3xl">
-                        🍽️
-                      </div>
-                    )}
+                  {/* Image & Clean Badges */}
+                  <div className="h-36 w-full bg-slate-50 border-b border-slate-100 relative overflow-hidden">
+                    <MerchantProductImage
+                      src={product.imageUrl}
+                      name={product.name}
+                      className="w-full h-full object-contain p-2.5 group-hover:scale-105 transition-transform duration-300"
+                    />
 
-                    {/* Gradient Vignette */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20 pointer-events-none" />
-
-                    {/* Top Right: Discount Percentage Ribbon */}
-                    <div className="absolute top-3 right-3 bg-gradient-to-r from-rose-600 to-orange-600 text-white px-3 py-1 rounded-xl text-xs font-black shadow-md flex items-center gap-1">
-                      <span>خصم {discountPercent}%</span>
+                    {/* Top Right: Discount Percentage Badge */}
+                    <div className="absolute top-2.5 right-2.5 bg-rose-600 text-white px-2.5 py-0.5 rounded-md text-[11px] font-black">
+                      خصم {discountPercent}%
                     </div>
 
-                    {/* Top Left: Occasion, Approval Status, or Custom Badge */}
-                    <div className="absolute top-3 left-3 flex flex-col gap-1 items-start">
+                    {/* Top Left: Approval Status */}
+                    <div className="absolute top-2.5 left-2.5 flex flex-col gap-1 items-start">
                       {isPending && (
-                        <span className="bg-amber-500/95 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-lg text-[10px] font-black shadow-xs flex items-center gap-1">
+                        <span className="bg-amber-500 text-white px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1">
                           <Clock3 size={11} />
-                          <span>بانتظار اعتماد الإدارة</span>
+                          <span>بانتظار الاعتماد</span>
                         </span>
                       )}
 
                       {isRejected && (
-                        <span className="bg-rose-600/95 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-lg text-[10px] font-black shadow-xs flex items-center gap-1">
+                        <span className="bg-rose-600 text-white px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1">
                           <XCircle size={11} />
-                          <span>مرفوض من الإدارة</span>
+                          <span>مرفوض</span>
                         </span>
                       )}
 
                       {isApproved && (
-                        <span className="bg-emerald-600/95 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-lg text-[10px] font-black shadow-xs flex items-center gap-1">
+                        <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1">
                           <CheckCircle size={11} />
-                          <span>معتمد ونشط بالمتجر</span>
+                          <span>معتمد ونشط</span>
                         </span>
                       )}
-
-                      {product.isOccasion ? (
-                        <span className="bg-indigo-600/95 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-lg text-[10px] font-bold shadow-xs flex items-center gap-1">
-                          <span>🌙 {product.occasionName || 'مناسبة خاصة'}</span>
-                        </span>
-                      ) : product.badge ? (
-                        <span className="bg-slate-900/85 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-lg text-[10px] font-bold shadow-xs">
-                          {product.badge}
-                        </span>
-                      ) : null}
-
-                      {/* In-Stock Indicator */}
-                      <span
-                        className={`px-2 py-0.5 rounded-lg text-[9px] font-bold shadow-2xs ${
-                          product.inStock !== false
-                            ? 'bg-emerald-500 text-white'
-                            : 'bg-rose-500 text-white'
-                        }`}
-                      >
-                        {product.inStock !== false ? '🟢 متاح للطلب' : '⏸️ موقوف مؤقتاً'}
-                      </span>
                     </div>
 
                     {/* Bottom overlay: Store name if in Admin mode */}
                     {!fixedStoreId && store && (
-                      <div className="absolute bottom-2.5 right-3 text-white text-[11px] font-bold drop-shadow-md flex items-center gap-1">
-                        <ShoppingBag size={12} className="text-orange-400" />
+                      <div className="absolute bottom-2 right-2.5 bg-white/95 border border-slate-200 px-2 py-0.5 rounded-md text-slate-800 text-[10px] font-bold flex items-center gap-1">
+                        <ShoppingBag size={11} className="text-orange-600" />
                         <span>{store.name}</span>
                       </div>
                     )}
