@@ -14,6 +14,7 @@ import {
 import type { Product } from '../types';
 import { searchImagesForProduct, resolveProductCategory, type ImageCandidate } from '../utils/productImageFinder';
 import { ProductGalleryModal } from './ProductGalleryModal';
+import { MerchantModal } from './ui/MerchantModal';
 
 interface SmartProductImageModalProps {
   product: Product | null;
@@ -135,37 +136,24 @@ export function SmartProductImageModal({
   )}`;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 font-['Tajawal',sans-serif]"
-      dir="rtl"
-    >
-      <div className="bg-white rounded-2xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <header className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#FF5900] text-white flex items-center justify-center shrink-0">
-              <Sparkles size={16} />
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-black text-slate-900 text-sm">البحث عن صورة للمنتج</h3>
-              <p className="text-xs text-slate-500 font-semibold truncate max-w-md" title={product.name}>
-                {product.name}
-              </p>
-            </div>
-          </div>
+    <>
+      <MerchantModal
+        onClose={onClose}
+        title="البحث عن صورة للمنتج"
+        subtitle={product.name}
+        icon={<Sparkles size={16} />}
+        size="3xl"
+        busy={savingUrl !== null}
+        footer={
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-600 transition-colors cursor-pointer shrink-0"
-            title="إغلاق النافذة"
+            className="h-9 px-5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
           >
-            <X size={16} />
+            إغلاق النافذة
           </button>
-        </header>
-
-        {/* Content Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+        }
+      >
           {/* Search Form */}
           <form
             onSubmit={(e) => {
@@ -409,18 +397,7 @@ export function SmartProductImageModal({
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Footer */}
-        <footer className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
-          <button
-            onClick={onClose}
-            className="h-9 px-5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-          >
-            إغلاق النافذة
-          </button>
-        </footer>
-      </div>
+      </MerchantModal>
 
       {isGalleryOpen && (
         <ProductGalleryModal
@@ -435,6 +412,6 @@ export function SmartProductImageModal({
           initialCategory={resolveProductCategory(product.category, product.name)}
         />
       )}
-    </div>
+    </>
   );
 }

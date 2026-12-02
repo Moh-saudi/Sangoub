@@ -15,6 +15,7 @@ import { productCategories } from '../utils/catalogManagement';
 import { matchStoreId } from '../utils/storeAssets';
 import {OrderMap} from './OrderMap';
 import { EmptyState } from './ui/DataStates';
+import { MerchantModal } from './ui/MerchantModal';
 import { cairoDay } from "../utils/orderIntegration";
 import { KitchenDisplay } from "./KitchenDisplay";
 import { MerchantOrdersKanban } from "./MerchantOrdersKanban";
@@ -1655,30 +1656,19 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
               {/* Edit Store Profile Modal (تعديل بيانات المتجر وهوية الفرع مع رفع الصور) */}
               {isEditStoreOpen && (
-                <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in" dir="rtl">
-                  <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-                    <header className="px-5 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between shrink-0">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center shadow-xs">
-                          <StoreIcon size={18} />
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-black text-slate-900">تعديل بيانات المتجر وهوية الفرع</h3>
-                          <p className="text-[11px] text-slate-500">تحديث الاسم وتصنيف النشاط والشعار والغلاف وساعات العمل</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModalLogoFile(null);
-                          setModalCoverFile(null);
-                          setIsEditStoreOpen(false);
-                        }}
-                        className="w-8 h-8 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-600 cursor-pointer"
-                      >
-                        <X size={15} />
-                      </button>
-                    </header>
+                <MerchantModal
+                  onClose={() => {
+                    setModalLogoFile(null);
+                    setModalCoverFile(null);
+                    setIsEditStoreOpen(false);
+                  }}
+                  title="تعديل بيانات المتجر وهوية الفرع"
+                  subtitle="تحديث الاسم وتصنيف النشاط والشعار والغلاف وساعات العمل"
+                  icon={<StoreIcon size={17} />}
+                  size="lg"
+                  busy={storeEditBusy}
+                  bodyClassName="p-5"
+                >
 
                     <form
                       onSubmit={async (e) => {
@@ -1939,7 +1929,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                         </div>
                       </div>
 
-                      <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 shrink-0">
+                      <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
@@ -1947,22 +1937,21 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                             setModalCoverFile(null);
                             setIsEditStoreOpen(false);
                           }}
-                          className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+                          className="h-9 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
                         >
                           إلغاء
                         </button>
                         <button
                           type="submit"
                           disabled={storeEditBusy}
-                          className="px-5 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl font-bold shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50 active:scale-95"
+                          className="h-9 px-5 bg-[#FF5900] hover:bg-[#b83f00] text-white rounded-xl font-extrabold cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                         >
                           <Check size={14} />
                           <span>{storeEditBusy ? 'جارٍ الرفع والحفظ…' : 'حفظ التحديثات'}</span>
                         </button>
                       </div>
                     </form>
-                  </div>
-                </div>
+                </MerchantModal>
               )}
 
 
@@ -3901,27 +3890,15 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       </section>
       {/* Merchant Product Offer Modal */}
       {merchantOfferProduct && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4" dir="rtl">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
-            <header className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#FF5900] text-white flex items-center justify-center">
-                  <Tag size={17} />
-                </div>
-                <div>
-                  <h3 className="font-black text-slate-900 text-sm">إدارة عرض وتخفيض الصنف</h3>
-                  <p className="text-xs text-slate-500">تحديد سعر البيع المخفض والسعر الأصلي</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMerchantOfferProduct(null)}
-                aria-label="إغلاق"
-                className="w-9 h-9 rounded-xl bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-700 cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </header>
+        <MerchantModal
+          onClose={() => setMerchantOfferProduct(null)}
+          title="إدارة عرض وتخفيض الصنف"
+          subtitle="تحديد سعر البيع المخفض والسعر الأصلي"
+          icon={<Tag size={17} />}
+          size="md"
+          busy={merchantOfferBusy}
+          bodyClassName="p-5"
+        >
 
             <form
               onSubmit={async (e) => {
@@ -4015,14 +3992,14 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               {Number(merchantOfferOrig) > Number(merchantOfferPrice) && Number(merchantOfferPrice) > 0 && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-emerald-800 font-bold">
                   <span className="flex items-center gap-1.5">
-                    <span>🔥</span>
+                    <Tag size={13} className="text-emerald-700" />
                     <span>نسبة الخصم: {Math.round((1 - Number(merchantOfferPrice) / Number(merchantOfferOrig)) * 100)}%</span>
                   </span>
                   <span className="font-mono text-xs">وفرت للعميل {formatEGP(Number(merchantOfferOrig) - Number(merchantOfferPrice))}</span>
                 </div>
               )}
 
-              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
+              <div className="pt-3 flex items-center justify-between gap-2 border-t border-slate-100">
                 {Boolean(merchantOfferProduct.originalPrice && merchantOfferProduct.originalPrice > merchantOfferProduct.price) && (
                   <button
                     type="button"
@@ -4045,7 +4022,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                         }
                       }
                     }}
-                    className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-bold cursor-pointer transition text-xs"
+                    className="h-9 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-bold cursor-pointer transition-colors text-xs"
                   >
                     إلغاء الخصم
                   </button>
@@ -4055,14 +4032,14 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   <button
                     type="button"
                     onClick={() => setMerchantOfferProduct(null)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+                    className="h-9 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
                   >
                     إلغاء
                   </button>
                   <button
                     type="submit"
                     disabled={merchantOfferBusy}
-                    className="px-5 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl font-bold shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    className="h-9 px-5 bg-[#FF5900] hover:bg-[#b83f00] text-white rounded-xl font-extrabold cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <Check size={14} />
                     <span>تفعيل وحفظ العرض</span>
@@ -4070,8 +4047,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                 </div>
               </div>
             </form>
-          </div>
-        </div>
+        </MerchantModal>
       )}
 
       {smartImageProduct && (

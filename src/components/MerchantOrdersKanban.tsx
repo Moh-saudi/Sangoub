@@ -38,6 +38,7 @@ import { CustomerPOSReceipt } from './CustomerPOSReceipt';
 import { supabase } from '../lib/supabase';
 import { operationsApi } from '../lib/operationsApi';
 import { matchStoreId } from '../utils/storeAssets';
+import { MerchantModal, MerchantDrawer } from './ui/MerchantModal';
 
 export interface MerchantOrdersKanbanProps {
   orders: Order[];
@@ -1022,25 +1023,21 @@ export function MerchantOrdersKanban({
           6. POS THERMAL RECEIPT PRINT MODAL
           ════════════════════════════════════════════════════════════════════════ */}
       {printingOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 p-4 sm:p-6 relative">
-            <button
-              type="button"
-              onClick={() => setPrintingOrder(null)}
-              className="absolute left-4 top-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-
-            <CustomerPOSReceipt
-              order={printingOrder}
-              stores={stores}
-              selectedStoreId={currentStoreId}
-              onClose={() => setPrintingOrder(null)}
-              showTabs={false}
-            />
-          </div>
-        </div>
+        <MerchantModal
+          onClose={() => setPrintingOrder(null)}
+          title="معاينة وطباعة الفاتورة"
+          subtitle={`طلب #${printingOrder.orderNumber || printingOrder.id.slice(0, 7)}`}
+          icon={<Printer size={17} />}
+          size="xl"
+        >
+          <CustomerPOSReceipt
+            order={printingOrder}
+            stores={stores}
+            selectedStoreId={currentStoreId}
+            onClose={() => setPrintingOrder(null)}
+            showTabs={false}
+          />
+        </MerchantModal>
       )}
     </div>
   );
@@ -1426,42 +1423,76 @@ function OrderDetailsDrawer({
   }, [order.orderStatus, order.notes]);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-      {/* Backdrop */}
-      <div
-        onClick={onClose}
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity animate-in fade-in"
-      />
+    <MerchantDrawer
+      onClose={onClose}
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          <span>تفاصيل الطلب</span>
+          <span dir="ltr" className="font-mono text-slate-700">#{order.orderNumber || order.id.slice(0, 7)}</span>
+        </span>
+      }
+      icon={<ShoppingBag size={17} />}
+      headerExtra={
+        <span className={`px-2.5 py-1 rounded-lg text-xs font-bold font-['Cairo'] ${statusBadge.bg}`}>
+          {statusBadge.label}
+        </span>
+      }
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onPrint}
+            className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            title="طباعة فاتورة حرارية أو تقرير POS"
+          >
+            <Printer size={15} />
+            <span>طباعة الفاتورة</span>
+          </button>
 
-      {/* Drawer Container (560px on desktop, full screen on mobile) */}
-      <aside
-        dir="rtl"
-        className="relative w-full sm:w-[560px] bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-left duration-250 border-r border-slate-200"
-      >
-        {/* Fixed Header */}
-        <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
-          <div className="flex items-center gap-2">
+          {order.orderStatus === 'received' || order.orderStatus === 'pending' ? (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => onAdvance('preparing')}
+              className="flex-1 h-10 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isProcessing ? <RotateCw size={14} className="animate-spin" /> : <Check size={16} />}
+              <span>قبول الطلب وبدء التجهيز</span>
+            </button>
+          ) : order.orderStatus === 'preparing' ? (
+            <button
+              type="button"
+              disabled={isProcessing || isAssigningCourier}
+              onClick={async () => {
+                if (!selectedCourier && !order.courierId) {
+                  setLocalCourierError('يرجى اختيار المندوب (حقل مطلوب) قبل تأكيد جاهزية الطلب.');
+                  return;
+                }
+                if (selectedCourier && selectedCourier !== order.courierId) {
+                  await onAssignCourier(selectedCourier);
+                  return;
+                }
+                await onAdvance('ready');
+              }}
+              className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isProcessing || isAssigningCourier ? <RotateCw size={14} className="animate-spin" /> : <CheckCircle2 size={16} />}
+              <span>تأكيد جاهزية الطلب للتسليم</span>
+            </button>
+          ) : (
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+              className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
-              <X size={16} />
+              <span>إغلاق التفاصيل</span>
             </button>
-            <h2 className="text-sm sm:text-base font-black text-slate-900 font-['Cairo']">
-              تفاصيل الطلب #{order.orderNumber || order.id.slice(0, 7)}
-            </h2>
-          </div>
-
-          <span className={`px-2.5 py-1 rounded-full text-xs font-black font-['Cairo'] ${statusBadge.bg}`}>
-            {statusBadge.label}
-          </span>
-        </div>
-
-        {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {/* Customer Card */}
-          <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/90 space-y-2.5">
+          )}
+        </>
+      }
+    >
+      {/* Customer Card */}
+      <div className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center font-black">
@@ -1522,6 +1553,67 @@ function OrderDetailsDrawer({
               </span>
             </div>
           </div>
+
+          {/* Courier Assignment Section (Visible immediately below Customer Card if preparing or ready) */}
+          {(order.orderStatus === 'preparing' || order.orderStatus === 'ready') && (
+            <div className={`bg-white rounded-2xl p-3.5 border space-y-2.5 ${(courierRequiredNotice || localCourierError) ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-slate-200'}`}>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-slate-900 font-['Cairo'] flex items-center gap-1.5">
+                  <Truck size={14} className="text-indigo-600" />
+                  <span>تعيين مندوب للتوصيل <span className="text-rose-600">*</span></span>
+                </h4>
+                {order.courierName && (
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
+                    المندوب الحالي: {order.courierName}
+                  </span>
+                )}
+              </div>
+
+              {(courierRequiredNotice || localCourierError) && (
+                <p role="alert" className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
+                  {courierRequiredNotice || localCourierError}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                <select
+                  required
+                  aria-label="اختيار المندوب المطلوب"
+                  value={selectedCourier}
+                  onChange={e => {
+                    setSelectedCourier(e.target.value);
+                    setLocalCourierError('');
+                    onClearCourierNotice?.();
+                  }}
+                  className={`flex-1 h-10 px-3 text-xs bg-slate-50 border rounded-xl text-slate-800 focus:outline-none focus:border-[#FF5900] cursor-pointer ${(courierRequiredNotice || localCourierError) ? 'border-rose-400' : 'border-slate-200'}`}
+                >
+                  <option value="">اختر المندوب (مطلوب)…</option>
+                  {storeFleet.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name || c.full_name || 'مندوب'} {c.phone ? `(${c.phone})` : ''}
+                    </option>
+                  ))}
+                  <option value="__platform__">مندوب منصة سنجوب (توصيل عام)</option>
+                </select>
+
+                <button
+                  type="button"
+                  disabled={isAssigningCourier}
+                  onClick={() => {
+                    if (!selectedCourier) {
+                      setLocalCourierError('يرجى اختيار المندوب أولاً (حقل مطلوب).');
+                      return;
+                    }
+                    void onAssignCourier(selectedCourier);
+                  }}
+                  className="h-10 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {isAssigningCourier ? <RotateCw size={13} className="animate-spin" /> : <Send size={13} />}
+                  <span>تكليف</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Products List Section */}
           <div className="space-y-2.5">
@@ -1645,133 +1737,15 @@ function OrderDetailsDrawer({
           </div>
 
           {/* Customer Notes Banner */}
-          <div className="bg-amber-50/60 rounded-xl p-3 border border-amber-200/70 space-y-1">
-            <span className="text-xs font-bold text-amber-800 flex items-center gap-1">
-              <span>💬 ملاحظات العميل:</span>
+          <div className="bg-amber-50/70 rounded-xl p-3 border border-amber-200/80 space-y-1">
+            <span className="text-xs font-bold text-amber-900 block">
+              ملاحظات العميل:
             </span>
-            <p className="text-xs text-amber-900 font-medium leading-relaxed">
+            <p className="text-xs text-amber-950 font-medium leading-relaxed">
               {order.notes && order.notes.trim() ? order.notes : 'لا توجد ملاحظات إضافية مسجلة من العميل لهذا الطلب.'}
             </p>
           </div>
-
-          {/* Courier Assignment Section (Visible if order is preparing or ready) */}
-          {(order.orderStatus === 'preparing' || order.orderStatus === 'ready') && (
-            <div className={`bg-white rounded-2xl p-3.5 border space-y-2.5 ${(courierRequiredNotice || localCourierError) ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-slate-200'}`}>
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-black text-slate-900 font-['Cairo'] flex items-center gap-1.5">
-                  <Truck size={14} className="text-indigo-600" />
-                  <span>تعيين مندوب للتوصيل <span className="text-rose-600">*</span></span>
-                </h4>
-                {order.courierName && (
-                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                    المندوب الحالي: {order.courierName}
-                  </span>
-                )}
-              </div>
-
-              {(courierRequiredNotice || localCourierError) && (
-                <p role="alert" className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
-                  {courierRequiredNotice || localCourierError}
-                </p>
-              )}
-
-              <div className="flex items-center gap-2">
-                <select
-                  required
-                  aria-label="اختيار المندوب المطلوب"
-                  value={selectedCourier}
-                  onChange={e => {
-                    setSelectedCourier(e.target.value);
-                    setLocalCourierError('');
-                    onClearCourierNotice?.();
-                  }}
-                  className={`flex-1 h-10 px-3 text-xs bg-slate-50 border rounded-xl text-slate-800 focus:outline-none focus:border-[#FF5900] cursor-pointer ${(courierRequiredNotice || localCourierError) ? 'border-rose-400' : 'border-slate-200'}`}
-                >
-                  <option value="">اختر المندوب (مطلوب)…</option>
-                  {storeFleet.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name || c.full_name || 'مندوب'} {c.phone ? `(${c.phone})` : ''}
-                    </option>
-                  ))}
-                  <option value="__platform__">مندوب منصة سنجوب (توصيل عام)</option>
-                </select>
-
-                <button
-                  type="button"
-                  disabled={isAssigningCourier}
-                  onClick={() => {
-                    if (!selectedCourier) {
-                      setLocalCourierError('يرجى اختيار المندوب أولاً (حقل مطلوب).');
-                      return;
-                    }
-                    void onAssignCourier(selectedCourier);
-                  }}
-                  className="h-10 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                >
-                  {isAssigningCourier ? <RotateCw size={13} className="animate-spin" /> : <Send size={13} />}
-                  <span>تكليف</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Fixed Sticky Footer Actions */}
-        <div className="p-4 border-t border-slate-200 bg-white flex items-center gap-2">
-          {/* Print Invoice Button */}
-          <button
-            type="button"
-            onClick={onPrint}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
-            title="طباعة فاتورة حرارية أو تقرير POS"
-          >
-            <Printer size={15} />
-            <span>طباعة الفاتورة</span>
-          </button>
-
-          {/* Primary Action Button (Transitions status) */}
-          {order.orderStatus === 'received' || order.orderStatus === 'pending' ? (
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => onAdvance('preparing')}
-              className="flex-1 h-10 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {isProcessing ? <RotateCw size={14} className="animate-spin" /> : <Check size={16} />}
-              <span>قبول الطلب وبدء التجهيز</span>
-            </button>
-          ) : order.orderStatus === 'preparing' ? (
-            <button
-              type="button"
-              disabled={isProcessing || isAssigningCourier}
-              onClick={async () => {
-                if (!selectedCourier && !order.courierId) {
-                  setLocalCourierError('يرجى اختيار المندوب (حقل مطلوب) قبل تأكيد جاهزية الطلب.');
-                  return;
-                }
-                if (selectedCourier && selectedCourier !== order.courierId) {
-                  await onAssignCourier(selectedCourier);
-                  return;
-                }
-                await onAdvance('ready');
-              }}
-              className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {isProcessing || isAssigningCourier ? <RotateCw size={14} className="animate-spin" /> : <CheckCircle2 size={16} />}
-              <span>تأكيد جاهزية الطلب للتسليم</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-            >
-              <span>إغلاق التفاصيل</span>
-            </button>
-          )}
-        </div>
-      </aside>
-    </div>
+    </MerchantDrawer>
   );
 }
 

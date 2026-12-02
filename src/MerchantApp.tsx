@@ -1293,34 +1293,23 @@ function SangoubHelpModal({ onClose }: { onClose: () => void }) {
   )}`;
 
   return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-['Tajawal',sans-serif]" dir="rtl">
-      <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden text-xs">
-        {/* Clean Operate Header */}
-        <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 bg-white/10 rounded-xl p-1.5 shrink-0 flex items-center justify-center">
-              <img src={SANGOUB_MASCOT} alt="سنجوب" className="w-8 h-8 object-contain" />
-            </div>
-            <div>
-              <h3 className="text-sm font-black font-['Cairo']">دعم شركاء سنجوب</h3>
-              <p className="text-xs text-slate-300 mt-0.5">
-                تواصل مباشر مع غرفة العمليات وإرشادات إدارة الطلبات.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="إغلاق نافذة الدعم"
-            className="w-9 h-9 text-slate-300 hover:text-white rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div className="p-6 space-y-4">
+    <MerchantModal
+      onClose={onClose}
+      title="دعم شركاء سنجوب"
+      subtitle="تواصل مباشر مع غرفة العمليات وإرشادات إدارة الطلبات"
+      icon={<img src={SANGOUB_MASCOT} alt="سنجوب" className="w-6 h-6 object-contain" />}
+      size="lg"
+      footer={
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-9 px-5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+        >
+          حسناً، فهمت
+        </button>
+      }
+    >
+      <div className="space-y-4">
           {/* Quick Direct Channels */}
           <div className="space-y-2">
             <h4 className="font-bold text-slate-800 text-xs">قنوات التواصل الفوري مع غرفة العمليات:</h4>
@@ -1388,19 +1377,7 @@ function SangoubHelpModal({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Modal Footer */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
-          >
-            حسناً، فهمت
-          </button>
-        </div>
       </div>
-    </div>
+    </MerchantModal>
   );
 }

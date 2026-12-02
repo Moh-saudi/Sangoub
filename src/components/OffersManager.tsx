@@ -37,6 +37,7 @@ import { saveRecord } from '../lib/firebase';
 import { supabase } from '../lib/supabase';
 import { adminApi } from '../lib/adminApi';
 import { MerchantProductImage } from './MerchantProductImage';
+import { MerchantModal } from './ui/MerchantModal';
 
 export interface OffersManagerProps {
   products: Product[];
@@ -71,7 +72,7 @@ export function OffersManager({
   fixedStoreId,
   onProductUpdate,
 }: OffersManagerProps) {
-  
+
   // Store status filter: open_only by default in Admin view; in Merchant view (fixedStoreId), always show store products
   const [storeStatusFilter, setStoreStatusFilter] = useState<'open_only' | 'all'>(() =>
     fixedStoreId ? 'all' : 'open_only'
@@ -143,7 +144,7 @@ export function OffersManager({
     setViewMode(mode);
     try {
       localStorage.setItem('admin_offers_view_mode', mode);
-    } catch {}
+    } catch { }
   };
 
   // Offer Scope Filter: All Discounted Catalog vs Featured Promotional Deals
@@ -232,12 +233,12 @@ export function OffersManager({
     const validSavingsItems = allOffers.filter((o) => o.offerStatus !== 'rejected');
     const avgDiscount = validSavingsItems.length > 0
       ? Math.round(
-          validSavingsItems.reduce((acc, o) => {
-            const orig = o.originalPrice || o.price;
-            const sale = o.offerProposedPrice || o.price;
-            return acc + (orig > 0 ? (1 - sale / orig) : 0);
-          }, 0) / validSavingsItems.length * 100
-        )
+        validSavingsItems.reduce((acc, o) => {
+          const orig = o.originalPrice || o.price;
+          const sale = o.offerProposedPrice || o.price;
+          return acc + (orig > 0 ? (1 - sale / orig) : 0);
+        }, 0) / validSavingsItems.length * 100
+      )
       : 0;
 
     const totalSavings = validSavingsItems.reduce((acc, o) => {
@@ -437,7 +438,7 @@ export function OffersManager({
         badge: product.badge || 'عرض خاص',
         inStock: true,
       };
-      try { await saveRecord('products', product.id, payload); } catch {}
+      try { await saveRecord('products', product.id, payload); } catch { }
       try {
         await adminApi('data', {
           action: 'save',
@@ -445,7 +446,7 @@ export function OffersManager({
           id: product.id,
           data: payload,
         });
-      } catch {}
+      } catch { }
 
       const updated: Product = {
         ...product,
@@ -500,7 +501,7 @@ export function OffersManager({
         offerProposedPrice: null,
         offerRejectionReason: reason.trim(),
       };
-      try { await saveRecord('products', product.id, payload); } catch {}
+      try { await saveRecord('products', product.id, payload); } catch { }
       try {
         await adminApi('data', {
           action: 'save',
@@ -508,7 +509,7 @@ export function OffersManager({
           id: product.id,
           data: payload,
         });
-      } catch {}
+      } catch { }
 
       const updated: Product = {
         ...product,
@@ -604,7 +605,7 @@ export function OffersManager({
           price: product.price,
           inStock: newStatus,
         });
-      } catch {}
+      } catch { }
 
       onProductUpdate?.({ ...product, inStock: newStatus });
       showFeedback(`تم تحديث حالة الصنف إلى ${newStatus ? 'متوفر بالمخزن' : 'غير متوفر مؤقتاً'}.`);
@@ -656,7 +657,7 @@ export function OffersManager({
         offerRejectionReason: null,
         inStock: product.inStock !== false,
       };
-      try { await saveRecord('products', product.id, payload); } catch {}
+      try { await saveRecord('products', product.id, payload); } catch { }
       try {
         await adminApi('data', {
           action: 'save',
@@ -664,7 +665,7 @@ export function OffersManager({
           id: product.id,
           data: payload,
         });
-      } catch {}
+      } catch { }
 
       onProductUpdate?.({
         ...product,
@@ -753,7 +754,7 @@ export function OffersManager({
         .eq('id', selectedProduct.id);
       if (sbErr) throw sbErr;
 
-      try { await saveRecord('products', selectedProduct.id, payload); } catch {}
+      try { await saveRecord('products', selectedProduct.id, payload); } catch { }
       try {
         await adminApi('data', {
           action: 'save',
@@ -761,7 +762,7 @@ export function OffersManager({
           id: selectedProduct.id,
           data: payload,
         });
-      } catch {}
+      } catch { }
 
       onProductUpdate?.({ ...selectedProduct, ...payload });
       setIsModalOpen(false);
@@ -784,11 +785,10 @@ export function OffersManager({
       {feedbackMsg && (
         <div
           role="alert"
-          className={`p-3.5 rounded-2xl flex items-center justify-between text-xs font-bold shadow-md transition-all animate-in fade-in ${
-            feedbackMsg.type === 'success'
-              ? 'bg-emerald-600 text-white'
-              : 'bg-rose-600 text-white'
-          }`}
+          className={`p-3.5 rounded-2xl flex items-center justify-between text-xs font-bold shadow-md transition-all animate-in fade-in ${feedbackMsg.type === 'success'
+            ? 'bg-emerald-600 text-white'
+            : 'bg-rose-600 text-white'
+            }`}
         >
           <div className="flex items-center gap-2">
             {feedbackMsg.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -850,11 +850,10 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => { setApprovalFilter('all'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-              approvalFilter === 'all' && statusFilter === 'all'
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-            }`}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'all' && statusFilter === 'all'
+              ? 'bg-slate-900 text-white'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
           >
             <span>الكل</span>
             <span className="font-mono text-[11px] opacity-80">{metrics.totalOffers}</span>
@@ -863,11 +862,10 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => { setApprovalFilter('pending'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-              approvalFilter === 'pending'
-                ? 'bg-amber-600 text-white'
-                : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
-            }`}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'pending'
+              ? 'bg-amber-600 text-white'
+              : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
+              }`}
           >
             <Clock3 size={12} />
             <span>بانتظار الاعتماد</span>
@@ -877,11 +875,10 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => { setApprovalFilter('approved'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-              approvalFilter === 'approved'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'
-            }`}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'approved'
+              ? 'bg-emerald-700 text-white'
+              : 'bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'
+              }`}
           >
             <CheckCircle size={12} />
             <span>معتمدة ونشطة</span>
@@ -891,11 +888,10 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => { setApprovalFilter('rejected'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
-              approvalFilter === 'rejected'
-                ? 'bg-rose-700 text-white'
-                : 'bg-rose-50/80 text-rose-800 hover:bg-rose-100 border border-rose-200/80'
-            }`}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'rejected'
+              ? 'bg-rose-700 text-white'
+              : 'bg-rose-50/80 text-rose-800 hover:bg-rose-100 border border-rose-200/80'
+              }`}
           >
             <XCircle size={12} />
             <span>مرفوضة</span>
@@ -905,11 +901,10 @@ export function OffersManager({
           <button
             type="button"
             onClick={() => setOfferScope(offerScope === 'all' ? 'promotional' : 'all')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 mr-auto ${
-              offerScope === 'promotional'
-                ? 'bg-orange-600 text-white'
-                : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-            }`}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 mr-auto ${offerScope === 'promotional'
+              ? 'bg-orange-600 text-white'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
           >
             <Sparkles size={12} />
             <span>صفقات كبرى</span>
@@ -1033,9 +1028,8 @@ export function OffersManager({
             <button
               type="button"
               onClick={() => handleSetViewMode('cards')}
-              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${
-                viewMode === 'cards' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${viewMode === 'cards' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
+                }`}
               title="عرض البطاقات"
             >
               <LayoutGrid size={14} className={viewMode === 'cards' ? 'text-orange-500' : ''} />
@@ -1044,9 +1038,8 @@ export function OffersManager({
             <button
               type="button"
               onClick={() => handleSetViewMode('table')}
-              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${
-                viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
+                }`}
               title="عرض الجدول"
             >
               <Table2 size={14} className={viewMode === 'table' ? 'text-orange-500' : ''} />
@@ -1222,9 +1215,8 @@ export function OffersManager({
                         <td className="p-3.5 font-bold text-slate-700">
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                store?.status === 'open' ? 'bg-emerald-500' : 'bg-rose-500'
-                              }`}
+                              className={`w-2 h-2 rounded-full shrink-0 ${store?.status === 'open' ? 'bg-emerald-500' : 'bg-rose-500'
+                                }`}
                               title={store?.status === 'open' ? 'متجر مفتوح ونشط' : 'متجر مغلق'}
                             />
                             <span className="truncate max-w-[150px]">{store?.name || product.storeName || 'متجر سنجوب إكسبريس'}</span>
@@ -1286,11 +1278,10 @@ export function OffersManager({
                         <button
                           type="button"
                           onClick={() => handleToggleAvailability(product)}
-                          className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
-                            product.inStock !== false
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                              : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                          }`}
+                          className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${product.inStock !== false
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                            }`}
                         >
                           {product.inStock !== false ? '🟢 متاح' : '⏸️ موقوف'}
                         </button>
@@ -1382,13 +1373,12 @@ export function OffersManager({
             return (
               <div
                 key={product.id}
-                className={`bg-white rounded-3xl border overflow-hidden shadow-2xs hover:shadow-md transition-all flex flex-col justify-between group ${
-                  isPending
-                    ? 'border-amber-300 ring-2 ring-amber-400/20'
-                    : isRejected
+                className={`bg-white rounded-3xl border overflow-hidden shadow-2xs hover:shadow-md transition-all flex flex-col justify-between group ${isPending
+                  ? 'border-amber-300 ring-2 ring-amber-400/20'
+                  : isRejected
                     ? 'border-rose-300 ring-2 ring-rose-400/20'
                     : 'border-slate-200/90'
-                }`}
+                  }`}
               >
                 <div>
                   {/* Image & Clean Badges */}
@@ -1553,11 +1543,10 @@ export function OffersManager({
                       <button
                         type="button"
                         onClick={() => handleToggleAvailability(product)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
-                          product.inStock !== false
-                            ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-                            : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                        }`}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${product.inStock !== false
+                          ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                          : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                          }`}
                         title="تغيير حالة التوافر الفوري للطلب"
                       >
                         {product.inStock !== false ? 'إيقاف مؤقت' : 'تفعيل للطلب'}
@@ -1596,44 +1585,24 @@ export function OffersManager({
           5. MODAL: STEP 1 - PRODUCT PICKER (STRICT STORE ISOLATION)
           ════════════════════════════════════════════════════════════ */}
       {isPickerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in"
-          dir="rtl"
+        <MerchantModal
+          onClose={() => setIsPickerOpen(false)}
+          title="اختر الصنف المراد تطبيق العرض عليه"
+          subtitle={currentStore ? `أصناف منيو متجر ${currentStore.name}` : 'جميع أصناف الكتالوج'}
+          icon={<Tag size={17} />}
+          size="lg"
+          bodyClassName="p-0 flex flex-col"
         >
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
-            <header className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-orange-600 text-white flex items-center justify-center shadow-2xs">
-                  <Tag size={14} />
-                </div>
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900">اختر الصنف المراد تطبيق العرض عليه</h3>
-                  <p className="text-[10px] text-slate-500">
-                    {currentStore ? `أصناف منيو متجر ${currentStore.name}` : 'جميع أصناف الكتالوج'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsPickerOpen(false)}
-                className="w-7 h-7 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-600 cursor-pointer transition"
-              >
-                <X size={14} />
-              </button>
-            </header>
-
             {/* Picker Search */}
-            <div className="p-2.5 sm:p-3 border-b border-slate-100 bg-white">
+            <div className="p-3 border-b border-slate-100 bg-white shrink-0">
               <div className="relative">
-                <Search className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
                   type="text"
                   placeholder="ابحث بالاسم أو التصنيف أو السعر…"
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
-                  className="w-full pr-8 pl-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500"
+                  className="w-full h-10 pr-9 pl-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#FF5900]"
                   autoFocus
                 />
               </div>
@@ -1676,9 +1645,8 @@ export function OffersManager({
                         key={p.id}
                         type="button"
                         onClick={() => handlePickProduct(p)}
-                        className={`w-full py-2 px-2.5 rounded-xl flex items-center justify-between gap-2.5 text-right transition ${
-                          isStoreClosed ? 'opacity-60 bg-slate-50 cursor-not-allowed' : 'hover:bg-orange-50/70 cursor-pointer'
-                        }`}
+                        className={`w-full py-2 px-2.5 rounded-xl flex items-center justify-between gap-2.5 text-right transition ${isStoreClosed ? 'opacity-60 bg-slate-50 cursor-not-allowed' : 'hover:bg-orange-50/70 cursor-pointer'
+                          }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-10 h-10 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200">
@@ -1711,57 +1679,35 @@ export function OffersManager({
                   })
               )}
             </div>
-          </div>
-        </div>
+        </MerchantModal>
       )}
 
       {/* ════════════════════════════════════════════════════════════
           6. MODAL: STEP 2 - LAUNCH / EDIT OFFER DETAILS
           ════════════════════════════════════════════════════════════ */}
       {isModalOpen && selectedProduct && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in"
-          dir="rtl"
+        <MerchantModal
+          onClose={() => setIsModalOpen(false)}
+          title="إدارة وتفعيل العرض"
+          subtitle="تحديد نسبة الخصم وسعر البيع وشروط ظهور العرض"
+          icon={<Tag size={17} />}
+          size="2xl"
+          busy={isSubmitting}
+          bodyClassName="p-0"
         >
-          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 flex flex-col max-h-[85vh]">
-            <header className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-orange-600 text-white flex items-center justify-center shadow-2xs">
-                  <Tag size={14} />
-                </div>
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900">إدارة وتفعيل العرض</h3>
-                  <p className="text-[10px] text-slate-500">تحديد نسبة الخصم وسعر البيع وشروط ظهور العرض</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="w-7 h-7 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-600 cursor-pointer transition"
-              >
-                <X size={14} />
-              </button>
-            </header>
-
-            <form onSubmit={handleSaveOffer} className="flex flex-col flex-1 overflow-hidden">
-              <div className="p-3.5 sm:p-4 overflow-y-auto max-h-[68vh] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <form onSubmit={handleSaveOffer} className="flex flex-col">
+              <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
                 {/* ── العمود الأيمن: بيانات التسعير والخصم والشروط ── */}
                 <div className="space-y-2.5">
                   {/* ملخص الصنف مع إمكانية التغيير */}
-                  <div className="p-2 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 overflow-hidden shrink-0">
-                        {selectedProduct.imageUrl ? (
-                          <img src={selectedProduct.imageUrl} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-300 text-xs">🍽️</div>
-                        )}
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 overflow-hidden shrink-0">
+                        <MerchantProductImage src={selectedProduct.imageUrl} name={selectedProduct.name} className="w-full h-full object-contain p-0.5" />
                       </div>
                       <div className="min-w-0">
                         <h4 className="text-xs font-black text-slate-900 truncate">{selectedProduct.name}</h4>
-                        <span className="text-[10px] text-slate-500 block truncate">{selectedProduct.category}</span>
+                        <span className="text-[11px] text-slate-500 block truncate">{selectedProduct.category}</span>
                       </div>
                     </div>
                     <button
@@ -1847,11 +1793,10 @@ export function OffersManager({
                           key={pct}
                           type="button"
                           onClick={() => handleDiscountPercentChange(pct)}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition ${
-                            formDiscountPercent === pct
-                              ? 'bg-orange-600 text-white shadow-2xs'
-                              : 'bg-white hover:bg-orange-100 text-slate-700 border border-slate-200'
-                          }`}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition ${formDiscountPercent === pct
+                            ? 'bg-orange-600 text-white shadow-2xs'
+                            : 'bg-white hover:bg-orange-100 text-slate-700 border border-slate-200'
+                            }`}
                         >
                           {pct}%
                         </button>
@@ -1936,11 +1881,10 @@ export function OffersManager({
                           key={b}
                           type="button"
                           onClick={() => setFormBadge(b)}
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer transition ${
-                            formBadge === b
-                              ? 'bg-orange-600 text-white shadow-2xs'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                          }`}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer transition ${formBadge === b
+                            ? 'bg-orange-600 text-white shadow-2xs'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            }`}
                         >
                           {b}
                         </button>
@@ -1986,26 +1930,26 @@ export function OffersManager({
                 </div>
               </div>
 
-              {/* ── شريط الإجراءات السفلي (سطر واحد متناسق بدون كسر إطلاقاً) ── */}
-              <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
-                <span className="text-[10px] font-bold text-slate-500 truncate">
-                  {fixedStoreId ? '💡 يخضع العرض لمراجعة الإدارة قبل ظهوره' : '✓ تفعيل فوري ومباشر على المتجر'}
+              {/* ── شريط الإجراءات السفلي ── */}
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+                <span className="text-[11px] font-bold text-slate-500 truncate">
+                  {fixedStoreId ? 'يخضع العرض لمراجعة الإدارة قبل ظهوره' : 'تفعيل فوري ومباشر على المتجر'}
                 </span>
 
                 <div className="flex items-center gap-2 mr-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="h-8 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap"
+                    className="h-9 px-3.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     إلغاء
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="h-8 px-4 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-xs font-bold shadow-xs transition active:scale-95 cursor-pointer flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+                    className="h-9 px-4 bg-[#FF5900] hover:bg-[#b83f00] text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                   >
-                    <Check size={13} />
+                    <Check size={14} />
                     <span>
                       {isSubmitting
                         ? 'جارٍ الحفظ…'
@@ -2015,8 +1959,7 @@ export function OffersManager({
                 </div>
               </div>
             </form>
-          </div>
-        </div>
+        </MerchantModal>
       )}
     </div>
   );

@@ -23,6 +23,7 @@ import {
 import type { Order, Store, Product } from '../types';
 import { formatEGP } from '../utils/orderCalculations';
 import { CustomerPOSReceipt } from './CustomerPOSReceipt';
+import { MerchantModal, MerchantDrawer } from './ui/MerchantModal';
 
 export interface MerchantOrderHistoryProps {
   orders: Order[];
@@ -511,40 +512,39 @@ export function MerchantOrderHistory({
         )}
       </div>
 
-      {/* ── 4. Order Details Modal / Drawer ── */}
+      {/* ── 4. Order Details Drawer ── */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-          <div
-            onClick={() => setSelectedOrder(null)}
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
-          />
-
-          <aside className="relative w-full sm:w-[540px] bg-white h-full shadow-2xl flex flex-col z-10 border-r border-slate-200 animate-in slide-in-from-left">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedOrder(null)}
-                  className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer"
-                >
-                  <X size={16} />
-                </button>
-                <h2 className="text-sm font-black text-slate-900 font-['Cairo']">
-                  تفاصيل الطلب المنتهي #{selectedOrder.orderNumber || selectedOrder.id.slice(0, 7)}
-                </h2>
-              </div>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-xs font-black font-['Cairo'] ${
-                  selectedOrder.orderStatus === 'delivered'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-rose-100 text-rose-800'
-                }`}
-              >
-                {selectedOrder.orderStatus === 'delivered' ? 'مكتمل بنجاح ✓' : 'ملغي ✕'}
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <MerchantDrawer
+          onClose={() => setSelectedOrder(null)}
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <span>تفاصيل الطلب المنتهي</span>
+              <span dir="ltr" className="font-mono text-slate-700">#{selectedOrder.orderNumber || selectedOrder.id.slice(0, 7)}</span>
+            </span>
+          }
+          icon={<Archive size={17} />}
+          headerExtra={
+            <span
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold font-['Cairo'] ${
+                selectedOrder.orderStatus === 'delivered'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-rose-100 text-rose-800'
+              }`}
+            >
+              {selectedOrder.orderStatus === 'delivered' ? 'مكتمل بنجاح' : 'ملغي'}
+            </span>
+          }
+          footer={
+            <button
+              type="button"
+              onClick={() => setPrintingOrder(selectedOrder)}
+              className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Printer size={15} />
+              <span>طباعة الفاتورة</span>
+            </button>
+          }
+        >
               {/* Customer */}
               <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/80 space-y-1">
                 <div className="font-bold text-slate-900 text-xs">
@@ -616,42 +616,26 @@ export function MerchantOrderHistory({
                   {selectedOrder.notes}
                 </div>
               )}
-            </div>
-
-            <div className="p-4 border-t border-slate-200 bg-white flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setPrintingOrder(selectedOrder)}
-                className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-              >
-                <Printer size={15} />
-                <span>طباعة الفاتورة</span>
-              </button>
-            </div>
-          </aside>
-        </div>
+        </MerchantDrawer>
       )}
 
       {/* ── 5. POS Receipt Modal ── */}
       {printingOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 p-4 sm:p-6 relative">
-            <button
-              type="button"
-              onClick={() => setPrintingOrder(null)}
-              className="absolute left-4 top-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-            <CustomerPOSReceipt
-              order={printingOrder}
-              stores={stores}
-              selectedStoreId={currentStoreId}
-              onClose={() => setPrintingOrder(null)}
-              showTabs={false}
-            />
-          </div>
-        </div>
+        <MerchantModal
+          onClose={() => setPrintingOrder(null)}
+          title="معاينة وطباعة الفاتورة"
+          subtitle={`طلب #${printingOrder.orderNumber || printingOrder.id.slice(0, 7)}`}
+          icon={<Printer size={17} />}
+          size="xl"
+        >
+          <CustomerPOSReceipt
+            order={printingOrder}
+            stores={stores}
+            selectedStoreId={currentStoreId}
+            onClose={() => setPrintingOrder(null)}
+            showTabs={false}
+          />
+        </MerchantModal>
       )}
     </div>
   );

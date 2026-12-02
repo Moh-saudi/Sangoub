@@ -7,6 +7,7 @@ import type { Store, Category } from '../types';
 import { detectCategoryFromName } from '../utils/aiProductGenerator';
 import { findMatchingCategoryCode } from '../utils/categoryMatching';
 import { SUPERMARKET_CATEGORY_TEMPLATES, STORE_TYPES } from '../constants/taxonomy';
+import { MerchantModal } from './ui/MerchantModal';
 import {
   X,
   FileSpreadsheet,
@@ -801,37 +802,64 @@ export function BulkProductImportModal({
   const invalidCount = parsedRows.length - validCount;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-      dir="rtl"
-    >
-      <div className="bg-white rounded-3xl max-w-xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <header className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md">
-              <FileSpreadsheet size={22} />
-            </div>
-            <div>
-              <h2 className="font-black text-slate-900 text-lg">استيراد الأصناف عبر ملف إكسيل (Bulk Import)</h2>
-              <p className="text-xs text-slate-500">
-                إضافة وتحديث مئات المنتجات دفعة واحدة بملف Excel أو CSV
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={importing}
-            className="w-9 h-9 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-600 transition-colors cursor-pointer disabled:opacity-40"
-          >
-            <X size={18} />
-          </button>
-        </header>
+    <MerchantModal
+      onClose={onClose}
+      title="استيراد الأصناف عبر ملف إكسيل"
+      subtitle="إضافة وتحديث المنتجات دفعة واحدة بملف Excel أو CSV"
+      icon={<FileSpreadsheet size={18} />}
+      size="xl"
+      busy={importing}
+      bodyClassName="p-4 sm:p-5 space-y-3.5"
+      footer={
+        importResult?.completed ? (
+          <div className="w-full flex items-center justify-between gap-2">
+            {importResult.failedCount > 0 ? (
+              <button
+                type="button"
+                onClick={handleExportErrorRows}
+                className="h-9 px-4 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <FileDown size={15} />
+                <span>تحميل ملف الأصناف الخاطئة (.xlsx)</span>
+              </button>
+            ) : <div />}
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                onSuccess(importResult.successCount);
+                onClose();
+              }}
+              className="h-9 px-5 bg-emerald-700 hover:bg-emerald-800 text-white font-black rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-2"
+            >
+              <Check size={15} />
+              <span>إغلاق وعرض الأصناف ({importResult.successCount} صنف)</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={importing}
+              className="h-9 px-4 border border-slate-200 bg-white rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
+            >
+              إلغاء
+            </button>
+
+            <button
+              type="button"
+              onClick={handleStartImport}
+              disabled={importing || validCount === 0}
+              className="h-9 px-5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
+            >
+              {importing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
+              <span>{importing ? 'جارٍ الاستيراد…' : `بدء استيراد ${validCount} صنف`}</span>
+            </button>
+          </>
+        )
+      }
+    >
           {importResult?.completed ? (
             <div className="py-5 px-4 flex flex-col items-center justify-center text-center space-y-3 animate-in fade-in zoom-in-95 duration-200">
               <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
@@ -1112,62 +1140,9 @@ export function BulkProductImportModal({
               )}
             </div>
           )}
-            </div>
-          )}
         </div>
-
-        {/* Footer */}
-        <footer className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-          {importResult?.completed ? (
-            <div className="w-full flex items-center justify-between">
-              {importResult.failedCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={handleExportErrorRows}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-2 shadow-xs transition cursor-pointer"
-                >
-                  <FileDown size={15} />
-                  <span>تحميل ملف الأصناف الخاطئة (.xlsx)</span>
-                </button>
-              ) : <div />}
-
-              <button
-                type="button"
-                onClick={() => {
-                  onSuccess(importResult.successCount);
-                  onClose();
-                }}
-                className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black rounded-xl text-xs transition cursor-pointer shadow-sm flex items-center gap-2"
-              >
-                <Check size={16} />
-                <span>إغلاق وعرض الأصناف في القائمة ({importResult.successCount} صنف)</span>
-              </button>
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={importing}
-                className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
-              >
-                إلغاء
-              </button>
-
-              <button
-                type="button"
-                onClick={handleStartImport}
-                disabled={importing || validCount === 0}
-                className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-40"
-              >
-                {importing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
-                {importing ? 'جارٍ الاستيراد…' : `بدء استيراد ${validCount} صنف`}
-              </button>
-            </>
-          )}
-        </footer>
-      </div>
-    </div>
+      )}
+    </MerchantModal>
   );
 }
 
