@@ -893,7 +893,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
             {activeLogo && (activeLogo.startsWith('http') || activeLogo.startsWith('data:') || activeLogo.startsWith('/')) ? (
               <img src={activeLogo} alt={userStore.name} className="w-7 h-7 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0 shadow-2xs" />
             ) : (
-              <span className="text-xl shrink-0">{userStore.logo || "🥘"}</span>
+              <span className="w-7 h-7 rounded-lg bg-orange-50 border border-orange-200/80 text-orange-600 flex items-center justify-center shrink-0">
+                <StoreIcon size={15} />
+              </span>
             )}
             <div className="min-w-0">
               <h2 className="text-xs font-black text-slate-900 truncate">{userStore.name}</h2>
@@ -994,7 +996,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                 {activeLogo && (activeLogo.startsWith('http') || activeLogo.startsWith('data:') || activeLogo.startsWith('/')) ? (
                   <img src={activeLogo} alt={userStore.name} className="w-full h-full object-contain p-1" />
                 ) : (
-                  <span>{userStore.logo || "🥘"}</span>
+                  <StoreIcon size={20} className="text-orange-600" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
@@ -1213,7 +1215,10 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-500 block">تقييم المتجر</span>
                     <div className="flex items-baseline gap-1 mt-0.5">
-                      <span className="text-base font-black text-slate-900">★ {userStore.rating}</span>
+                      <span className="text-base font-black text-slate-900 inline-flex items-center gap-1">
+                        <Star size={14} className="text-amber-500 fill-amber-500 shrink-0" />
+                        <span>{userStore.rating}</span>
+                      </span>
                       <span className="text-[9px] text-slate-400 font-bold">({userStore.ratingCount} تقييم)</span>
                     </div>
                   </div>
