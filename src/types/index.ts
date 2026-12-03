@@ -125,6 +125,9 @@ export interface Store {
   deliveryFee: number;
   locationInDistrict: string; // e.g. "فود كورت الحي الحكومي - مبنى C2"
   preciseAddress?: string;
+  address?: string;
+  description?: string;
+  isActive?: boolean;
   commercialRegister?: string;
   taxNumber?: string;
   coverageRadiusKm?: number;
@@ -179,6 +182,7 @@ export interface Product {
   merchantPosSku?: string;
   verticalId?: string;
   badge?: string;
+  brand?: string;
   imageType?: string;
   imageUrl?: string;
   isPopular?: boolean;
@@ -194,6 +198,11 @@ export interface Product {
   offerStartDate?: string;
   offerEndDate?: string;
   offerStatus?: 'pending_approval' | 'approved' | 'rejected';
+  offerPlacement?: 'default' | 'global_top20' | 'store_top' | 'both_top';
+  offerPriority?: number;
+  offerSubmittedAt?: string;
+  offerApprovedAt?: string;
+  offerRejectedAt?: string;
   offerProposedPrice?: number;
   offerRejectionReason?: string;
   optionGroups?: ProductOptionGroup[];
@@ -211,9 +220,12 @@ export interface CartItem {
 export type PaymentMethod = "instapay" | "geidea" | "cash" | "vodafone_cash" | "card" | "wallet";
 
 export type OrderStatus =
+  | "pending"
   | "received"
   | "preparing"
   | "ready"
+  | "assigned"
+  | "picked_up"
   | "with_courier"
   | "delivered"
   | "cancelled";
@@ -249,7 +261,12 @@ export interface Order {
   legacySummary?: string;
   legacyRecord?: boolean;
   coordinates?: Coordinates;
+  storeId?: string;
+  storeName?: string;
   storeIds?: string[];
+  deliveryAddress?: string;
+  address?: string;
+  buildingNumber?: string;
   id: string;
   orderNumber: string;
   profileId: string;
@@ -270,6 +287,7 @@ export interface Order {
   paymentStatus: "pending" | "paid" | "cash_on_delivery";
   paymentConfirmedAt?: string;
   paymentReference?: string;
+  receiptUrl?: string;
   orderStatus: OrderStatus;
   courierId?: string;
   courierName?: string;

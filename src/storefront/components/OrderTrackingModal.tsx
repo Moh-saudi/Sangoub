@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatEGP } from '../../utils/orderCalculations';
 import { useStore } from '../context/StoreContext';
 import { supabase } from '../../lib/supabase';
+import { observeAppForeground } from '../../lib/appForeground';
 import { 
   CheckCircle2, 
   Package, 
@@ -25,6 +26,9 @@ import { playAirportChime } from '../../utils/audioAlerts';
 import { deriveOrderOtp, orderDelivery } from '../../lib/orderDelivery';
 import { cleanCourierName } from '../../utils/sanitizeName';
 import { KNOWN_STORE_ASSETS } from '../../lib/supabase';
+import { authenticatedApi } from '../../lib/authenticatedApi';
+import { compressTransferReceipt } from '../../lib/transferReceiptImage';
+import { TransferReceiptPreview } from '../../components/ui/TransferReceiptPreview';
 
 export interface TrackableOrder {
   orderId: string;
@@ -44,6 +48,9 @@ export interface TrackableOrder {
   courierCollected?: boolean;
   instapayRef?: string;
   receiptUrl?: string;
+  courierName?: string;
+  courierPhone?: string;
+  geideaTransaction?: any;
   notes?: string;
   items?: Array<{
     name: string;
@@ -68,12 +75,15 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
 
   const [currentStatus, setCurrentStatus] = useState<OrderStatus>(order?.orderStatus || 'received');
   const [paymentStatus, setPaymentStatus] = useState<string>(order?.paymentStatus || 'pending');
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'vodafone_cash' | 'instapay' | 'card'>(
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'vodafone_cash' | 'instapay' | 'card' | 'wallet'>(
     (order?.paymentMethod as any) === 'geidea' ? 'card' : (order?.paymentMethod || 'cash')
   );
   const [courierCollected, setCourierCollected] = useState<boolean>(Boolean(order?.courierCollected));
-  const [receiptUrl, setReceiptUrl] = useState<string | undefined>(order?.receiptUrl);
+  const [hasReceipt, setHasReceipt] = useState(false);
+  const [liveOrderId, setLiveOrderId] = useState('');
+  const [receiptError, setReceiptError] = useState('');
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const receiptScope = useRef(0);
   const [otpCode, setOtpCode] = useState<string>('');
   const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
 
@@ -104,9 +114,16 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
       setPaymentStatus(order.paymentStatus || 'pending');
       setPaymentMethod((order.paymentMethod as any) === 'geidea' ? 'card' : (order.paymentMethod || 'cash'));
       setCourierCollected(Boolean(order.courierCollected));
-      setReceiptUrl(order.receiptUrl);
     }
-  }, [order?.orderId, order?.orderStatus, order?.paymentStatus, order?.paymentMethod, order?.receiptUrl, order?.courierCollected]);
+  }, [order?.orderId, order?.orderStatus, order?.paymentStatus, order?.paymentMethod, order?.courierCollected]);
+
+  useEffect(() => {
+    receiptScope.current++;
+    setLiveOrderId('');
+    setHasReceipt(false);
+    setReceiptError('');
+    setUploadingReceipt(false);
+  }, [isOpen, order?.orderId]);
 
   // Modal show/close handler
   useEffect(() => {
@@ -120,6 +137,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   // Real-time Supabase subscription for live status & collection updates
   useEffect(() => {
     if (!isOpen || !order?.orderId) return;
+    let active = true;
 
     const rawId = order.orderId?.trim() || '';
     const cleanUuid = rawId.replace(/^(ord-|order-)/i, '');
@@ -130,7 +148,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
       try {
         let query = supabase
           .from('orders')
-          .select('id, status, payment_status, payment_method, receipt_url');
+          .select('id, status, payment_status, payment_method, has_payment_receipt');
 
         if (isUuid) {
           query = query.eq('id', cleanUuid);
@@ -141,7 +159,8 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
 
         const { data, error } = await query.maybeSingle();
 
-        if (!error && data) {
+        if (active && !error && data) {
+          setLiveOrderId(data.id);
           if (data.status && data.status !== currentStatus) {
             setCurrentStatus(data.status as OrderStatus);
           }
@@ -152,9 +171,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
             const mapped = (data.payment_method === 'geidea' || data.payment_method === 'card') ? 'card' : data.payment_method;
             setPaymentMethod(mapped);
           }
-          if (data.receipt_url !== undefined) {
-            setReceiptUrl(data.receipt_url);
-          }
+          setHasReceipt(data.has_payment_receipt === true);
           if (data.status === 'delivered' || data.payment_status === 'paid') {
             setCourierCollected(true);
             try {
@@ -176,6 +193,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
     };
 
     void fetchLatest();
+    const unobserve = observeAppForeground(() => void fetchLatest());
 
     // 2. Continuous 4-second polling timer as rock-solid fallback
     const pollInterval = setInterval(() => {
@@ -190,7 +208,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'orders', filter: realtimeFilter },
         (payload: any) => {
-          if (payload.new) {
+          if (active && payload.new) {
             if (payload.new.status && payload.new.status !== currentStatus) {
               setCurrentStatus(payload.new.status as OrderStatus);
               void playAirportChime();
@@ -203,7 +221,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
               setPaymentMethod(mapped);
             }
             if (payload.new.receipt_url !== undefined) {
-              setReceiptUrl(payload.new.receipt_url);
+              setHasReceipt(Boolean(payload.new.receipt_url));
             }
             if (payload.new.status === 'delivered' || payload.new.payment_status === 'paid' || payload.new.courier_checklist?.collectedPayment) {
               setCourierCollected(true);
@@ -225,6 +243,8 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
       .subscribe();
 
     return () => {
+      active = false;
+      unobserve();
       clearInterval(pollInterval);
       void supabase.removeChannel(channel);
     };
@@ -306,30 +326,29 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   };
 
   // Receipt image upload handler for InstaPay / Wallet
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !order) return;
+    e.target.value = '';
+    if (!file || !liveOrderId || uploadingReceipt) return;
+    const scope = receiptScope.current;
 
     setUploadingReceipt(true);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      setReceiptUrl(result);
-      setUploadingReceipt(false);
-      order.receiptUrl = result;
-
-      try {
-        const last = localStorage.getItem('sangoub_last_order');
-        if (last) {
-          const parsed = JSON.parse(last);
-          parsed.receiptUrl = result;
-          localStorage.setItem('sangoub_last_order', JSON.stringify(parsed));
-        }
-      } catch (err) {
-        console.warn('Saving uploaded receipt failed', err);
+    setReceiptError('');
+    try {
+      const receipt = await compressTransferReceipt(file);
+      if (receiptScope.current !== scope) return;
+      const result = await authenticatedApi('/api/orders', {
+        action: 'transfer-receipt', orderId: liveOrderId, paymentMethod, receipt,
+      });
+      if (result.orderId !== liveOrderId || result.receiptReceived !== true) {
+        throw new Error('تعذر تأكيد رفع الإيصال.');
       }
-    };
-    reader.readAsDataURL(file);
+      if (receiptScope.current === scope) setHasReceipt(true);
+    } catch (error) {
+      if (receiptScope.current === scope) setReceiptError(error instanceof Error ? error.message : 'تعذر رفع الإيصال.');
+    } finally {
+      if (receiptScope.current === scope) setUploadingReceipt(false);
+    }
   };
 
   const whatsappMessage = encodeURIComponent(`السلام عليكم، أود الاستفسار عن طلبي رقم ${displayOrderNumber} من منصة سنجوب.`);
@@ -595,7 +614,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
                     {paymentMethod === 'instapay' ? 'الدفع عبر إنستاباي' : 'المحفظة الإلكترونية (فودافون كاش)'}
                   </strong>
                   <span className="text-[10px] text-purple-700">
-                    {paymentStatus === 'paid' ? 'تم تأكيد استلام التحويل بنجاح ✓' : (receiptUrl ? 'تم رفع إيصال التحويل للمراجعة' : 'يرجى التأكد من إتمام التحويل')}
+                    {paymentStatus === 'paid' ? 'تم تأكيد استلام التحويل بنجاح ✓' : (hasReceipt ? 'تم رفع إيصال التحويل للمراجعة' : 'يرجى التأكد من إتمام التحويل')}
                   </span>
                 </div>
               </div>
@@ -614,42 +633,23 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
                 <Upload size={14} className="text-purple-600" />
                 <span>إيصال تحويل إنستاباي / فودافون كاش</span>
               </span>
-              {receiptUrl ? (
+              {hasReceipt && (
                 <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                  تم الرفع ✓
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                  مطلوب
+                  قيد المراجعة
                 </span>
               )}
             </div>
 
-            {receiptUrl ? (
-              <div className="flex items-center gap-2.5 bg-white p-2 rounded-xl border border-purple-100">
-                <img
-                  src={receiptUrl}
-                  alt="إيصال التحويل"
-                  className="w-10 h-10 object-cover rounded-lg border border-slate-200 cursor-pointer"
-                  onClick={() => window.open(receiptUrl, '_blank')}
-                  title="انقر لتكبير الإيصال"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[11px] font-black text-slate-800 truncate">تم حفظ صورة التحويل بنجاح</p>
-                  <p className="text-[9px] text-slate-500">تم إرسالها للتاجر للمراجعة والاعتماد</p>
-                </div>
-                <label className="text-[10px] font-bold text-purple-700 underline cursor-pointer shrink-0">
-                  تغيير
-                  <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
-                </label>
-              </div>
+            {hasReceipt && liveOrderId ? (
+              <TransferReceiptPreview key={liveOrderId} orderId={liveOrderId} />
             ) : (
               <label className="w-full py-2 px-3 bg-white hover:bg-purple-100/50 border border-dashed border-purple-300 rounded-xl text-xs font-bold text-purple-800 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98">
                 <Camera size={14} className="text-purple-600" />
-                <span>{uploadingReceipt ? 'جارٍ الرفع...' : 'رفع لقطة شاشة التحويل 📸'}</span>
-                <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                <span>{uploadingReceipt ? 'جارٍ الرفع…' : 'رفع صورة الإيصال'}</span>
+                <input type="file" accept="image/*" onChange={handleFileUpload} disabled={!liveOrderId || uploadingReceipt} className="sr-only" />
               </label>
             )}
+            {receiptError && <p role="alert" className="text-xs font-medium text-red-700">{receiptError}</p>}
           </section>
         )}
 

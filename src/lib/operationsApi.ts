@@ -536,7 +536,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         } catch { }
 
         const orderNum = ord?.order_number || String(orderId).slice(0, 8);
-        const courierName = ord?.courier_name || user.displayName || 'الكابتن';
+        const courierName = ord?.courier_name || (user as any).displayName || user.user_metadata?.full_name || 'الكابتن';
 
         // Notify Merchant in Supabase
         if (ord?.store_id) {
@@ -627,15 +627,11 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         }
 
         const runCustomerQuery = (withSpecificCols: boolean) => {
-          let q = supabase
-            .from('orders')
-            .select(
-              withSpecificCols
-                ? 'id, order_number, customer_id, customer_name, customer_phone, total_amount, created_at, status, courier_name, delivery_address, delivery_ministry'
-                : '*'
-            )
-            .order('created_at', { ascending: false })
-            .limit(200);
+          const base = supabase.from('orders');
+          let q = withSpecificCols
+            ? base.select('id, order_number, customer_id, customer_name, customer_phone, total_amount, created_at, status, courier_name, delivery_address, delivery_ministry')
+            : base.select('*');
+          q = q.order('created_at', { ascending: false }).limit(200);
           if (targetStoreUuid) {
             q = q.or(`store_id.eq.${targetStoreUuid},store_ids.cs.{${targetStoreUuid}}`);
           }

@@ -4,6 +4,7 @@ import { OrderMap } from './components/OrderMap';
 import { cleanCustomerName } from './utils/sanitizeName';
 import { useEffect, useRef, useState } from 'react';
 import { operationsApi } from './lib/operationsApi';
+import { serverOrderWorkflow } from './lib/apiUrl';
 import { orderDelivery } from './lib/orderDelivery';
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
 import { LoadingState, ErrorState } from './components/ui/DataStates';
@@ -45,7 +46,6 @@ import {
   Smartphone,
   Eye,
   X,
-  Upload,
   Bell,
   Inbox,
   MessageCircle,
@@ -57,7 +57,6 @@ import {
   TrendingUp,
   Printer,
   ChevronRight,
-  Trash2,
   Home,
   MoreHorizontal
 } from 'lucide-react';
@@ -137,301 +136,6 @@ function getItemImg(item: any, cache?: Record<string, string>): string {
     return directImg;
   }
   return getCuratedProductImageSync(item?.product?.name || item?.name || item?.product_name || '');
-}
-
-function ReceiptCameraModal({
-  isOpen,
-  orderId,
-  orderNumber,
-  onClose,
-  onCapture,
-}: {
-  isOpen: boolean;
-  orderId: string;
-  orderNumber?: string;
-  onClose: () => void;
-  onCapture: (dataUrl: string) => void;
-}) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [capturedImage, setCapturedImage] = useState<string | null>(null);
-  const [loadingCamera, setLoadingCamera] = useState(true);
-  const fileFallbackRef = useRef<HTMLInputElement>(null);
-  const galleryFallbackRef = useRef<HTMLInputElement>(null);
-
-  const stopStream = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    if (!isOpen) {
-      stopStream();
-      setCapturedImage(null);
-      setCameraError(null);
-      return;
-    }
-
-    let active = true;
-    setLoadingCamera(true);
-    setCameraError(null);
-    setCapturedImage(null);
-
-    const startCamera = async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('الكاميرا المباشرة غير مدعومة في هذا المتصفح');
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
-          },
-          audio: false
-        });
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
-        setLoadingCamera(false);
-      } catch (err: any) {
-        if (!active) return;
-        setLoadingCamera(false);
-        setCameraError(err.message || 'تعذر الوصول إلى الكاميرا. يرجى السماح بصلاحية الكاميرا.');
-      }
-    };
-
-    void startCamera();
-
-    return () => {
-      active = false;
-      stopStream();
-    };
-  }, [isOpen]);
-
-  const handleCaptureFrame = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    setCapturedImage(dataUrl);
-    stopStream();
-  };
-
-  const handleRetake = () => {
-    setCapturedImage(null);
-    setLoadingCamera(true);
-    navigator.mediaDevices?.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      audio: false
-    }).then((stream) => {
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        void videoRef.current.play();
-      }
-      setLoadingCamera(false);
-    }).catch((err) => {
-      setLoadingCamera(false);
-      setCameraError(err.message || 'تعذر إعادة فتح الكاميرا');
-    });
-  };
-
-  const handleConfirm = () => {
-    if (capturedImage) {
-      onCapture(capturedImage);
-      onClose();
-    }
-  };
-
-  const handleFallbackFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      if (typeof ev.target?.result === 'string') {
-        onCapture(ev.target.result);
-        onClose();
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/90 flex flex-col justify-between p-3 sm:p-5 backdrop-blur-xs select-none font-['Cairo',sans-serif]" dir="rtl">
-      {/* Top Header */}
-      <div className="flex items-center justify-between text-white z-10 px-2 py-1">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-purple-600 flex items-center justify-center font-bold text-sm">
-            📷
-          </div>
-          <div>
-            <h3 className="font-bold text-sm sm:text-base">تصوير إيصال التحويل (شاشة العميل)</h3>
-            <p className="text-[11px] text-gray-300">طلب #{orderNumber || orderId.slice(0, 8)}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-2 rounded-full bg-white/10 hover:bg-white/20 active:bg-white/30 text-white transition-colors cursor-pointer"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
-
-      {/* Main Viewfinder Area */}
-      <div className="relative flex-1 my-2 rounded-2xl overflow-hidden bg-black flex items-center justify-center border-2 border-white/20">
-        {capturedImage ? (
-          <img src={capturedImage} alt="لقطة الإيصال" className="w-full h-full object-contain" />
-        ) : (
-          <>
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              className="w-full h-full object-cover"
-            />
-            {/* Target Alignment Scanner Frame */}
-            <div className="absolute inset-6 sm:inset-12 border-2 border-purple-400 rounded-2xl pointer-events-none flex flex-col justify-between p-3 shadow-[0_0_0_9999px_rgba(0,0,0,0.5)]">
-              <div className="flex justify-between items-center text-purple-300 text-[10px] font-bold">
-                <span>زاوية الشاشة</span>
-                <span>إشعار التحويل</span>
-              </div>
-              <p className="text-center text-xs font-bold text-white bg-black/60 px-3 py-1 rounded-full self-center">
-                وجه الكاميرا نحو شاشة موبايل العميل
-              </p>
-              <div className="flex justify-between items-center text-purple-300 text-[10px] font-bold">
-                <span>المبلغ ورقم العملية</span>
-                <span>تأكيد الاستلام</span>
-              </div>
-            </div>
-          </>
-        )}
-
-        {loadingCamera && !capturedImage && (
-          <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center text-white gap-2">
-            <RotateCw className="w-8 h-8 animate-spin text-purple-500" />
-            <p className="text-xs font-bold">جارٍ تشغيل الكاميرا الخلفية…</p>
-          </div>
-        )}
-
-        {cameraError && !capturedImage && (
-          <div className="absolute inset-0 bg-black/90 p-5 flex flex-col items-center justify-center text-center text-white space-y-3">
-            <AlertCircle className="w-10 h-10 text-amber-500" />
-            <p className="text-xs font-bold text-amber-200">{cameraError}</p>
-            <p className="text-[11px] text-gray-400">يمكنك استخدام الكاميرا القياسية أو اختيار لقطة شاشة من الاستوديو</p>
-            <div className="flex items-center gap-2 flex-wrap justify-center">
-              <button
-                type="button"
-                onClick={() => fileFallbackRef.current?.click()}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-md cursor-pointer flex items-center gap-2"
-              >
-                <Camera className="w-4 h-4" />
-                <span>التقاط بالكاميرا القياسية 📸</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => galleryFallbackRef.current?.click()}
-                className="px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-bold cursor-pointer flex items-center gap-2"
-              >
-                <Upload className="w-4 h-4" />
-                <span>المعرض 📁</span>
-              </button>
-            </div>
-            <input
-              type="file"
-              ref={fileFallbackRef}
-              accept="image/*"
-              capture="environment"
-              onChange={handleFallbackFile}
-              className="hidden"
-            />
-            <input
-              type="file"
-              ref={galleryFallbackRef}
-              accept="image/*"
-              onChange={handleFallbackFile}
-              className="hidden"
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Controls Bar */}
-      <div className="flex items-center justify-center gap-3 p-2 z-10 flex-wrap">
-        {capturedImage ? (
-          <>
-            <button
-              type="button"
-              onClick={handleRetake}
-              className="px-4 py-2.5 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition"
-            >
-              <RotateCw className="w-4 h-4" />
-              <span>إعادة التصوير 🔄</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirm}
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm flex items-center gap-2 shadow-lg cursor-pointer transition"
-            >
-              <Check className="w-4 h-4" />
-              <span>تأكيد واستخدام الإيصال ✓</span>
-            </button>
-          </>
-        ) : (
-          <div className="flex items-center gap-4">
-            <label className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition">
-              <Upload className="w-4 h-4 text-purple-400" />
-              <span>الاستوديو</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFallbackFile}
-                className="hidden"
-              />
-            </label>
-
-            <button
-              type="button"
-              disabled={loadingCamera || Boolean(cameraError)}
-              onClick={handleCaptureFrame}
-              className="w-16 h-16 rounded-full bg-white border-4 border-purple-500 hover:bg-purple-50 active:scale-95 shadow-xl flex items-center justify-center text-purple-600 cursor-pointer disabled:opacity-50 transition"
-              title="التقاط الصورة الآن"
-            >
-              <div className="w-12 h-12 rounded-full bg-purple-600 flex items-center justify-center text-white">
-                <Camera className="w-6 h-6" />
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 text-xs font-bold cursor-pointer transition"
-            >
-              إلغاء
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
 }
 
 export default function CourierApp() {
@@ -515,21 +219,13 @@ export default function CourierApp() {
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [collected, setCollected] = useState<Record<string, boolean>>({});
+  const [transferReferences, setTransferReferences] = useState<Record<string, string>>({});
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
   const [expandedInvoices, setExpandedInvoices] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Selected order for full Screen 2 details & Screen 3 payment proof
+  // Selected order details
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [showPaymentProofOrderId, setShowPaymentProofOrderId] = useState<string | null>(null);
-  const [receiptNotes, setReceiptNotes] = useState<Record<string, string>>({});
-
-  // InstaPay & Wallets receipt capture state
-  const [receipts, setReceipts] = useState<Record<string, string>>({});
-  const [uploadingReceipt, setUploadingReceipt] = useState<Record<string, boolean>>({});
-  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
-  const [activeCameraOrderId, setActiveCameraOrderId] = useState<string | null>(null);
-
   // In-App Notifications State for Courier
   const [notifications, setNotifications] = useState<any[]>([]);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -578,7 +274,7 @@ export default function CourierApp() {
           setProductImagesCache(prev => ({ ...prev, ...updates }));
         }
       })
-      .catch(() => { });
+      .then(undefined, () => { });
 
     return () => {
       active = false;
@@ -886,7 +582,8 @@ export default function CourierApp() {
           action: 'deliver',
           orderId: order.id,
           otpCode: codes[order.id] || '',
-          collectedAmount: isOnline ? 0 : finalAmount
+          collectedAmount: isOnline ? 0 : finalAmount,
+          ...(order.needsTransferConfirmation ? { transferReference: transferReferences[order.id]?.trim() || '' } : {}),
         });
       } else {
         await operationsApi('operations', {
@@ -898,9 +595,13 @@ export default function CourierApp() {
       }
       if (current !== generation.current) return;
       setCodes(v => ({ ...v, [order.id]: '' }));
+      setCollected(v => ({ ...v, [order.id]: false }));
+      setTransferReferences(v => ({ ...v, [order.id]: '' }));
       await feed.refresh();
-    } catch {
-      if (current === generation.current) setError('لم يتم تأكيد الإجراء. حدّث المهام ثم راجع الحالة ورمز التسليم قبل إعادة المحاولة.');
+    } catch (error) {
+      if (current === generation.current) setError(error instanceof Error && 'status' in error
+        ? error.message
+        : 'لم يتم تأكيد الإجراء. حدّث المهام ثم راجع الحالة ورمز التسليم قبل إعادة المحاولة.');
     } finally {
       mutation.current = false;
       if (current === generation.current) setPending(undefined);
@@ -946,82 +647,6 @@ export default function CourierApp() {
   }
 
   // Helper to compress camera and file images for fast upload
-  async function compressImageToDataUrl(fileOrBlob: File | Blob, maxWidth = 1280, maxHeight = 1280, quality = 0.82): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          let width = img.width;
-          let height = img.height;
-          if (width > height) {
-            if (width > maxWidth) {
-              height = Math.round((height * maxWidth) / width);
-              width = maxWidth;
-            }
-          } else {
-            if (height > maxHeight) {
-              width = Math.round((width * maxHeight) / height);
-              height = maxHeight;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(typeof reader.result === 'string' ? reader.result : '');
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', quality));
-        };
-        img.onerror = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-        img.src = typeof e.target?.result === 'string' ? e.target.result : '';
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(fileOrBlob);
-    });
-  }
-
-  // Unified process and save receipt for InstaPay / Wallets
-  async function processAndSaveReceipt(orderId: string, fileOrDataUrl: File | Blob | string) {
-    setUploadingReceipt(prev => ({ ...prev, [orderId]: true }));
-    try {
-      let dataUrl: string;
-      if (typeof fileOrDataUrl === 'string') {
-        dataUrl = fileOrDataUrl;
-      } else {
-        dataUrl = await compressImageToDataUrl(fileOrDataUrl);
-      }
-      setReceipts(prev => ({ ...prev, [orderId]: dataUrl }));
-      await operationsApi('operations', {
-        action: 'upload-receipt',
-        orderId,
-        receiptUrl: dataUrl
-      });
-      // Also refresh active feed so all parties see it
-      void feed.refresh();
-    } catch (err) {
-      console.warn('Failed to upload receipt:', err);
-      alert('تعذر حفظ صورة الإيصال، يرجى المحاولة مرة أخرى.');
-    } finally {
-      setUploadingReceipt(prev => ({ ...prev, [orderId]: false }));
-    }
-  }
-
-  // Handle Receipt Upload via file picker
-  async function handleReceiptUpload(orderId: string, e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      alert('يرجى اختيار ملف صورة صالح (JPG, PNG, WebP).');
-      return;
-    }
-    e.target.value = '';
-    await processAndSaveReceipt(orderId, file);
-  }
-
   // Handle Avatar Upload with FileReader
   function handleAvatarFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -1447,171 +1072,17 @@ export default function CourierApp() {
               }
 
               const isReady = order.orderStatus === 'ready';
+              const pickupStop = order.stops?.find((stop: any) =>
+                stop.status === 'ready' && !stop.issueOpen);
               const isWithCourier = order.orderStatus === 'with_courier';
               const isCash = order.paymentMethod === 'cash';
-              const isInstapay = order.paymentMethod === 'instapay' || order.paymentMethod === 'vodafone_cash' || order.paymentMethod === 'wallet';
+              const needsTransferConfirmation = order.needsTransferConfirmation === true;
               const isOnlineCard = order.paymentMethod === 'card' || order.paymentMethod === 'geidea';
               const amountToCollect = isCash ? (order.amountToCollect ?? order.total) : 0;
               const distEstimate = estimateDistance(order.storeCoordinates, order.coordinates);
-              const currentReceipt = receipts[order.id] || order.receiptUrl;
               const cleanPhone = String(order.phone || '').replace(/\D/g, '');
               const waPhone = cleanPhone.startsWith('01') ? '2' + cleanPhone : cleanPhone;
               const custName = cleanCustomerName(order.profileName, order.phone);
-
-              // If Screen 3 (Payment Proof) is active for this order
-              if (showPaymentProofOrderId === order.id) {
-                return (
-                  <div className="space-y-4 animate-in fade-in duration-200">
-                    {/* Screen 3 Header */}
-                    <div className="flex items-center gap-3 py-1">
-                      <button
-                        type="button"
-                        onClick={() => setShowPaymentProofOrderId(null)}
-                        className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                        title="رجوع"
-                      >
-                        <ChevronRight className="w-5 h-5" />
-                      </button>
-                      <h2 className="text-base font-black text-slate-900" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                        إثبات الدفع
-                      </h2>
-                    </div>
-
-                    {/* Blue Info Banner */}
-                    <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3">
-                      <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold">
-                        i
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-black text-blue-950 mb-0.5" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                          طلب دفع إلكتروني عبر InstaPay
-                        </h4>
-                        <p className="text-[11px] text-blue-800">
-                          يرجى رفع صورة الإيصال للتحقق من الدفع وتوثيق المعاملة
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Receipt Upload Card */}
-                    <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4">
-                      <label className="block text-xs font-black text-slate-800" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                        صورة الإيصال
-                      </label>
-
-                      {currentReceipt ? (
-                        <div className="space-y-3">
-                          <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center p-2">
-                            <img
-                              src={currentReceipt}
-                              alt="صورة الإيصال"
-                              className="max-h-72 w-full object-contain rounded-xl"
-                            />
-                            <div className="absolute top-4 right-4 bg-emerald-500 text-white p-1 rounded-full shadow-md">
-                              <Check className="w-4 h-4" />
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReceipts(prev => {
-                                  const copy = { ...prev };
-                                  delete copy[order.id];
-                                  return copy;
-                                });
-                              }}
-                              className="absolute bottom-4 left-4 p-2 bg-white/90 hover:bg-white text-rose-600 rounded-xl shadow-md flex items-center gap-1.5 text-xs font-bold transition-all"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                              <span>حذف</span>
-                            </button>
-                          </div>
-
-                          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center gap-2 text-emerald-800 text-xs font-bold">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span>تم رفع الصورة بنجاح ✓</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="border-2 border-dashed border-slate-300 hover:border-orange-400 rounded-2xl p-6 text-center space-y-3 bg-slate-50/50 transition-colors">
-                          <div className="w-12 h-12 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mx-auto">
-                            <Camera className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <p className="text-xs font-black text-slate-800" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                              اضغط لالتقاط صورة
-                            </p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              أو اختر من المعرض
-                            </p>
-                            <p className="text-[10px] text-slate-400 mt-1">
-                              (5MB الحد الأقصى - JPG, PNG)
-                            </p>
-                          </div>
-
-                          <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => setActiveCameraOrderId(order.id)}
-                              disabled={uploadingReceipt[order.id]}
-                              className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                            >
-                              <Camera className="w-4 h-4" />
-                              <span>التقاط بالكاميرا 📷</span>
-                            </button>
-
-                            <label className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs">
-                              <Upload className="w-4 h-4 text-orange-500" />
-                              <span>المعرض 📁</span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={e => handleReceiptUpload(order.id, e)}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Notes (Optional) */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          ملاحظات (اختيارية)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={receiptNotes[order.id] || ''}
-                          onChange={e => setReceiptNotes(prev => ({ ...prev, [order.id]: e.target.value }))}
-                          placeholder="أضف أي ملاحظات..."
-                          className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all outline-hidden"
-                        />
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div className="grid grid-cols-2 gap-2 pt-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowPaymentProofOrderId(null);
-                          }}
-                          className="py-3 px-4 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-                          style={{ background: '#101A31' }}
-                        >
-                          <Navigation className="w-4 h-4 text-orange-400" />
-                          <span>إرسال للمراجعة 📍</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setShowPaymentProofOrderId(null)}
-                          className="py-3 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition-all cursor-pointer"
-                        >
-                          إلغاء
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              }
 
               // Normal Screen 2 (Order Details)
               return (
@@ -1834,7 +1305,7 @@ export default function CourierApp() {
                   </div>
 
                   {/* Online Card / Paid Status Banner for Courier */}
-                  {(isOnlineCard || order.paymentStatus === 'paid') && (
+                  {!isCash && order.paymentStatus === 'paid' && (
                     <div className="bg-blue-50 border border-blue-200 rounded-3xl p-4 flex items-center justify-between gap-3 shadow-2xs">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
@@ -1842,43 +1313,16 @@ export default function CourierApp() {
                         </div>
                         <div>
                           <h4 className="text-xs font-black text-blue-950" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                            مدفوع إلكترونياً بالبطاقة (خالص السداد ✓)
+                            {isOnlineCard ? 'مدفوع بالبطاقة' : 'تم تأكيد التحويل'}
                           </h4>
                           <p className="text-[11px] text-blue-700">
-                            تم استلام المبلغ بنكياً عبر جيديا — لا يُحصّل أي مبلغ نقدي من العميل!
+                            لا تحصّل مبلغًا إضافيًا من العميل.
                           </p>
                         </div>
                       </div>
                       <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black shrink-0">
                         خالص السداد ✓
                       </span>
-                    </div>
-                  )}
-
-                  {/* InstaPay Proof of Payment Entry (if electronic and NOT paid by card) */}
-                  {isInstapay && order.paymentStatus !== 'paid' && !isOnlineCard && (
-                    <div className="bg-purple-50 border border-purple-200 rounded-3xl p-4 flex items-center justify-between gap-3 shadow-2xs">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0">
-                          <Smartphone className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-black text-purple-950" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                            إثبات الدفع (InstaPay)
-                          </h4>
-                          <p className="text-[11px] text-purple-700">
-                            {currentReceipt ? '✓ تم رفع صورة الإيصال' : 'مطلوب رفع صورة الإيصال للتحقق'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowPaymentProofOrderId(order.id)}
-                        className="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
-                      >
-                        {currentReceipt ? 'معاينة / تعديل' : 'إرفاق إيصال 📷'}
-                      </button>
                     </div>
                   )}
 
@@ -1900,13 +1344,13 @@ export default function CourierApp() {
                       {!order.received ? (
                         <button
                           type="button"
-                          disabled={!feed.online || !!feed.error || !!pending || !confirmed[order.id]}
-                          onClick={() => void act(order, 'courier-pickup')}
+                          disabled={!feed.online || !!feed.error || !!pending || !confirmed[order.id] || (serverOrderWorkflow && !pickupStop)}
+                          onClick={() => void act(order, 'courier-pickup', pickupStop?.storeId)}
                           className="w-full py-3.5 px-4 rounded-2xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white font-black text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
                           style={{ fontFamily: "'Cairo', sans-serif" }}
                         >
                           <PackageCheck className="w-5 h-5" />
-                          <span>{pending === order.id ? 'جارٍ التأكيد…' : 'تأكيد استلام الطلب من المحل'}</span>
+                          <span>{pending === order.id ? 'جارٍ التأكيد…' : pickupStop ? `تأكيد الاستلام من ${pickupStop.storeName}` : 'تأكيد استلام الطلب من المحل'}</span>
                         </button>
                       ) : (
                         <button
@@ -1951,7 +1395,25 @@ export default function CourierApp() {
                         />
                       </div>
 
-                      {/* Cash/Collection Checkbox */}
+                      {needsTransferConfirmation && (
+                        <label className="block rounded-2xl border border-slate-200 bg-white p-3 text-xs font-bold text-slate-800">
+                          الرقم المرجعي للتحويل
+                          <input
+                            type="text"
+                            dir="ltr"
+                            autoComplete="off"
+                            maxLength={120}
+                            value={transferReferences[order.id] || ''}
+                            onChange={e => {
+                              setTransferReferences(v => ({ ...v, [order.id]: e.target.value }));
+                              setCollected(v => ({ ...v, [order.id]: false }));
+                            }}
+                            className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-orange-500"
+                          />
+                        </label>
+                      )}
+
+                      {/* Cash or transfer confirmation */}
                       <label className="flex items-center gap-3 p-3 bg-white border border-slate-200 has-checked:border-emerald-300 has-checked:bg-emerald-50/30 rounded-2xl cursor-pointer select-none transition-colors">
                         <input
                           type="checkbox"
@@ -1961,10 +1423,10 @@ export default function CourierApp() {
                         />
                         <span className="text-xs font-bold text-slate-800">
                           {isCash
-                            ? 'أؤكد استلام كامل المبلغ النقدي وتسليم الأوردر للعميل'
-                            : isInstapay
-                              ? 'أؤكد مطابقة تحويل إنستاباي وتسليم الأوردر للعميل'
-                              : 'أؤكد تسليم الأوردر كاملاً للعميل'}
+                            ? 'أؤكد تحصيل كامل المبلغ النقدي وتسليم الطلب'
+                            : needsTransferConfirmation
+                              ? 'أؤكد وصول كامل المبلغ لحساب المستفيد وتسليم الطلب'
+                              : 'أؤكد تسليم الطلب للعميل'}
                         </span>
                       </label>
 
@@ -1976,6 +1438,7 @@ export default function CourierApp() {
                           !!feed.error ||
                           !!pending ||
                           !collected[order.id] ||
+                          (needsTransferConfirmation && !transferReferences[order.id]?.trim()) ||
                           !/^\d{4}$/.test(codes[order.id] || '')
                         }
                         onClick={() => void act(order, 'deliver')}
@@ -3167,60 +2630,6 @@ export default function CourierApp() {
           </div>
         )}
 
-        {/* Modal: Full Receipt Preview */}
-        {previewReceiptUrl && (
-          <div
-            className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setPreviewReceiptUrl(null)}
-          >
-            <div
-              className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-hidden shadow-2xl relative"
-              onClick={e => e.stopPropagation()}
-            >
-              <div className="p-3 border-b border-slate-100 flex items-center justify-between">
-                <span className="font-bold text-xs text-slate-800">معاينة إيصال التحويل</span>
-                <button
-                  type="button"
-                  onClick={() => setPreviewReceiptUrl(null)}
-                  className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="p-4 flex items-center justify-center bg-slate-50 max-h-[75vh] overflow-auto">
-                <img
-                  src={previewReceiptUrl}
-                  alt="إيصال التحويل"
-                  className="max-w-full max-h-[70vh] object-contain rounded-xl shadow-sm"
-                />
-              </div>
-              <div className="p-3 bg-white border-t border-slate-100 text-center">
-                <button
-                  type="button"
-                  onClick={() => setPreviewReceiptUrl(null)}
-                  className="px-6 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 cursor-pointer"
-                >
-                  إغلاق
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Modal: Live Camera Shutter for Receipt Capture (Taking photo of customer screen) */}
-        {activeCameraOrderId && (
-          <ReceiptCameraModal
-            isOpen={Boolean(activeCameraOrderId)}
-            orderId={activeCameraOrderId}
-            orderNumber={feed.items.find(o => o.id === activeCameraOrderId)?.orderNumber}
-            onClose={() => setActiveCameraOrderId(null)}
-            onCapture={(dataUrl) => {
-              void processAndSaveReceipt(activeCameraOrderId, dataUrl);
-              setActiveCameraOrderId(null);
-            }}
-          />
-        )}
-
         {/* Mobile Footer */}
         <footer className="mt-8 pt-4 pb-8 border-t border-slate-200/60 text-center text-xs text-slate-400 flex items-center justify-center gap-4">
           <a href={BRAND.supportUrl} className="hover:text-orange-600 transition-colors">
@@ -3244,7 +2653,6 @@ export default function CourierApp() {
             type="button"
             onClick={() => {
               setSelectedOrderId(null);
-              setShowPaymentProofOrderId(null);
               setTab('active');
             }}
             className={`flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-all cursor-pointer ${tab === 'active' && !selectedOrderId
@@ -3263,7 +2671,6 @@ export default function CourierApp() {
             type="button"
             onClick={() => {
               setSelectedOrderId(null);
-              setShowPaymentProofOrderId(null);
               setTab('history');
               if (!historyLoaded) void historyPage(true);
             }}
@@ -3283,7 +2690,6 @@ export default function CourierApp() {
             type="button"
             onClick={() => {
               setSelectedOrderId(null);
-              setShowPaymentProofOrderId(null);
               setTab('profile');
             }}
             className={`flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-all cursor-pointer ${tab === 'profile'
@@ -3302,7 +2708,6 @@ export default function CourierApp() {
             type="button"
             onClick={() => {
               setSelectedOrderId(null);
-              setShowPaymentProofOrderId(null);
               setTab('reports');
               if (!historyLoaded) void historyPage(true);
             }}

@@ -174,7 +174,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
     const onNavigate = (e: Event) => {
       const next = (e as CustomEvent<string>).detail;
       if (typeof next === 'string' && next) {
-        navigate(next as SectionId);
+        navigate(next as any);
       }
     };
     window.addEventListener('sangoub:admin-navigate', onNavigate);

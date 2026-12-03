@@ -354,7 +354,7 @@ export default function MerchantApp() {
             console.warn('Failed to fetch products from Supabase:', err);
             return [] as Product[];
           }),
-          supabase.from('profiles').select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id').eq('role', 'courier').then(r => r.data || []).catch(() => [])
+          Promise.resolve(supabase.from('profiles').select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id').eq('role', 'courier').then(r => r.data || [])).catch(() => [])
         ]);
 
         let catalog: Product[] = [];
@@ -905,12 +905,12 @@ export default function MerchantApp() {
   // RENDER: 3. Logged-in Merchant Portal
   if (access === "merchant" && profile) {
     const safeStores = Array.isArray(stores) && stores.length > 0 ? stores : [];
-    const fallbackStore: Store = {
+    const fallbackStore = {
       id: profile.storeId || 'store_default',
       name: 'بوابة الشريك والتاجر',
       status: 'open',
-      category: 'متجر',
-    } as Store;
+      category: 'supermarket',
+    } as unknown as Store;
     const userStore = safeStores.find((s) => matchStoreId(s.id, profile?.storeId) || s.id === profile?.storeId) || safeStores[0] || fallbackStore;
     const activeItems = Array.isArray(feed?.items) ? feed.items : [];
 

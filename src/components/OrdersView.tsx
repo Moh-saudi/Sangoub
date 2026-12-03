@@ -44,9 +44,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
   const getStepState = (currentStatus: OrderStatus, stepNumber: number) => {
     const statusMap: Record<OrderStatus, number> = {
+      pending: 1,
       received: 1,
       preparing: 2,
       ready: 3,
+      assigned: 3,
+      picked_up: 4,
       with_courier: 4,
       delivered: 5,
       cancelled: 0,

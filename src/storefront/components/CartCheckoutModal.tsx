@@ -495,7 +495,7 @@ export function CartCheckoutModal({
                 store_id: storeUuid,
               }));
 
-              await supabase.from('order_items').insert(itemsToInsert).catch(() => {});
+              await Promise.resolve(supabase.from('order_items').insert(itemsToInsert)).catch(() => {});
 
               saved = {
                 id: activeOrderId,
@@ -629,17 +629,17 @@ export function CartCheckoutModal({
             created_at: new Date().toISOString(),
           };
 
-          const existingNotifs = JSON.parse(
-            localStorage.getItem('sangoub_guest_notifications') || '[]'
-          );
-          existingNotifs.unshift(newNotification);
-          localStorage.setItem(
-            'sangoub_guest_notifications',
-            JSON.stringify(existingNotifs.slice(0, 30))
-          );
-
-          if (user?.id) {
-            void supabase
+          if (!user?.id) {
+            const existingNotifs = JSON.parse(
+              localStorage.getItem('sangoub_guest_notifications') || '[]'
+            );
+            existingNotifs.unshift(newNotification);
+            localStorage.setItem(
+              'sangoub_guest_notifications',
+              JSON.stringify(existingNotifs.slice(0, 30))
+            );
+          } else if (isCardPaid) {
+            void Promise.resolve(supabase
               .from('notifications')
               .insert({
                 user_id: user.id,
@@ -652,8 +652,7 @@ export function CartCheckoutModal({
                   screen: 'orders',
                 },
                 is_read: false,
-              })
-              .catch(() => {});
+              })).catch(() => {});
           }
 
           void refreshNotifications();
@@ -665,6 +664,7 @@ export function CartCheckoutModal({
           );
 
           if (
+            (!user?.id || isCardPaid) &&
             typeof window !== 'undefined' &&
             'Notification' in window &&
             Notification.permission === 'granted'

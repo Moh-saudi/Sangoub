@@ -170,8 +170,13 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const fallbackStore: Store = {
     id: currentProfile?.storeId || 'store_default',
     name: 'بوابة الشريك والتاجر',
+    nameEn: '',
+    type: 'متجر',
+    logo: '',
+    banner: '',
+    locationInDistrict: '',
     status: 'open',
-    category: 'متجر',
+    category: 'supermarket',
     rating: 5,
     ratingCount: 1,
     deliveryTime: '20-30 دقيقة',
@@ -179,7 +184,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     deliveryFee: 0,
     commissionRate: 10,
     taxRate: 0,
-  } as Store;
+  };
 
   const userStore = (Array.isArray(stores) && stores.length > 0)
     ? (stores.find((s) => s.id === currentProfile?.storeId) || stores[0] || fallbackStore)
@@ -588,9 +593,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const reviewsSummary = useMemo(() => {
     const ratedList = storeOrders.map((ord) => {
       const matchLocal = localRatings[ord.id] || localRatings[ord.orderNumber];
-      const ratingFromNotes = ord.notes?.match(/\[RATING:(\d+)\]/)?.[1]
-        ? Number(ord.notes.match(/\[RATING:(\d+)\]/)[1])
-        : undefined;
+      const ratingMatch = ord.notes?.match(/\[RATING:(\d+)\]/);
+      const ratingFromNotes = ratingMatch?.[1] ? Number(ratingMatch[1]) : undefined;
       const score = (ord as any).customerRating || ratingFromNotes || matchLocal?.rating;
 
       return {
@@ -1392,7 +1396,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               onLogoChange={setActiveLogo}
               syncStoreImages={syncStoreImages}
               stoppagesHistory={stoppagesHistory}
-              onRefreshStore={onRefresh}
+              onRefreshStore={onRefreshProducts}
             />
           )}
 
