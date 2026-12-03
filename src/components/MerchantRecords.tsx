@@ -1,10 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { Order } from '../types';
 import { operationsApi } from '../lib/operationsApi';
 import { formatEGP } from '../utils/orderCalculations';
 import { customerMessage } from '../utils/customerMessage';
-import { Users, ShieldCheck, ShoppingBag, RefreshCw, AlertCircle, Search, X } from 'lucide-react';
+import { matchStoreId } from '../utils/storeAssets';
+import { cleanCustomerName } from '../utils/sanitizeName';
+import { Users, ShoppingBag, RefreshCw, AlertCircle, Search, X, Phone } from 'lucide-react';
 
-export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'payments'; storeId: string }) {
+export function MerchantRecords({
+  kind,
+  storeId,
+  orders = [],
+}: {
+  kind: 'customers' | 'payments';
+  storeId: string;
+  orders?: Order[];
+}) {
   const [items, setItems] = useState<any[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,28 +66,76 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
     }
   }
 
-  const totalCustomers = items.length;
-  const loyalCustomers = items.filter((c) => (c.orderCount || c.orderIds?.length || 0) >= 2).length;
-  const totalOrdersCount = items.reduce((sum, c) => sum + (c.orderCount || c.orderIds?.length || 1), 0);
-  const totalSpend = items.reduce((sum, c) => sum + (Number(c.totalSpent) || 0), 0);
+  const fallbackCustomers = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const o of orders) {
+      const belongs =
+        matchStoreId(o.storeId, storeId) ||
+        (Array.isArray(o.storeIds) && o.storeIds.some((sid) => matchStoreId(sid, storeId)));
+      if (!belongs) continue;
+      const name = cleanCustomerName(o.profileName, o.phone);
+      const phone = o.phone || '';
+      const key = o.profileId || phone || name || o.id;
+      const ordItem = {
+        id: o.id,
+        orderNumber: o.orderNumber || o.id.slice(-6),
+        amount: Number(o.total || o.subtotal || 0),
+        createdAt: o.createdAt || '',
+        status: o.orderStatus || 'received',
+        courierName: o.courierName || '',
+      };
+      const cur = map.get(key);
+      if (!cur) {
+        map.set(key, {
+          id: key,
+          name,
+          phone,
+          area: o.ministry || o.deliveryAddress || '',
+          orderIds: [ordItem.orderNumber],
+          orderCount: 1,
+          totalSpent: ordItem.amount,
+          lastOrderAt: ordItem.createdAt,
+          orders: [ordItem],
+        });
+      } else {
+        if (!cur.phone && phone) cur.phone = phone;
+        cur.orderIds.push(ordItem.orderNumber);
+        cur.orderCount += 1;
+        cur.totalSpent += ordItem.amount;
+        cur.orders.push(ordItem);
+        if (ordItem.createdAt && (!cur.lastOrderAt || ordItem.createdAt > cur.lastOrderAt)) {
+          cur.lastOrderAt = ordItem.createdAt;
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [orders, storeId]);
+
+  const effectiveItems = items.length > 0 ? items : fallbackCustomers;
+
+  const totalCustomers = effectiveItems.length;
+  const loyalCustomers = effectiveItems.filter((c) => (c.orderCount || c.orderIds?.length || 0) >= 2).length;
+  const totalOrdersCount = effectiveItems.reduce((sum, c) => sum + (c.orderCount || c.orderIds?.length || 1), 0);
+  const totalSpend = effectiveItems.reduce((sum, c) => sum + (Number(c.totalSpent) || 0), 0);
   const avgOrderValue = totalOrdersCount > 0 ? totalSpend / totalOrdersCount : 0;
 
   const filteredCustomers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
+    return effectiveItems.filter((item) => {
       const count = item.orderCount || item.orderIds?.length || 1;
       if (loyaltyFilter === 'loyal' && count < 2) return false;
       if (loyaltyFilter === 'new' && count >= 2) return false;
       if (q) {
         const nameMatch = String(item.name || '').toLowerCase().includes(q);
+        const phoneMatch = String(item.phone || '').toLowerCase().includes(q);
         const orderMatch = Array.isArray(item.orders)
           ? item.orders.some((o: any) => String(o.orderNumber || o.id).toLowerCase().includes(q))
           : Array.isArray(item.orderIds) && item.orderIds.some((oid: string) => String(oid).toLowerCase().includes(q));
-        if (!nameMatch && !orderMatch) return false;
+        if (!nameMatch && !phoneMatch && !orderMatch) return false;
       }
       return true;
     });
-  }, [items, loyaltyFilter, searchQuery]);
+  }, [effectiveItems, loyaltyFilter, searchQuery]);
 
   return (
     <section className="space-y-3.5 animate-in fade-in duration-200" aria-label="عملاء المتجر" dir="rtl">
@@ -91,9 +150,8 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
               <h2 className="text-sm sm:text-base font-black text-slate-900 font-['Cairo']">
                 سجل عملاء المتجر
               </h2>
-              <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                <ShieldCheck size={12} className="text-amber-600 shrink-0" />
-                <span>تُعرض مراجع الفواتير ومؤشرات الولاء مع حجب الهواتف والعناوين الخاصة</span>
+              <p className="text-[11px] text-slate-500">
+                سجل العملاء المرتبطين بطلبات المتجر مع أرقام التواصل ومؤشرات الولاء والفواتير
               </p>
             </div>
           </div>
@@ -109,7 +167,7 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
           </button>
         </div>
 
-        {!loading && items.length > 0 && (
+        {!loading && effectiveItems.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
             <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80">
               <span className="text-[10px] font-bold text-slate-500 block">إجمالي العملاء</span>
@@ -132,7 +190,7 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
       </div>
 
       {/* ── Search & Loyalty Filter Bar ── */}
-      {!loading && !error && items.length > 0 && (
+      {!loading && !error && effectiveItems.length > 0 && (
         <div className="bg-white rounded-2xl p-3 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="relative w-full sm:w-64">
             <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -207,7 +265,7 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
         <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 space-y-2">
           <Users size={28} className="mx-auto text-slate-400" />
           <h3 className="text-sm font-black text-slate-800">
-            {items.length === 0 ? 'لا توجد طلبات عملاء مسجلة لهذا المتجر بعد' : 'لا توجد نتائج مطابقة'}
+            {effectiveItems.length === 0 ? 'لا توجد طلبات عملاء مسجلة لهذا المتجر بعد' : 'لا توجد نتائج مطابقة'}
           </h3>
           <p className="text-xs text-slate-500">يظهر العملاء تلقائياً بمجرد تسجيل طلبات على متجرك.</p>
         </div>
@@ -221,6 +279,7 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
                 <tr>
                   <th className="py-2.5 px-3">العميل</th>
+                  <th className="py-2.5 px-3">الهاتف</th>
                   <th className="py-2.5 px-3">التصنيف</th>
                   <th className="py-2.5 px-3">الطلبات</th>
                   <th className="py-2.5 px-3">إجمالي المشتريات</th>
@@ -245,8 +304,21 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
                             <span className="w-8 h-8 rounded-lg bg-orange-100 text-orange-800 flex items-center justify-center text-xs font-black shrink-0">
                               {item.name ? item.name.trim().slice(0, 2) : 'ع'}
                             </span>
-                            <span className="font-bold text-slate-900 truncate max-w-[180px]">{item.name || 'عميل سنجوب'}</span>
+                            <div className="min-w-0">
+                              <span className="font-bold text-slate-900 truncate max-w-[180px] block">{item.name || 'عميل سنجوب'}</span>
+                              {item.area && <span className="text-[10px] text-slate-400 truncate max-w-[180px] block">{item.area}</span>}
+                            </div>
                           </div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {item.phone ? (
+                            <a href={`tel:${item.phone}`} dir="ltr" className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-700 hover:text-[#FF5900]">
+                              <Phone size={11} className="text-emerald-600" />
+                              <span>{item.phone}</span>
+                            </a>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">—</span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
@@ -282,7 +354,7 @@ export function MerchantRecords({ kind, storeId }: { kind: 'customers' | 'paymen
                       </tr>
                       {isExpanded && (
                         <tr className="bg-slate-50/70">
-                          <td colSpan={7} className="p-3">
+                          <td colSpan={8} className="p-3">
                             {ordersList.length > 0 ? (
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                 {ordersList.map((ord: any) => (

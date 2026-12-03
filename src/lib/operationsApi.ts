@@ -626,17 +626,29 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           }
         }
 
-        let query = supabase
-          .from('orders')
-          .select('id, order_number, customer_id, customer_name, total_amount, created_at, status, courier_name, address')
-          .order('created_at', { ascending: false })
-          .limit(200);
+        const runCustomerQuery = (withSpecificCols: boolean) => {
+          let q = supabase
+            .from('orders')
+            .select(
+              withSpecificCols
+                ? 'id, order_number, customer_id, customer_name, customer_phone, total_amount, created_at, status, courier_name, delivery_address, delivery_ministry'
+                : '*'
+            )
+            .order('created_at', { ascending: false })
+            .limit(200);
+          if (targetStoreUuid) {
+            q = q.or(`store_id.eq.${targetStoreUuid},store_ids.cs.{${targetStoreUuid}}`);
+          }
+          return q;
+        };
 
-        if (targetStoreUuid) {
-          query = query.eq('store_id', targetStoreUuid);
+        let { data: rows, error } = await runCustomerQuery(true);
+        if (error) {
+          console.warn('[operationsApi] store-customers retrying with select(*):', error);
+          const retry = await runCustomerQuery(false);
+          rows = retry.data;
+          error = retry.error;
         }
-
-        const { data: rows, error } = await query;
         if (error) {
           console.warn('[operationsApi] store-customers error:', error);
           return { items: [], nextCursor: null, truncated: false };
@@ -645,6 +657,8 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         const customerMap = new Map<string, {
           id: string;
           name: string;
+          phone?: string;
+          area?: string;
           orderIds: string[];
           orderCount: number;
           totalSpent: number;
@@ -660,8 +674,10 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         }>();
 
         for (const row of (rows || [])) {
-          const key = row.customer_id || row.customer_name || 'عميل مجهول';
+          const key = row.customer_id || row.customer_phone || row.customer_name || 'عميل مجهول';
           const name = row.customer_name || 'عميل سنجوب';
+          const phone = row.customer_phone || '';
+          const area = row.delivery_ministry || row.delivery_address || '';
           const orderNum = row.order_number || String(row.id).slice(0, 8);
           const amount = Number(row.total_amount) || 0;
           const createdAt = row.created_at || '';
@@ -680,6 +696,8 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
             customerMap.set(key, {
               id: key,
               name,
+              ...(phone ? { phone } : {}),
+              ...(area ? { area } : {}),
               orderIds: [orderNum],
               orderCount: 1,
               totalSpent: amount,
@@ -688,6 +706,8 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
             });
           } else {
             const existing = customerMap.get(key)!;
+            if (!existing.phone && phone) existing.phone = phone;
+            if (!existing.area && area) existing.area = area;
             existing.orderIds.push(orderNum);
             existing.orderCount += 1;
             existing.totalSpent += amount;

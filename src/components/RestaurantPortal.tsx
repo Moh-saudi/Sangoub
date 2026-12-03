@@ -1353,7 +1353,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           {/* PAGE: CUSTOMERS & PAYMENTS */}
           {activeTab === 'customers' && (
             canManage ? (
-              <MerchantRecords key={'customers' + userStore.id} kind="customers" storeId={userStore.id} />
+              <MerchantRecords key={'customers' + userStore.id} kind="customers" storeId={userStore.id} orders={orders} />
             ) : (
               <p role="alert" className="p-4 bg-rose-50 text-rose-800 rounded-2xl text-xs font-bold">هذه الصفحة لمدير المتجر فقط.</p>
             )
