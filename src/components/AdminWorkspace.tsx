@@ -168,6 +168,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
 
   const current = sections.find(section => section.id === tab)!;
   const pending = orders.filter(order => order.orderStatus === "received").length;
+  const pendingOffersCount = products.filter(product => product.offerStatus === "pending_approval").length;
 
   useEffect(() => {
     const onNavigate = (e: Event) => {
@@ -232,7 +233,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
               >
                 <Icon size={20} />
                 <span><strong>{label}</strong><small>{hint}</small></span>
-                {id === "orders" && pending > 0 ? <b className="admin-nav-count">{pending}</b> : id === tab ? <ChevronLeft size={15} /> : null}
+                {id === "orders" && pending > 0 ? <b className="admin-nav-count">{pending}</b> : id === "offers" && pendingOffersCount > 0 ? <b className="admin-nav-count">{pendingOffersCount}</b> : id === tab ? <ChevronLeft size={15} /> : null}
               </button>
             </div>
           ))}

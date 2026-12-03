@@ -519,10 +519,19 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           !row.store_id;
 
         const decodedOffer = decodeOfferTitle(row.offer_title);
+        const hasPendingOfferTitle =
+          Boolean(decodedOffer.offerTitle) &&
+          Boolean(row.original_price) &&
+          Number(row.original_price) > 0 &&
+          Number(row.original_price) <= Number(row.price);
         const offerStatus =
           row.offer_status ||
           decodedOffer.meta?.status ||
-          (row.original_price && Number(row.original_price) > Number(row.price) ? 'approved' : undefined);
+          (row.original_price && Number(row.original_price) > Number(row.price)
+            ? 'approved'
+            : hasPendingOfferTitle
+            ? 'pending_approval'
+            : undefined);
 
         return {
           id: row.id,
