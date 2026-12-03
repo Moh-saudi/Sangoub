@@ -93,7 +93,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       throw new Error('تعيين المندوب من لوحة الإدارة بعد تجهيز الطلب.');
     }
   }
-  const isStaticWeb = typeof window !== 'undefined' && 
+  const isStaticWeb = typeof window !== 'undefined' &&
     (window.location.hostname.includes('el7lm.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('workers.dev'));
 
   // 1. Try server endpoint first only if running with Node/local backend
@@ -132,13 +132,13 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       const effectiveRole = profile?.role || systemAccount?.role || 'employee';
       const effectiveStoreId = profile?.store_id || systemAccount?.storeId || null;
 
-      const isAdmin = effectiveRole === 'admin' || 
-        user.email === 'meskllcqa@gmail.com' || 
-        user.email === 'el7lm25@gmail.com' || 
-        user.email?.toLowerCase().includes('el7lm') || 
-        user.email?.toLowerCase().includes('mesk') || 
+      const isAdmin = effectiveRole === 'admin' ||
+        user.email === 'meskllcqa@gmail.com' ||
+        user.email === 'el7lm25@gmail.com' ||
+        user.email?.toLowerCase().includes('el7lm') ||
+        user.email?.toLowerCase().includes('mesk') ||
         user.id === '07492416-8a8e-434b-9094-391abb21272e';
-      
+
       if (isAdmin) {
         let adminStore: any = null;
         try {
@@ -171,8 +171,8 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         };
       }
 
-      const isCentralStoreAccount = 
-        user.email === 'central@sangoub.com' || 
+      const isCentralStoreAccount =
+        user.email === 'central@sangoub.com' ||
         user.email === 'market@sangoub.com' ||
         user.email === 'hq@sangoub.com';
 
@@ -332,7 +332,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
                 }
               }
             }
-          } catch {}
+          } catch { }
         }
 
         const rows = orders || [];
@@ -456,7 +456,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
             courierName = cleanCourierName(body.courierName || prof.full_name, prof.phone);
             courierPhone = courierPhone || prof.phone || '';
           }
-        } catch {}
+        } catch { }
       }
 
       const { error: updateErr } = await supabase.from('orders').update({
@@ -485,7 +485,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           type: 'order',
           data: { orderId: body.orderId }
         });
-      } catch {}
+      } catch { }
 
       return { ok: true };
     }
@@ -533,7 +533,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           await supabase.from('orders').update({
             picked_up_at: pickedUpAt
           }).eq('id', orderId);
-        } catch {}
+        } catch { }
 
         const orderNum = ord?.order_number || String(orderId).slice(0, 8);
         const courierName = ord?.courier_name || user.displayName || 'الكابتن';
@@ -625,7 +625,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
             targetStoreUuid = storeId;
           }
         }
-        
+
         let query = supabase
           .from('orders')
           .select('id, order_number, customer_id, customer_name, total_amount, created_at, status, courier_name, address')
@@ -721,39 +721,34 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           }
         }
 
-        let query = supabase
-          .from('orders')
-          .select('id, order_number, total_amount, created_at, status')
-          .eq('status', 'delivered')
+        let settleQuery = supabase
+          .from('merchant_settlements')
+          .select('id, store_id, gross, commission, net, reference, order_ids, created_at')
           .order('created_at', { ascending: false })
-          .limit(200);
-
+          .limit(100);
         if (targetStoreUuid) {
-          query = query.eq('store_id', targetStoreUuid);
+          settleQuery = settleQuery.eq('store_id', targetStoreUuid);
+        }
+        const { data: settleRows, error: settleErr } = await settleQuery;
+        if (!settleErr && Array.isArray(settleRows)) {
+          return {
+            items: settleRows.map((row: any) => ({
+              id: row.id,
+              storeId: row.store_id,
+              gross: Number(row.gross) || 0,
+              commission: Number(row.commission) || 0,
+              net: Number(row.net) || 0,
+              reference: row.reference || 'تسوية معتمدة',
+              orderIds: Array.isArray(row.order_ids) ? row.order_ids : [],
+              orderCount: Array.isArray(row.order_ids) ? row.order_ids.length : 0,
+              createdAt: row.created_at,
+            })),
+            nextCursor: null,
+            truncated: false,
+          };
         }
 
-        const { data: rows, error } = await query;
-        if (error) {
-          console.warn('[operationsApi] store-payments error:', error);
-          return { items: [], nextCursor: null, truncated: false };
-        }
-
-        const totalGross = (rows || []).reduce((acc, r) => acc + (Number(r.total_amount) || 0), 0);
-        const commissionRate = 0.10;
-        const totalCommission = Math.round(totalGross * commissionRate);
-        const totalNet = totalGross - totalCommission;
-
-        const payments = (rows && rows.length > 0) ? [{
-          id: 'SETTLE-' + (storeId ? storeId.slice(0, 8) : 'ALL'),
-          gross: totalGross,
-          commission: totalCommission,
-          net: totalNet,
-          reference: 'تسوية مبيعات الطلبات المسلمة',
-          orderCount: rows.length,
-          createdAt: new Date().toISOString(),
-        }] : [];
-
-        return { items: payments, nextCursor: null, truncated: false };
+        return { items: [], nextCursor: null, truncated: false };
       } catch (err) {
         console.warn('[operationsApi] store-payments caught:', err);
         return { items: [], nextCursor: null, truncated: false };
@@ -818,7 +813,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
                 }
               }
             }
-          } catch {}
+          } catch { }
         }
         return { items: (orders || []).map((row: any) => mapOrderRow(row, productImgMap)), nextCursor: null };
       } catch {
@@ -891,10 +886,10 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         if (!rpcErr) {
           try {
             localStorage.setItem('sangoub_cached_app_content', JSON.stringify(content));
-          } catch {}
+          } catch { }
           return;
         }
-      } catch {}
+      } catch { }
 
       // 2. Direct upsert fallback
       const { error: upsertErr } = await supabase.from('app_content').upsert({ id: true, content });
@@ -902,7 +897,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         console.warn('app_content upsert notice:', upsertErr);
         try {
           localStorage.setItem('sangoub_cached_app_content', JSON.stringify(content));
-        } catch {}
+        } catch { }
         if (upsertErr.code === '42501' || (upsertErr as any).status === 403 || upsertErr.message?.includes('permission')) {
           throw new Error('PERMISSION_DENIED_APP_CONTENT');
         }
@@ -910,7 +905,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       }
       try {
         localStorage.setItem('sangoub_cached_app_content', JSON.stringify(content));
-      } catch {}
+      } catch { }
     };
 
     const getStoredContent = async () => {
@@ -919,15 +914,15 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         const { data: row } = await supabase.from('app_content').select('content').eq('id', true).maybeSingle();
         content = (row?.content && typeof row.content === 'object') ? row.content : null;
         if (typeof row?.content === 'string') {
-          try { content = JSON.parse(row.content); } catch {}
+          try { content = JSON.parse(row.content); } catch { }
         }
-      } catch {}
+      } catch { }
 
       if (!content) {
         try {
           const cached = localStorage.getItem('sangoub_cached_app_content');
           if (cached) content = JSON.parse(cached);
-        } catch {}
+        } catch { }
       }
 
       content = content || {};
@@ -1142,7 +1137,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           expires_at: coupon.expiresAt || null,
           max_uses: coupon.maxUses || null
         });
-      } catch {}
+      } catch { }
 
       return { ok: true, coupons: content.coupons };
     }
@@ -1161,7 +1156,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         if (found) {
           await supabase.from('coupons').update({ active: found.active }).eq('code', cleanCode);
         }
-      } catch {}
+      } catch { }
 
       return { ok: true, coupons: content.coupons };
     }
@@ -1176,7 +1171,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
 
       try {
         await supabase.from('coupons').delete().eq('code', cleanCode);
-      } catch {}
+      } catch { }
 
       return { ok: true, coupons: content.coupons };
     }
