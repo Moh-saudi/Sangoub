@@ -208,6 +208,20 @@ export function OffersManager({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  const updateProductOfferSafe = async (productId: string, fields: Record<string, any>) => {
+    const remaining: Record<string, any> = { ...fields };
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { error } = await supabase.from('products').update(remaining).eq('id', productId);
+      if (!error) return;
+      const missingCol = String(error.message || '').match(/Could not find the '([^']+)' column/)?.[1];
+      if (missingCol && Object.prototype.hasOwnProperty.call(remaining, missingCol)) {
+        delete remaining[missingCol];
+        continue;
+      }
+      throw error;
+    }
+  };
+
   const showFeedback = (text: string, type: 'success' | 'error' = 'success') => {
     setFeedbackMsg({ text, type });
     setTimeout(() => setFeedbackMsg(null), 5000);
@@ -412,20 +426,16 @@ export function OffersManager({
         : product.price;
       const targetOrigPrice = product.originalPrice || product.price;
 
-      const { error: sbErr } = await supabase
-        .from('products')
-        .update({
-          price: Number(targetSalePrice),
-          original_price: Number(targetOrigPrice),
-          offer_status: 'approved',
-          offer_proposed_price: null,
-          offer_rejection_reason: null,
-          badge: product.badge || 'عرض خاص',
-          is_available: true,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', product.id);
-      if (sbErr) throw sbErr;
+      await updateProductOfferSafe(product.id, {
+        price: Number(targetSalePrice),
+        original_price: Number(targetOrigPrice),
+        offer_status: 'approved',
+        offer_proposed_price: null,
+        offer_rejection_reason: null,
+        badge: product.badge || 'عرض خاص',
+        is_available: true,
+        updated_at: new Date().toISOString(),
+      });
 
       const payload = {
         storeId: product.storeId,
@@ -479,18 +489,14 @@ export function OffersManager({
       setIsSubmitting(true);
       const restorePrice = product.originalPrice || product.price;
 
-      const { error: sbErr } = await supabase
-        .from('products')
-        .update({
-          price: Number(restorePrice),
-          original_price: null,
-          offer_status: 'rejected',
-          offer_proposed_price: null,
-          offer_rejection_reason: reason.trim(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', product.id);
-      if (sbErr) throw sbErr;
+      await updateProductOfferSafe(product.id, {
+        price: Number(restorePrice),
+        original_price: null,
+        offer_status: 'rejected',
+        offer_proposed_price: null,
+        offer_rejection_reason: reason.trim(),
+        updated_at: new Date().toISOString(),
+      });
 
       const payload = {
         storeId: product.storeId,
@@ -628,20 +634,16 @@ export function OffersManager({
 
     try {
       setIsSubmitting(true);
-      const { error: sbErr } = await supabase
-        .from('products')
-        .update({
-          price: Number(orig),
-          original_price: null,
-          badge: null,
-          offer_title: null,
-          offer_status: null,
-          offer_proposed_price: null,
-          offer_rejection_reason: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', product.id);
-      if (sbErr) throw sbErr;
+      await updateProductOfferSafe(product.id, {
+        price: Number(orig),
+        original_price: null,
+        badge: null,
+        offer_title: null,
+        offer_status: null,
+        offer_proposed_price: null,
+        offer_rejection_reason: null,
+        updated_at: new Date().toISOString(),
+      });
 
       const payload = {
         storeId: product.storeId,
@@ -736,23 +738,19 @@ export function OffersManager({
         inStock: true,
       };
 
-      const { error: sbErr } = await supabase
-        .from('products')
-        .update({
-          price: activePrice,
-          original_price: Number(formOriginalPrice),
-          is_available: true,
-          badge: payload.badge,
-          offer_title: payload.offerTitle,
-          offer_status: targetStatus,
-          offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
-          offer_rejection_reason: null,
-          offer_start_date: payload.offerStartDate || null,
-          offer_end_date: payload.offerEndDate || null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', selectedProduct.id);
-      if (sbErr) throw sbErr;
+      await updateProductOfferSafe(selectedProduct.id, {
+        price: activePrice,
+        original_price: Number(formOriginalPrice),
+        is_available: true,
+        badge: payload.badge,
+        offer_title: payload.offerTitle,
+        offer_status: targetStatus,
+        offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
+        offer_rejection_reason: null,
+        offer_start_date: payload.offerStartDate || null,
+        offer_end_date: payload.offerEndDate || null,
+        updated_at: new Date().toISOString(),
+      });
 
       try { await saveRecord('products', selectedProduct.id, payload); } catch { }
       try {
@@ -781,11 +779,11 @@ export function OffersManager({
 
   return (
     <div className="space-y-3.5" dir="rtl">
-      {/* ── Feedback Toast Alert ── */}
+      {/* ── Feedback Toast Alert (above modals) ── */}
       {feedbackMsg && (
         <div
           role="alert"
-          className={`p-3.5 rounded-2xl flex items-center justify-between text-xs font-bold shadow-md transition-all animate-in fade-in ${feedbackMsg.type === 'success'
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9999] w-[calc(100%-2rem)] max-w-xl p-3.5 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold shadow-2xl border border-white/20 transition-all animate-in fade-in ${feedbackMsg.type === 'success'
             ? 'bg-emerald-600 text-white'
             : 'bg-rose-600 text-white'
             }`}
