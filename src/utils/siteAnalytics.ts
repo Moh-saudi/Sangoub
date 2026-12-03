@@ -1,5 +1,9 @@
+import { Capacitor } from '@capacitor/core';
 import type { VisitorEvent, VisitorSource } from '../types/siteAnalytics';
 import { supabase } from '../lib/supabase';
+
+export const PLAY_STORE_TESTER_URL = 'https://play.google.com/store/apps/details?id=com.el7lm.sangoub';
+const CLARITY_STORAGE_KEY = 'sangoub_clarity_project_id';
 
 const ID_KEY = 'capital-site-visitor-v1';
 export const VISITOR_DAY_KEY = 'capital-site-visitor-day-v2';
@@ -27,6 +31,87 @@ export function classifyVisitorSource(href: string, referrer: string): VisitorSo
   if (matches('instagram.com')) return 'instagram';
   if (matches('google.com') || matches('google.com.eg') || matches('bing.com') || matches('duckduckgo.com')) return 'search';
   return 'other';
+}
+
+export type DetailedChannel =
+  | VisitorSource
+  | 'mobile_app'
+  | 'tiktok'
+  | 'telegram'
+  | 'youtube';
+
+export function classifyDetailedChannel(
+  href: string,
+  referrer: string,
+  isNative = false
+): DetailedChannel {
+  if (isNative) return 'mobile_app';
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return 'direct';
+  }
+  const tagged = url.searchParams.get('utm_source')?.toLowerCase() || '';
+  if (['mobile_app', 'android_app', 'ios_app', 'play_store', 'app'].includes(tagged)) return 'mobile_app';
+  if (['tiktok', 'tt'].includes(tagged)) return 'tiktok';
+  if (['telegram', 'tg'].includes(tagged)) return 'telegram';
+  if (['youtube', 'yt'].includes(tagged)) return 'youtube';
+  const base = classifyVisitorSource(href, referrer);
+  if (base === 'other' && referrer) {
+    try {
+      const host = new URL(referrer).hostname;
+      if (host === 'play.google.com' || host.endsWith('.play.google.com')) return 'mobile_app';
+      if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) return 'tiktok';
+      if (host === 't.me' || host.endsWith('.t.me') || host === 'telegram.org') return 'telegram';
+      if (host === 'youtube.com' || host === 'youtu.be' || host.endsWith('.youtube.com')) return 'youtube';
+    } catch {}
+  }
+  return base;
+}
+
+export function getSavedClarityProjectId(): string {
+  const envId = (import.meta as any)?.env?.VITE_CLARITY_PROJECT_ID;
+  if (typeof envId === 'string' && envId.trim()) return envId.trim();
+  try {
+    return localStorage.getItem(CLARITY_STORAGE_KEY)?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveClarityProjectId(projectId: string) {
+  try {
+    const clean = projectId.trim();
+    if (clean) localStorage.setItem(CLARITY_STORAGE_KEY, clean);
+    else localStorage.removeItem(CLARITY_STORAGE_KEY);
+  } catch {}
+}
+
+let clarityLoadedId = '';
+export function initMicrosoftClarity(overrideId?: string, channel?: DetailedChannel) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const projectId = (overrideId || getSavedClarityProjectId()).trim();
+  if (!projectId || !/^[a-z0-9]{6,20}$/i.test(projectId)) return;
+
+  const w = window as any;
+  if (clarityLoadedId !== projectId && !w.clarity) {
+    clarityLoadedId = projectId;
+    w.clarity =
+      w.clarity ||
+      function (...args: any[]) {
+        (w.clarity.q = w.clarity.q || []).push(args);
+      };
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = `https://www.clarity.ms/tag/${projectId}`;
+    document.head.appendChild(script);
+  }
+  try {
+    const platform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web';
+    w.clarity?.('set', 'platform', platform);
+    if (channel) w.clarity?.('set', 'channel', channel);
+  } catch {}
 }
 
 let firstSource: VisitorSource | undefined, sourceDay = '';
@@ -71,7 +156,14 @@ export async function recordSiteAnalytics(event?: VisitorEvent) {
     memoryId = id;
     try { localStorage.setItem(ID_KEY, id); } catch { /* Memory fallback. */ }
     const day = visitorDay();
+    const isNative = Capacitor.isNativePlatform();
     const currentSource = source();
+    const detailedChannel = classifyDetailedChannel(
+      typeof location !== 'undefined' ? location.href : 'https://sangoub.el7lm.com/',
+      typeof document !== 'undefined' ? document.referrer : '',
+      isNative
+    );
+    initMicrosoftClarity(undefined, detailedChannel);
 
     let recordedSuccess = false;
 
