@@ -135,7 +135,7 @@ export function MerchantDrawer({
   icon,
   headerExtra,
   footer,
-  maxWidthClass = 'max-w-[540px]',
+  maxWidthClass = 'max-w-2xl',
   zIndexClass = 'z-50',
   bodyClassName = 'p-4 sm:p-5 space-y-4',
   busy = false,
@@ -157,17 +157,13 @@ export function MerchantDrawer({
       role="dialog"
       aria-modal="true"
       dir="rtl"
-      className={`fixed inset-0 ${zIndexClass} overflow-hidden flex justify-end font-['Tajawal',sans-serif]`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+      className={`fixed inset-0 ${zIndexClass} bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 font-['Tajawal',sans-serif]`}
     >
       <div
-        onClick={() => {
-          if (!busy) onClose();
-        }}
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
-      />
-
-      <aside
-        className={`relative w-full ${maxWidthClass} bg-white h-full border-r border-slate-200 shadow-2xl flex flex-col z-10`}
+        className={`relative w-full ${maxWidthClass} bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] z-10`}
       >
         <header className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -205,11 +201,11 @@ export function MerchantDrawer({
         </div>
 
         {footer && (
-          <footer className="px-4 py-3 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0">
+          <footer className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
             {footer}
           </footer>
         )}
-      </aside>
+      </div>
     </div>
   );
 }

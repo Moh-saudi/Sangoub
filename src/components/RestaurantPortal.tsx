@@ -4081,6 +4081,7 @@ function MerchantOrderTracking({
   const [selectedCourierId, setSelectedCourierId] = useState(order.courierId || "");
   const [assignBusy, setAssignBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const isDelivered = order.orderStatus === 'delivered';
   const isWithCourier = order.orderStatus === 'with_courier' || order.orderStatus === 'picked_up';
@@ -4088,6 +4089,11 @@ function MerchantOrderTracking({
   const customerName = cleanCustomerName(order.profileName, order.phone);
   const courierPhone = order.courierPhone || '';
   const customerPhone = order.phone || '';
+  const assignedCourier = availableCouriers.find((c: any) =>
+    (order.courierId && c.id === order.courierId) ||
+    (courierPhone && c.phone === courierPhone)
+  );
+  const courierAvatar = assignedCourier?.avatarUrl || assignedCourier?.avatar_url || assignedCourier?.photoUrl || (order as any).courierAvatar || '';
 
   // Customer rating derivation for this order
   let orderRating: number | undefined = (order as any).customerRating;
@@ -4173,12 +4179,28 @@ function MerchantOrderTracking({
         className="p-3 sm:p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 cursor-pointer hover:bg-slate-50/70 transition-colors"
       >
         <div className="flex items-start sm:items-center gap-3">
-          {/* Status Indicator Icon */}
-          <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs ${
-            isDelivered ? 'bg-emerald-600 text-white' : isWithCourier ? 'bg-blue-600 text-white' : 'bg-amber-600 text-white'
-          }`}>
-            {isDelivered ? <CheckCircle2 size={19} /> : <Bike size={19} className={isWithCourier ? 'animate-pulse' : ''} />}
-          </div>
+          {/* Courier Avatar / Status Indicator */}
+          {courierAvatar && !avatarFailed ? (
+            <div className="relative shrink-0">
+              <img
+                src={courierAvatar}
+                alt={courierName}
+                onError={() => setAvatarFailed(true)}
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-slate-200 shadow-2xs bg-slate-100"
+              />
+              <span className={`absolute -bottom-1 -left-1 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center ${
+                isDelivered ? 'bg-emerald-600 text-white' : isWithCourier ? 'bg-blue-600 text-white' : 'bg-amber-600 text-white'
+              }`}>
+                {isDelivered ? <CheckCircle2 size={10} /> : <Bike size={9} />}
+              </span>
+            </div>
+          ) : (
+            <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs ${
+              isDelivered ? 'bg-emerald-600 text-white' : isWithCourier ? 'bg-blue-600 text-white' : 'bg-amber-600 text-white'
+            }`}>
+              {isDelivered ? <CheckCircle2 size={19} /> : <Bike size={19} className={isWithCourier ? 'animate-pulse' : ''} />}
+            </div>
+          )}
 
           <div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -4447,10 +4469,26 @@ function MerchantOrderTracking({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">اسم الكابتن:</span>
-                    <strong className="text-slate-900">{courierName}</strong>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-100">
+                    {courierAvatar && !avatarFailed ? (
+                      <img
+                        src={courierAvatar}
+                        alt={courierName}
+                        onError={() => setAvatarFailed(true)}
+                        className="w-11 h-11 rounded-full object-cover border border-slate-200 shrink-0 bg-white"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-full bg-orange-100 text-orange-700 border border-orange-200 flex items-center justify-center font-black text-sm shrink-0">
+                        {courierName ? courierName.trim().charAt(0) : <Bike size={18} />}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <strong className="block text-slate-900 font-black truncate">{courierName}</strong>
+                      <span className="text-[11px] text-slate-500 block truncate">
+                        {assignedCourier?.vehicleType || 'مندوب توصيل'}{assignedCourier?.vehiclePlate ? ` · ${assignedCourier.vehiclePlate}` : ''}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between">
