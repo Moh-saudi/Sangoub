@@ -3,6 +3,7 @@ import { OffersManager } from "./OffersManager";
 import { UserManagement } from "./UserManagement";
 import {MerchantProductImage} from './MerchantProductImage';
 import {MerchantRecords} from './MerchantRecords';
+import {MerchantPaymentsStatement} from './MerchantPaymentsStatement';
 import {BRAND} from '../brand';
 import { MerchantCatalogPicker } from './MerchantCatalogPicker';
 import { BulkProductImportModal } from './BulkProductImportModal';
@@ -1350,9 +1351,21 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           )}
 
           {/* PAGE: CUSTOMERS & PAYMENTS */}
-          {(activeTab === 'customers' || activeTab === 'payments') && (
+          {activeTab === 'customers' && (
             canManage ? (
-              <MerchantRecords key={activeTab + userStore.id} kind={activeTab} storeId={userStore.id} />
+              <MerchantRecords key={'customers' + userStore.id} kind="customers" storeId={userStore.id} />
+            ) : (
+              <p role="alert" className="p-4 bg-rose-50 text-rose-800 rounded-2xl text-xs font-bold">هذه الصفحة لمدير المتجر فقط.</p>
+            )
+          )}
+          {activeTab === 'payments' && (
+            canManage ? (
+              <MerchantPaymentsStatement
+                key={'payments' + userStore.id}
+                store={userStore}
+                orders={orders}
+                commissionRatePercent={effectiveCommissionRate}
+              />
             ) : (
               <p role="alert" className="p-4 bg-rose-50 text-rose-800 rounded-2xl text-xs font-bold">هذه الصفحة لمدير المتجر فقط.</p>
             )
