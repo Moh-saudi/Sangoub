@@ -303,6 +303,14 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         if (p.offerStatus === 'pending_approval' || p.offerStatus === 'rejected') return false;
         return (p.originalPrice && p.originalPrice > p.price) || p.badge?.includes('عرض') || p.badge?.includes('خصم') || Boolean(p.offerTitle);
       }).sort((a, b) => {
+        const aTop = (a as any).offerPlacement === 'global_top20' || (a as any).offerPlacement === 'both_top';
+        const bTop = (b as any).offerPlacement === 'global_top20' || (b as any).offerPlacement === 'both_top';
+        if (aTop !== bTop) return aTop ? -1 : 1;
+        if (aTop && bTop) {
+          const priA = Number((a as any).offerPriority) || 999;
+          const priB = Number((b as any).offerPriority) || 999;
+          if (priA !== priB) return priA - priB;
+        }
         const origA = a.originalPrice || a.price;
         const origB = b.originalPrice || b.price;
         const discA = origA > 0 ? ((origA - a.price) / origA) : 0;

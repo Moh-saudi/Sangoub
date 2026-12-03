@@ -1,3 +1,5 @@
+export type OfferPlacement = 'default' | 'global_top20' | 'store_top' | 'both_top';
+
 export interface OfferWorkflowMeta {
   status?: 'pending_approval' | 'approved' | 'rejected';
   proposed?: number;
@@ -7,6 +9,8 @@ export interface OfferWorkflowMeta {
   max?: number;
   occasion?: boolean;
   occasionName?: string;
+  placement?: OfferPlacement;
+  priority?: number;
 }
 
 const OFFER_META_PREFIX = '[[SNG_OFFER:';
@@ -34,6 +38,10 @@ export function encodeOfferTitle(
   }
   if (meta.occasion) compact.occasion = true;
   if (meta.occasionName) compact.occasionName = meta.occasionName;
+  if (meta.placement && meta.placement !== 'default') compact.placement = meta.placement;
+  if (typeof meta.priority === 'number' && Number.isFinite(meta.priority) && meta.priority > 0) {
+    compact.priority = Math.floor(meta.priority);
+  }
 
   if (Object.keys(compact).length === 0) {
     return cleanTitle || null;

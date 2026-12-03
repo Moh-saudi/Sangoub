@@ -28,6 +28,8 @@ import {
   Clock3,
   LayoutGrid,
   Table2,
+  Pin,
+  CopyCheck,
 } from 'lucide-react';
 import type { Product, Store, Order } from '../types';
 import { formatEGP } from '../utils/orderCalculations';
@@ -39,7 +41,7 @@ import { adminApi } from '../lib/adminApi';
 import { authenticatedApi } from '../lib/authenticatedApi';
 import { MerchantProductImage } from './MerchantProductImage';
 import { MerchantModal } from './ui/MerchantModal';
-import { encodeOfferTitle } from '../utils/offerMetadata';
+import { encodeOfferTitle, type OfferPlacement } from '../utils/offerMetadata';
 
 export interface OffersManagerProps {
   products: Product[];
@@ -178,7 +180,11 @@ export function OffersManager({
   const [discountTier, setDiscountTier] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [storeFilter, setStoreFilter] = useState<string>('');
-  const [sortBy, setSortBy] = useState<'discount_desc' | 'price_asc' | 'price_desc' | 'savings_desc' | 'store' | 'name'>('discount_desc');
+  const [sortBy, setSortBy] = useState<'discount_desc' | 'price_asc' | 'price_desc' | 'savings_desc' | 'store' | 'name' | 'priority'>('discount_desc');
+  const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [placementFilter, setPlacementFilter] = useState<'all' | 'global_top20' | 'store_top'>('all');
+  const [expandedDuplicateKey, setExpandedDuplicateKey] = useState<string | null>(null);
+  const [placementBusyId, setPlacementBusyId] = useState<string | null>(null);
 
   // Filtered stores list for the store dropdown
   const filteredStoresList = useMemo(() => {
@@ -205,6 +211,8 @@ export function OffersManager({
   const [formMaxPerOrder, setFormMaxPerOrder] = useState<number>(3);
   const [formStartDate, setFormStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [formEndDate, setFormEndDate] = useState('');
+  const [formPlacement, setFormPlacement] = useState<OfferPlacement>('default');
+  const [formPriority, setFormPriority] = useState<number>(1);
 
   // Execution states
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -293,6 +301,163 @@ export function OffersManager({
     return Array.from(set);
   }, [allOffers]);
 
+  const normalizeOfferKey = (p: Product) => {
+    const bc = (p.barcode || '').trim().toLowerCase();
+    if (bc) return `bc:${bc}`;
+    return `nm:${(p.name || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+  };
+
+  const duplicateGroups = useMemo(() => {
+    const byKey = new Map<string, Product[]>();
+    for (const p of allOffers) {
+      const k = normalizeOfferKey(p);
+      const list = byKey.get(k) || [];
+      list.push(p);
+      byKey.set(k, list);
+    }
+    const competing = new Map<string, Product[]>();
+    for (const [k, list] of byKey.entries()) {
+      const distinctStores = new Set(list.map((item) => item.storeId || item.storeName || item.id));
+      if (distinctStores.size >= 2) {
+        competing.set(
+          k,
+          [...list].sort((a, b) => {
+            const pA = a.offerProposedPrice && a.offerProposedPrice > 0 ? a.offerProposedPrice : a.price;
+            const pB = b.offerProposedPrice && b.offerProposedPrice > 0 ? b.offerProposedPrice : b.price;
+            return pA - pB;
+          })
+        );
+      }
+    }
+    return competing;
+  }, [allOffers]);
+
+  const duplicateItemsCount = useMemo(() => {
+    let total = 0;
+    for (const list of duplicateGroups.values()) total += list.length;
+    return total;
+  }, [duplicateGroups]);
+
+  const globalTop20Count = useMemo(
+    () =>
+      allOffers.filter(
+        (p) => (p as any).offerPlacement === 'global_top20' || (p as any).offerPlacement === 'both_top'
+      ).length,
+    [allOffers]
+  );
+
+  const storeTopCount = useMemo(
+    () =>
+      allOffers.filter(
+        (p) => (p as any).offerPlacement === 'store_top' || (p as any).offerPlacement === 'both_top'
+      ).length,
+    [allOffers]
+  );
+
+  const formatOfferDuration = (startDate?: string, endDate?: string) => {
+    if (!startDate && !endDate) {
+      return { label: 'مستمر', subLabel: 'بدون تاريخ انتهاء', tone: 'continuous' as const };
+    }
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    let daysLeft: number | null = null;
+    if (endDate) {
+      const endMs = new Date(`${endDate}T23:59:59`).getTime();
+      if (Number.isFinite(endMs)) {
+        daysLeft = Math.ceil((endMs - todayStart.getTime()) / 86400000) - 1;
+      }
+    }
+    const rangeText = `${startDate ? `من ${startDate}` : ''}${startDate && endDate ? ' · ' : ''}${endDate ? `حتى ${endDate}` : 'مستمر'}`;
+    if (daysLeft !== null && daysLeft < 0) {
+      return { label: 'منتهي', subLabel: rangeText, tone: 'expired' as const };
+    }
+    if (daysLeft !== null && daysLeft <= 2) {
+      return {
+        label: daysLeft === 0 ? 'ينتهي اليوم' : `متبقي ${daysLeft} يوم`,
+        subLabel: rangeText,
+        tone: 'ending_soon' as const,
+      };
+    }
+    return {
+      label: daysLeft !== null ? `متبقي ${daysLeft} يوم` : 'ساري',
+      subLabel: rangeText,
+      tone: 'active' as const,
+    };
+  };
+
+  const handleTogglePlacement = async (
+    product: Product,
+    target: 'global_top20' | 'store_top',
+    overridePriority?: number
+  ) => {
+    const currentPlacement: OfferPlacement = ((product as any).offerPlacement as OfferPlacement) || 'default';
+    const hasGlobal = currentPlacement === 'global_top20' || currentPlacement === 'both_top';
+    const hasStore = currentPlacement === 'store_top' || currentPlacement === 'both_top';
+
+    let nextGlobal = hasGlobal;
+    let nextStore = hasStore;
+    if (overridePriority === undefined) {
+      if (target === 'global_top20') nextGlobal = !hasGlobal;
+      if (target === 'store_top') nextStore = !hasStore;
+    } else {
+      if (target === 'global_top20') nextGlobal = true;
+      if (target === 'store_top') nextStore = true;
+    }
+
+    if (nextGlobal && !hasGlobal && globalTop20Count >= 20) {
+      showFeedback('وصلت قائمة «أول 20 عرضاً عاماً» للحد الأقصى (20/20). أزل عرضاً أولاً للاستبدال.', 'error');
+      return;
+    }
+
+    const nextPlacement: OfferPlacement =
+      nextGlobal && nextStore
+        ? 'both_top'
+        : nextGlobal
+        ? 'global_top20'
+        : nextStore
+        ? 'store_top'
+        : 'default';
+
+    const nextPriority =
+      nextPlacement === 'default'
+        ? undefined
+        : overridePriority ??
+          (product as any).offerPriority ??
+          (nextGlobal ? Math.min(20, globalTop20Count + 1) : Math.max(1, storeTopCount + 1));
+
+    try {
+      setPlacementBusyId(product.id);
+      await updateProductOfferSafe(product.id, {
+        offer_title: encodeOfferTitle(product.offerTitle || product.name, {
+          status: product.offerStatus,
+          proposed: product.offerProposedPrice,
+          reason: product.offerRejectionReason,
+          start: product.offerStartDate,
+          end: product.offerEndDate,
+          max: product.maxPerOrder,
+          occasion: product.isOccasion,
+          occasionName: product.occasionName,
+          placement: nextPlacement,
+          priority: nextPriority,
+        }),
+        updated_at: new Date().toISOString(),
+      });
+      onProductUpdate?.({
+        ...product,
+        ...( { offerPlacement: nextPlacement, offerPriority: nextPriority } as any ),
+      });
+      showFeedback(
+        nextPlacement === 'default'
+          ? `تمت إزالة "${product.name}" من قوائم التثبيت.`
+          : `تم تحديث أولوية ظهور "${product.name}" (${nextGlobal ? 'أول 20 عامة' : ''}${nextGlobal && nextStore ? ' + ' : ''}${nextStore ? 'عروض التاجر' : ''}).`
+      );
+    } catch (err: any) {
+      showFeedback(err?.message || 'تعذر تحديث أولوية العرض.', 'error');
+    } finally {
+      setPlacementBusyId(null);
+    }
+  };
+
   // Filtered & Sorted Offers List
   const filteredOffers = useMemo(() => {
     return allOffers.filter((product) => {
@@ -300,6 +465,11 @@ export function OffersManager({
       if (approvalFilter === 'pending' && product.offerStatus !== 'pending_approval') return false;
       if (approvalFilter === 'approved' && product.offerStatus !== 'approved' && (product.offerStatus === 'pending_approval' || product.offerStatus === 'rejected')) return false;
       if (approvalFilter === 'rejected' && product.offerStatus !== 'rejected') return false;
+
+      if (showDuplicatesOnly && !duplicateGroups.has(normalizeOfferKey(product))) return false;
+      const placement = ((product as any).offerPlacement as OfferPlacement) || 'default';
+      if (placementFilter === 'global_top20' && placement !== 'global_top20' && placement !== 'both_top') return false;
+      if (placementFilter === 'store_top' && placement !== 'store_top' && placement !== 'both_top') return false;
 
       // 1. Text Search
       if (searchQuery.trim()) {
@@ -412,10 +582,18 @@ export function OffersManager({
         return savingsB - savingsA;
       }
 
+      if (sortBy === 'priority') {
+        const rankA = (a as any).offerPlacement && (a as any).offerPlacement !== 'default' ? (Number((a as any).offerPriority) || 99) : 999;
+        const rankB = (b as any).offerPlacement && (b as any).offerPlacement !== 'default' ? (Number((b as any).offerPriority) || 99) : 999;
+        if (rankA !== rankB) return rankA - rankB;
+        if (discB !== discA) return discB - discA;
+        return savingsB - savingsA;
+      }
+
       if (sortBy === 'name') return a.name.localeCompare(b.name, 'ar');
       return 0;
     });
-  }, [allOffers, approvalFilter, searchQuery, statusFilter, discountTier, categoryFilter, storeFilter, storeStatusFilter, sortBy, fixedStoreId, stores]);
+  }, [allOffers, approvalFilter, showDuplicatesOnly, placementFilter, duplicateGroups, searchQuery, statusFilter, discountTier, categoryFilter, storeFilter, storeStatusFilter, sortBy, stores, fixedStoreId]);
 
   // Open modal for editing an existing offer
   const handleEditOffer = (product: Product) => {
@@ -434,6 +612,8 @@ export function OffersManager({
     setFormMaxPerOrder(product.maxPerOrder || 3);
     setFormStartDate(product.offerStartDate || new Date().toISOString().split('T')[0]);
     setFormEndDate(product.offerEndDate || '');
+    setFormPlacement(((product as any).offerPlacement as OfferPlacement) || 'default');
+    setFormPriority(Number((product as any).offerPriority) || Math.min(20, globalTop20Count + 1));
     setIsModalOpen(true);
   };
 
@@ -595,6 +775,8 @@ export function OffersManager({
     setFormMaxPerOrder(product.maxPerOrder || 3);
     setFormStartDate(product.offerStartDate || new Date().toISOString().split('T')[0]);
     setFormEndDate(product.offerEndDate || '');
+    setFormPlacement(((product as any).offerPlacement as OfferPlacement) || 'default');
+    setFormPriority(Number((product as any).offerPriority) || Math.min(20, globalTop20Count + 1));
     setIsModalOpen(true);
   };
 
@@ -783,6 +965,8 @@ export function OffersManager({
           max: payload.maxPerOrder,
           occasion: payload.isOccasion,
           occasionName: payload.occasionName,
+          placement: formPlacement,
+          priority: formPlacement !== 'default' ? formPriority : undefined,
         }),
         offer_status: targetStatus,
         offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
@@ -802,7 +986,14 @@ export function OffersManager({
         });
       } catch { }
 
-      onProductUpdate?.({ ...selectedProduct, ...payload });
+      onProductUpdate?.({
+        ...selectedProduct,
+        ...payload,
+        ...( {
+          offerPlacement: formPlacement,
+          offerPriority: formPlacement !== 'default' ? formPriority : undefined,
+        } as any ),
+      });
       setIsModalOpen(false);
 
       if (isMerchantMode) {
@@ -938,6 +1129,48 @@ export function OffersManager({
 
           <button
             type="button"
+            onClick={() => setShowDuplicatesOnly((v) => !v)}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${showDuplicatesOnly
+              ? 'bg-indigo-700 text-white'
+              : 'bg-indigo-50/80 text-indigo-800 hover:bg-indigo-100 border border-indigo-200/80'
+              }`}
+            title="عرض المنتجات المتكررة لدى أكثر من تاجر لمقارنة الأسعار"
+          >
+            <CopyCheck size={12} />
+            <span>عروض مكررة</span>
+            <span className="font-mono text-[11px] opacity-85">{duplicateItemsCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPlacementFilter(placementFilter === 'global_top20' ? 'all' : 'global_top20')}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${placementFilter === 'global_top20'
+              ? 'bg-[#FF5900] text-white'
+              : 'bg-orange-50/80 text-orange-900 hover:bg-orange-100 border border-orange-200/80'
+              }`}
+            title="عرض العروض المثبتة في أول 20 بصفحة العروض العامة"
+          >
+            <Pin size={12} />
+            <span>أول 20 عامة</span>
+            <span className="font-mono text-[11px] opacity-85">{globalTop20Count}/20</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPlacementFilter(placementFilter === 'store_top' ? 'all' : 'store_top')}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${placementFilter === 'store_top'
+              ? 'bg-slate-800 text-white'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            title="عرض العروض المثبتة في مقدمة صفحة التاجر"
+          >
+            <ShoppingBag size={12} />
+            <span>عروض التاجر</span>
+            <span className="font-mono text-[11px] opacity-85">{storeTopCount}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setOfferScope(offerScope === 'all' ? 'promotional' : 'all')}
             className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 mr-auto ${offerScope === 'promotional'
               ? 'bg-orange-600 text-white'
@@ -1037,6 +1270,7 @@ export function OffersManager({
             onChange={(e) => setSortBy(e.target.value as any)}
             className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
           >
+            <option value="priority">الأولوية والمثبتة أولاً</option>
             <option value="discount_desc">الأعلى خصماً %</option>
             <option value="savings_desc">الأكبر توفيراً</option>
             <option value="price_asc">الأقل سعراً</option>
@@ -1044,7 +1278,7 @@ export function OffersManager({
             <option value="name">الاسم أبجدياً</option>
           </select>
 
-          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || offerScope !== 'all') && (
+          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || offerScope !== 'all' || showDuplicatesOnly || placementFilter !== 'all') && (
             <button
               type="button"
               onClick={() => {
@@ -1054,6 +1288,8 @@ export function OffersManager({
                 setCategoryFilter('all');
                 setStoreFilter('');
                 setOfferScope('all');
+                setShowDuplicatesOnly(false);
+                setPlacementFilter('all');
                 setStoreStatusFilter(fixedStoreId ? 'all' : 'open_only');
               }}
               className="h-9 px-2.5 text-xs text-rose-600 hover:bg-rose-50 rounded-xl font-bold cursor-pointer"
@@ -1198,6 +1434,8 @@ export function OffersManager({
                     </span>
                   </th>
                   <th className="p-3.5">الشارة / المناسبة</th>
+                  <th className="p-3.5">مدة العرض</th>
+                  <th className="p-3.5">الظهور والأولوية</th>
                   <th
                     onClick={() => setStatusFilter(statusFilter === 'in_stock' ? 'all' : 'in_stock')}
                     className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
@@ -1222,9 +1460,18 @@ export function OffersManager({
                   const isPending = product.offerStatus === 'pending_approval';
                   const isRejected = product.offerStatus === 'rejected';
                   const isApproved = product.offerStatus === 'approved' || (!product.offerStatus && typeof product.originalPrice === 'number' && product.originalPrice > product.price);
+                  const dupKey = normalizeOfferKey(product);
+                  const competingOffers = duplicateGroups.get(dupKey) || [];
+                  const isDupExpanded = expandedDuplicateKey === `${product.id}:${dupKey}`;
+                  const durationInfo = formatOfferDuration(product.offerStartDate, product.offerEndDate);
+                  const placement = ((product as any).offerPlacement as OfferPlacement) || 'default';
+                  const priority = (product as any).offerPriority as number | undefined;
+                  const isGlobalTop = placement === 'global_top20' || placement === 'both_top';
+                  const isStoreTop = placement === 'store_top' || placement === 'both_top';
 
                   return (
-                    <tr key={product.id} className="hover:bg-slate-50/70 transition-colors">
+                    <React.Fragment key={product.id}>
+                    <tr className="hover:bg-slate-50/70 transition-colors">
                       {/* Product Name & Image */}
                       <td className="p-3.5">
                         <div className="flex items-center gap-2.5">
@@ -1235,7 +1482,7 @@ export function OffersManager({
                               className="w-full h-full object-contain p-1"
                             />
                           </div>
-                          <div className="min-w-0 max-w-xs">
+                          <div className="min-w-0 max-w-xs space-y-0.5">
                             <strong className="block font-black text-slate-900 truncate" title={product.name}>
                               {product.name}
                             </strong>
@@ -1243,6 +1490,17 @@ export function OffersManager({
                               <span className="text-[10px] text-orange-600 font-bold block truncate">
                                 {product.offerTitle}
                               </span>
+                            )}
+                            {competingOffers.length >= 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedDuplicateKey(isDupExpanded ? null : `${product.id}:${dupKey}`)}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition-colors cursor-pointer"
+                                title="مقارنة أسعار هذا العرض لدى المتاجر المتنافسة"
+                              >
+                                <CopyCheck size={11} />
+                                <span>مكرر لدى {new Set(competingOffers.map(c => c.storeId)).size} متاجر · مقارنة</span>
+                              </button>
                             )}
                           </div>
                         </div>
@@ -1309,6 +1567,86 @@ export function OffersManager({
                         ) : (
                           <span className="text-slate-400 text-[11px]">—</span>
                         )}
+                      </td>
+
+                      {/* Offer Duration */}
+                      <td className="p-3.5">
+                        <div className="flex flex-col gap-0.5 min-w-[115px]">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border w-fit ${
+                            durationInfo.tone === 'expired'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : durationInfo.tone === 'ending_soon'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : durationInfo.tone === 'active'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}>
+                            <Calendar size={10} />
+                            <span>{durationInfo.label}</span>
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-mono truncate max-w-[155px]" title={durationInfo.subLabel}>
+                            {durationInfo.subLabel}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Placement & Top-20 Priority */}
+                      <td className="p-3.5">
+                        <div className="flex flex-col gap-1 min-w-[130px]">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {!fixedStoreId && (
+                              <button
+                                type="button"
+                                disabled={placementBusyId === product.id}
+                                onClick={() => void handleTogglePlacement(product, 'global_top20')}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                                  isGlobalTop
+                                    ? 'bg-[#FF5900] text-white border-[#FF5900]'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-orange-50 hover:text-orange-700'
+                                }`}
+                                title="تثبيت في أول 20 عرض بصفحة العروض العامة"
+                              >
+                                <Pin size={10} />
+                                <span>أول 20</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={placementBusyId === product.id}
+                              onClick={() => void handleTogglePlacement(product, 'store_top')}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                                isStoreTop
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                              title="تثبيت في مقدمة عروض صفحة التاجر"
+                            >
+                              عروض التاجر
+                            </button>
+                          </div>
+                          {(isGlobalTop || isStoreTop) && (
+                            <div className="flex items-center gap-1 text-[10px] text-slate-600">
+                              <span>الترتيب:</span>
+                              <select
+                                aria-label="ترتيب الظهور"
+                                value={priority || 1}
+                                disabled={placementBusyId === product.id}
+                                onChange={(e) =>
+                                  void handleTogglePlacement(
+                                    product,
+                                    isGlobalTop ? 'global_top20' : 'store_top',
+                                    Number(e.target.value)
+                                  )
+                                }
+                                className="px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] font-bold text-slate-800 cursor-pointer"
+                              >
+                                {Array.from({ length: 20 }, (_, idx) => idx + 1).map((n) => (
+                                  <option key={n} value={n}>#{n}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* In-Stock Status Toggle */}
@@ -1390,6 +1728,81 @@ export function OffersManager({
                         </div>
                       </td>
                     </tr>
+                    {isDupExpanded && competingOffers.length >= 2 && (
+                      <tr className="bg-indigo-50/40 border-b border-indigo-200/70">
+                        <td colSpan={fixedStoreId ? 10 : 11} className="p-3">
+                          <div className="bg-white rounded-xl border border-indigo-200 p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
+                                <CopyCheck size={14} className="text-indigo-600" />
+                                <span>مقارنة العروض المكررة لنفس الصنف ({competingOffers.length} عروض من متاجر مختلفة)</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedDuplicateKey(null)}
+                                className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                              >
+                                إغلاق المقارنة ✕
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              {competingOffers.map((comp, idx) => {
+                                const cOrig = comp.originalPrice || comp.price;
+                                const cSale = comp.offerProposedPrice && comp.offerProposedPrice > 0 ? comp.offerProposedPrice : comp.price;
+                                const cDisc = cOrig > 0 ? Math.round((1 - cSale / cOrig) * 100) : 0;
+                                const cStore = stores.find((s) => s.id === comp.storeId || matchStoreId(s.id, comp.storeId));
+                                const cDur = formatOfferDuration(comp.offerStartDate, comp.offerEndDate);
+                                const cIsTop = (comp as any).offerPlacement === 'global_top20' || (comp as any).offerPlacement === 'both_top';
+                                return (
+                                  <div
+                                    key={comp.id}
+                                    className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 ${
+                                      idx === 0 ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50/60'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <strong className="text-xs font-black text-slate-900 truncate">
+                                        {cStore?.name || comp.storeName || 'متجر'}
+                                      </strong>
+                                      {idx === 0 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-black shrink-0">
+                                          أقل سعر
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                                      <div className="flex items-baseline gap-1.5">
+                                        <strong className="font-mono font-black text-orange-600">{formatEGP(cSale)}</strong>
+                                        <del className="font-mono text-[10.5px] text-slate-400">{formatEGP(cOrig)}</del>
+                                      </div>
+                                      <span className="font-mono font-bold text-rose-600 text-[10.5px]">خصم {cDisc}%</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                                      <span>المدة: {cDur.label}</span>
+                                      {!fixedStoreId && (
+                                        <button
+                                          type="button"
+                                          disabled={placementBusyId === comp.id}
+                                          onClick={() => void handleTogglePlacement(comp, 'global_top20')}
+                                          className={`px-2 py-0.5 rounded font-bold border cursor-pointer ${
+                                            cIsTop
+                                              ? 'bg-[#FF5900] text-white border-[#FF5900]'
+                                              : 'bg-white text-slate-700 border-slate-300 hover:border-orange-400'
+                                          }`}
+                                        >
+                                          {cIsTop ? 'مثبت بأول 20 ✓' : 'تثبيت بأول 20'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -1927,6 +2340,39 @@ export function OffersManager({
                           {b}
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* الظهور والأولوية بالتطبيق */}
+                  <div className="grid grid-cols-3 gap-2 items-end">
+                    <div className="col-span-2">
+                      <label className="block text-[9px] font-bold text-slate-600 mb-0.5">
+                        الظهور والأولوية بالتطبيق
+                      </label>
+                      <select
+                        value={formPlacement}
+                        onChange={(e) => setFormPlacement(e.target.value as OfferPlacement)}
+                        className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px] text-slate-900 focus:outline-none focus:border-orange-500"
+                      >
+                        <option value="default">ظهور عادي حسب نسبة الخصم</option>
+                        <option value="global_top20">تثبيت ضمن أول 20 عرضاً عاماً</option>
+                        <option value="store_top">تثبيت في أول عروض صفحة التاجر</option>
+                        <option value="both_top">تثبيت في أول 20 العامة + عروض التاجر</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold text-slate-600 mb-0.5">
+                        الترتيب (#1 - #20)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="20"
+                        disabled={formPlacement === 'default'}
+                        value={formPriority}
+                        onChange={(e) => setFormPriority(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+                        className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono text-xs text-slate-900 focus:outline-none focus:border-orange-500 disabled:opacity-50"
+                      />
                     </div>
                   </div>
 
