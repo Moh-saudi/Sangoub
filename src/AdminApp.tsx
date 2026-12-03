@@ -251,6 +251,14 @@ export default function AdminApp() {
       setJobs(collections[2].items || []);
     };
     void loadApplications();
+    const onFocusOrVisible = () => {
+      if (active && !document.hidden) {
+        void loadApplications();
+        loadAdminCatalog();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     const applicationsTimer = window.setInterval(() => {
       if (!document.hidden) {
         void loadApplications();
@@ -262,6 +270,8 @@ export default function AdminApp() {
       subscribeToAdminOrders(setOrders, () => {}, setConnected),
       () => { unsubCatalog(); },
       () => window.clearInterval(applicationsTimer),
+      () => window.removeEventListener('focus', onFocusOrVisible),
+      () => document.removeEventListener('visibilitychange', onFocusOrVisible),
     ];
     return () => { active = false; stops.forEach(stop => stop()); };
   }, [profile?.id, access]);

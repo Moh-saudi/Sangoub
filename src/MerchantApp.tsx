@@ -1,4 +1,4 @@
-import { supabase, signInWithSupabaseGoogle, signOutFromSupabase, getSupabaseStores, getSupabaseProducts, resolveSupabaseStoreUuid } from './lib/supabase';
+import { supabase, signInWithSupabaseGoogle, signOutFromSupabase, getSupabaseStores, getSupabaseProducts, resolveSupabaseStoreUuid, subscribeToCatalog } from './lib/supabase';
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
 import { normalizeOrder } from './utils/orderIntegration';
 import { matchStoreId } from './utils/storeAssets';
@@ -50,7 +50,7 @@ export default function MerchantApp() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [revision,setRevision]=useState(0);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -62,7 +62,7 @@ export default function MerchantApp() {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {}
+    } catch { }
     return [];
   });
   const [orders, setOrders] = useState<Order[]>([]);
@@ -73,11 +73,11 @@ export default function MerchantApp() {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {}
+    } catch { }
     return [];
   });
-  const [productsNextCursor,setProductsNextCursor]=useState<string|null>(null);
-  const catalogPages=useRef(1);
+  const [productsNextCursor, setProductsNextCursor] = useState<string | null>(null);
+  const catalogPages = useRef(1);
   const [couriers, setCouriers] = useState<any[]>([]);
   const [connected, setConnected] = useState(true);
 
@@ -91,21 +91,21 @@ export default function MerchantApp() {
   const [isStoreSwitcherOpen, setIsStoreSwitcherOpen] = useState(false);
   const [storeSearchQuery, setStoreSearchQuery] = useState("");
 
-  const feed=useActivePortalOrders(access==='merchant'?(identity?.uid||profile?.id):undefined,profile?.storeId);
-  const [catalogLoading,setCatalogLoading]=useState(() => {
+  const feed = useActivePortalOrders(access === 'merchant' ? (identity?.uid || profile?.id) : undefined, profile?.storeId);
+  const [catalogLoading, setCatalogLoading] = useState(() => {
     try {
       const cached = localStorage.getItem('sangoub_merchant_cached_products_v1');
       if (cached && JSON.parse(cached).length > 0) return false;
-    } catch {}
+    } catch { }
     return true;
   });
-  const [history,setHistory]=useState<Order[]>([]);
-  const [historyCursor,setHistoryCursor]=useState<string|null>(null);
-  const [historyBusy,setHistoryBusy]=useState(false);
-  const [historyLoaded,setHistoryLoaded]=useState(false);
-  const historyGeneration=useRef(0);
-  const verifiedMerchantId=useRef("");
-  useEffect(()=>{historyGeneration.current++;setHistory([]);setHistoryCursor(null);setHistoryBusy(false);setHistoryLoaded(false)},[identity?.uid,profile?.storeId,access]);
+  const [history, setHistory] = useState<Order[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const historyGeneration = useRef(0);
+  const verifiedMerchantId = useRef("");
+  useEffect(() => { historyGeneration.current++; setHistory([]); setHistoryCursor(null); setHistoryBusy(false); setHistoryLoaded(false) }, [identity?.uid, profile?.storeId, access]);
   async function loadHistory() {
     if (historyBusy) return;
     const generation = historyGeneration.current;
@@ -184,9 +184,9 @@ export default function MerchantApp() {
       if (generation === historyGeneration.current) setHistoryBusy(false);
     }
   }
-  useEffect(()=>{if(access==='merchant'&&profile?.storeId&&!historyLoaded&&!historyBusy){void loadHistory();}},[access,profile?.storeId]);
-  const refreshMerchant=useRef<()=>Promise<void>>(async()=>{});
-    useEffect(() => {
+  useEffect(() => { if (access === 'merchant' && profile?.storeId && !historyLoaded && !historyBusy) { void loadHistory(); } }, [access, profile?.storeId]);
+  const refreshMerchant = useRef<() => Promise<void>>(async () => { });
+  useEffect(() => {
     let active = true;
 
     async function checkMerchant(user: any) {
@@ -219,8 +219,8 @@ export default function MerchantApp() {
       try {
         const authority = await operationsApi('operations', { action: 'profile' });
         if (authority.role === 'restaurant' || authority.role === 'admin') {
-          const storeId = authority.storeId 
-            ? resolveSupabaseStoreUuid(authority.storeId) 
+          const storeId = authority.storeId
+            ? resolveSupabaseStoreUuid(authority.storeId)
             : (authority.role === 'admin' ? 'a0000000-0000-0000-0000-000000000001' : '');
 
           if (authority.role === 'restaurant' && !storeId) {
@@ -263,8 +263,8 @@ export default function MerchantApp() {
             // Retain active dashboard if temporary network blip
             return;
           }
-          const isNetworkError = !navigator.onLine || 
-            e?.message?.includes('Failed to fetch') || 
+          const isNetworkError = !navigator.onLine ||
+            e?.message?.includes('Failed to fetch') ||
             e?.message?.includes('NetworkError') ||
             e?.message?.includes('ERR_INTERNET_DISCONNECTED') ||
             String(e).includes('fetch') ||
@@ -329,14 +329,14 @@ export default function MerchantApp() {
       subscription.unsubscribe();
     };
   }, [revision]);
-  useEffect(()=>{
-    setOrders([]);setCouriers([]);setConnected(false);setProductsNextCursor(null);catalogPages.current=1;
+  useEffect(() => {
+    setOrders([]); setCouriers([]); setConnected(false); setProductsNextCursor(null); catalogPages.current = 1;
     if (!localStorage.getItem('sangoub_merchant_cached_products_v1')) {
       setStores([]);
       setProducts([]);
       setCatalogLoading(true);
     }
-    if(access!=='merchant'||!profile)return;let active=true,inflight=false;
+    if (access !== 'merchant' || !profile) return; let active = true, inflight = false;
     const load = async () => {
       if (inflight) return;
       inflight = true;
@@ -369,14 +369,14 @@ export default function MerchantApp() {
               catalog = fallbackDashboard.products;
               cursor = fallbackDashboard?.productsNextCursor;
             }
-          } catch {}
+          } catch { }
         }
         for (let page = 1; page < catalogPages.current && cursor; page++) {
           try {
             const next = await operationsApi('operations', { action: 'store-products', storeId: currentStoreId, cursor });
             if (Array.isArray(next?.products)) catalog = [...catalog, ...next.products];
             cursor = next?.productsNextCursor;
-          } catch {}
+          } catch { }
         }
         if (active) {
           if (Array.isArray(sbCouriers)) {
@@ -406,7 +406,7 @@ export default function MerchantApp() {
           try {
             const raw = localStorage.getItem(stoppageKey);
             if (raw) activeStoppage = JSON.parse(raw);
-          } catch {}
+          } catch { }
 
           const resolvedStores = rawStores.map((s: Store) => {
             const isTarget = s.id === currentStoreId || s.id === (resolveSupabaseStoreUuid(profile.storeId));
@@ -431,7 +431,7 @@ export default function MerchantApp() {
           try {
             localStorage.setItem('sangoub_merchant_cached_stores_v1', JSON.stringify(resolvedStores));
             localStorage.setItem('sangoub_merchant_cached_products_v1', JSON.stringify(uniqueProducts));
-          } catch {}
+          } catch { }
           setProductsNextCursor(cursor);
           setConnected(true);
           setError('');
@@ -446,14 +446,27 @@ export default function MerchantApp() {
         if (active) setCatalogLoading(false);
       }
     };
-    refreshMerchant.current=load;void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer);refreshMerchant.current=async()=>{}};
-  },[access,profile?.id,profile?.storeId]);
+    refreshMerchant.current = load; void load();
+    const unsubCatalog = subscribeToCatalog(() => { if (active) void load(); }, () => { if (active) void load(); });
+    const onFocusOrVisible = () => { if (active && !document.hidden) void load(); };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      unsubCatalog();
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      refreshMerchant.current = async () => { };
+    };
+  }, [access, profile?.id, profile?.storeId]);
 
   // Handle Logout
   async function handleLogout() {
     try {
       await signOutFromSupabase();
-    } catch {}
+    } catch { }
     setIdentity(null);
     setProfile(null);
     setStores([]);
@@ -536,7 +549,7 @@ export default function MerchantApp() {
     }
   }
 
-  async function merchantMutation(input:object){setError('');try{await operationsApi('operations',input);await Promise.all([refreshMerchant.current(),feed.refresh()]);}catch(e){setError(customerMessage(e,'تعذر حفظ التعديل.'));throw e;}}
+  async function merchantMutation(input: object) { setError(''); try { await operationsApi('operations', input); await Promise.all([refreshMerchant.current(), feed.refresh()]); } catch (e) { setError(customerMessage(e, 'تعذر حفظ التعديل.')); throw e; } }
   async function handleKitchenChange(id: string, _storeId: string, stage: 'preparing' | 'ready') {
     setError('');
     const { error: sbErr } = await supabase
@@ -548,7 +561,7 @@ export default function MerchantApp() {
       await merchantMutation({ action: 'legacy-prepare', id, next: stage });
       return;
     }
-    try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage }); } catch {}
+    try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage }); } catch { }
     await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
 
@@ -596,16 +609,16 @@ export default function MerchantApp() {
         orderNumber: targetOrder?.orderNumber || '',
         nextStatus: 'ready',
       });
-    } catch {}
+    } catch { }
     await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
-  async function handleUpdateOrderStatus(_id:string,_status:Order['orderStatus']){setError('حالة التوصيل يحدّثها المندوب، وتجهيز الطلب يتم من أزرار إدارة وتجهيز الطلبات.');}
+  async function handleUpdateOrderStatus(_id: string, _status: Order['orderStatus']) { setError('حالة التوصيل يحدّثها المندوب، وتجهيز الطلب يتم من أزرار إدارة وتجهيز الطلبات.'); }
   function updateProductsState(updater: (prev: Product[]) => Product[]) {
     setProducts((prev) => {
       const next = updater(prev);
       try {
         localStorage.setItem('sangoub_merchant_cached_products_v1', JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
   }
@@ -616,7 +629,7 @@ export default function MerchantApp() {
     try {
       const { error: sbErr } = await supabase.from('products').update({ is_available: inStock }).eq('id', id);
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-stock', id, inStock }); } catch {}
+      try { await operationsApi('operations', { action: 'set-product-stock', id, inStock }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -636,7 +649,7 @@ export default function MerchantApp() {
         const { error: sbErr } = await supabase.from('products').update(sbPatch).eq('id', id);
         if (sbErr) throw sbErr;
       }
-      try { await operationsApi('operations', { action: 'set-product-inventory', id, ...updates }); } catch {}
+      try { await operationsApi('operations', { action: 'set-product-inventory', id, ...updates }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -652,7 +665,7 @@ export default function MerchantApp() {
     try {
       const { error: sbErr } = await supabase.from('products').update({ price }).eq('id', id);
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-price', id, price }); } catch {}
+      try { await operationsApi('operations', { action: 'set-product-price', id, price }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -672,7 +685,7 @@ export default function MerchantApp() {
     try {
       const { error: sbErr } = await supabase.from('products').update({ archived, is_available: !archived }).eq('id', id);
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-archived', id, archived }); } catch {}
+      try { await operationsApi('operations', { action: 'set-product-archived', id, archived }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -699,7 +712,7 @@ export default function MerchantApp() {
       if (targetProd?.name) {
         try {
           await supabase.from('master_spu').update({ images: [imageUrl] }).ilike('name_ar', `%${targetProd.name.trim()}%`);
-        } catch {}
+        } catch { }
       }
     } catch (err) {
       console.warn('Supabase product image update error:', err);
@@ -744,7 +757,7 @@ export default function MerchantApp() {
         const globalLogs = JSON.parse(localStorage.getItem(globalLogKey) || '[]');
         globalLogs.unshift({ ...activeRecord, id: 'stop_' + now });
         localStorage.setItem(globalLogKey, JSON.stringify(globalLogs.slice(0, 50)));
-      } catch {}
+      } catch { }
     } else {
       // Re-opening: compute duration and record in history
       try {
@@ -771,7 +784,7 @@ export default function MerchantApp() {
 
           // Update global admin log
           const globalLogs = JSON.parse(localStorage.getItem(globalLogKey) || '[]');
-          const updatedGlobal = globalLogs.map((log: any) => 
+          const updatedGlobal = globalLogs.map((log: any) =>
             log.storeId === targetStoreId && log.status === 'closed'
               ? { ...log, ...completedRecord, status: 'completed' }
               : log
@@ -782,14 +795,14 @@ export default function MerchantApp() {
           localStorage.setItem(globalLogKey, JSON.stringify(updatedGlobal.slice(0, 100)));
           localStorage.removeItem(stoppageKey);
         }
-      } catch {}
+      } catch { }
     }
 
     // 3. Persist to Supabase stores table
     try {
-      await supabase.from('stores').update({ 
+      await supabase.from('stores').update({
         status: nextStatus,
-        updated_at: new Date().toISOString() 
+        updated_at: new Date().toISOString()
       }).eq('id', targetStoreUuid);
     } catch (e) {
       console.warn('Could not update Supabase store status:', e);
@@ -917,18 +930,16 @@ export default function MerchantApp() {
                     </div>
 
                     <span
-                      className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
-                        userStore?.status === 'open'
-                          ? 'bg-emerald-400'
-                          : 'bg-rose-400'
-                      }`}
+                      className={`w-2 h-2 rounded-full shrink-0 transition-colors ${userStore?.status === 'open'
+                        ? 'bg-emerald-400'
+                        : 'bg-rose-400'
+                        }`}
                     />
 
                     <ChevronDown
                       size={14}
-                      className={`text-slate-400 group-hover:text-white transition-transform duration-200 shrink-0 ${
-                        isStoreSwitcherOpen ? 'rotate-180 text-white' : ''
-                      }`}
+                      className={`text-slate-400 group-hover:text-white transition-transform duration-200 shrink-0 ${isStoreSwitcherOpen ? 'rotate-180 text-white' : ''
+                        }`}
                     />
                   </button>
 
@@ -996,11 +1007,10 @@ export default function MerchantApp() {
                                     setIsStoreSwitcherOpen(false);
                                     setStoreSearchQuery('');
                                   }}
-                                  className={`w-full p-2 rounded-lg flex items-center justify-between gap-2.5 transition-colors cursor-pointer text-right ${
-                                    isSelected
-                                      ? 'bg-amber-500/15 border border-amber-500/40 text-amber-200'
-                                      : 'hover:bg-slate-800 text-slate-200'
-                                  }`}
+                                  className={`w-full p-2 rounded-lg flex items-center justify-between gap-2.5 transition-colors cursor-pointer text-right ${isSelected
+                                    ? 'bg-amber-500/15 border border-amber-500/40 text-amber-200'
+                                    : 'hover:bg-slate-800 text-slate-200'
+                                    }`}
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0">
                                     <div className="w-8 h-8 rounded-lg bg-white border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center p-0.5 shadow-2xs">
@@ -1059,11 +1069,10 @@ export default function MerchantApp() {
                   </div>
                   <h1 className="text-xs sm:text-sm font-black text-white truncate">{userStore?.name || "بوابة الشريك والتاجر"}</h1>
                   <span
-                    className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
-                      userStore?.status === 'open'
-                        ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
-                        : 'bg-rose-400'
-                    }`}
+                    className={`w-2 h-2 rounded-full shrink-0 transition-colors ${userStore?.status === 'open'
+                      ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
+                      : 'bg-rose-400'
+                      }`}
                   />
                 </div>
               )}
@@ -1078,13 +1087,12 @@ export default function MerchantApp() {
               <button
                 type="button"
                 onClick={() => void triggerPwaUpdate()}
-                className={`h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border transition-colors cursor-pointer ${
-                  !feed.online
-                    ? "bg-rose-500/15 text-rose-200 border-rose-500/30 hover:bg-rose-500/25"
-                    : feed.live
+                className={`h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border transition-colors cursor-pointer ${!feed.online
+                  ? "bg-rose-500/15 text-rose-200 border-rose-500/30 hover:bg-rose-500/25"
+                  : feed.live
                     ? "bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25"
                     : "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
-                }`}
+                  }`}
                 title="تحديث المنظومة: اضغط للتحقق الفوري وتنزيل أحدث نسخة"
               >
                 <RefreshCw size={13} className={feed.live ? "text-emerald-400" : !feed.online ? "text-rose-400" : "text-amber-400"} />
@@ -1203,105 +1211,105 @@ export default function MerchantApp() {
   return (
     <>
       <MerchantLoginLayout onSupport={() => setIsHelpOpen(true)}>
-          <div className="merchant-entry-form space-y-4">
-            {error && (
-              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center gap-2 font-bold animate-fadeIn">
-                <AlertCircle size={16} className="shrink-0 text-rose-600" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {notice && (
-              <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex items-center gap-2 font-bold animate-fadeIn">
-                <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                <span>{notice}</span>
-              </div>
-            )}
-
-            <div className="p-3 bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs leading-relaxed">
-              <strong>بوابة مخصصة لطاقم المتجر المعتمد:</strong> يتم إنشاء حسابات التجار وتعيين الصلاحيات من خلال إدارة سنجوب أو مدير المتجر حصراً.
+        <div className="merchant-entry-form space-y-4">
+          {error && (
+            <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center gap-2 font-bold animate-fadeIn">
+              <AlertCircle size={16} className="shrink-0 text-rose-600" />
+              <span>{error}</span>
             </div>
-            <form onSubmit={handleLogin} className="space-y-4" aria-label="دخول التاجر">
-              <div>
-                <label htmlFor="merchant-email" className="block text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
-                  <Mail size={14} className="text-slate-400" />
-                  <span>البريد الإلكتروني المعتمد للتاجر *</span>
+          )}
+
+          {notice && (
+            <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex items-center gap-2 font-bold animate-fadeIn">
+              <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          <div className="p-3 bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs leading-relaxed">
+            <strong>بوابة مخصصة لطاقم المتجر المعتمد:</strong> يتم إنشاء حسابات التجار وتعيين الصلاحيات من خلال إدارة سنجوب أو مدير المتجر حصراً.
+          </div>
+          <form onSubmit={handleLogin} className="space-y-4" aria-label="دخول التاجر">
+            <div>
+              <label htmlFor="merchant-email" className="block text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
+                <Mail size={14} className="text-slate-400" />
+                <span>البريد الإلكتروني المعتمد للتاجر *</span>
+              </label>
+              <input
+                id="merchant-email"
+                autoComplete="username"
+                type="email"
+                required
+                dir="ltr"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="partner@sangoub.com"
+                className="w-full h-11 px-3.5 border border-slate-300 rounded-xl text-xs bg-slate-50/50 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-slate-800"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="merchant-password" className="text-slate-700 font-bold flex items-center gap-1.5">
+                  <Lock size={14} className="text-slate-400" />
+                  <span>كلمة المرور *</span>
                 </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetEmail(email);
+                    setIsResetOpen(true);
+                  }}
+                  className="text-[11px] text-orange-600 hover:text-orange-700 font-bold cursor-pointer hover:underline"
+                >
+                  نسيت كلمة المرور؟
+                </button>
+              </div>
+              <div className="relative">
                 <input
-                  id="merchant-email"
-                  autoComplete="username"
-                  type="email"
+                  id="merchant-password"
+                  autoComplete="current-password"
+                  type={showPassword ? "text" : "password"}
                   required
                   dir="ltr"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="partner@sangoub.com"
-                  className="w-full h-11 px-3.5 border border-slate-300 rounded-xl text-xs bg-slate-50/50 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-slate-800"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full h-11 pr-3.5 pl-11 border border-slate-300 rounded-xl text-xs bg-slate-50/50 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-slate-800"
                 />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </div>
+            </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="merchant-password" className="text-slate-700 font-bold flex items-center gap-1.5">
-                    <Lock size={14} className="text-slate-400" />
-                    <span>كلمة المرور *</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetEmail(email);
-                      setIsResetOpen(true);
-                    }}
-                    className="text-[11px] text-orange-600 hover:text-orange-700 font-bold cursor-pointer hover:underline"
-                  >
-                    نسيت كلمة المرور؟
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    id="merchant-password"
-                    autoComplete="current-password"
-                    type={showPassword ? "text" : "password"}
-                    required
-                    dir="ltr"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full h-11 pr-3.5 pl-11 border border-slate-300 rounded-xl text-xs bg-slate-50/50 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-slate-800"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                    aria-pressed={showPassword}
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full h-11 bg-orange-600 hover:bg-orange-700 active:bg-orange-800 text-white font-black text-xs rounded-xl shadow-md hover:shadow-orange-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {busy ? (
+                <>
+                  <RefreshCw size={15} className="animate-spin" />
+                  <span>جارٍ التحقق والدخول…</span>
+                </>
+              ) : (
+                <>
+                  <span>دخول التاجر</span>
+                  <ArrowRight size={15} className="rotate-180" />
+                </>
+              )}
+            </button>
+          </form>
 
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full h-11 bg-orange-600 hover:bg-orange-700 active:bg-orange-800 text-white font-black text-xs rounded-xl shadow-md hover:shadow-orange-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {busy ? (
-                  <>
-                    <RefreshCw size={15} className="animate-spin" />
-                    <span>جارٍ التحقق والدخول…</span>
-                  </>
-                ) : (
-                  <>
-                    <span>دخول التاجر</span>
-                    <ArrowRight size={15} className="rotate-180" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            <p className="merchant-entry-join">ليس لديك حساب تاجر؟ <button type="button" onClick={() => setIsHelpOpen(true)}>انضم الآن</button></p>
-          </div>
+          <p className="merchant-entry-join">ليس لديك حساب تاجر؟ <button type="button" onClick={() => setIsHelpOpen(true)}>انضم الآن</button></p>
+        </div>
       </MerchantLoginLayout>
 
       {/* Cheerful Help Modal */}
@@ -1390,73 +1398,73 @@ function SangoubHelpModal({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-4">
-          {/* Quick Direct Channels */}
-          <div className="space-y-2">
-            <h4 className="font-bold text-slate-800 text-xs">قنوات التواصل الفوري مع غرفة العمليات:</h4>
+        {/* Quick Direct Channels */}
+        <div className="space-y-2">
+          <h4 className="font-bold text-slate-800 text-xs">قنوات التواصل الفوري مع غرفة العمليات:</h4>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* WhatsApp Support Button */}
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-bold transition-all group"
-              >
-                <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <MessageSquare size={17} />
-                </div>
-                <div>
-                  <span className="block text-xs font-black text-emerald-900">واتساب العمليات</span>
-                  <span className="block text-[10px] text-emerald-700">تواصل مع فريق الدعم</span>
-                </div>
-              </a>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* WhatsApp Support Button */}
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-bold transition-all group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <MessageSquare size={17} />
+              </div>
+              <div>
+                <span className="block text-xs font-black text-emerald-900">واتساب العمليات</span>
+                <span className="block text-[10px] text-emerald-700">تواصل مع فريق الدعم</span>
+              </div>
+            </a>
 
-              {/* Direct Hotline */}
-              <a
-                href={whatsappUrl}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 font-bold transition-all group"
-              >
-                <div className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Phone size={17} />
-                </div>
-                <div>
-                  <span className="block text-xs font-black text-amber-900">دعم ومساعدة المتجر</span>
-                  <span className="block text-[10px] text-amber-700">التواصل عبر قناة الدعم</span>
-                </div>
-              </a>
+            {/* Direct Hotline */}
+            <a
+              href={whatsappUrl}
+              className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 font-bold transition-all group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Phone size={17} />
+              </div>
+              <div>
+                <span className="block text-xs font-black text-amber-900">دعم ومساعدة المتجر</span>
+                <span className="block text-[10px] text-amber-700">التواصل عبر قناة الدعم</span>
+              </div>
+            </a>
+          </div>
+        </div>
+
+        {/* Quick FAQ Checklist */}
+        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
+          <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+            <HelpCircle size={14} className="text-orange-600" />
+            <span>إرشادات سريعة لإدارة وتجهيز الطلبات:</span>
+          </h4>
+
+          <div className="space-y-1.5 text-[11px] text-slate-600">
+            <div className="flex items-start gap-2">
+              <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
+                1
+              </span>
+              <p><strong>استلام الطلبات:</strong> يظهر إشعار صوتي فوري في الشاشة عند طلب العميل، انقر "قبول وبدء التجهيز".</p>
+            </div>
+
+            <div className="flex items-start gap-2">
+              <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
+                2
+              </span>
+              <p><strong>جاهزية الوجبة:</strong> فور تغليف الطعام ووضعه في علب الحفظ الحراري، انقر "تم التجهيز" ليستلمها المندوب.</p>
+            </div>
+
+            <div className="flex items-start gap-2">
+              <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
+                3
+              </span>
+              <p><strong>نفاد صنف أو تعديل السعر:</strong> من تبويب "قائمة الطعام" يمكنك إيقاف أي صنف نفد بنقرة زر دون إغلاق المتجر.</p>
             </div>
           </div>
-
-          {/* Quick FAQ Checklist */}
-          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
-            <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-              <HelpCircle size={14} className="text-orange-600" />
-              <span>إرشادات سريعة لإدارة وتجهيز الطلبات:</span>
-            </h4>
-
-            <div className="space-y-1.5 text-[11px] text-slate-600">
-              <div className="flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                  1
-                </span>
-                <p><strong>استلام الطلبات:</strong> يظهر إشعار صوتي فوري في الشاشة عند طلب العميل، انقر "قبول وبدء التجهيز".</p>
-              </div>
-
-              <div className="flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                  2
-                </span>
-                <p><strong>جاهزية الوجبة:</strong> فور تغليف الطعام ووضعه في علب الحفظ الحراري، انقر "تم التجهيز" ليستلمها المندوب.</p>
-              </div>
-
-              <div className="flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-orange-100 text-orange-800 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                  3
-                </span>
-                <p><strong>نفاد صنف أو تعديل السعر:</strong> من تبويب "قائمة الطعام" يمكنك إيقاف أي صنف نفد بنقرة زر دون إغلاق المتجر.</p>
-              </div>
-            </div>
-          </div>
+        </div>
       </div>
     </MerchantModal>
   );
