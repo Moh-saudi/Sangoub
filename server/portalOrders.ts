@@ -1,13 +1,14 @@
 import { courierApprovalError } from '../src/validation/accounts.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
-import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
+import { canPrepareOrder, requireOperationalAccess, type OperationIdentity } from './operations.ts';
+import { isTransferPayment } from './transferPayments.ts';
 
 export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart'];
 const terminalStatuses = ['delivered','cancelled'];
-const appStatus = (status: string) => status === 'assigned' || status === 'picked_up' ? 'with_courier'
+const appStatus = (status: string) => status === 'assigned' ? 'ready'
+  : status === 'picked_up' ? 'with_courier'
   : status === 'pending' || status === 'accepted' ? 'received' : status;
-const paymentReady = (order: any) => order.payment_method === 'cash' || (order.payment_status === 'paid' && Boolean(order.payment_confirmed_at));
 
 function itemView(item: any, productImgMap?: Map<string, string>) {
   const pId = item?.product?.id || item?.product_id;
@@ -39,7 +40,7 @@ export function merchantOrderView(id: string, order: any, storeId: string) {
   return {
     id, ...pick(order, ['orderNumber','orderStatus','fulfillmentVersion','createdAt','updatedAt','readyAt','deliveredAt','paymentMethod']), items,
     storeIds: [storeId], kitchenStatus: { [storeId]: order.kitchenStatus?.[storeId] || 'received' }, subtotal, total: subtotal,
-    discount: 0, deliveryFee: 0, tip: 0, paymentReady: paymentReady({ payment_method: order.paymentMethod, payment_status: order.paymentStatus, payment_confirmed_at: order.paymentConfirmedAt }),
+    discount: 0, deliveryFee: 0, tip: 0, paymentReady: canPrepareOrder(order),
     paymentStatus: order.paymentStatus || 'pending', courierName: order.courierName || '', courierPhone: order.courierPhone || '',
   };
 }
@@ -47,9 +48,9 @@ export function merchantOrderView(id: string, order: any, storeId: string) {
 export async function portalOrders(input: any, context: OperationIdentity) {
   requireOperationalAccess(context);
   const { actor, role, staff } = context;
-  if (!['restaurant','courier'].includes(role)) throw new AdminError(403, 'بوابة التشغيل لفريق المتجر والمندوب فقط.');
-  const storeId = staff?.storeId;
-  if (role === 'restaurant' && !storeId) throw new AdminError(403, 'حساب المتجر غير مرتبط بفرع بعد.');
+  if (!['restaurant','courier','admin'].includes(role)) throw new AdminError(403, 'بوابة التشغيل لفريق المتجر والمندوب فقط.');
+  const storeId = staff?.storeId || (role === 'admin' && typeof input.storeId === 'string' ? input.storeId : undefined);
+  if ((role === 'restaurant' || role === 'admin') && !storeId) throw new AdminError(403, 'حساب المتجر غير مرتبط بفرع بعد.');
 
   if (input.action === 'portal-active' || input.action === 'portal-history') {
     const history = input.action === 'portal-history';
@@ -70,10 +71,11 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     const orders = (rows || []).slice(0, pageSize);
     const ids = orders.map((order: any) => order.id);
     const fulfillmentsByOrder = new Map<string, any[]>();
-    if (ids.length && role === 'restaurant' && !history) {
+    if (ids.length && (role === 'restaurant' || role === 'admin') && !history) {
       const { data, error: ticketsError } = await client.from('order_fulfillments').select('*').in('order_id', ids).eq('store_id', storeId);
-      if (ticketsError) throw new AdminError(503, 'تعذر تحميل تذاكر التحضير من Supabase.');
-      for (const ticket of data || []) fulfillmentsByOrder.set(ticket.order_id, [ticket]);
+      if (!ticketsError) {
+        for (const ticket of data || []) fulfillmentsByOrder.set(ticket.order_id, [ticket]);
+      }
     }
     const allStoreIds = [...new Set<string>(orders.flatMap((order: any) => order.store_ids || [order.store_id]).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id)))];
     const storeById = new Map<string, any>();
@@ -99,29 +101,53 @@ export async function portalOrders(input: any, context: OperationIdentity) {
       const status = appStatus(order.status);
       const common = { id: order.id, orderNumber: order.order_number || order.id, orderStatus: status, createdAt: order.created_at, updatedAt: order.updated_at, paymentMethod: order.payment_method, paymentStatus: order.payment_status };
       if (history) return [{ ...common, ...(role === 'courier' ? { total: Number(order.total_amount) || 0, deliveredAt: order.delivered_at } : {}) }];
-      if (role === 'restaurant') {
+      if (role === 'restaurant' || role === 'admin') {
         const ticket = fulfillmentsByOrder.get(order.id)?.[0];
-        if (!ticket) return [];
-        const ticketItems = (ticket.items || []).map((item: any) => ({ ...item, product: { ...item.product } }));
-        const subtotal = ticketItems.reduce((sum: number, item: any) => sum + (Number(item.product?.price) + Number(item.extraPrice || 0)) * Number(item.quantity || 0), 0);
+        if (!ticket) {
+          const orderItems = (order.order_items || []).map((item: any) => itemView(item, productImgMap));
+          return [{
+            ...common,
+            storeId: order.store_id || storeId!,
+            storeIds: order.store_ids || [order.store_id || storeId!],
+            profileName: order.customer_name || 'عميل سنجوب',
+            phone: order.customer_phone || '',
+            deliveryAddress: order.delivery_address || order.address || '',
+            notes: order.notes || '',
+            items: orderItems,
+            subtotal: Number(order.subtotal ?? order.total_amount ?? 0),
+            total: Number(order.total_amount ?? 0),
+            courierId: order.courier_id || undefined,
+            courierName: order.courier_name || '',
+            courierPhone: order.courier_phone || '',
+          }];
+        }
         return [{
-          ...common, fulfillmentVersion: 2, items: ticketItems, storeIds: [storeId], kitchenStatus: { [storeId!]: ticket.status },
-          subtotal, total: subtotal, discount: 0, deliveryFee: 0, tip: 0,
-          paymentReady: paymentReady(order), issueOpen: ticket.issue_open === true,
-          paymentStatus: order.payment_status, courierName: order.courier_name || '', courierPhone: order.courier_phone || '',
+          ...common,
+          ...merchantOrderView(order.id, {
+            ...common, fulfillmentVersion: 2, kitchenStatus: { [storeId!]: ticket.status },
+            items: (ticket.items || []).map((item: any) => itemView(item, productImgMap)),
+            paymentConfirmedAt: order.payment_confirmed_at, courierName: order.courier_name, courierPhone: order.courier_phone,
+          }, storeId!),
+          profileName: order.customer_name || 'عميل سنجوب',
+          phone: order.customer_phone || '',
+          deliveryAddress: order.delivery_address || order.address || '',
+          notes: order.notes || '',
+          courierId: order.courier_id || undefined,
+          issueOpen: ticket.issue_open === true,
         }];
       }
       const storeIds: string[] = order.store_ids || [order.store_id];
       const stops = (fulfillmentsByOrder.get(order.id) || []).map(ticket => ({
         storeId: ticket.store_id, storeName: storeById.get(ticket.store_id)?.name || 'المتجر', status: ticket.status, issueOpen: ticket.issue_open,
-        items: (ticket.items || []).map(i => itemView(i, productImgMap)),
+        items: (ticket.items || []).map((i: any) => itemView(i, productImgMap)),
       }));
       return [{
         ...common, courierId: order.courier_id, fulfillmentVersion: 2, profileId: order.customer_id, profileName: order.customer_name || '',
         phone: order.customer_phone || '', ministry: order.delivery_ministry || '', floorNumber: order.delivery_floor || '', roomNumber: order.delivery_room || '',
         coordinates: order.coordinates || (order.delivery_lat && order.delivery_lng ? { latitude: order.delivery_lat, longitude: order.delivery_lng } : undefined),
-        items: (order.order_items || []).map(i => itemView(i, productImgMap)), storeIds, total: Number(order.total_amount) || 0,
+        items: (order.order_items || []).map((i: any) => itemView(i, productImgMap)), storeIds, total: Number(order.total_amount) || 0,
         amountToCollect: order.payment_method === 'cash' ? Number(order.total_amount) || 0 : 0,
+        needsTransferConfirmation: isTransferPayment(order.payment_method) && ['pending', 'failed'].includes(order.payment_status),
         pickupPoints: storeIds.map(id => ({ storeId: id, name: storeById.get(id)?.name || 'المتجر', address: storeById.get(id)?.location_in_district || 'راجع عنوان الاستلام مع الإدارة' })),
         stops, received: Array.isArray(order.picked_up_store_ids) && storeIds.every(id => order.picked_up_store_ids.includes(id)),
       }];

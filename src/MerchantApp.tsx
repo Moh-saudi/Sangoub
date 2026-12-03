@@ -122,11 +122,20 @@ export default function MerchantApp() {
       } catch {
         // Fallback to Supabase orders table for history
         const targetStoreUuid = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
-        const { data: sbRows, error: sbErr } = await supabase
+        let { data: sbRows, error: sbErr } = await supabase
           .from('orders')
           .select('*, order_items(*)')
           .order('created_at', { ascending: false })
           .limit(100);
+        if (sbErr) {
+          const retry = await supabase
+            .from('orders')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(100);
+          sbRows = retry.data;
+          sbErr = retry.error;
+        }
         if (sbErr) throw sbErr;
         if (Array.isArray(sbRows)) {
           loadedHistory = sbRows

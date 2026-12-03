@@ -105,16 +105,24 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
           if (apiErr?.status === 403) throw apiErr;
         }
 
-        // Always supplement from Supabase `orders` table (with `order_items`) so orders without fulfillment tickets still show
-        let sbQuery = supabase
-          .from('orders')
-          .select('*, order_items(*)')
-          .order('created_at', { ascending: false })
-          .limit(80);
-        if (uid && !storeId) {
-          sbQuery = sbQuery.eq('courier_id', uid);
+        // Always supplement from Supabase `orders` table so orders without fulfillment tickets still show
+        const runOrdersQuery = async (withItems: boolean) => {
+          let q = supabase
+            .from('orders')
+            .select(withItems ? '*, order_items(*)' : '*')
+            .order('created_at', { ascending: false })
+            .limit(80);
+          if (uid && !storeId) {
+            q = q.eq('courier_id', uid);
+          }
+          return q;
+        };
+        let { data: sbRows, error: sbErr } = await runOrdersQuery(true);
+        if (sbErr) {
+          const retry = await runOrdersQuery(false);
+          sbRows = retry.data;
+          sbErr = retry.error;
         }
-        const { data: sbRows, error: sbErr } = await sbQuery;
         if (!sbErr && Array.isArray(sbRows)) {
           const mapped = sbRows.map(mapSupabaseOrder).filter((o) => {
             if (o.orderStatus === 'delivered' || o.orderStatus === 'cancelled') return false;
