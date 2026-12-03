@@ -1366,6 +1366,14 @@ export function OffersManager({
         </div>
       ) : viewMode === 'table' ? (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden animate-in fade-in duration-200">
+          <div className="px-3 py-2 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center gap-3 text-[10.5px] font-bold text-slate-600">
+            <span className="text-slate-400">دليل الصفوف:</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-amber-200 border border-amber-400" />معلّق للاعتماد</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-orange-200 border border-orange-400" />قارب على الانتهاء</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-rose-200 border border-rose-400" />منتهي / مرفوض</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-slate-200 border border-slate-400" />غير نشط</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-white border border-slate-300" />نشط</span>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold select-none text-[11px]">
@@ -1405,10 +1413,21 @@ export function OffersManager({
                   const isGlobalTop = placement === 'global_top20' || placement === 'both_top';
                   const isStoreTop = placement === 'store_top' || placement === 'both_top';
                   const pull = productPullStats.get(product.id) || { units: 0, ordersCount: 0, revenue: 0 };
+                  const rowToneClass = isPending
+                    ? 'bg-amber-50/75 hover:bg-amber-100/75'
+                    : durationInfo.tone === 'expired'
+                    ? 'bg-rose-50/75 hover:bg-rose-100/75'
+                    : isRejected
+                    ? 'bg-rose-50/45 hover:bg-rose-100/60'
+                    : durationInfo.tone === 'ending_soon'
+                    ? 'bg-orange-50/70 hover:bg-orange-100/70'
+                    : product.inStock === false
+                    ? 'bg-slate-100/80 hover:bg-slate-200/60 opacity-85'
+                    : 'bg-white hover:bg-slate-50/80';
 
                   return (
                     <React.Fragment key={product.id}>
-                    <tr className="hover:bg-slate-50/80 transition-colors">
+                    <tr className={`${rowToneClass} transition-colors`}>
                       {/* 1. Product Name & Image (clickable) */}
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2.5">
