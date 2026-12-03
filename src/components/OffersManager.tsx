@@ -860,8 +860,12 @@ export function OffersManager({
     }
   };
 
-  // Toggle Offer In-Stock / Active status
+  // Toggle Offer In-Stock / Active status (Admin only)
   const handleToggleAvailability = async (product: Product) => {
+    if (fixedStoreId) {
+      showFeedback('تفعيل أو إيقاف العروض يتم عبر الإدارة المركزية فقط.', 'error');
+      return;
+    }
     try {
       setAvailabilityBusyId(product.id);
       const newStatus = product.inStock === false;
@@ -1571,19 +1575,21 @@ export function OffersManager({
                           }`}>
                             {isPending ? 'معلّق' : isRejected ? 'مرفوض' : product.inStock === false ? 'غير نشط' : 'نشط'}
                           </span>
-                          <button
-                            type="button"
-                            disabled={availabilityBusyId === product.id}
-                            onClick={() => void handleToggleAvailability(product)}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition disabled:opacity-50 ${
-                              product.inStock !== false
-                                ? 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                            }`}
-                            title={product.inStock !== false ? 'إيقاف العرض مؤقتاً' : 'تفعيل العرض'}
-                          >
-                            {availabilityBusyId === product.id ? '…' : product.inStock !== false ? 'إيقاف' : 'تفعيل'}
-                          </button>
+                          {!fixedStoreId && (
+                            <button
+                              type="button"
+                              disabled={availabilityBusyId === product.id}
+                              onClick={() => void handleToggleAvailability(product)}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition disabled:opacity-50 ${
+                                product.inStock !== false
+                                  ? 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              }`}
+                              title={product.inStock !== false ? 'إيقاف العرض مؤقتاً' : 'تفعيل العرض'}
+                            >
+                              {availabilityBusyId === product.id ? '…' : product.inStock !== false ? 'إيقاف' : 'تفعيل'}
+                            </button>
+                          )}
                         </div>
                       </td>
 
@@ -1900,17 +1906,28 @@ export function OffersManager({
                     </div>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleAvailability(product)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${product.inStock !== false
-                          ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-                          : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                          }`}
-                        title="تغيير حالة التوافر الفوري للطلب"
-                      >
-                        {product.inStock !== false ? 'إيقاف مؤقت' : 'تفعيل للطلب'}
-                      </button>
+                      {!fixedStoreId ? (
+                        <button
+                          type="button"
+                          disabled={availabilityBusyId === product.id}
+                          onClick={() => handleToggleAvailability(product)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${product.inStock !== false
+                            ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                            : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                            }`}
+                          title="تغيير حالة التوافر الفوري للطلب"
+                        >
+                          {availabilityBusyId === product.id ? '…' : product.inStock !== false ? 'إيقاف مؤقت' : 'تفعيل للطلب'}
+                        </button>
+                      ) : (
+                        <span className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border ${
+                          product.inStock !== false
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}>
+                          {product.inStock !== false ? 'نشط' : 'موقوف من الإدارة'}
+                        </span>
+                      )}
 
                       <div className="flex items-center gap-1.5">
                         <button
