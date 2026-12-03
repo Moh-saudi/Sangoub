@@ -867,18 +867,18 @@ export function OffersManager({
     }
   };
 
-  // Toggle Offer In-Stock status
+  // Toggle Offer In-Stock / Active status
   const handleToggleAvailability = async (product: Product) => {
     try {
-      const newStatus = !product.inStock;
-      const { error: sbErr } = await supabase
-        .from('products')
-        .update({
+      const newStatus = product.inStock === false;
+      await updateProductOfferSafe(
+        product.id,
+        {
           is_available: newStatus,
           updated_at: new Date().toISOString(),
-        })
-        .eq('id', product.id);
-      if (sbErr) throw sbErr;
+        },
+        product.storeId
+      );
 
       try {
         await saveRecord('products', product.id, {
@@ -889,10 +889,12 @@ export function OffersManager({
         });
       } catch { }
 
-      onProductUpdate?.({ ...product, inStock: newStatus });
-      showFeedback(`تم تحديث حالة الصنف إلى ${newStatus ? 'متوفر بالمخزن' : 'غير متوفر مؤقتاً'}.`);
+      const updated = { ...product, inStock: newStatus };
+      onProductUpdate?.(updated);
+      setDetailProduct((cur) => (cur?.id === updated.id ? updated : cur));
+      showFeedback(`تم تحديث حالة العرض إلى ${newStatus ? 'نشط ومتاح' : 'غير نشط (موقوف)'}.`);
     } catch (err: any) {
-      showFeedback(err?.message || 'تعذر تحديث حالة التوفر.', 'error');
+      showFeedback(err?.message || 'تعذر تحديث حالة العرض.', 'error');
     }
   };
 
@@ -1529,7 +1531,7 @@ export function OffersManager({
                         </div>
                       </td>
 
-                      {/* 7. Status + Availability */}
+                      {/* 7. Status + Active/Inactive Toggle */}
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <span className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
@@ -1537,16 +1539,24 @@ export function OffersManager({
                               ? 'bg-amber-50 text-amber-800 border-amber-200'
                               : isRejected
                               ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : product.inStock === false
+                              ? 'bg-slate-100 text-slate-600 border-slate-300'
                               : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                           }`}>
-                            {isPending ? 'معلّق' : isRejected ? 'مرفوض' : 'نشط'}
+                            {isPending ? 'معلّق' : isRejected ? 'مرفوض' : product.inStock === false ? 'غير نشط' : 'نشط'}
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleToggleAvailability(product)}
-                            className={`w-2.5 h-2.5 rounded-full cursor-pointer ${product.inStock !== false ? 'bg-emerald-500' : 'bg-rose-400'}`}
-                            title={product.inStock !== false ? 'متاح — اضغط للإيقاف' : 'موقوف — اضغط للتفعيل'}
-                          />
+                            onClick={() => void handleToggleAvailability(product)}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition ${
+                              product.inStock !== false
+                                ? 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                            title={product.inStock !== false ? 'إيقاف العرض مؤقتاً' : 'تفعيل العرض'}
+                          >
+                            {product.inStock !== false ? 'إيقاف' : 'تفعيل'}
+                          </button>
                         </div>
                       </td>
 
