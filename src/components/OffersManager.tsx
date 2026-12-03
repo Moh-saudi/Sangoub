@@ -186,6 +186,7 @@ export function OffersManager({
   const [placementFilter, setPlacementFilter] = useState<'all' | 'global_top20' | 'store_top'>('all');
   const [expandedDuplicateKey, setExpandedDuplicateKey] = useState<string | null>(null);
   const [placementBusyId, setPlacementBusyId] = useState<string | null>(null);
+  const [availabilityBusyId, setAvailabilityBusyId] = useState<string | null>(null);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
   // Filtered stores list for the store dropdown
@@ -580,14 +581,6 @@ export function OffersManager({
 
       return true;
     }).sort((a, b) => {
-      const availA = isProductAvailable(a) ? 1 : 0;
-      const availB = isProductAvailable(b) ? 1 : 0;
-
-      // In-stock / available products always prioritized over paused/out-of-stock items
-      if (availA !== availB) {
-        return availB - availA;
-      }
-
       const origA = a.originalPrice || a.price;
       const saleA = a.offerProposedPrice && a.offerProposedPrice > 0 ? a.offerProposedPrice : a.price;
       const origB = b.originalPrice || b.price;
@@ -870,6 +863,7 @@ export function OffersManager({
   // Toggle Offer In-Stock / Active status
   const handleToggleAvailability = async (product: Product) => {
     try {
+      setAvailabilityBusyId(product.id);
       const newStatus = product.inStock === false;
       await updateProductOfferSafe(
         product.id,
@@ -895,6 +889,8 @@ export function OffersManager({
       showFeedback(`تم تحديث حالة العرض إلى ${newStatus ? 'نشط ومتاح' : 'غير نشط (موقوف)'}.`);
     } catch (err: any) {
       showFeedback(err?.message || 'تعذر تحديث حالة العرض.', 'error');
+    } finally {
+      setAvailabilityBusyId(null);
     }
   };
 
@@ -1253,6 +1249,17 @@ export function OffersManager({
 
           <button
             type="button"
+            onClick={() => setStatusFilter(statusFilter === 'out_of_stock' ? 'all' : 'out_of_stock')}
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${statusFilter === 'out_of_stock'
+              ? 'bg-slate-700 text-white'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'}`}
+          >
+            <span>غير نشط</span>
+            <span className="font-mono text-[10.5px] opacity-85">{Math.max(0, metrics.totalOffers - metrics.inStockOffers)}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowDuplicatesOnly((v) => !v)}
             className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${showDuplicatesOnly
               ? 'bg-indigo-700 text-white'
@@ -1566,15 +1573,16 @@ export function OffersManager({
                           </span>
                           <button
                             type="button"
+                            disabled={availabilityBusyId === product.id}
                             onClick={() => void handleToggleAvailability(product)}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition ${
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition disabled:opacity-50 ${
                               product.inStock !== false
                                 ? 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
                                 : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                             }`}
                             title={product.inStock !== false ? 'إيقاف العرض مؤقتاً' : 'تفعيل العرض'}
                           >
-                            {product.inStock !== false ? 'إيقاف' : 'تفعيل'}
+                            {availabilityBusyId === product.id ? '…' : product.inStock !== false ? 'إيقاف' : 'تفعيل'}
                           </button>
                         </div>
                       </td>
