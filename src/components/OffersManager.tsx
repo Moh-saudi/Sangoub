@@ -1104,31 +1104,67 @@ export function OffersManager({
       )}
 
       {/* ════════════════════════════════════════════════════════════
-          1. COMPACT HEADER & APPROVAL STATUS CHIPS
+          1. COMPACT OPERATE HEADER & SINGLE-GLANCE METRICS
           ════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-2xl p-3.5 border border-slate-200 flex flex-col gap-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="bg-white rounded-2xl p-3 border border-slate-200 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <h2 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
-              عروض وتخفيضات {currentStore ? currentStore.name : 'المنتجات'}
+            <h2 className="text-sm sm:text-base font-black text-slate-900 font-['Cairo'] tracking-tight">
+              {currentStore ? `عروض ${currentStore.name}` : 'إدارة العروض والتخفيضات'}
             </h2>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold tabular-nums">
+              {metrics.totalOffers} عرض
+            </span>
+            {metrics.pendingOffers > 0 && (
+              <button
+                type="button"
+                onClick={() => { setApprovalFilter('pending'); setStatusFilter('all'); }}
+                className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-black tabular-nums cursor-pointer hover:bg-amber-200/70 transition"
+              >
+                {metrics.pendingOffers} معلّق
+              </button>
+            )}
+            <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-800 border border-orange-200/80 text-[11px] font-bold tabular-nums">
+              أول 20: {globalTop20Count}/20
+            </span>
             {metrics.avgDiscount > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-800 border border-orange-200/80 text-[11px] font-bold">
-                متوسط الخصم {metrics.avgDiscount}%
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-[11px] font-bold tabular-nums">
+                متوسط -{metrics.avgDiscount}%
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 h-9 items-center">
+              <button
+                type="button"
+                onClick={() => handleSetViewMode('table')}
+                className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold text-[11px] ${viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'}`}
+                title="جدول"
+              >
+                <Table2 size={13} className={viewMode === 'table' ? 'text-[#FF5900]' : ''} />
+                <span>جدول</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetViewMode('cards')}
+                className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold text-[11px] ${viewMode === 'cards' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'}`}
+                title="بطاقات"
+              >
+                <LayoutGrid size={13} className={viewMode === 'cards' ? 'text-[#FF5900]' : ''} />
+                <span>بطاقات</span>
+              </button>
+            </div>
+
             <a
               href={currentStore ? `/stores/${getStoreSlug(currentStore)}` : '/offers'}
               target="_blank"
               rel="noopener noreferrer"
               className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="معاينة ظهور العروض في واجهة المتجر للعملاء"
+              title="معاينة المتجر"
             >
               <ExternalLink size={13} />
-              <span>معاينة</span>
+              <span className="hidden sm:inline">معاينة</span>
             </a>
 
             <button
@@ -1145,175 +1181,106 @@ export function OffersManager({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100 text-xs">
+        {/* Single Unified Search & Filter Strip */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-xs">
+          <div className="relative w-full sm:w-56 shrink-0">
+            <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              aria-label="ابحث في العروض"
+              placeholder="بحث بالصنف أو المتجر…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-8 pl-7 pr-8 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#FF5900] font-bold text-slate-900"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="مسح البحث"
+                className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={() => { setApprovalFilter('all'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'all' && statusFilter === 'all'
+            onClick={() => { setApprovalFilter('all'); setStatusFilter('all'); setShowDuplicatesOnly(false); setPlacementFilter('all'); }}
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${approvalFilter === 'all' && statusFilter === 'all' && !showDuplicatesOnly && placementFilter === 'all'
               ? 'bg-slate-900 text-white'
-              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-              }`}
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'}`}
           >
             <span>الكل</span>
-            <span className="font-mono text-[11px] opacity-80">{metrics.totalOffers}</span>
+            <span className="font-mono text-[10.5px] opacity-80">{metrics.totalOffers}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => { setApprovalFilter('pending'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'pending'
+            onClick={() => { setApprovalFilter(approvalFilter === 'pending' ? 'all' : 'pending'); setStatusFilter('all'); }}
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${approvalFilter === 'pending'
               ? 'bg-amber-600 text-white'
-              : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'
-              }`}
+              : 'bg-amber-50/80 text-amber-900 hover:bg-amber-100 border border-amber-200/80'}`}
           >
-            <Clock3 size={12} />
-            <span>بانتظار الاعتماد</span>
-            <span className="font-mono text-[11px] opacity-85">{metrics.pendingOffers}</span>
+            <span>معلّق</span>
+            <span className="font-mono text-[10.5px] opacity-85">{metrics.pendingOffers}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => { setApprovalFilter('approved'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'approved'
+            onClick={() => { setApprovalFilter(approvalFilter === 'approved' ? 'all' : 'approved'); setStatusFilter('all'); }}
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${approvalFilter === 'approved'
               ? 'bg-emerald-700 text-white'
-              : 'bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'
-              }`}
+              : 'bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/80'}`}
           >
-            <CheckCircle size={12} />
-            <span>معتمدة ونشطة</span>
-            <span className="font-mono text-[11px] opacity-85">{metrics.approvedOffers}</span>
+            <span>معتمد</span>
+            <span className="font-mono text-[10.5px] opacity-85">{metrics.approvedOffers}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => { setApprovalFilter('rejected'); setStatusFilter('all'); }}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${approvalFilter === 'rejected'
+            onClick={() => { setApprovalFilter(approvalFilter === 'rejected' ? 'all' : 'rejected'); setStatusFilter('all'); }}
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${approvalFilter === 'rejected'
               ? 'bg-rose-700 text-white'
-              : 'bg-rose-50/80 text-rose-800 hover:bg-rose-100 border border-rose-200/80'
-              }`}
+              : 'bg-rose-50/80 text-rose-800 hover:bg-rose-100 border border-rose-200/80'}`}
           >
-            <XCircle size={12} />
-            <span>مرفوضة</span>
-            <span className="font-mono text-[11px] opacity-85">{metrics.rejectedOffers}</span>
+            <span>مرفوض</span>
+            <span className="font-mono text-[10.5px] opacity-85">{metrics.rejectedOffers}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowDuplicatesOnly((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${showDuplicatesOnly
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${showDuplicatesOnly
               ? 'bg-indigo-700 text-white'
-              : 'bg-indigo-50/80 text-indigo-800 hover:bg-indigo-100 border border-indigo-200/80'
-              }`}
-            title="عرض المنتجات المتكررة لدى أكثر من تاجر لمقارنة الأسعار"
+              : 'bg-indigo-50/80 text-indigo-800 hover:bg-indigo-100 border border-indigo-200/80'}`}
           >
             <CopyCheck size={12} />
-            <span>عروض مكررة</span>
-            <span className="font-mono text-[11px] opacity-85">{duplicateItemsCount}</span>
+            <span>مكرر</span>
+            <span className="font-mono text-[10.5px] opacity-85">{duplicateItemsCount}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setPlacementFilter(placementFilter === 'global_top20' ? 'all' : 'global_top20')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${placementFilter === 'global_top20'
+            className={`h-8 px-2.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 ${placementFilter === 'global_top20'
               ? 'bg-[#FF5900] text-white'
-              : 'bg-orange-50/80 text-orange-900 hover:bg-orange-100 border border-orange-200/80'
-              }`}
-            title="عرض العروض المثبتة في أول 20 بصفحة العروض العامة"
+              : 'bg-orange-50/80 text-orange-900 hover:bg-orange-100 border border-orange-200/80'}`}
           >
-            <Pin size={12} />
-            <span>أول 20 عامة</span>
-            <span className="font-mono text-[11px] opacity-85">{globalTop20Count}/20</span>
+            <Pin size={11} />
+            <span>أول 20</span>
+            <span className="font-mono text-[10.5px] opacity-85">{globalTop20Count}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setPlacementFilter(placementFilter === 'store_top' ? 'all' : 'store_top')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${placementFilter === 'store_top'
-              ? 'bg-slate-800 text-white'
-              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-              }`}
-            title="عرض العروض المثبتة في مقدمة صفحة التاجر"
-          >
-            <ShoppingBag size={12} />
-            <span>عروض التاجر</span>
-            <span className="font-mono text-[11px] opacity-85">{storeTopCount}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setOfferScope(offerScope === 'all' ? 'promotional' : 'all')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1 mr-auto ${offerScope === 'promotional'
-              ? 'bg-orange-600 text-white'
-              : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-              }`}
-          >
-            <Sparkles size={12} />
-            <span>صفقات كبرى</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ════════════════════════════════════════════════════════════
-          2. UNIFIED SEARCH, FILTER & VIEW BAR
-          ════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-2xl p-3 border border-slate-200 flex flex-col lg:flex-row gap-2.5 lg:items-center justify-between">
-        <div className="relative w-full lg:w-72 shrink-0">
-          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            aria-label="ابحث في العروض"
-            placeholder="ابحث بالاسم أو اسم العرض…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-9 pl-8 pr-9 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#FF5900]/20 focus:border-[#FF5900] font-bold text-slate-900"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="مسح البحث"
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            aria-label="تصفية حسب حالة التوفر"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
-          >
-            <option value="all">كل الحالات</option>
-            <option value="in_stock">متاح للطلب</option>
-            <option value="occasion">مناسبات ومواسم</option>
-            <option value="hot">خصم 30%+</option>
-            <option value="out_of_stock">موقوف مؤقتاً</option>
-          </select>
-
-          <select
-            aria-label="تصفية حسب نسبة الخصم"
-            value={discountTier}
-            onChange={(e) => setDiscountTier(e.target.value)}
-            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
-          >
-            <option value="all">كل نسب الخصم</option>
-            <option value="10-20">10% - 20%</option>
-            <option value="20-35">20% - 35%</option>
-            <option value="35-50">35% - 50%</option>
-            <option value="50plus">50%+</option>
-          </select>
 
           {availableCategories.length > 0 && (
             <select
-              aria-label="تصفية حسب التصنيف"
+              aria-label="التصنيف"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+              className="h-8 px-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none cursor-pointer"
             >
-              <option value="all">كل التصنيفات ({availableCategories.length})</option>
+              <option value="all">كل الأقسام</option>
               {availableCategories.map((cat) => (
                 <option key={cat} value={cat}>{cat}</option>
               ))}
@@ -1322,12 +1289,12 @@ export function OffersManager({
 
           {!fixedStoreId && (
             <select
-              aria-label="تصفية حسب المتجر"
+              aria-label="المتجر"
               value={storeFilter}
               onChange={(e) => setStoreFilter(e.target.value)}
-              className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+              className="h-8 px-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none cursor-pointer"
             >
-              <option value="">كل المتاجر ({filteredStoresList.length})</option>
+              <option value="">كل المتاجر</option>
               {filteredStoresList.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
@@ -1335,61 +1302,17 @@ export function OffersManager({
           )}
 
           <select
-            aria-label="ترتيب العروض"
+            aria-label="ترتيب"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as any)}
-            className="h-9 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+            className="h-8 px-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none cursor-pointer mr-auto"
           >
-            <option value="priority">الأولوية والمثبتة أولاً</option>
-            <option value="discount_desc">الأعلى خصماً %</option>
+            <option value="priority">الأولوية أولاً</option>
+            <option value="discount_desc">الأعلى خصماً</option>
             <option value="savings_desc">الأكبر توفيراً</option>
             <option value="price_asc">الأقل سعراً</option>
-            <option value="price_desc">الأعلى سعراً</option>
-            <option value="name">الاسم أبجدياً</option>
+            <option value="name">أبجدياً</option>
           </select>
-
-          {(searchQuery || statusFilter !== 'all' || discountTier !== 'all' || categoryFilter !== 'all' || storeFilter || offerScope !== 'all' || showDuplicatesOnly || placementFilter !== 'all') && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setStatusFilter('all');
-                setDiscountTier('all');
-                setCategoryFilter('all');
-                setStoreFilter('');
-                setOfferScope('all');
-                setShowDuplicatesOnly(false);
-                setPlacementFilter('all');
-                setStoreStatusFilter(fixedStoreId ? 'all' : 'open_only');
-              }}
-              className="h-9 px-2.5 text-xs text-rose-600 hover:bg-rose-50 rounded-xl font-bold cursor-pointer"
-            >
-              مسح
-            </button>
-          )}
-
-          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 h-9 items-center mr-auto lg:mr-0">
-            <button
-              type="button"
-              onClick={() => handleSetViewMode('cards')}
-              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${viewMode === 'cards' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
-                }`}
-              title="عرض البطاقات"
-            >
-              <LayoutGrid size={14} className={viewMode === 'cards' ? 'text-orange-500' : ''} />
-              <span className="hidden sm:inline text-[11px]">بطاقات</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetViewMode('table')}
-              className={`h-8 px-2.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer font-bold ${viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
-                }`}
-              title="عرض الجدول"
-            >
-              <Table2 size={14} className={viewMode === 'table' ? 'text-orange-500' : ''} />
-              <span className="hidden sm:inline text-[11px]">جدول</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -1440,84 +1363,27 @@ export function OffersManager({
           )}
         </div>
       ) : viewMode === 'table' ? (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden animate-in fade-in duration-200">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden animate-in fade-in duration-200">
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold select-none">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold select-none text-[11px]">
                 <tr>
-                  <th
-                    onClick={() => setSortBy('name')}
-                    className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
-                    title="ترتيب أبجدي حسب اسم الصنف"
-                  >
-                    <span className="flex items-center gap-1">
-                      <span>الصنف</span>
-                      {sortBy === 'name' && <span className="text-orange-600 text-[10px]">▼</span>}
-                    </span>
+                  <th onClick={() => setSortBy('name')} className="py-2.5 px-3 cursor-pointer hover:bg-slate-100 transition-colors">
+                    الصنف {sortBy === 'name' && <span className="text-[#FF5900]">▼</span>}
                   </th>
                   {!fixedStoreId && (
-                    <th
-                      onClick={() => setSortBy('store')}
-                      className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
-                      title="ترتيب وتجميع حسب المتجر"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>المتجر</span>
-                        {sortBy === 'store' && <span className="text-orange-600 text-[10px]">▼</span>}
-                      </span>
+                    <th onClick={() => setSortBy('store')} className="py-2.5 px-3 cursor-pointer hover:bg-slate-100 transition-colors">
+                      المتجر {sortBy === 'store' && <span className="text-[#FF5900]">▼</span>}
                     </th>
                   )}
-                  <th className="p-3.5">القسم</th>
-                  <th
-                    onClick={() => setSortBy(sortBy === 'price_asc' ? 'price_desc' : 'price_asc')}
-                    className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
-                    title="ترتيب حسب السعر المخفض"
-                  >
-                    <span className="flex items-center gap-1">
-                      <span>السعر المخفض</span>
-                      {sortBy === 'price_asc' ? (
-                        <span className="text-orange-600 text-[10px]">▲</span>
-                      ) : sortBy === 'price_desc' ? (
-                        <span className="text-orange-600 text-[10px]">▼</span>
-                      ) : null}
-                    </span>
+                  <th onClick={() => setSortBy(sortBy === 'discount_desc' ? 'price_asc' : 'discount_desc')} className="py-2.5 px-3 cursor-pointer hover:bg-slate-100 transition-colors">
+                    السعر والخصم
                   </th>
-                  <th
-                    onClick={() => setSortBy(sortBy === 'price_desc' ? 'price_asc' : 'price_desc')}
-                    className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
-                    title="ترتيب حسب السعر الأصلي"
-                  >
-                    <span>السعر الأصلي</span>
-                  </th>
-                  <th
-                    onClick={() => setSortBy(sortBy === 'discount_desc' ? 'savings_desc' : 'discount_desc')}
-                    className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
-                    title="ترتيب حسب أعلى نسبة خصم أو أكبر توفير"
-                  >
-                    <span className="flex items-center gap-1">
-                      <span>نسبة الخصم والتوفير</span>
-                      {sortBy === 'discount_desc' ? (
-                        <span className="text-rose-600 text-[10px]">▼ %</span>
-                      ) : sortBy === 'savings_desc' ? (
-                        <span className="text-emerald-600 text-[10px]">▼ ج.م</span>
-                      ) : null}
-                    </span>
-                  </th>
-                  <th className="p-3.5">الشارة / المناسبة</th>
-                  <th className="p-3.5">مدة العرض</th>
-                  <th className="p-3.5">الظهور والأولوية</th>
-                  <th
-                    onClick={() => setStatusFilter(statusFilter === 'in_stock' ? 'all' : 'in_stock')}
-                    className="p-3.5 cursor-pointer hover:bg-slate-100/80 transition-colors"
-                    title="تصفية الأصناف المتاحة للطلب فقط"
-                  >
-                    <span className="flex items-center gap-1">
-                      <span>التوفر</span>
-                      {statusFilter === 'in_stock' && <span className="text-emerald-600 text-[10px]">🟢</span>}
-                    </span>
-                  </th>
-                  <th className="p-3.5">الاعتماد</th>
-                  <th className="p-3.5 text-center">الإجراءات</th>
+                  <th className="py-2.5 px-3">المدة</th>
+                  <th className="py-2.5 px-3">معدل السحب</th>
+                  <th className="py-2.5 px-3">الظهور</th>
+                  <th className="py-2.5 px-3">الحالة</th>
+                  <th className="py-2.5 px-3 text-center">إجراء</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1525,11 +1391,9 @@ export function OffersManager({
                   const orig = product.originalPrice || product.price;
                   const sale = product.offerProposedPrice && product.offerProposedPrice > 0 ? product.offerProposedPrice : product.price;
                   const discountPercent = orig > 0 ? Math.round((1 - sale / orig) * 100) : 0;
-                  const savingsAmount = Math.max(0, orig - sale);
                   const store = stores.find((s) => s.id === product.storeId || matchStoreId(s.id, product.storeId));
                   const isPending = product.offerStatus === 'pending_approval';
                   const isRejected = product.offerStatus === 'rejected';
-                  const isApproved = product.offerStatus === 'approved' || (!product.offerStatus && typeof product.originalPrice === 'number' && product.originalPrice > product.price);
                   const dupKey = normalizeOfferKey(product);
                   const competingOffers = duplicateGroups.get(dupKey) || [];
                   const isDupExpanded = expandedDuplicateKey === `${product.id}:${dupKey}`;
@@ -1538,121 +1402,76 @@ export function OffersManager({
                   const priority = (product as any).offerPriority as number | undefined;
                   const isGlobalTop = placement === 'global_top20' || placement === 'both_top';
                   const isStoreTop = placement === 'store_top' || placement === 'both_top';
+                  const pull = productPullStats.get(product.id) || { units: 0, ordersCount: 0, revenue: 0 };
 
                   return (
                     <React.Fragment key={product.id}>
-                    <tr className="hover:bg-slate-50/70 transition-colors">
-                      {/* Product Name & Image */}
-                      <td className="p-3.5">
+                    <tr className="hover:bg-slate-50/80 transition-colors">
+                      {/* 1. Product Name & Image (clickable) */}
+                      <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2.5">
                           <button
                             type="button"
                             onClick={() => setDetailProduct(product)}
-                            className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0 cursor-pointer hover:border-[#FF5900] transition"
-                            title="عرض تفاصيل الصنف وسجل الاعتماد ومعدل السحب"
+                            className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden shrink-0 cursor-pointer hover:border-[#FF5900] transition"
                           >
                             <MerchantProductImage
                               src={product.imageUrl}
                               name={product.name}
-                              className="w-full h-full object-contain p-1"
+                              className="w-full h-full object-contain p-0.5"
                             />
                           </button>
-                          <div className="min-w-0 max-w-xs space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0 max-w-[230px]">
                             <button
                               type="button"
                               onClick={() => setDetailProduct(product)}
-                              className="block font-black text-slate-900 hover:text-[#FF5900] truncate text-right cursor-pointer transition-colors"
-                              title="اضغط لعرض سجل الاعتماد ومعدل السحب"
+                              className="font-bold text-slate-900 hover:text-[#FF5900] truncate text-right cursor-pointer transition-colors"
+                              title={product.name}
                             >
                               {product.name}
                             </button>
-                            {product.offerTitle && (
-                              <span className="text-[10px] text-orange-600 font-bold block truncate">
-                                {product.offerTitle}
-                              </span>
-                            )}
                             {competingOffers.length >= 2 && (
                               <button
                                 type="button"
                                 onClick={() => setExpandedDuplicateKey(isDupExpanded ? null : `${product.id}:${dupKey}`)}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition-colors cursor-pointer"
-                                title="مقارنة أسعار هذا العرض لدى المتاجر المتنافسة"
+                                className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold shrink-0 cursor-pointer"
+                                title="مقارنة أسعار المتاجر"
                               >
-                                <CopyCheck size={11} />
-                                <span>مكرر لدى {new Set(competingOffers.map(c => c.storeId)).size} متاجر · مقارنة</span>
+                                مكرر ({new Set(competingOffers.map(c => c.storeId)).size})
                               </button>
                             )}
                           </div>
                         </div>
                       </td>
 
-                      {/* Store Name (Admin only) */}
+                      {/* 2. Store Name (Admin only) */}
                       {!fixedStoreId && (
-                        <td className="p-3.5 font-bold text-slate-700">
+                        <td className="py-2.5 px-3 font-bold text-slate-700">
                           <div className="flex items-center gap-1.5">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${store?.status === 'open' ? 'bg-emerald-500' : 'bg-rose-500'
-                                }`}
-                              title={store?.status === 'open' ? 'متجر مفتوح ونشط' : 'متجر مغلق'}
-                            />
-                            <span className="truncate max-w-[150px]">{store?.name || product.storeName || 'متجر سنجوب إكسبريس'}</span>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${store?.status === 'open' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                            <span className="truncate max-w-[130px]">{store?.name || product.storeName || 'سنجوب'}</span>
                           </div>
                         </td>
                       )}
 
-                      {/* Category */}
-                      <td className="p-3.5 text-slate-600 font-medium">
-                        <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md text-[11px] font-bold">
-                          {product.category || 'عام'}
-                        </span>
-                      </td>
-
-                      {/* Sale Price */}
-                      <td className="p-3.5">
-                        <span className="font-mono font-black text-orange-600 text-sm">
-                          {formatEGP(sale)}
-                        </span>
-                      </td>
-
-                      {/* Original Price */}
-                      <td className="p-3.5">
-                        <del className="font-mono font-bold text-slate-400 text-xs">
-                          {formatEGP(orig)}
-                        </del>
-                      </td>
-
-                      {/* Discount % & Savings */}
-                      <td className="p-3.5">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="inline-flex items-center gap-1 font-mono font-black text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md text-[11px] w-fit">
-                            <span>خصم {discountPercent}%</span>
-                          </span>
-                          <span className="text-[10px] text-emerald-700 font-bold">
-                            وفر {formatEGP(savingsAmount)}
-                          </span>
+                      {/* 3. Unified Price & Discount */}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                          <strong className="text-xs font-black text-[#FF5900]">{formatEGP(sale)}</strong>
+                          {orig > sale && <del className="text-[11px] text-slate-400">{orig}</del>}
+                          {discountPercent > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black">
+                              -{discountPercent}%
+                            </span>
+                          )}
                         </div>
                       </td>
 
-                      {/* Badge or Occasion */}
-                      <td className="p-3.5">
-                        {product.isOccasion ? (
-                          <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1">
-                            <span>🌙</span>
-                            <span>{product.occasionName || 'مناسبة'}</span>
-                          </span>
-                        ) : product.badge ? (
-                          <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md text-[10.5px] font-bold">
-                            {product.badge}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">—</span>
-                        )}
-                      </td>
-
-                      {/* Offer Duration */}
-                      <td className="p-3.5">
-                        <div className="flex flex-col gap-0.5 min-w-[115px]">
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border w-fit ${
+                      {/* 4. Duration (1-line) */}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          title={durationInfo.subLabel}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                             durationInfo.tone === 'expired'
                               ? 'bg-rose-50 text-rose-700 border-rose-200'
                               : durationInfo.tone === 'ending_soon'
@@ -1660,148 +1479,114 @@ export function OffersManager({
                               : durationInfo.tone === 'active'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : 'bg-slate-100 text-slate-600 border-slate-200'
-                          }`}>
-                            <Calendar size={10} />
-                            <span>{durationInfo.label}</span>
-                          </span>
-                          <span className="text-[10px] text-slate-500 font-mono truncate max-w-[155px]" title={durationInfo.subLabel}>
-                            {durationInfo.subLabel}
-                          </span>
-                        </div>
+                          }`}
+                        >
+                          {durationInfo.label}
+                        </span>
                       </td>
 
-                      {/* Placement & Top-20 Priority */}
-                      <td className="p-3.5">
-                        <div className="flex flex-col gap-1 min-w-[130px]">
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {!fixedStoreId && (
-                              <button
-                                type="button"
-                                disabled={placementBusyId === product.id}
-                                onClick={() => void handleTogglePlacement(product, 'global_top20')}
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
-                                  isGlobalTop
-                                    ? 'bg-[#FF5900] text-white border-[#FF5900]'
-                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-orange-50 hover:text-orange-700'
-                                }`}
-                                title="تثبيت في أول 20 عرض بصفحة العروض العامة"
-                              >
-                                <Pin size={10} />
-                                <span>أول 20</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={placementBusyId === product.id}
-                              onClick={() => void handleTogglePlacement(product, 'store_top')}
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
-                                isStoreTop
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                              }`}
-                              title="تثبيت في مقدمة عروض صفحة التاجر"
-                            >
-                              عروض التاجر
-                            </button>
-                          </div>
-                          {(isGlobalTop || isStoreTop) && (
-                            <div className="flex items-center gap-1 text-[10px] text-slate-600">
-                              <span>الترتيب:</span>
-                              <select
-                                aria-label="ترتيب الظهور"
-                                value={priority || 1}
-                                disabled={placementBusyId === product.id}
-                                onChange={(e) =>
-                                  void handleTogglePlacement(
-                                    product,
-                                    isGlobalTop ? 'global_top20' : 'store_top',
-                                    Number(e.target.value)
-                                  )
-                                }
-                                className="px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] font-bold text-slate-800 cursor-pointer"
-                              >
-                                {Array.from({ length: 20 }, (_, idx) => idx + 1).map((n) => (
-                                  <option key={n} value={n}>#{n}</option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* In-Stock Status Toggle */}
-                      <td className="p-3.5">
+                      {/* 5. Pull Rate (1-line, clickable for full details) */}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleToggleAvailability(product)}
-                          className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${product.inStock !== false
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                            }`}
+                          onClick={() => setDetailProduct(product)}
+                          className="font-mono tabular-nums text-[11px] font-bold text-slate-700 hover:text-[#FF5900] cursor-pointer"
+                          title="اضغط لعرض التفاصيل والتواريخ"
                         >
-                          {product.inStock !== false ? '🟢 متاح' : '⏸️ موقوف'}
+                          {pull.units} قطعة ({pull.ordersCount})
                         </button>
                       </td>
 
-                      {/* Approval Status */}
-                      <td className="p-3.5">
-                        {isPending ? (
-                          <span className="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md text-[10px] font-black border border-amber-300 inline-flex items-center gap-1">
-                            <Clock3 size={11} />
-                            <span>قيد الاعتماد</span>
-                          </span>
-                        ) : isRejected ? (
-                          <span className="bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md text-[10px] font-black border border-rose-300 inline-flex items-center gap-1">
-                            <XCircle size={11} />
-                            <span>مرفوض</span>
-                          </span>
-                        ) : (
-                          <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md text-[10px] font-black border border-emerald-300 inline-flex items-center gap-1">
-                            <CheckCircle size={11} />
-                            <span>معتمد ونشط</span>
-                          </span>
-                        )}
+                      {/* 6. Placement & Rank (1-line) */}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          {!fixedStoreId && (
+                            <button
+                              type="button"
+                              disabled={placementBusyId === product.id}
+                              onClick={() => void handleTogglePlacement(product, 'global_top20')}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition cursor-pointer ${
+                                isGlobalTop
+                                  ? 'bg-[#FF5900] text-white border-[#FF5900]'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-orange-300'
+                              }`}
+                            >
+                              {isGlobalTop ? `أول 20 #${priority || 1}` : 'أول 20'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={placementBusyId === product.id}
+                            onClick={() => void handleTogglePlacement(product, 'store_top')}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition cursor-pointer ${
+                              isStoreTop
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            تاجر
+                          </button>
+                        </div>
                       </td>
 
-                      {/* Actions */}
-                      <td className="p-3.5">
-                        <div className="flex items-center justify-center gap-1.5">
+                      {/* 7. Status + Availability */}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
+                            isPending
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : isRejected
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}>
+                            {isPending ? 'معلّق' : isRejected ? 'مرفوض' : 'نشط'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAvailability(product)}
+                            className={`w-2.5 h-2.5 rounded-full cursor-pointer ${product.inStock !== false ? 'bg-emerald-500' : 'bg-rose-400'}`}
+                            title={product.inStock !== false ? 'متاح — اضغط للإيقاف' : 'موقوف — اضغط للتفعيل'}
+                          />
+                        </div>
+                      </td>
+
+                      {/* 8. Actions */}
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1">
                           {!fixedStoreId && isPending && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => handleApproveOffer(product)}
-                                className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer"
-                                title="اعتماد وتفعيل العرض"
+                                className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer"
+                                title="اعتماد"
                               >
-                                <Check size={14} />
+                                <Check size={13} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleRejectOffer(product)}
-                                className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition cursor-pointer"
-                                title="رفض العرض"
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 cursor-pointer"
+                                title="رفض"
                               >
-                                <X size={14} />
+                                <X size={13} />
                               </button>
                             </>
                           )}
-
                           <button
                             type="button"
                             onClick={() => handleEditOffer(product)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                            title="تعديل بيانات العرض"
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                            title="تعديل"
                           >
                             <Edit2 size={13} />
                           </button>
-
                           <button
                             type="button"
                             disabled={isSubmitting}
                             onClick={() => handleCancelOffer(product)}
-                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition cursor-pointer"
-                            title="إلغاء الخصم واستعادة السعر الأصلي"
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                            title="إلغاء العرض"
                           >
                             <Trash2 size={13} />
                           </button>
