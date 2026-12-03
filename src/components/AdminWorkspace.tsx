@@ -170,6 +170,17 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
   const pending = orders.filter(order => order.orderStatus === "received").length;
 
   useEffect(() => {
+    const onNavigate = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (typeof next === 'string' && next) {
+        navigate(next as SectionId);
+      }
+    };
+    window.addEventListener('sangoub:admin-navigate', onNavigate);
+    return () => window.removeEventListener('sangoub:admin-navigate', onNavigate);
+  }, []);
+
+  useEffect(() => {
     if (initialManagementTab && initialManagementTab !== "orders") {
       navigate(initialManagementTab);
     }
@@ -267,6 +278,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
             stores={stores}
             products={products}
             orders={orders}
+            onProductUpdate={onProductUpdate}
           />
         )}
         {tab === "product-gallery" && <AdminProductGalleryManager />}

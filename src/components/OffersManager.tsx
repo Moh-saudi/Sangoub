@@ -38,6 +38,7 @@ import { supabase } from '../lib/supabase';
 import { adminApi } from '../lib/adminApi';
 import { MerchantProductImage } from './MerchantProductImage';
 import { MerchantModal } from './ui/MerchantModal';
+import { encodeOfferTitle } from '../utils/offerMetadata';
 
 export interface OffersManagerProps {
   products: Product[];
@@ -429,6 +430,14 @@ export function OffersManager({
       await updateProductOfferSafe(product.id, {
         price: Number(targetSalePrice),
         original_price: Number(targetOrigPrice),
+        offer_title: encodeOfferTitle(product.offerTitle || product.name, {
+          status: 'approved',
+          start: product.offerStartDate,
+          end: product.offerEndDate,
+          max: product.maxPerOrder,
+          occasion: product.isOccasion,
+          occasionName: product.occasionName,
+        }),
         offer_status: 'approved',
         offer_proposed_price: null,
         offer_rejection_reason: null,
@@ -492,6 +501,10 @@ export function OffersManager({
       await updateProductOfferSafe(product.id, {
         price: Number(restorePrice),
         original_price: null,
+        offer_title: encodeOfferTitle(product.offerTitle || product.name, {
+          status: 'rejected',
+          reason: reason.trim(),
+        }),
         offer_status: 'rejected',
         offer_proposed_price: null,
         offer_rejection_reason: reason.trim(),
@@ -743,7 +756,15 @@ export function OffersManager({
         original_price: Number(formOriginalPrice),
         is_available: true,
         badge: payload.badge,
-        offer_title: payload.offerTitle,
+        offer_title: encodeOfferTitle(payload.offerTitle, {
+          status: targetStatus as 'pending_approval' | 'approved',
+          proposed: isMerchantMode ? Number(formSalePrice) : undefined,
+          start: payload.offerStartDate,
+          end: payload.offerEndDate,
+          max: payload.maxPerOrder,
+          occasion: payload.isOccasion,
+          occasionName: payload.occasionName,
+        }),
         offer_status: targetStatus,
         offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
         offer_rejection_reason: null,

@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Profile, Store, Product, Order } from '../types';
 import { playAirportChime } from '../utils/audioAlerts';
+import { decodeOfferTitle } from '../utils/offerMetadata';
 // Removed static seedData stores
 export const INITIAL_STORES = [];
 export const INITIAL_PRODUCTS = [];
@@ -517,6 +518,12 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           row.store_id === '54a6c2f6-6c29-4177-ac65-32fadddea83d' ||
           !row.store_id;
 
+        const decodedOffer = decodeOfferTitle(row.offer_title);
+        const offerStatus =
+          row.offer_status ||
+          decodedOffer.meta?.status ||
+          (row.original_price && Number(row.original_price) > Number(row.price) ? 'approved' : undefined);
+
         return {
           id: row.id,
           storeId: isSangoub ? 'a0000000-0000-0000-0000-000000000001' : (row.store_id || storeId),
@@ -536,12 +543,15 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           imageType: row.image_type || 'croissant',
           badge: row.badge || undefined,
           isPopular: Boolean(row.badge),
-          offerStatus: row.offer_status || (row.original_price && Number(row.original_price) > Number(row.price) ? 'approved' : undefined),
-          offerProposedPrice: row.offer_proposed_price ? Number(row.offer_proposed_price) : undefined,
-          offerRejectionReason: row.offer_rejection_reason || undefined,
-          offerStartDate: row.offer_start_date || undefined,
-          offerEndDate: row.offer_end_date || undefined,
-          offerTitle: row.offer_title || undefined,
+          offerStatus,
+          offerProposedPrice: row.offer_proposed_price ? Number(row.offer_proposed_price) : decodedOffer.meta?.proposed,
+          offerRejectionReason: row.offer_rejection_reason || decodedOffer.meta?.reason,
+          offerStartDate: row.offer_start_date || decodedOffer.meta?.start,
+          offerEndDate: row.offer_end_date || decodedOffer.meta?.end,
+          offerTitle: decodedOffer.offerTitle,
+          maxPerOrder: decodedOffer.meta?.max,
+          isOccasion: decodedOffer.meta?.occasion,
+          occasionName: decodedOffer.meta?.occasionName,
           optionGroups: row.options || [],
         };
       }) as Product[];
@@ -715,6 +725,7 @@ export function subscribeToAdminOrders(
         coordinates: row.coordinates || (Number.isFinite(row.delivery_lat) && Number.isFinite(row.delivery_lng)
           ? { latitude: row.delivery_lat, longitude: row.delivery_lng } : undefined),
         paymentMethod: row.payment_method || 'cash', paymentStatus: row.payment_status || 'pending', notes: row.notes || '',
+        receiptUrl: row.receipt_url || '',
         createdAt: row.created_at, updatedAt: row.updated_at, deliveredAt: row.delivered_at,
         items: (row.order_items || []).map((item: any) => ({
           id: item.id,

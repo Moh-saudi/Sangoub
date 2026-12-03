@@ -354,26 +354,71 @@ export default function AdminApp() {
             <div id="admin-header-search" className="admin-header-search-slot" />
             <div className="flex flex-wrap gap-3 items-center text-xs">
               {/* Admin Live Operational Notifications Bell */}
+              {(() => {
+                const pendingOrders = orders.filter(o => !o.orderStatus || o.orderStatus === 'received' || o.orderStatus === 'pending');
+                const pendingOffers = products.filter(p => p.offerStatus === 'pending_approval');
+                const totalNotifs = pendingOrders.length + pendingOffers.length;
+                return (
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setShowAdminNotifs(!showAdminNotifs)}
                   className="relative p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 transition flex items-center gap-1.5 cursor-pointer"
-                  title="إشعارات وتنبيهات الطلبات الحية"
+                  title="إشعارات وتنبيهات الطلبات والعروض الحية"
                 >
                   <Bell size={16} />
-                  {orders.filter(o => !o.orderStatus || o.orderStatus === 'received' || o.orderStatus === 'pending').length > 0 && (
+                  {totalNotifs > 0 && (
                     <span className="w-5 h-5 rounded-full bg-orange-600 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
-                      {orders.filter(o => !o.orderStatus || o.orderStatus === 'received' || o.orderStatus === 'pending').length}
+                      {totalNotifs}
                     </span>
                   )}
                 </button>
 
                 {showAdminNotifs && (
                   <div
-                    className="absolute left-0 mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 p-3 z-50 animate-in fade-in space-y-2 select-none"
+                    className="absolute left-0 mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 p-3 z-50 animate-in fade-in space-y-2.5 select-none"
                     dir="rtl"
                   >
+                    {pendingOffers.length > 0 && (
+                      <div className="space-y-1.5 pb-2 border-b border-slate-100">
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-xs text-amber-800 flex items-center gap-1.5">
+                            <Bell size={14} className="text-amber-600" />
+                            <span>عروض التجار بانتظار الاعتماد</span>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                            {pendingOffers.length}
+                          </span>
+                        </div>
+                        <div className="max-h-40 overflow-y-auto space-y-1.5">
+                          {pendingOffers.slice(0, 6).map((offer) => {
+                            const storeName = stores.find(s => s.id === offer.storeId)?.name || offer.storeName || 'متجر';
+                            return (
+                              <div
+                                key={offer.id}
+                                className="p-2 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/70 transition text-xs space-y-0.5 cursor-pointer"
+                                onClick={() => {
+                                  window.dispatchEvent(new CustomEvent('sangoub:admin-navigate', { detail: 'offers' }));
+                                  setShowAdminNotifs(false);
+                                }}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-black text-slate-900 text-[11px] truncate">{offer.name}</span>
+                                  <span className="text-[10px] font-black text-orange-700 shrink-0">
+                                    {offer.offerProposedPrice || offer.price} ج.م
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-[10px] text-slate-600">
+                                  <span className="truncate">{storeName}</span>
+                                  <span className="text-amber-800 font-bold">مراجعة واعتماد ←</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                       <span className="font-black text-xs text-slate-800 flex items-center gap-1.5">
                         <Bell size={14} className="text-orange-600" />
@@ -391,6 +436,7 @@ export default function AdminApp() {
                             key={ord.id}
                             className="p-2 rounded-xl bg-slate-50 hover:bg-orange-50/70 border border-slate-100 transition text-xs space-y-1 cursor-pointer"
                             onClick={() => {
+                              window.dispatchEvent(new CustomEvent('sangoub:admin-navigate', { detail: 'orders' }));
                               setShowAdminNotifs(false);
                             }}
                           >
@@ -419,6 +465,8 @@ export default function AdminApp() {
                   </div>
                 )}
               </div>
+                );
+              })()}
 
               <span className="inline-flex gap-2 items-center text-orange-700 bg-orange-50 px-3 py-2 rounded-full">
                 <ShieldCheck size={15} />بوابة الإدارة فقط
