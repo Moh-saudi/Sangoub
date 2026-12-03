@@ -251,7 +251,12 @@ export default function AdminApp() {
       setJobs(collections[2].items || []);
     };
     void loadApplications();
-    const applicationsTimer = window.setInterval(() => { if (!document.hidden) void loadApplications(); }, 20000);
+    const applicationsTimer = window.setInterval(() => {
+      if (!document.hidden) {
+        void loadApplications();
+        loadAdminCatalog();
+      }
+    }, 20000);
 
     const stops = [
       subscribeToAdminOrders(setOrders, () => {}, setConnected),

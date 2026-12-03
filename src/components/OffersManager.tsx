@@ -36,6 +36,7 @@ import { getStoreSlug } from '../utils/storeAssets';
 import { saveRecord } from '../lib/firebase';
 import { supabase } from '../lib/supabase';
 import { adminApi } from '../lib/adminApi';
+import { authenticatedApi } from '../lib/authenticatedApi';
 import { MerchantProductImage } from './MerchantProductImage';
 import { MerchantModal } from './ui/MerchantModal';
 import { encodeOfferTitle } from '../utils/offerMetadata';
@@ -209,17 +210,35 @@ export function OffersManager({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  const updateProductOfferSafe = async (productId: string, fields: Record<string, any>) => {
+  const updateProductOfferSafe = async (productId: string, fields: Record<string, any>, storeIdHint?: string) => {
     const remaining: Record<string, any> = { ...fields };
+    let rlsOrEmpty = false;
     for (let attempt = 0; attempt < 8; attempt++) {
-      const { error } = await supabase.from('products').update(remaining).eq('id', productId);
-      if (!error) return;
+      const { data, error } = await supabase
+        .from('products')
+        .update(remaining)
+        .eq('id', productId)
+        .select('id');
+      if (!error) {
+        if (Array.isArray(data) && data.length > 0) return;
+        rlsOrEmpty = true;
+        break;
+      }
       const missingCol = String(error.message || '').match(/Could not find the '([^']+)' column/)?.[1];
       if (missingCol && Object.prototype.hasOwnProperty.call(remaining, missingCol)) {
         delete remaining[missingCol];
         continue;
       }
-      throw error;
+      rlsOrEmpty = true;
+      break;
+    }
+    if (rlsOrEmpty) {
+      await authenticatedApi('/api/operations', {
+        action: 'set-product-offer',
+        id: productId,
+        ...(storeIdHint || fixedStoreId ? { storeId: storeIdHint || fixedStoreId } : {}),
+        fields: remaining,
+      });
     }
   };
 

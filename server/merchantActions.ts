@@ -1,14 +1,13 @@
 import { merchantReadModel } from './merchantReadModels.ts';
 import { sharedCatalogPage, linkCatalogProduct } from './sharedCatalog.ts';
-import { merchantOrderView } from './portalOrders.ts';
 import { AdminError, validId } from './adminRequest.ts';
-import { paymentReady, type OperationIdentity } from './operations.ts';
+import { canPrepareOrder, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export const merchantActions = [
   'store-dashboard', 'store-products', 'shared-catalog', 'store-customers', 'store-payments',
   'link-catalog-product', 'set-product-archived', 'save-product', 'set-product-stock',
-  'set-product-inventory', 'set-product-price', 'set-store-status', 'legacy-prepare',
+  'set-product-inventory', 'set-product-price', 'set-product-offer', 'set-store-status', 'legacy-prepare',
 ];
 
 const storeView = (row: any) => ({
@@ -77,24 +76,32 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   if (input.action === 'legacy-prepare') {
     validId(input.id);
     if (!['preparing', 'ready'].includes(input.next)) throw new AdminError(400, 'مرحلة التحضير غير صالحة.');
-    const { data: order, error } = await client.from('orders').select('id,status,store_id,store_ids,kitchen_status,payment_method,payment_status,payment_confirmed_at,fulfillment_version')
+    const { data: order, error } = await client.from('orders').select('id,status,store_id,store_ids,kitchen_status,payment_method,payment_status,payment_confirmed_at,fulfillment_version,updated_at')
       .eq('id', input.id).maybeSingle();
     if (error) throw new AdminError(503, 'تعذر قراءة الطلب من Supabase.');
-    if (!order || !(order.store_ids || [order.store_id]).includes(storeId) || order.fulfillment_version === 2) throw new AdminError(403, 'الطلب غير متاح لهذا المسار.');
+    if (!order || order.fulfillment_version === 2) throw new AdminError(403, 'الطلب غير متاح لهذا المسار.');
+    const storeIds: string[] = order.store_ids?.length ? order.store_ids : [order.store_id];
+    if (!storeIds.includes(storeId)) throw new AdminError(403, 'الطلب غير متاح لهذا المسار.');
     const mapped = { paymentMethod: order.payment_method, paymentStatus: order.payment_status, paymentConfirmedAt: order.payment_confirmed_at };
-    if (!paymentReady(mapped) || !['received', 'preparing'].includes(order.status)) throw new AdminError(409, 'الطلب غير متاح للتحضير.');
+    if (!canPrepareOrder(mapped) || !['received', 'preparing'].includes(order.status)) throw new AdminError(409, 'الطلب غير متاح للتحضير.');
     const current = order.kitchen_status || {};
-    const old = current[storeId] || 'received';
+    const old = current[storeId] || (storeIds.length === 1 ? order.status : 'received');
     if (!((old === 'received' && input.next === 'preparing') || (old === 'preparing' && input.next === 'ready'))) throw new AdminError(409, 'راجع مرحلة التحضير الحالية.');
     const kitchenStatus = { ...current, [storeId]: input.next };
-    const allReady = (order.store_ids || [storeId]).every((id: string) => kitchenStatus[id] === 'ready');
+    const allReady = storeIds.every(id => kitchenStatus[id] === 'ready');
     const nextStatus = allReady ? 'ready' : 'preparing';
-    const { error: updateError } = await client.from('orders').update({
-      kitchen_status: kitchenStatus, status: nextStatus, updated_at: new Date().toISOString(),
-      ...(allReady ? { ready_at: new Date().toISOString() } : {}),
+    const changedAt = new Date().toISOString();
+    const update = client.from('orders').update({
+      kitchen_status: kitchenStatus, status: nextStatus, updated_at: changedAt,
+      ...(allReady ? { ready_at: changedAt } : {}),
     }).eq('id', input.id).eq('status', order.status);
+    const conditionalUpdate = order.updated_at
+      ? update.eq('updated_at', order.updated_at)
+      : update.is('updated_at', null);
+    const { data: updated, error: updateError } = await conditionalUpdate.select('id').maybeSingle();
     if (updateError) throw new AdminError(503, 'تعذر تحديث تحضير الطلب في Supabase.');
-    return { ok: true };
+    if (!updated) throw new AdminError(409, 'تغيرت حالة الطلب. حدّث القائمة وحاول مجددًا.');
+    return { ok: true, orderStatus: nextStatus } as const;
   }
 
   if (role !== 'admin' && staff?.duty !== 'manager') throw new AdminError(403, 'تعديل المنيو والمتجر متاح لمدير المتجر فقط.');
@@ -133,6 +140,30 @@ export async function merchantAction(input: any, context: OperationIdentity) {
     if (!Number.isFinite(input.price) || input.price < 0 || input.price > 100000) throw new AdminError(400, 'سعر غير صالح.');
     patch.price = input.price;
     if (Number(product.original_price) < input.price) patch.original_price = null;
+  } else if (input.action === 'set-product-offer') {
+    const allowedKeys = [
+      'price', 'original_price', 'is_available', 'badge', 'offer_title',
+      'offer_status', 'offer_proposed_price', 'offer_rejection_reason',
+      'offer_start_date', 'offer_end_date',
+    ] as const;
+    const rawFields = (input.fields && typeof input.fields === 'object') ? input.fields : {};
+    for (const key of allowedKeys) {
+      if (Object.prototype.hasOwnProperty.call(rawFields, key)) {
+        patch[key] = rawFields[key];
+      }
+    }
+    const remaining: Record<string, any> = { ...patch };
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { error: offerErr } = await client.from('products').update(remaining).eq('id', input.id).eq('store_id', storeId);
+      if (!offerErr) return { ok: true };
+      const missingCol = String(offerErr.message || '').match(/Could not find the '([^']+)' column/)?.[1];
+      if (missingCol && Object.prototype.hasOwnProperty.call(remaining, missingCol)) {
+        delete remaining[missingCol];
+        continue;
+      }
+      throw new AdminError(503, 'تعذر حفظ العرض في Supabase.');
+    }
+    throw new AdminError(503, 'تعذر حفظ العرض في Supabase.');
   } else {
     throw new AdminError(400, 'عملية غير صالحة.');
   }
