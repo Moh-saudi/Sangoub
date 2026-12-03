@@ -11,6 +11,9 @@ export interface OfferWorkflowMeta {
   occasionName?: string;
   placement?: OfferPlacement;
   priority?: number;
+  submittedAt?: string;
+  approvedAt?: string;
+  rejectedAt?: string;
 }
 
 const OFFER_META_PREFIX = '[[SNG_OFFER:';
@@ -42,6 +45,9 @@ export function encodeOfferTitle(
   if (typeof meta.priority === 'number' && Number.isFinite(meta.priority) && meta.priority > 0) {
     compact.priority = Math.floor(meta.priority);
   }
+  if (meta.submittedAt) compact.submittedAt = meta.submittedAt;
+  if (meta.approvedAt) compact.approvedAt = meta.approvedAt;
+  if (meta.rejectedAt) compact.rejectedAt = meta.rejectedAt;
 
   if (Object.keys(compact).length === 0) {
     return cleanTitle || null;

@@ -73,6 +73,7 @@ const BADGE_PRESETS = [
 export function OffersManager({
   products,
   stores,
+  orders = [],
   fixedStoreId,
   onProductUpdate,
 }: OffersManagerProps) {
@@ -185,6 +186,7 @@ export function OffersManager({
   const [placementFilter, setPlacementFilter] = useState<'all' | 'global_top20' | 'store_top'>('all');
   const [expandedDuplicateKey, setExpandedDuplicateKey] = useState<string | null>(null);
   const [placementBusyId, setPlacementBusyId] = useState<string | null>(null);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
 
   // Filtered stores list for the store dropdown
   const filteredStoresList = useMemo(() => {
@@ -439,6 +441,9 @@ export function OffersManager({
           occasionName: product.occasionName,
           placement: nextPlacement,
           priority: nextPriority,
+          submittedAt: (product as any).offerSubmittedAt,
+          approvedAt: (product as any).offerApprovedAt,
+          rejectedAt: (product as any).offerRejectedAt,
         }),
         updated_at: new Date().toISOString(),
       });
@@ -455,6 +460,52 @@ export function OffersManager({
       showFeedback(err?.message || 'تعذر تحديث أولوية العرض.', 'error');
     } finally {
       setPlacementBusyId(null);
+    }
+  };
+
+  const productPullStats = useMemo(() => {
+    const stats = new Map<string, { units: number; ordersCount: number; revenue: number; firstAt?: number; lastAt?: number }>();
+    for (const order of orders) {
+      if (order.orderStatus === 'cancelled') continue;
+      const orderTs = order.createdAt ? new Date(order.createdAt).getTime() : NaN;
+      const seenInOrder = new Set<string>();
+      for (const item of (order.items || [])) {
+        const pid = item.product?.id || (item as any).product_id;
+        if (!pid) continue;
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const unitPrice = Number(item.product?.price ?? (item as any).price ?? 0);
+        const cur = stats.get(pid) || { units: 0, ordersCount: 0, revenue: 0 };
+        cur.units += qty;
+        if (!seenInOrder.has(pid)) {
+          cur.ordersCount += 1;
+          seenInOrder.add(pid);
+        }
+        cur.revenue += qty * unitPrice;
+        if (Number.isFinite(orderTs)) {
+          cur.firstAt = cur.firstAt ? Math.min(cur.firstAt, orderTs) : orderTs;
+          cur.lastAt = cur.lastAt ? Math.max(cur.lastAt, orderTs) : orderTs;
+        }
+        stats.set(pid, cur);
+      }
+    }
+    return stats;
+  }, [orders]);
+
+  const formatDateTimeAr = (iso?: string) => {
+    if (!iso) return null;
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleString('ar-EG', {
+        timeZone: 'Africa/Cairo',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso;
     }
   };
 
@@ -626,6 +677,8 @@ export function OffersManager({
         : product.price;
       const targetOrigPrice = product.originalPrice || product.price;
 
+      const approvedAtIso = new Date().toISOString();
+      const submittedAtIso = (product as any).offerSubmittedAt || approvedAtIso;
       await updateProductOfferSafe(product.id, {
         price: Number(targetSalePrice),
         original_price: Number(targetOrigPrice),
@@ -636,13 +689,17 @@ export function OffersManager({
           max: product.maxPerOrder,
           occasion: product.isOccasion,
           occasionName: product.occasionName,
+          placement: (product as any).offerPlacement,
+          priority: (product as any).offerPriority,
+          submittedAt: submittedAtIso,
+          approvedAt: approvedAtIso,
         }),
         offer_status: 'approved',
         offer_proposed_price: null,
         offer_rejection_reason: null,
         badge: product.badge || 'عرض خاص',
         is_available: true,
-        updated_at: new Date().toISOString(),
+        updated_at: approvedAtIso,
       });
 
       const payload = {
@@ -674,8 +731,10 @@ export function OffersManager({
         offerProposedPrice: undefined,
         offerRejectionReason: undefined,
         inStock: true,
+        ...( { offerSubmittedAt: submittedAtIso, offerApprovedAt: approvedAtIso } as any ),
       };
       onProductUpdate?.(updated);
+      setDetailProduct((cur) => (cur?.id === updated.id ? updated : cur));
 
       showFeedback(`تم اعتماد وتفعيل العرض الترويجي بنجاح على "${product.name}".`);
     } catch (err: any) {
@@ -697,12 +756,15 @@ export function OffersManager({
       setIsSubmitting(true);
       const restorePrice = product.originalPrice || product.price;
 
+      const rejectedAtIso = new Date().toISOString();
       await updateProductOfferSafe(product.id, {
         price: Number(restorePrice),
         original_price: null,
         offer_title: encodeOfferTitle(product.offerTitle || product.name, {
           status: 'rejected',
           reason: reason.trim(),
+          submittedAt: (product as any).offerSubmittedAt,
+          rejectedAt: rejectedAtIso,
         }),
         offer_status: 'rejected',
         offer_proposed_price: null,
@@ -952,6 +1014,10 @@ export function OffersManager({
         inStock: true,
       };
 
+      const nowIso = new Date().toISOString();
+      const submittedAtIso = (selectedProduct as any).offerSubmittedAt || nowIso;
+      const approvedAtIso = !isMerchantMode ? nowIso : (selectedProduct as any).offerApprovedAt;
+
       await updateProductOfferSafe(selectedProduct.id, {
         price: activePrice,
         original_price: Number(formOriginalPrice),
@@ -967,13 +1033,15 @@ export function OffersManager({
           occasionName: payload.occasionName,
           placement: formPlacement,
           priority: formPlacement !== 'default' ? formPriority : undefined,
+          submittedAt: submittedAtIso,
+          approvedAt: isMerchantMode ? undefined : approvedAtIso,
         }),
         offer_status: targetStatus,
         offer_proposed_price: isMerchantMode ? Number(formSalePrice) : null,
         offer_rejection_reason: null,
         offer_start_date: payload.offerStartDate || null,
         offer_end_date: payload.offerEndDate || null,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       });
 
       try { await saveRecord('products', selectedProduct.id, payload); } catch { }
@@ -992,6 +1060,8 @@ export function OffersManager({
         ...( {
           offerPlacement: formPlacement,
           offerPriority: formPlacement !== 'default' ? formPriority : undefined,
+          offerSubmittedAt: submittedAtIso,
+          offerApprovedAt: isMerchantMode ? undefined : approvedAtIso,
         } as any ),
       });
       setIsModalOpen(false);
@@ -1475,17 +1545,27 @@ export function OffersManager({
                       {/* Product Name & Image */}
                       <td className="p-3.5">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setDetailProduct(product)}
+                            className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0 cursor-pointer hover:border-[#FF5900] transition"
+                            title="عرض تفاصيل الصنف وسجل الاعتماد ومعدل السحب"
+                          >
                             <MerchantProductImage
                               src={product.imageUrl}
                               name={product.name}
                               className="w-full h-full object-contain p-1"
                             />
-                          </div>
+                          </button>
                           <div className="min-w-0 max-w-xs space-y-0.5">
-                            <strong className="block font-black text-slate-900 truncate" title={product.name}>
+                            <button
+                              type="button"
+                              onClick={() => setDetailProduct(product)}
+                              className="block font-black text-slate-900 hover:text-[#FF5900] truncate text-right cursor-pointer transition-colors"
+                              title="اضغط لعرض سجل الاعتماد ومعدل السحب"
+                            >
                               {product.name}
-                            </strong>
+                            </button>
                             {product.offerTitle && (
                               <span className="text-[10px] text-orange-600 font-bold block truncate">
                                 {product.offerTitle}
@@ -1891,9 +1971,16 @@ export function OffersManager({
                         )}
                       </div>
 
-                      <h3 className="text-sm font-black text-slate-900 truncate" title={product.name}>
-                        {product.name}
-                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setDetailProduct(product)}
+                        className="text-right w-full cursor-pointer"
+                        title="اضغط لعرض سجل الاعتماد ومعدل السحب"
+                      >
+                        <h3 className="text-sm font-black text-slate-900 hover:text-[#FF5900] truncate transition-colors" title={product.name}>
+                          {product.name}
+                        </h3>
+                      </button>
 
                       {product.offerTitle && (
                         <p className="text-[11px] font-bold text-orange-600 flex items-center gap-1 truncate">
@@ -2445,6 +2532,207 @@ export function OffersManager({
             </form>
         </MerchantModal>
       )}
+
+      {/* ════════════════════════════════════════════════════════════
+          7. MODAL: OFFER DETAILS, APPROVAL TIMELINE & PULL RATE
+          ════════════════════════════════════════════════════════════ */}
+      {detailProduct && (() => {
+        const dpOrig = detailProduct.originalPrice || detailProduct.price;
+        const dpSale = detailProduct.offerProposedPrice && detailProduct.offerProposedPrice > 0 ? detailProduct.offerProposedPrice : detailProduct.price;
+        const dpDisc = dpOrig > 0 ? Math.round((1 - dpSale / dpOrig) * 100) : 0;
+        const dpSavings = Math.max(0, dpOrig - dpSale);
+        const dpStore = stores.find((s) => s.id === detailProduct.storeId || matchStoreId(s.id, detailProduct.storeId));
+        const dpIsPending = detailProduct.offerStatus === 'pending_approval';
+        const dpIsRejected = detailProduct.offerStatus === 'rejected';
+        const dpDuration = formatOfferDuration(detailProduct.offerStartDate, detailProduct.offerEndDate);
+        const submittedIso = (detailProduct as any).offerSubmittedAt as string | undefined;
+        const approvedIso = (detailProduct as any).offerApprovedAt as string | undefined;
+        const rejectedIso = (detailProduct as any).offerRejectedAt as string | undefined;
+        const pull = productPullStats.get(detailProduct.id) || { units: 0, ordersCount: 0, revenue: 0 };
+        const refStartMs = submittedIso
+          ? new Date(submittedIso).getTime()
+          : detailProduct.offerStartDate
+          ? new Date(`${detailProduct.offerStartDate}T00:00:00`).getTime()
+          : pull.firstAt || Date.now();
+        const activeDays = Math.max(1, Math.ceil((Date.now() - refStartMs) / 86400000));
+        const dailyRate = (pull.units / activeDays).toFixed(1);
+        const dpPlacement = ((detailProduct as any).offerPlacement as OfferPlacement) || 'default';
+        const dpIsGlobalTop = dpPlacement === 'global_top20' || dpPlacement === 'both_top';
+
+        return (
+          <MerchantModal
+            onClose={() => setDetailProduct(null)}
+            title={detailProduct.name}
+            subtitle={`${dpStore?.name || detailProduct.storeName || 'متجر سنجوب'} · ${detailProduct.category || 'عام'}`}
+            icon={<TrendingUp size={17} />}
+            size="xl"
+            footer={
+              <div className="flex items-center justify-between gap-2 w-full flex-wrap">
+                <div className="flex items-center gap-2">
+                  {!fixedStoreId && dpIsPending && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void handleApproveOffer(detailProduct)}
+                        className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Check size={14} />
+                        <span>اعتماد وتفعيل</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void handleRejectOffer(detailProduct)}
+                        className="h-9 px-3.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <X size={14} />
+                        <span>رفض</span>
+                      </button>
+                    </>
+                  )}
+                  {!fixedStoreId && (
+                    <button
+                      type="button"
+                      disabled={placementBusyId === detailProduct.id}
+                      onClick={() => void handleTogglePlacement(detailProduct, 'global_top20')}
+                      className={`h-9 px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+                        dpIsGlobalTop
+                          ? 'bg-[#FF5900] text-white border-[#FF5900]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-orange-400'
+                      }`}
+                    >
+                      <Pin size={13} />
+                      <span>{dpIsGlobalTop ? 'مثبت بأول 20 ✓' : 'تثبيت بأول 20 العامة'}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 mr-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailProduct;
+                      setDetailProduct(null);
+                      handleEditOffer(target);
+                    }}
+                    className="h-9 px-3.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit2 size={13} />
+                    <span>تعديل العرض</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailProduct(null)}
+                    className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              {/* Top Product Summary */}
+              <div className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0">
+                    <MerchantProductImage src={detailProduct.imageUrl} name={detailProduct.name} className="w-full h-full object-contain p-1" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <strong className="text-sm font-black text-slate-900">{detailProduct.name}</strong>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
+                        dpIsPending
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : dpIsRejected
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}>
+                        {dpIsPending ? 'قيد الاعتماد' : dpIsRejected ? 'مرفوض' : 'معتمد ونشط'}
+                      </span>
+                    </div>
+                    {detailProduct.offerTitle && (
+                      <p className="text-[11px] font-bold text-orange-600 mt-0.5">{detailProduct.offerTitle}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="text-left">
+                  <div className="flex items-baseline gap-2">
+                    <strong className="text-base font-black font-mono text-[#FF5900]">{formatEGP(dpSale)}</strong>
+                    <del className="text-xs font-mono text-slate-400">{formatEGP(dpOrig)}</del>
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-700">
+                    خصم {dpDisc}% · توفير {formatEGP(dpSavings)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Approval Timeline with Sangoub Central */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+                <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                  <Clock3 size={14} className="text-[#FF5900]" />
+                  <span>السجل الزمني للعرض مع إدارة سنجوب المركزية</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+                    <span className="text-[10.5px] font-bold text-slate-500 block">تاريخ العرض على الإدارة المركزية</span>
+                    <strong className="text-xs font-black text-slate-900 block font-mono">
+                      {formatDateTimeAr(submittedIso) || (detailProduct.offerStartDate ? detailProduct.offerStartDate : 'مسجّل مسبقاً بالكتالوج')}
+                    </strong>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+                    <span className="text-[10.5px] font-bold text-slate-500 block">
+                      {dpIsRejected ? 'تاريخ الرفض من سنجوب' : 'تاريخ الموافقة من سنجوب'}
+                    </span>
+                    <strong className={`text-xs font-black block font-mono ${
+                      dpIsPending ? 'text-amber-700' : dpIsRejected ? 'text-rose-700' : 'text-emerald-700'
+                    }`}>
+                      {dpIsPending
+                        ? 'بانتظار موافقة الإدارة'
+                        : dpIsRejected
+                        ? (formatDateTimeAr(rejectedIso) || 'تم الرفض')
+                        : (formatDateTimeAr(approvedIso) || 'معتمد ونشط')}
+                    </strong>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+                    <span className="text-[10.5px] font-bold text-slate-500 block">مدة سريان العرض</span>
+                    <strong className="text-xs font-black text-slate-900 block">
+                      {dpDuration.label}
+                    </strong>
+                    <span className="text-[10px] text-slate-500 font-mono block">{dpDuration.subLabel}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Item Pull Rate & Sales Velocity */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+                <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                  <TrendingUp size={14} className="text-emerald-600" />
+                  <span>معدل سحب الصنف وأداء الطلبات</span>
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-orange-50/60 border border-orange-200/70">
+                    <span className="text-[10px] font-bold text-slate-500 block">إجمالي القطع المسحوبة</span>
+                    <strong className="text-base font-black font-mono text-slate-900 mt-0.5 block">{pull.units} قطعة</strong>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-500 block">عدد الطلبات</span>
+                    <strong className="text-base font-black font-mono text-slate-900 mt-0.5 block">{pull.ordersCount} طلب</strong>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
+                    <span className="text-[10px] font-bold text-slate-500 block">معدل السحب اليومي</span>
+                    <strong className="text-base font-black font-mono text-emerald-700 mt-0.5 block">{dailyRate} / يوم</strong>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-500 block">إجمالي مبيعات الصنف</span>
+                    <strong className="text-base font-black font-mono text-slate-900 mt-0.5 block">{formatEGP(pull.revenue)}</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </MerchantModal>
+        );
+      })()}
     </div>
   );
 }

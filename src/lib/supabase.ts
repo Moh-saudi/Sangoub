@@ -563,6 +563,9 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           occasionName: decodedOffer.meta?.occasionName,
           offerPlacement: decodedOffer.meta?.placement || 'default',
           offerPriority: decodedOffer.meta?.priority,
+          offerSubmittedAt: decodedOffer.meta?.submittedAt,
+          offerApprovedAt: decodedOffer.meta?.approvedAt,
+          offerRejectedAt: decodedOffer.meta?.rejectedAt,
           optionGroups: row.options || [],
         };
       }) as Product[];
