@@ -102,7 +102,7 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
           if (active) setTruncated(result?.truncated === true);
         } catch (apiErr: any) {
           apiFailed = true;
-          if (apiErr?.status === 403) throw apiErr;
+          if (apiErr?.status === 403) console.warn('[useActivePortalOrders] /api/operations returned 403, falling back to Supabase:', apiErr);
         }
 
         // Always supplement from Supabase `orders` table so orders without fulfillment tickets still show
@@ -110,10 +110,13 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
           let q = supabase
             .from('orders')
             .select(withItems ? '*, order_items(*)' : '*')
+            .not('status', 'in', '(delivered,cancelled)')
             .order('created_at', { ascending: false })
-            .limit(80);
+            .limit(200);
           if (uid && !storeId) {
             q = q.eq('courier_id', uid);
+          } else if (targetStoreUuid) {
+            q = q.or(`store_id.eq.${targetStoreUuid},store_ids.cs.{${targetStoreUuid}}`);
           }
           return q;
         };

@@ -1,4 +1,5 @@
 import { authenticatedApi } from './authenticatedApi';
+import { serverOrderWorkflow } from './apiUrl';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 import systemAccounts from '../data/systemAccounts.json';
 import { defaultCustomerHome } from '../types/appContent';
@@ -7,7 +8,11 @@ import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import { getCuratedProductImageSync } from '../utils/productImageFinder';
 
 function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
-  const appStatus = row.status === 'assigned' || row.status === 'picked_up' || row.status === 'with_courier' ? 'with_courier' : (row.status || 'received');
+  const appStatus = row.status === 'assigned' ? 'ready'
+    : row.status === 'picked_up' ? 'with_courier' : (row.status || 'received');
+  const storeIds = row.store_ids?.length ? row.store_ids : (row.store_id ? [row.store_id] : []);
+  const allStoresPickedUp = storeIds.length > 0 && Array.isArray(row.picked_up_store_ids) &&
+    storeIds.every((id: string) => row.picked_up_store_ids.includes(id));
   const isCash = (row.payment_method || 'cash') === 'cash';
   const totalAmount = Number(row.total_amount) || Number(row.total) || 0;
   return {
@@ -19,12 +24,12 @@ function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
     courierName: cleanCourierName(row.courier_name, row.courier_phone),
     courierPhone: row.courier_phone || '',
     storeId: row.store_id,
-    storeIds: row.store_ids || (row.store_id ? [row.store_id] : []),
+    storeIds,
     storeName: row.stores?.name || row.restaurant_name || 'متجر سنجوب',
     orderNumber: row.order_number || row.id,
     orderStatus: appStatus,
     status: appStatus,
-    received: Boolean(row.received || row.picked_up_at || row.status === 'picked_up' || row.status === 'with_courier' || row.status === 'delivered'),
+    received: allStoresPickedUp || Boolean(row.received || row.picked_up_at || row.status === 'picked_up' || row.status === 'with_courier' || row.status === 'delivered'),
     estimatedDelivery: row.estimated_delivery || '',
     subtotal: Number(row.subtotal) || 0,
     deliveryFee: Number(row.delivery_fee) || 0,
@@ -70,7 +75,24 @@ function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
   };
 }
 
+const serverOrderActions = new Set([
+  'profile', 'list', 'portal-active', 'portal-history', 'prepare', 'legacy-prepare', 'report-issue',
+  'resolve-issue', 'inspect', 'courier-pickup', 'pickup', 'courier-depart', 'depart',
+  'courier-location', 'merchant-tracking', 'cancel',
+]);
+
 export async function operationsApi(endpoint: 'operations' | 'app-content', body: any) {
+  if (endpoint === 'operations' && body.action === 'prepare') {
+    return authenticatedApi('/api/operations', body);
+  }
+  if (serverOrderWorkflow && endpoint === 'operations') {
+    if (serverOrderActions.has(body.action)) {
+      return authenticatedApi('/api/operations', body);
+    }
+    if (body.action === 'assign-courier') {
+      throw new Error('تعيين المندوب من لوحة الإدارة بعد تجهيز الطلب.');
+    }
+  }
   const isStaticWeb = typeof window !== 'undefined' && 
     (window.location.hostname.includes('el7lm.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('workers.dev'));
 
@@ -264,12 +286,13 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           .select('*, order_items(*)')
           .not('status', 'in', '(delivered,cancelled)')
           .order('created_at', { ascending: false })
-          .limit(100);
+          .limit(200);
 
         if (isCourier) {
           query = query.eq('courier_id', user.id);
         } else if (body.storeId) {
-          query = query.eq('store_id', body.storeId);
+          const sid = String(body.storeId);
+          query = query.or(`store_id.eq.${sid},store_ids.cs.{${sid}}`);
         }
 
         let { data: orders, error } = await query;
@@ -280,9 +303,12 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
             .select('*')
             .not('status', 'in', '(delivered,cancelled)')
             .order('created_at', { ascending: false })
-            .limit(50);
+            .limit(200);
           if (isCourier) simpleQuery = simpleQuery.eq('courier_id', user.id);
-          else if (body.storeId) simpleQuery = simpleQuery.eq('store_id', body.storeId);
+          else if (body.storeId) {
+            const sid = String(body.storeId);
+            simpleQuery = simpleQuery.or(`store_id.eq.${sid},store_ids.cs.{${sid}}`);
+          }
           const simpleRes = await simpleQuery;
           orders = simpleRes.data;
         }
@@ -309,10 +335,33 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           } catch {}
         }
 
-        return { items: (orders || []).map((row: any) => mapOrderRow(row, productImgMap)), truncated: false };
+        const rows = orders || [];
+        const isServerCheckout = (row: any) => row.fulfillment_version === 2 &&
+          typeof row.client_request_id === 'string' && row.client_request_id.startsWith('api-ord-');
+        const legacy = rows.filter(row => !isServerCheckout(row)).map(row => mapOrderRow(row, productImgMap));
+        if (!rows.some(isServerCheckout)) return { items: legacy, truncated: false };
+
+        try {
+          const portal = await authenticatedApi('/api/operations', body);
+          const byId = new Map(rows.map(row => [row.id, mapOrderRow(row, productImgMap)]));
+          for (const order of (portal?.items || [])) {
+            const existing = byId.get(order.id);
+            byId.set(order.id, existing ? { ...existing, ...order, items: order.items?.length ? order.items : existing.items } : order);
+          }
+          return {
+            items: Array.from(byId.values()).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+            truncated: portal?.truncated === true,
+          };
+        } catch (serverErr) {
+          console.warn('[operationsApi] /api/operations portal-active fallback to Supabase rows:', serverErr);
+          return {
+            items: rows.map(row => mapOrderRow(row, productImgMap)),
+            truncated: false,
+          };
+        }
       } catch (err) {
         console.warn('[operationsApi] portal-active fetch error:', err);
-        return { items: [], truncated: false };
+        throw err;
       }
     }
 
@@ -449,27 +498,34 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       if (orderId) {
         const { data: ord } = await supabase
           .from('orders')
-          .select('id, customer_id, store_id, order_number, courier_name')
+          .select('id, store_id, store_ids, fulfillment_version, order_number, courier_name')
           .eq('id', orderId)
           .maybeSingle();
+        if (!ord) throw new Error('تعذر العثور على الطلب.');
+        if (ord.fulfillment_version === 2) {
+          const storeIds = ord.store_ids?.length ? ord.store_ids : [ord.store_id];
+          const storeId = body.storeId || (storeIds.length === 1 ? storeIds[0] : null);
+          if (!storeId) throw new Error('اختر نقطة الاستلام أولًا.');
+          return authenticatedApi('/api/operations', { ...body, orderId, storeId });
+        }
 
         const pickedUpAt = new Date().toISOString();
 
         // Update orders table (Try with_courier first, fallback to picked_up if constraint limits)
-        let { error: updErr } = await supabase.from('orders').update({
+        const { data: updated, error: updErr } = await supabase.from('orders').update({
           status: 'with_courier',
           updated_at: pickedUpAt
-        }).eq('id', orderId);
+        }).eq('id', orderId).select('id').maybeSingle();
 
         if (updErr) {
-          console.warn('[operationsApi] with_courier status constraint fallback to picked_up:', updErr);
-          const { error: fbErr } = await supabase.from('orders').update({
+          if (updErr.code !== '23514') throw updErr;
+          const { data: fallback, error: fbErr } = await supabase.from('orders').update({
             status: 'picked_up',
             updated_at: pickedUpAt
-          }).eq('id', orderId);
-          if (fbErr) {
-            console.error('[operationsApi] courier pickup update error:', fbErr);
-          }
+          }).eq('id', orderId).select('id').maybeSingle();
+          if (fbErr || !fallback) throw fbErr || new Error('تعذر تأكيد استلام الطلب.');
+        } else if (!updated) {
+          throw new Error('تعذر تأكيد استلام الطلب.');
         }
 
         // Try non-blocking metadata update if table supports picked_up_at
@@ -482,36 +538,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         const orderNum = ord?.order_number || String(orderId).slice(0, 8);
         const courierName = ord?.courier_name || user.displayName || 'الكابتن';
 
-        // 1. Notify Customer in Supabase
-        if (ord?.customer_id) {
-          try {
-            await supabase.from('notifications').insert({
-              user_id: ord.customer_id,
-              title: 'المندوب استلم طلبك وهو في الطريق إليك 🛵',
-              body: `تم استلام طلبك رقم #${orderNum} من المتجر بواسطة ${courierName}، وهو في طريقه إليك الآن.`,
-              type: 'order',
-              data: { orderId, status: 'with_courier' }
-            });
-          } catch (err) {
-            console.warn('[operationsApi] Customer notification warning:', err);
-          }
-        }
-
-        // LocalStorage fallback for customer
-        try {
-          const guestNotifs = JSON.parse(localStorage.getItem('sangoub_guest_notifications') || '[]');
-          guestNotifs.unshift({
-            id: `notif-${Date.now()}`,
-            title: 'المندوب استلم طلبك وهو في الطريق إليك 🛵',
-            body: `تم استلام طلبك رقم #${orderNum} من المتجر بواسطة ${courierName}.`,
-            created_at: pickedUpAt,
-            is_read: false,
-            data: { orderId, status: 'with_courier' }
-          });
-          localStorage.setItem('sangoub_guest_notifications', JSON.stringify(guestNotifs.slice(0, 30)));
-        } catch {}
-
-        // 2. Notify Merchant in Supabase
+        // Notify Merchant in Supabase
         if (ord?.store_id) {
           try {
             const { data: merchants } = await supabase
@@ -544,39 +571,30 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
     if (body.action === 'courier-depart' || body.action === 'depart') {
       const orderId = body.orderId || body.id;
       if (orderId) {
-        const departedAt = new Date().toISOString();
-        const { error: updErr } = await supabase.from('orders').update({
-          status: 'with_courier',
-          updated_at: departedAt
-        }).eq('id', orderId);
-
-        if (updErr) {
-          console.warn('[operationsApi] courier-depart fallback:', updErr);
-          await supabase.from('orders').update({
-            status: 'picked_up',
-            updated_at: departedAt
-          }).eq('id', orderId);
-        }
-
-        const { data: ord } = await supabase
+        const { data: ord, error: orderError } = await supabase
           .from('orders')
-          .select('id, customer_id, order_number, courier_name')
+          .select('id, fulfillment_version')
           .eq('id', orderId)
           .maybeSingle();
+        if (orderError || !ord) throw orderError || new Error('تعذر العثور على الطلب.');
+        if (ord.fulfillment_version === 2) {
+          return authenticatedApi('/api/operations', { ...body, orderId });
+        }
+        const departedAt = new Date().toISOString();
+        const { data: updated, error: updErr } = await supabase.from('orders').update({
+          status: 'with_courier',
+          updated_at: departedAt
+        }).eq('id', orderId).select('id').maybeSingle();
 
-        const orderNum = ord?.order_number || String(orderId).slice(0, 8);
-        const courierName = ord?.courier_name || user.displayName || 'الكابتن';
-
-        if (ord?.customer_id) {
-          try {
-            await supabase.from('notifications').insert({
-              user_id: ord.customer_id,
-              title: 'الكابتن في الطريق إليك 🛵',
-              body: `${courierName} انطلق الآن لتوصيل طلبك رقم #${orderNum}. يرجى تجهيز رمز الاستلام.`,
-              type: 'order',
-              data: { orderId, status: 'with_courier' }
-            });
-          } catch {}
+        if (updErr) {
+          if (updErr.code !== '23514') throw updErr;
+          const { data: fallback, error: fbErr } = await supabase.from('orders').update({
+            status: 'picked_up',
+            updated_at: departedAt
+          }).eq('id', orderId).select('id').maybeSingle();
+          if (fbErr || !fallback) throw fbErr || new Error('تعذر تأكيد بدء التوصيل.');
+        } else if (!updated) {
+          throw new Error('تعذر تأكيد بدء التوصيل.');
         }
 
         return { ok: true, status: 'with_courier' };
@@ -778,7 +796,8 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         if (isCourier) {
           query = query.eq('courier_id', user.id);
         } else if (body.storeId) {
-          query = query.eq('store_id', body.storeId);
+          const sid = String(body.storeId);
+          query = query.or(`store_id.eq.${sid},store_ids.cs.{${sid}}`);
         }
 
         const { data: orders } = await query;
@@ -847,21 +866,6 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
             updated_at: new Date().toISOString()
           })
           .eq('id', user.id);
-      }
-      return { ok: true };
-    }
-
-    if (body.action === 'upload-receipt' && body.orderId && body.receiptUrl) {
-      try {
-        await supabase
-          .from('orders')
-          .update({
-            receipt_url: body.receiptUrl,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', body.orderId);
-      } catch (e) {
-        console.warn('Failed to save receipt_url directly in orders:', e);
       }
       return { ok: true };
     }

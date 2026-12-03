@@ -113,26 +113,34 @@ export default function MerchantApp() {
     try {
       let loadedHistory: Order[] = [];
       let nextCursor: string | null = null;
+      const targetStoreUuid = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
       try {
-        const result = await operationsApi('operations', { action: 'portal-history', ...(historyCursor ? { cursor: historyCursor } : {}) });
+        const result = await operationsApi('operations', {
+          action: 'portal-history',
+          ...(targetStoreUuid ? { storeId: targetStoreUuid } : {}),
+          ...(historyCursor ? { cursor: historyCursor } : {}),
+        });
         if (Array.isArray(result?.items)) {
           loadedHistory = result.items.map(normalizeOrder);
         }
         nextCursor = result?.nextCursor ?? null;
       } catch {
         // Fallback to Supabase orders table for history
-        const targetStoreUuid = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
-        let { data: sbRows, error: sbErr } = await supabase
-          .from('orders')
-          .select('*, order_items(*)')
-          .order('created_at', { ascending: false })
-          .limit(100);
-        if (sbErr) {
-          const retry = await supabase
+        const buildHistoryQuery = (withItems: boolean) => {
+          let q = supabase
             .from('orders')
-            .select('*')
+            .select(withItems ? '*, order_items(*)' : '*')
+            .in('status', ['delivered', 'cancelled'])
             .order('created_at', { ascending: false })
             .limit(100);
+          if (targetStoreUuid) {
+            q = q.or(`store_id.eq.${targetStoreUuid},store_ids.cs.{${targetStoreUuid}}`);
+          }
+          return q;
+        };
+        let { data: sbRows, error: sbErr } = await buildHistoryQuery(true);
+        if (sbErr) {
+          const retry = await buildHistoryQuery(false);
           sbRows = retry.data;
           sbErr = retry.error;
         }
