@@ -4,6 +4,7 @@ import { normalizeOrder } from './utils/orderIntegration';
 import { matchStoreId } from './utils/storeAssets';
 import { PreparationTasks } from './components/PreparationTasks';
 import { LoadingState, ErrorState, EmptyState, ConnectionState } from './components/ui/DataStates';
+import { MerchantModal } from './components/ui/MerchantModal';
 import { operationsApi } from './lib/operationsApi';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { cleanCourierName, cleanCustomerName } from './utils/sanitizeName';
@@ -411,12 +412,15 @@ export default function MerchantApp() {
           const resolvedStores = rawStores.map((s: Store) => {
             const isTarget = s.id === currentStoreId || s.id === (resolveSupabaseStoreUuid(profile.storeId));
             if (isTarget) {
-              const isClosed = activeStoppage ? true : s.status === 'closed';
+              if (s.status === 'open' && activeStoppage) {
+                try { localStorage.removeItem(stoppageKey); } catch { }
+              }
+              const resolvedStatus = (s.status || (activeStoppage ? 'closed' : 'open')) as Store['status'];
               return {
                 ...s,
                 commissionRate: s.commissionRate ?? 10,
-                status: (isClosed ? 'closed' : (s.status || 'open')) as Store['status'],
-                ...(isClosed && activeStoppage ? { stoppedAt: activeStoppage.stoppedAt } : {})
+                status: resolvedStatus,
+                ...(resolvedStatus === 'closed' && activeStoppage ? { stoppedAt: activeStoppage.stoppedAt } : {})
               };
             }
             return {
@@ -449,6 +453,23 @@ export default function MerchantApp() {
     refreshMerchant.current = load; void load();
     const unsubCatalog = subscribeToCatalog(() => { if (active) void load(); }, () => { if (active) void load(); });
     const onFocusOrVisible = () => { if (active && !document.hidden) void load(); };
+    const onStoreUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent)?.detail;
+      if (!detail?.storeId && !detail?.targetUuid) return;
+      setStores((prev) => {
+        const next = prev.map((s) => {
+          if (s.id === detail.storeId || s.id === detail.targetUuid) {
+            return { ...s, ...(detail.patch || {}) };
+          }
+          return s;
+        });
+        try {
+          localStorage.setItem('sangoub_merchant_cached_stores_v1', JSON.stringify(next));
+        } catch { }
+        return next;
+      });
+    };
+    window.addEventListener('sangoub:store_updated', onStoreUpdated);
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     const timer = setInterval(() => { if (!document.hidden) void load(); }, 15000);
@@ -456,6 +477,7 @@ export default function MerchantApp() {
       active = false;
       clearInterval(timer);
       unsubCatalog();
+      window.removeEventListener('sangoub:store_updated', onStoreUpdated);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       refreshMerchant.current = async () => { };
