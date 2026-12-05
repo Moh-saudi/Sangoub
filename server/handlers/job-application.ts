@@ -1,0 +1,115 @@
+import { createHash } from 'node:crypto';
+import { requireSameOriginJson } from '../publicRequest.ts';
+import { AdminError, adminError } from '../adminRequest.ts';
+import { supabaseAdminClient } from '../supabaseAdmin.ts';
+
+const ALLOWED_FIELDS = new Set([
+  'id',
+  'jobTitle',
+  'department',
+  'applicantName',
+  'phone',
+  'email',
+  'experienceYears',
+  'residenceArea',
+  'preferredArea',
+  'vehicleType',
+  'hasThermalBox',
+  'summary',
+]);
+
+const ALLOWED_VEHICLES = new Set(['motorcycle', 'car', 'bicycle']);
+const JOB_ID_RE = /^job-(?:[0-9]{10,16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+
+export default async function handler(req: any, res: any) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  try {
+    requireSameOriginJson(req);
+    const input = req.body;
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      Object.keys(input).some((k) => !ALLOWED_FIELDS.has(k)) ||
+      typeof input.id !== 'string' ||
+      !JOB_ID_RE.test(input.id)
+    ) {
+      throw new AdminError(400, 'بيانات طلب التوظيف غير صالحة.');
+    }
+
+    const jobTitle = String(input.jobTitle || '').trim().slice(0, 100);
+    const department = String(input.department || '').trim().slice(0, 100);
+    const applicantName = String(input.applicantName || '').trim().slice(0, 120);
+    const rawPhone = String(input.phone || '').trim();
+    const email = String(input.email || '').trim().slice(0, 160);
+    const experienceYears = String(input.experienceYears || 'بدون خبرة').trim().slice(0, 60);
+    const preferredArea = String(input.preferredArea || input.residenceArea || '').trim().slice(0, 120);
+    const residenceArea = String(input.residenceArea || preferredArea).trim().slice(0, 120);
+    const summary = String(input.summary || '').trim().slice(0, 1000);
+
+    if (!jobTitle || !applicantName || !preferredArea) {
+      throw new AdminError(400, 'يرجى استكمال الاسم والوظيفة والمنطقة المطلوبة.');
+    }
+
+    const phoneMatch = /^(?:\+20|0)?(1[0125][0-9]{8})$/.exec(rawPhone);
+    if (!phoneMatch) {
+      throw new AdminError(400, 'رقم الهاتف غير صالح (يجب أن يكون رقم موبايل مصري صحيح).');
+    }
+    const normalizedPhone = '0' + phoneMatch[1];
+
+    const isCourier = jobTitle.includes('مندوب');
+    let vehicleType: string | undefined;
+    let hasThermalBox: boolean | undefined;
+    if (isCourier) {
+      const vt = String(input.vehicleType || '').trim();
+      if (!ALLOWED_VEHICLES.has(vt)) {
+        throw new AdminError(400, 'يرجى تحديد نوع وسيلة التوصيل (موتوسيكل أو سيارة أو عجلة).');
+      }
+      if (typeof input.hasThermalBox !== 'boolean') {
+        throw new AdminError(400, 'يرجى تحديد هل يتوفر صندوق توصيل أم لا.');
+      }
+      vehicleType = vt;
+      hasThermalBox = input.hasThermalBox;
+    }
+
+    const nowIso = new Date().toISOString();
+    const payload: Record<string, any> = {
+      id: input.id,
+      jobTitle,
+      department: department || 'التشغيل الميداني',
+      applicantName,
+      phone: normalizedPhone,
+      email,
+      experienceYears,
+      residenceArea,
+      preferredArea,
+      summary,
+      ...(vehicleType ? { vehicleType } : {}),
+      ...(typeof hasThermalBox === 'boolean' ? { hasThermalBox } : {}),
+    };
+
+    const phoneHash = createHash('sha256').update(normalizedPhone).digest('hex');
+
+    const { error } = await supabaseAdminClient()
+      .from('job_applications')
+      .insert({
+        id: input.id,
+        payload,
+        status: 'pending',
+        phone_hash: phoneHash,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(200).json({ ok: true, id: input.id });
+      }
+      throw new AdminError(503, error.message || 'تعذر حفظ طلب التوظيف في قاعدة البيانات.');
+    }
+
+    return res.status(200).json({ ok: true, id: input.id });
+  } catch (error) {
+    return adminError(res, error);
+  }
+}

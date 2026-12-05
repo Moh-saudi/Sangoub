@@ -1,6 +1,8 @@
 import { adminOrderStatus } from "../utils/adminPresentation";
 import { OrderMap } from "./OrderMap.tsx";
 import { updateOrderRecord } from "../lib/firebase.ts";
+import { authenticatedApi } from "../lib/authenticatedApi";
+import { TransferReceiptPreview } from './ui/TransferReceiptPreview';
 import React, { useState, useEffect, useRef } from "react";
 import {
   Bike,
@@ -311,6 +313,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
                             ✓ مدفوع إلكترونياً
                           </span>
+                        ) : order.receiptUrl && (order.paymentMethod === "instapay" || order.paymentMethod === "vodafone_cash") ? (
+                          <button
+                            disabled={pendingOrders.includes(order.id)}
+                            onClick={() => {
+                              const reference = prompt("أدخل الرقم المرجعي بعد التحقق من التحويل في حساب المستفيد:")?.trim();
+                              if (reference) void runOrderAction(order.id, async () => {
+                                await authenticatedApi("/api/admin-data", {
+                                  action: "review-transfer-receipt", orderId: order.id, reference,
+                                });
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px]"
+                          >
+                            اعتماد التحويل
+                          </button>
                         ) : order.paymentMethod === "instapay" ? (
                           <button
                             disabled={pendingOrders.includes(order.id)}
@@ -336,6 +353,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </span>
                         )}
                       </div>
+                      {order.receiptUrl && (order.paymentMethod === 'instapay' || order.paymentMethod === 'vodafone_cash') &&
+                        <TransferReceiptPreview orderId={order.id} admin />}
                     </div>
                   </div>
 
@@ -612,6 +631,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="space-y-3">
+            {jobApplications.length === 0 && (
+              <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+                لا توجد طلبات توظيف مسجلة حتى الآن. يمكن للمتقدمين التقديم عبر{' '}
+                <a href="/careers" target="_blank" rel="noreferrer" className="text-emerald-700 font-bold underline">
+                  صفحة التوظيف (/careers)
+                </a>
+                .
+              </div>
+            )}
             {jobApplications.map((job) => {
               const statusBadge = getApplicationStatusLabel(job.status);
               const cleanWhatsappPhone = job.phone.replace(/[^0-9]/g, "");
@@ -635,6 +663,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="text-xs font-bold text-emerald-700">
                           {job.jobTitle}
                         </span>
+                        {(job.preferredArea || job.residenceArea) && (
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
+                            📍 {job.preferredArea || job.residenceArea}
+                          </span>
+                        )}
+                        {job.vehicleType && (
+                          <span className="px-2 py-0.5 rounded-lg bg-orange-50 text-orange-800 border border-orange-200 text-[11px] font-bold">
+                            {job.vehicleType === 'motorcycle'
+                              ? '🏍️ موتوسيكل'
+                              : job.vehicleType === 'car'
+                                ? '🚗 سيارة'
+                                : '🚲 عجلة'}
+                          </span>
+                        )}
+                        {typeof job.hasThermalBox === 'boolean' && (
+                          <span
+                            className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                              job.hasThermalBox
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {job.hasThermalBox ? '✅ معه صندوق توصيل' : '⚠️ بدون صندوق'}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
                         <span>{job.department}</span>

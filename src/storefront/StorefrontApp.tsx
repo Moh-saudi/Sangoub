@@ -20,6 +20,7 @@ import { ProductDetailsPage } from './pages/ProductDetailsPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { AccountPage } from './pages/AccountPage';
 import { LegalPolicyPage } from './pages/LegalPolicyPage';
+import { CareersPage } from './pages/CareersPage';
 import { LAUNCH_CONFIG } from '../config/launchConfig';
 import { enableWebPushNotifications } from '../lib/webPushNotifications';
 import { supabase } from '../lib/supabase';
@@ -312,9 +313,11 @@ const StorefrontRouter: React.FC = () => {
                 onBackToHome={() => navigate('/')}
                 onOpenAreaModal={() => setAreaModalOpen(true)}
               />
+            ) : isCareersPage ? (
+              <CareersPage onBackToHome={() => navigate('/')} />
             ) : isLegalPage ? (
               <LegalPolicyPage
-                initialTab={isCareersPage ? 'careers' : isPrivacyPage ? 'privacy' : 'terms'}
+                initialTab={isPrivacyPage ? 'privacy' : 'terms'}
                 onBackToHome={() => navigate('/')}
               />
             ) : (

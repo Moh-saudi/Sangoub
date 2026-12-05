@@ -13,6 +13,7 @@ import { onRequest as orderDelivery } from './functions/api/order-delivery.ts';
 import { onRequest as orders } from './functions/api/orders.ts';
 import { onRequest as osm } from './functions/api/osm/[action].ts';
 import { onRequest as partnerApplication } from './functions/api/partner-application.ts';
+import { onRequest as jobApplication } from './functions/api/job-application.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
 import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
@@ -45,6 +46,7 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/order-delivery', orderDelivery],
   ['/api/orders', orders],
   ['/api/partner-application', partnerApplication],
+  ['/api/job-application', jobApplication],
   ['/api/user-avatar', userAvatar],
 ]);
 

@@ -364,6 +364,9 @@ export interface JobApplication {
   email: string;
   experienceYears: string;
   residenceArea: string;
+  preferredArea?: string;
+  vehicleType?: "motorcycle" | "car" | "bicycle";
+  hasThermalBox?: boolean;
   summary: string;
   status: ApplicationStatus;
   createdAt: string;

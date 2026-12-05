@@ -1,7 +1,11 @@
 import { authenticatedApi } from './authenticatedApi';
+import { serverOrderWorkflow } from './apiUrl';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 
 export async function adminApi(endpoint: 'users' | 'data', body: any) {
+  if (serverOrderWorkflow && endpoint === 'data' && body.collection === 'orders') {
+    return authenticatedApi('/api/admin-data', body);
+  }
   const isStaticWeb = typeof window !== 'undefined' && 
     (window.location.hostname.includes('el7lm.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('workers.dev'));
 
@@ -202,12 +206,82 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
 
   if (endpoint === 'data') {
     if (body.action === 'session') return { ok: true };
-    if (body.action === 'application-list') return { items: [] };
-    if (body.action === 'application-status') return { ok: true };
+    if (body.action === 'application-list') {
+      const tables: Record<string, string> = {
+        coupons: 'coupons',
+        partnerApplications: 'partner_applications',
+        jobApplications: 'job_applications',
+      };
+      const table = tables[body.collection];
+      if (!table) return { items: [] };
+      const { data, error } = await supabase
+        .from(table)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error) {
+        return authenticatedApi('/api/admin-data', body).catch(() => ({ items: [] }));
+      }
+      const items = (data || []).map((row: any) =>
+        body.collection === 'coupons'
+          ? {
+              code: row.code,
+              title: row.title || row.code,
+              description: row.description || '',
+              discountType: row.discount_type,
+              value: Number(row.value),
+              minOrder: Number(row.min_order),
+              active: row.active,
+            }
+          : body.collection === 'partnerApplications'
+            ? {
+                id: row.id,
+                businessName: row.business_name,
+                partnerType: row.partner_type,
+                contactName: row.contact_name,
+                phone: row.phone,
+                branchesCount: row.branches_count,
+                locationInCapital: row.location_in_capital,
+                notes: row.notes,
+                status: row.status,
+                storeId: row.store_id,
+                createdAt: row.created_at,
+              }
+            : {
+                ...(row.payload || {}),
+                id: row.id,
+                status: row.status,
+                createdAt: row.created_at,
+              }
+      );
+      return { items };
+    }
+
+    if (body.action === 'application-status') {
+      const table = body.collection === 'partnerApplications' ? 'partner_applications' : 'job_applications';
+      const { data, error } = await supabase
+        .from(table)
+        .update({ status: body.status, updated_at: new Date().toISOString() })
+        .eq('id', body.id)
+        .select('id')
+        .maybeSingle();
+      if (error || !data) {
+        return authenticatedApi('/api/admin-data', body);
+      }
+      return { ok: true };
+    }
 
     if (body.action === 'save' && body.collection === 'orders') {
       const orderId = body.id;
       const changes = body.data || {};
+      if (changes.courierId) {
+        const { data: order, error: lookupError } = await supabase.from('orders')
+          .select('client_request_id').eq('id', orderId).maybeSingle();
+        if (lookupError || !order) throw new Error('تعذر التحقق من الطلب قبل تعيين المندوب.');
+        if (order.client_request_id?.startsWith('api-ord-')) {
+          return authenticatedApi('/api/admin-data', body);
+        }
+      }
       const patch: Record<string, any> = { updated_at: new Date().toISOString() };
       
       if (changes.orderStatus || changes.status) {
