@@ -255,8 +255,8 @@ const StorefrontRouter: React.FC = () => {
   return (
     <div className="sangoub-store min-h-screen bg-[#F7F7F8]" dir="rtl">
       {catalogError&&<div role="alert" className="p-3 bg-amber-50 text-amber-900 text-center">{catalogError}<button className="underline mx-2" onClick={()=>location.reload()}>إعادة المحاولة</button></div>}
-      {/* 1. PURE MOBILE-FIRST EXPERIENCE (Dedicated for Mobile Screens < 768px) */}
-      {isMobile ? (
+      {/* 1. PURE MOBILE-FIRST EXPERIENCE (Dedicated for Mobile Screens < 768px, excluding /careers & legal pages) */}
+      {isMobile && !isCareersPage && !isLegalPage ? (
         <MobileStorefront
           onOpenAreaModal={() => setAreaModalOpen(true)}
           onOpenCartModal={() => setCartModalOpen(true)}

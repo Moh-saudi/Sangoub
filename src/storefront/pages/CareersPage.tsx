@@ -1,22 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Bike,
-  Briefcase,
   Calculator,
   Car,
+  Check,
   CheckCircle2,
   ClipboardCheck,
+  FileText,
   Handshake,
   MapPin,
-  MessageCircle,
   PackageCheck,
+  Paperclip,
   RefreshCw,
-  Send,
   ShieldCheck,
   TrendingUp,
+  Upload,
   UserCheck,
-  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { apiUrl } from '../../lib/apiUrl';
 import { supabase } from '../../lib/supabase';
@@ -38,8 +40,8 @@ const JOB_ROLES: JobRoleOption[] = [
   {
     id: 'courier',
     title: 'مندوب توصيل',
-    department: 'التشغيل الميداني والتوصيل',
-    desc: 'توصيل الطلبات للعملاء بالموتوسيكل أو السيارة أو العجلة داخل نطاق الخدمة.',
+    department: 'التشغيل والتوصيل',
+    desc: 'توصيل الطلبات بالموتوسيكل أو السيارة أو العجلة.',
     icon: Bike,
     isCourier: true,
   },
@@ -47,42 +49,42 @@ const JOB_ROLES: JobRoleOption[] = [
     id: 'accountant',
     title: 'محاسب',
     department: 'المالية والحسابات',
-    desc: 'مراجعة التسويات المالية اليومية مع التجار والمناديب وإقفال الحسابات.',
+    desc: 'مراجعة التسويات اليومية وإقفال الحسابات.',
     icon: Calculator,
   },
   {
     id: 'sales',
     title: 'مبيعات',
     department: 'المبيعات والنمو',
-    desc: 'التوسع في قاعدة العملاء والشركات والتعاقدات الجديدة بالمنطقة.',
+    desc: 'التوسع في قاعدة العملاء والتعاقدات الجديدة.',
     icon: TrendingUp,
   },
   {
     id: 'merchant_relations',
     title: 'علاقات تجار',
-    department: 'الشراكات وعلاقات التجار',
-    desc: 'ضم المتاجر والمطاعم والصيدليات ومتابعة جودة التشغيل والتسويق معهم.',
+    department: 'الشراكات والتجار',
+    desc: 'ضم المتاجر والمطاعم ومتابعة جودة التشغيل.',
     icon: Handshake,
   },
   {
     id: 'courier_supervisor',
     title: 'مشرف مناديب',
-    department: 'إدارة الأسطول والتشغيل',
-    desc: 'توزيع الورديات ومتابعة التزام المناديب وسرعة التوصيل الميداني.',
+    department: 'إدارة الأسطول',
+    desc: 'متابعة التزام المناديب وتوزيع الورديات.',
     icon: UserCheck,
   },
   {
     id: 'area_supervisor',
     title: 'مشرف منطقة',
-    department: 'إدارة المناطق والعمليات',
-    desc: 'الإشراف الكامل على أداء التشغيل والمناديب والمتاجر داخل المنطقة.',
+    department: 'إدارة المناطق',
+    desc: 'الإشراف الميداني الكامل على تشغيل المنطقة.',
     icon: MapPin,
   },
   {
     id: 'product_prep',
     title: 'تحضير منتجات',
     department: 'التجهيز والمخازن',
-    desc: 'تجهيز وتغليف طلبات السوبرماركت والمتاجر ومراجعة الأصناف بدقة.',
+    desc: 'تجهيز وتغليف الطلبات ومراجعة الأصناف.',
     icon: PackageCheck,
   },
 ];
@@ -109,6 +111,25 @@ const EXPERIENCE_OPTIONS: string[] = [
 
 const WHATSAPP_NUMBER = '201017799580';
 
+function WhatsAppBrandIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <circle cx="12" cy="12" r="11" fill="#25D366" />
+      <path
+        d="M16.6 14.3c-.25-.13-1.48-.73-1.71-.81-.23-.09-.4-.13-.57.13-.17.25-.65.81-.8.98-.15.17-.29.19-.54.06-.25-.13-1.06-.39-2.02-1.24-.75-.67-1.25-1.49-1.4-1.74-.15-.25-.02-.38.11-.51.11-.11.25-.29.38-.44.13-.15.17-.25.25-.42.08-.17.04-.32-.02-.44-.06-.13-.57-1.37-.78-1.88-.2-.49-.41-.42-.57-.43h-.49c-.17 0-.44.06-.67.32-.23.25-.88.86-.88 2.1s.9 2.44 1.03 2.61c.13.17 1.77 2.71 4.29 3.8.6.26 1.07.41 1.43.53.6.19 1.15.16 1.58.1.48-.07 1.48-.6 1.69-1.19.21-.59.21-1.09.15-1.19-.06-.1-.23-.17-.48-.3Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+  );
+}
+
 function generateJobId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `job-${crypto.randomUUID()}`;
@@ -117,8 +138,10 @@ function generateJobId(): string {
 }
 
 export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
+  const formRef = useRef<HTMLFormElement>(null);
+
   const [selectedRoleId, setSelectedRoleId] = useState<string>('courier');
-  const [preferredArea, setPreferredArea] = useState<string>(SERVICE_AREAS[0]);
+  const [preferredAreas, setPreferredAreas] = useState<string[]>([SERVICE_AREAS[0]]);
   const [vehicleType, setVehicleType] = useState<'motorcycle' | 'car' | 'bicycle'>('motorcycle');
   const [hasThermalBox, setHasThermalBox] = useState<boolean>(true);
 
@@ -129,13 +152,17 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
   const [residenceArea, setResidenceArea] = useState('');
   const [summary, setSummary] = useState('');
 
+  const [cvFileName, setCvFileName] = useState('');
+  const [cvUrl, setCvUrl] = useState('');
+  const [cvError, setCvError] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [submittedRecord, setSubmittedRecord] = useState<{
     id: string;
     whatsappUrl: string;
     jobTitle: string;
-    area: string;
+    areasLabel: string;
   } | null>(null);
 
   const activeRole = useMemo(
@@ -143,52 +170,82 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     [selectedRoleId]
   );
 
-  const buildWhatsappUrl = (jobId: string, normalizedPhone: string) => {
+  const toggleArea = (area: string) => {
+    setPreferredAreas((prev) =>
+      prev.includes(area) ? prev.filter((item) => item !== area) : [...prev, area]
+    );
+  };
+
+  const handleCvSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setCvError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      setCvError('الحد الأقصى لحجم السيرة الذاتية هو 1.5 ميجابايت.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCvFileName(file.name);
+      setCvUrl(typeof reader.result === 'string' ? reader.result : '');
+    };
+    reader.onerror = () => {
+      setCvError('تعذر قراءة الملف المختار.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const buildWhatsappUrl = (jobId: string, normalizedPhone: string, areasLabel: string) => {
     const vehicleLabel =
       vehicleType === 'motorcycle' ? 'موتوسيكل' : vehicleType === 'car' ? 'سيارة' : 'عجلة (دراجة)';
     const lines = [
-      `مرحباً إدارة سنجوب، أرغب في التقديم على وظيفة جديدة:`,
-      `• رقم الطلب: ${jobId}`,
-      `• الوظيفة: ${activeRole.title} (${activeRole.department})`,
-      `• منطقة العمل المطلوبة: ${preferredArea}`,
+      `مرحباً إدارة سنجوب، تم إرسال طلب توظيف جديد:`,
+      `رقم الطلب: ${jobId}`,
+      `الوظيفة: ${activeRole.title} (${activeRole.department})`,
+      `مناطق العمل المختارة: ${areasLabel}`,
       ...(activeRole.isCourier
         ? [
-            `• وسيلة التوصيل: ${vehicleLabel}`,
-            `• صندوق توصيل: ${hasThermalBox ? 'نعم، متوفر معي صندوق' : 'لا، بدون صندوق'}`,
+            `وسيلة التوصيل: ${vehicleLabel}`,
+            `صندوق التوصيل: ${hasThermalBox ? 'نعم، متوفر معي صندوق' : 'لا، بدون صندوق'}`,
           ]
         : []),
-      `• الاسم: ${applicantName.trim()}`,
-      `• رقم الهاتف: ${normalizedPhone}`,
-      `• الخبرة: ${experienceYears}`,
-      ...(residenceArea.trim() ? [`• السكن الحالي: ${residenceArea.trim()}`] : []),
-      ...(summary.trim() ? [`• ملاحظات: ${summary.trim()}`] : []),
+      `الاسم: ${applicantName.trim()}`,
+      `رقم الهاتف: ${normalizedPhone}`,
+      `الخبرة: ${experienceYears}`,
+      ...(residenceArea.trim() ? [`السكن الحالي: ${residenceArea.trim()}`] : []),
+      ...(cvFileName ? [`السيرة الذاتية: مرفقة (${cvFileName})`] : []),
+      ...(summary.trim() ? [`ملاحظات: ${summary.trim()}`] : []),
     ];
     return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setError('');
 
     const trimmedName = applicantName.trim();
     const rawPhone = phone.trim();
     if (!trimmedName) {
       setError('يرجى كتابة الاسم بالكامل.');
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
 
     const phoneMatch = /^(?:\+20|0)?(1[0125][0-9]{8})$/.exec(rawPhone);
     if (!phoneMatch) {
       setError('يرجى إدخال رقم موبايل مصري صحيح (يبدأ بـ 010 أو 011 أو 012 أو 015).');
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     const normalizedPhone = '0' + phoneMatch[1];
 
-    if (!preferredArea) {
-      setError('يرجى اختيار منطقة العمل المطلوبة.');
+    if (preferredAreas.length === 0) {
+      setError('يرجى اختيار منطقة عمل واحدة على الأقل.');
       return;
     }
 
+    const areasLabel = preferredAreas.join('، ');
     const jobId = generateJobId();
     const requestBody: Record<string, any> = {
       id: jobId,
@@ -198,9 +255,11 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
       phone: normalizedPhone,
       email: email.trim(),
       experienceYears,
-      residenceArea: residenceArea.trim() || preferredArea,
-      preferredArea,
+      residenceArea: residenceArea.trim() || areasLabel,
+      preferredArea: areasLabel,
+      preferredAreas,
       summary: summary.trim(),
+      ...(cvFileName ? { cvFileName, cvUrl } : {}),
       ...(activeRole.isCourier ? { vehicleType, hasThermalBox } : {}),
     };
 
@@ -220,11 +279,8 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
           throw new Error(json.error);
         }
       } catch (apiErr: any) {
-        if (apiErr?.message && !String(apiErr.message).includes('fetch')) {
-          // If it's a validation error from API, rethrow
-          if (apiErr.message.includes('رقم') || apiErr.message.includes('يرجى')) {
-            throw apiErr;
-          }
+        if (apiErr?.message && (apiErr.message.includes('رقم') || apiErr.message.includes('يرجى'))) {
+          throw apiErr;
         }
       }
 
@@ -242,13 +298,14 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         }
       }
 
-      const whatsappUrl = buildWhatsappUrl(jobId, normalizedPhone);
+      const whatsappUrl = buildWhatsappUrl(jobId, normalizedPhone, areasLabel);
       setSubmittedRecord({
         id: jobId,
         whatsappUrl,
         jobTitle: activeRole.title,
-        area: preferredArea,
+        areasLabel,
       });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء إرسال الطلب، يرجى المحاولة مرة أخرى.');
     } finally {
@@ -257,336 +314,424 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-6" dir="rtl">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <button
-          type="button"
-          onClick={onBackToHome}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs font-bold text-[#374151] hover:border-[#FF5900] hover:text-[#FF5900] transition cursor-pointer"
-        >
-          <ArrowRight size={15} />
-          <span>العودة للمتجر</span>
-        </button>
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-24 sm:pb-12" dir="rtl">
+      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-8 space-y-5">
+        {/* Top Navigation Row */}
+        <div className="flex items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={onBackToHome}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#FF5900] hover:text-[#FF5900] transition cursor-pointer"
+          >
+            <ArrowRight size={15} />
+            <span>العودة للمتجر</span>
+          </button>
 
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
-          <ShieldCheck size={14} />
-          <span>تقديم مباشر للوحة الإدارة والواتساب</span>
-        </span>
-      </div>
+          <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-3 py-1.5 rounded-xl bg-white text-emerald-700 border border-emerald-200">
+            <ShieldCheck size={14} className="text-emerald-600" />
+            <span>ربط مباشر مع الإدارة والواتساب</span>
+          </span>
+        </div>
 
-      {/* Hero Header */}
-      <div className="bg-gradient-to-l from-slate-900 via-slate-900 to-orange-950 rounded-3xl p-6 sm:p-8 text-white shadow-sm relative overflow-hidden">
-        <div className="max-w-2xl space-y-2 relative z-10">
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-400 bg-white/10 px-3 py-1 rounded-full">
-            <Briefcase size={14} />
-            <span>بوابة التوظيف الرسمية — سنجوب</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">انضم إلى فريق عمل سنجوب</h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            اختر الوظيفة المناسبة والمنطقة التي ترغب في العمل بها، وسيصل طلبك فوراً إلى لوحة إدارة التوظيف
-            وإلى فريق الموارد البشرية عبر الواتساب.
+        {/* Focused Hero Header */}
+        <header className="bg-[#0F172A] rounded-2xl p-5 sm:p-7 text-white border border-slate-800">
+          <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white">
+            انضم إلى فريق سنجوب
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
+            اختر الوظيفة ومناطق العمل المناسبة لك وأكمل بياناتك ليصل طلبك فوراً إلى لوحة الإدارة وفريق التوظيف عبر واتساب.
           </p>
-        </div>
-      </div>
+        </header>
 
-      {submittedRecord ? (
-        /* Success State with Direct WhatsApp Escalation */
-        <div className="bg-white rounded-3xl border border-emerald-200 p-6 sm:p-10 text-center space-y-5 shadow-xs">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <CheckCircle2 size={34} />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-xl font-black text-slate-900">تم تسجيل طلب التوظيف بنجاح ✓</h2>
-            <p className="text-xs sm:text-sm text-slate-600">
-              تم حفظ طلبك لوظيفة <span className="font-bold text-slate-900">{submittedRecord.jobTitle}</span> في منطقة{' '}
-              <span className="font-bold text-slate-900">{submittedRecord.area}</span> داخل لوحة الإدارة.
-            </p>
-            <p className="text-xs font-mono text-slate-500">رقم الطلب: {submittedRecord.id}</p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <a
-              href={submittedRecord.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto h-11 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm transition"
-            >
-              <MessageCircle size={17} />
-              <span>إرسال بيانات الطلب فوراً عبر واتساب</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSubmittedRecord(null);
-                setApplicantName('');
-                setPhone('');
-                setEmail('');
-                setSummary('');
-              }}
-              className="w-full sm:w-auto h-11 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition"
-            >
-              تقديم طلب آخر
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Step 1: Select Job Role */}
-          <div className="bg-white rounded-3xl border border-[#E5E7EB] p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-sm sm:text-base font-black text-slate-900">1. اختر الوظيفة المطلوبة</h2>
-                <p className="text-xs text-slate-500 mt-0.5">اضغط على الوظيفة المناسبة لك لعرض متطلباتها</p>
-              </div>
-              <span className="text-[11px] font-bold text-[#FF5900] bg-orange-50 px-2.5 py-1 rounded-xl">
-                {JOB_ROLES.length} وظائف متاحة
-              </span>
+        {submittedRecord ? (
+          <div className="bg-white rounded-2xl border border-emerald-200 p-6 sm:p-10 text-center space-y-5">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
+              <CheckCircle2 size={30} />
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {JOB_ROLES.map((role) => {
-                const Icon = role.icon;
-                const isSelected = selectedRoleId === role.id;
-                return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    onClick={() => setSelectedRoleId(role.id)}
-                    className={`p-4 rounded-2xl border text-right transition cursor-pointer flex flex-col gap-2 ${
-                      isSelected
-                        ? 'bg-orange-50/70 border-[#FF5900] ring-2 ring-orange-500/20'
-                        : 'bg-slate-50/70 border-slate-200 hover:bg-slate-100/80'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                          isSelected ? 'bg-[#FF5900] text-white' : 'bg-white text-slate-600 border border-slate-200'
-                        }`}
-                      >
-                        <Icon size={18} />
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-500">{role.department}</span>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{role.title}</h3>
-                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">{role.desc}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Courier-specific options: Vehicle Type + Thermal Box */}
-            {activeRole.isCourier && (
-              <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-orange-50/60 border border-orange-200 space-y-4 animate-in fade-in">
-                <div className="flex items-center gap-2 text-xs font-black text-orange-900">
-                  <Bike size={16} className="text-[#FF5900]" />
-                  <span>تفاصيل وسيلة التوصيل لمندوب التوصيل *</span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Vehicle Type */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-slate-800">نوع وسيلة التوصيل:</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { value: 'motorcycle', label: 'موتوسيكل', icon: Bike },
-                        { value: 'car', label: 'سيارة', icon: Car },
-                        { value: 'bicycle', label: 'عجلة', icon: Bike },
-                      ].map((v) => {
-                        const VIcon = v.icon;
-                        const active = vehicleType === v.value;
-                        return (
-                          <button
-                            key={v.value}
-                            type="button"
-                            onClick={() => setVehicleType(v.value as any)}
-                            className={`h-11 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                              active
-                                ? 'bg-[#FF5900] text-white border-[#FF5900] shadow-xs'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                            }`}
-                          >
-                            <VIcon size={14} />
-                            <span>{v.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Thermal Box */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-slate-800">هل معك صندوق توصيل حراري؟</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setHasThermalBox(true)}
-                        className={`h-11 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                          hasThermalBox
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <ClipboardCheck size={14} />
-                        <span>نعم، معي صندوق</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setHasThermalBox(false)}
-                        className={`h-11 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                          !hasThermalBox
-                            ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span>لا، بدون صندوق</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Step 2: Select Work Area */}
-          <div className="bg-white rounded-3xl border border-[#E5E7EB] p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="border-b border-slate-100 pb-3">
-              <h2 className="text-sm sm:text-base font-black text-slate-900">2. اختر المنطقة المطلوبة للعمل *</h2>
-              <p className="text-xs text-slate-500 mt-0.5">حدد النطاق الجغرافي الذي يناسبك في العمل</p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {SERVICE_AREAS.map((area) => {
-                const selected = preferredArea === area;
-                return (
-                  <button
-                    key={area}
-                    type="button"
-                    onClick={() => setPreferredArea(area)}
-                    className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition flex items-center gap-1.5 ${
-                      selected
-                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <MapPin size={13} className={selected ? 'text-orange-400' : 'text-slate-400'} />
-                    <span>{area}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Step 3: Applicant Contact & Details */}
-          <div className="bg-white rounded-3xl border border-[#E5E7EB] p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="border-b border-slate-100 pb-3">
-              <h2 className="text-sm sm:text-base font-black text-slate-900">3. بيانات التواصل والخبرة</h2>
-              <p className="text-xs text-slate-500 mt-0.5">أدخل بياناتك بدقة للتواصل معك وتحديد موعد المقابلة</p>
-            </div>
-
-            {error && (
-              <div role="alert" className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
-                <AlertTriangle size={16} className="shrink-0 text-rose-600" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">الاسم بالكامل *</label>
-                <input
-                  type="text"
-                  required
-                  value={applicantName}
-                  onChange={(e) => setApplicantName(e.target.value)}
-                  placeholder="مثال: أحمد محمد محمود"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">رقم الموبايل (واتساب) *</label>
-                <input
-                  type="tel"
-                  required
-                  dir="ltr"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="01012345678"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white text-left"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">سنوات الخبرة</label>
-                <select
-                  value={experienceYears}
-                  onChange={(e) => setExperienceYears(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white cursor-pointer"
-                >
-                  {EXPERIENCE_OPTIONS.map((exp) => (
-                    <option key={exp} value={exp}>
-                      {exp}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">عنوان السكن الحالي</label>
-                <input
-                  type="text"
-                  value={residenceArea}
-                  onChange={(e) => setResidenceArea(e.target.value)}
-                  placeholder="مثال: مدينة بدر - الحي الأول"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">البريد الإلكتروني (اختياري)</label>
-                <input
-                  type="email"
-                  dir="ltr"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white text-left"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">نبذة عن خبرتك أو ملاحظات إضافية</label>
-                <textarea
-                  rows={3}
-                  value={summary}
-                  onChange={(e) => setSummary(e.target.value)}
-                  placeholder="اكتب أي تفاصيل إضافية عن خبرتك السابقة أو المواعيد المناسبة لك..."
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white resize-none"
-                />
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <p className="text-[11px] text-slate-500">
-                سيتم تسجيل الطلب مباشرة في قاعدة البيانات وإتاحة إرساله عبر واتساب الإدارة فوراً.
+            <div className="space-y-1.5">
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">تم إرسال طلبك إلى لوحة الإدارة بنجاح</h2>
+              <p className="text-xs sm:text-sm text-slate-600">
+                الوظيفة: <strong className="text-slate-900">{submittedRecord.jobTitle}</strong> · المناطق:{' '}
+                <strong className="text-slate-900">{submittedRecord.areasLabel}</strong>
               </p>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full sm:w-auto h-11 px-7 rounded-xl bg-[#FF5900] hover:bg-[#d94b00] text-white text-xs sm:text-sm font-black shadow-sm flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
+              <p className="text-xs font-mono text-slate-500">رقم الطلب: {submittedRecord.id}</p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+              <a
+                href={submittedRecord.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto h-11 px-6 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2.5 transition"
               >
-                {submitting ? <RefreshCw size={15} className="animate-spin" /> : <Send size={15} />}
-                <span>{submitting ? 'جارٍ تسجيل الطلب…' : 'إرسال طلب التوظيف'}</span>
+                <WhatsAppBrandIcon size={20} />
+                <span>إرسال نسخة الطلب على واتساب الآن</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmittedRecord(null);
+                  setApplicantName('');
+                  setPhone('');
+                  setEmail('');
+                  setSummary('');
+                  setCvFileName('');
+                  setCvUrl('');
+                }}
+                className="w-full sm:w-auto h-11 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition"
+              >
+                تقديم طلب جديد
               </button>
             </div>
           </div>
-        </form>
+        ) : (
+          <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+            {/* Compact Side-by-Side Job Role Cards */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm sm:text-base font-black text-slate-900">اختر الوظيفة</h2>
+                <span className="text-[11px] font-bold text-[#FF5900] bg-[#fff0e7] px-2.5 py-1 rounded-lg">
+                  {activeRole.title}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                {JOB_ROLES.map((role) => {
+                  const Icon = role.icon;
+                  const isSelected = selectedRoleId === role.id;
+                  return (
+                    <button
+                      key={role.id}
+                      type="button"
+                      onClick={() => setSelectedRoleId(role.id)}
+                      className={`p-3 rounded-xl border text-right transition cursor-pointer flex flex-col gap-1.5 min-h-[92px] ${
+                        isSelected
+                          ? 'bg-[#fff0e7] border-[#FF5900] ring-1 ring-[#FF5900]'
+                          : 'bg-[#F8FAFC] border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            isSelected ? 'bg-[#FF5900] text-white' : 'bg-white text-slate-700 border border-slate-200'
+                          }`}
+                        >
+                          <Icon size={16} />
+                        </div>
+                        {isSelected && (
+                          <span className="w-5 h-5 rounded-full bg-[#FF5900] text-white flex items-center justify-center">
+                            <Check size={12} />
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xs sm:text-sm font-black text-slate-900 truncate">{role.title}</h3>
+                        <p className="text-[10px] sm:text-[11px] text-slate-500 truncate">{role.department}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Courier-only inline options */}
+              {activeRole.isCourier && (
+                <div className="mt-2 p-3.5 sm:p-4 rounded-xl bg-[#fff0e7]/60 border border-orange-200 space-y-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-slate-800">وسيلة التوصيل المتوفرة لديك</label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { value: 'motorcycle', label: 'موتوسيكل', icon: Bike },
+                          { value: 'car', label: 'سيارة', icon: Car },
+                          { value: 'bicycle', label: 'عجلة', icon: Bike },
+                        ].map((v) => {
+                          const VIcon = v.icon;
+                          const active = vehicleType === v.value;
+                          return (
+                            <button
+                              key={v.value}
+                              type="button"
+                              onClick={() => setVehicleType(v.value as any)}
+                              className={`h-10 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                                active
+                                  ? 'bg-[#FF5900] text-white border-[#FF5900]'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              <VIcon size={14} />
+                              <span>{v.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-slate-800">هل معك صندوق توصيل؟</label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setHasThermalBox(true)}
+                          className={`h-10 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                            hasThermalBox
+                              ? 'bg-[#08766b] text-white border-[#08766b]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <ClipboardCheck size={14} />
+                          <span>نعم، معي صندوق</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setHasThermalBox(false)}
+                          className={`h-10 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                            !hasThermalBox
+                              ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span>لا، بدون صندوق</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Multi-Select Areas */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-slate-900">مناطق العمل المناسبة لك (اختيار متعدد)</h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">يمكنك اختيار منطقة واحدة أو أكثر للعمل بها</p>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] font-bold">
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                    تم اختيار {preferredAreas.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreferredAreas(
+                        preferredAreas.length === SERVICE_AREAS.length ? [SERVICE_AREAS[0]] : [...SERVICE_AREAS]
+                      )
+                    }
+                    className="text-[#FF5900] hover:underline cursor-pointer"
+                  >
+                    {preferredAreas.length === SERVICE_AREAS.length ? 'إلغاء تحديد الكل' : 'تحديد الكل'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {SERVICE_AREAS.map((area) => {
+                  const selected = preferredAreas.includes(area);
+                  return (
+                    <button
+                      key={area}
+                      type="button"
+                      onClick={() => toggleArea(area)}
+                      aria-pressed={selected}
+                      className={`h-9 px-3 rounded-xl border text-xs font-bold cursor-pointer transition flex items-center gap-1.5 ${
+                        selected
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      {selected ? (
+                        <Check size={13} className="text-[#FF5900]" />
+                      ) : (
+                        <MapPin size={13} className="text-slate-400" />
+                      )}
+                      <span>{area}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Applicant Details + Optional CV Upload */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
+              <h2 className="text-sm sm:text-base font-black text-slate-900">بيانات المتقدم</h2>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2"
+                >
+                  <AlertTriangle size={16} className="shrink-0 text-rose-600" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">الاسم بالكامل *</label>
+                  <input
+                    type="text"
+                    required
+                    value={applicantName}
+                    onChange={(e) => setApplicantName(e.target.value)}
+                    placeholder="مثال: أحمد محمد محمود"
+                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">رقم الموبايل (واتساب) *</label>
+                  <input
+                    type="tel"
+                    required
+                    dir="ltr"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="01012345678"
+                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white text-left"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">سنوات الخبرة</label>
+                  <select
+                    value={experienceYears}
+                    onChange={(e) => setExperienceYears(e.target.value)}
+                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white cursor-pointer"
+                  >
+                    {EXPERIENCE_OPTIONS.map((exp) => (
+                      <option key={exp} value={exp}>
+                        {exp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">عنوان السكن الحالي</label>
+                  <input
+                    type="text"
+                    value={residenceArea}
+                    onChange={(e) => setResidenceArea(e.target.value)}
+                    placeholder="مثال: مدينة بدر - الحي الأول"
+                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">البريد الإلكتروني (اختياري)</label>
+                  <input
+                    type="email"
+                    dir="ltr"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white text-left"
+                  />
+                </div>
+
+                {/* Optional CV Upload */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                    السيرة الذاتية CV (اختياري)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 h-11 px-3.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] hover:border-[#FF5900] text-slate-700 font-bold flex items-center justify-between gap-2 cursor-pointer transition">
+                      <span className="flex items-center gap-2 truncate">
+                        <Upload size={15} className="text-[#FF5900] shrink-0" />
+                        <span className="truncate">
+                          {cvFileName ? cvFileName : 'رفع السيرة الذاتية (PDF / صورة)'}
+                        </span>
+                      </span>
+                      <Paperclip size={14} className="text-slate-400 shrink-0" />
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp"
+                        onChange={handleCvSelect}
+                        className="hidden"
+                      />
+                    </label>
+                    {cvFileName && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCvFileName('');
+                          setCvUrl('');
+                        }}
+                        aria-label="إزالة الملف"
+                        className="h-11 w-11 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                  {cvError && <p className="text-[11px] text-rose-600 font-bold mt-1">{cvError}</p>}
+                  {cvFileName && !cvError && (
+                    <p className="text-[11px] text-emerald-700 font-bold mt-1 flex items-center gap-1">
+                      <FileText size={12} />
+                      <span>تم إرفاق: {cvFileName}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">ملاحظات أو نبذة إضافية (اختياري)</label>
+                  <textarea
+                    rows={3}
+                    value={summary}
+                    onChange={(e) => setSummary(e.target.value)}
+                    placeholder="اكتب أي تفاصيل عن خبرتك السابقة أو المواعيد المناسبة لك..."
+                    className="w-full p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white resize-none"
+                  />
+                </div>
+              </div>
+
+              {/* Desktop Submit Row with WhatsApp Icon Next to "التقديم الآن" */}
+              <div className="hidden sm:flex pt-3 border-t border-slate-100 items-center justify-between gap-3">
+                <p className="text-xs text-slate-500">
+                  يصل الطلب مباشرة إلى لوحة الإدارة مع إمكانية الإرسال الفوري عبر واتساب.
+                </p>
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="h-11 px-3 rounded-xl border border-emerald-200 bg-emerald-50 flex items-center gap-1.5 text-xs font-bold text-emerald-800"
+                    title="مرتبط بواتساب التوظيف"
+                  >
+                    <WhatsAppBrandIcon size={20} />
+                    <span>واتساب</span>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="h-11 px-7 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
+                  >
+                    {submitting ? <RefreshCw size={15} className="animate-spin" /> : null}
+                    <span>{submitting ? 'جارٍ الإرسال…' : 'التقديم الآن'}</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </form>
+        )}
+      </div>
+
+      {/* Sticky Mobile CTA Bar (Replaces storefront mobile bar on /careers) */}
+      {!submittedRecord && (
+        <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3.5 py-2.5 flex items-center gap-2.5">
+          <div className="h-11 px-3 rounded-xl border border-emerald-200 bg-emerald-50 flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 shrink-0">
+            <WhatsAppBrandIcon size={20} />
+            <span>واتساب</span>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleSubmit()}
+            className="flex-1 h-11 rounded-xl bg-[#FF5900] active:bg-[#b83f00] text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {submitting ? <RefreshCw size={15} className="animate-spin" /> : null}
+            <span>{submitting ? 'جارٍ الإرسال…' : 'التقديم الآن'}</span>
+          </button>
+        </div>
       )}
     </div>
   );

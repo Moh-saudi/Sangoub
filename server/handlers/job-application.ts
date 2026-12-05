@@ -13,8 +13,11 @@ const ALLOWED_FIELDS = new Set([
   'experienceYears',
   'residenceArea',
   'preferredArea',
+  'preferredAreas',
   'vehicleType',
   'hasThermalBox',
+  'cvFileName',
+  'cvUrl',
   'summary',
 ]);
 
@@ -43,8 +46,14 @@ export default async function handler(req: any, res: any) {
     const rawPhone = String(input.phone || '').trim();
     const email = String(input.email || '').trim().slice(0, 160);
     const experienceYears = String(input.experienceYears || 'بدون خبرة').trim().slice(0, 60);
-    const preferredArea = String(input.preferredArea || input.residenceArea || '').trim().slice(0, 120);
-    const residenceArea = String(input.residenceArea || preferredArea).trim().slice(0, 120);
+    const preferredAreasRaw = Array.isArray(input.preferredAreas)
+      ? input.preferredAreas.map((a: unknown) => String(a || '').trim()).filter(Boolean).slice(0, 15)
+      : [];
+    const preferredArea = String(input.preferredArea || preferredAreasRaw.join('، ') || input.residenceArea || '').trim().slice(0, 400);
+    const preferredAreas = preferredAreasRaw.length > 0 ? preferredAreasRaw : (preferredArea ? [preferredArea] : []);
+    const residenceArea = String(input.residenceArea || preferredArea).trim().slice(0, 160);
+    const cvFileName = String(input.cvFileName || '').trim().slice(0, 180);
+    const cvUrl = typeof input.cvUrl === 'string' && input.cvUrl.length <= 2_200_000 ? input.cvUrl : '';
     const summary = String(input.summary || '').trim().slice(0, 1000);
 
     if (!jobTitle || !applicantName || !preferredArea) {
@@ -83,7 +92,10 @@ export default async function handler(req: any, res: any) {
       experienceYears,
       residenceArea,
       preferredArea,
+      preferredAreas,
       summary,
+      ...(cvFileName ? { cvFileName } : {}),
+      ...(cvUrl ? { cvUrl } : {}),
       ...(vehicleType ? { vehicleType } : {}),
       ...(typeof hasThermalBox === 'boolean' ? { hasThermalBox } : {}),
     };

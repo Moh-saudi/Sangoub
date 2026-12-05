@@ -18,6 +18,7 @@ import { CategoryManager } from "./CategoryManager";
 import { CouriersLiveMap } from "./CouriersLiveMap";
 import { FinancialReports } from "./FinancialReports";
 import { FleetIntelligence } from "./FleetIntelligence";
+import { AdminNearbyDispatchSettings } from './NearbyCourierDispatch';
 import { CustomerAndPriceIntelligence } from "./CustomerAndPriceIntelligence";
 import { NotificationCenter } from "./NotificationCenter";
 import { AdminProductGalleryManager } from "./AdminProductGalleryManager";
@@ -83,9 +84,9 @@ function getInitialSection(): string {
   return "operations";
 }
 
-export function AdminWorkspace({ orders, stores, products, couriers, staff, coupons, initialManagementTab, connected, onError, onProductUpdate, onProductDelete, onStoreUpdate, onProductsRefresh, children }: {
+export function AdminWorkspace({ orders, stores, products, couriers, staff, coupons, pendingJobsCount = 0, initialManagementTab, connected, onError, onProductUpdate, onProductDelete, onStoreUpdate, onProductsRefresh, children }: {
   orders: Order[]; stores: Store[]; products: Product[]; couriers: OperationsCourier[]; connected: boolean;
-  staff: AdminStaff[]; coupons: Coupon[]; initialManagementTab?: string;
+  staff: AdminStaff[]; coupons: Coupon[]; pendingJobsCount?: number; initialManagementTab?: string;
   onError: (error: unknown) => void; children: ReactNode;
   onProductUpdate?: (product: Product) => void;
   onProductDelete?: (id: string) => void;
@@ -233,7 +234,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
               >
                 <Icon size={20} />
                 <span><strong>{label}</strong><small>{hint}</small></span>
-                {id === "orders" && pending > 0 ? <b className="admin-nav-count">{pending}</b> : id === "offers" && pendingOffersCount > 0 ? <b className="admin-nav-count">{pendingOffersCount}</b> : id === tab ? <ChevronLeft size={15} /> : null}
+                {id === "orders" && pending > 0 ? <b className="admin-nav-count">{pending}</b> : id === "offers" && pendingOffersCount > 0 ? <b className="admin-nav-count">{pendingOffersCount}</b> : id === "jobs" && pendingJobsCount > 0 ? <b className="admin-nav-count">{pendingJobsCount}</b> : id === tab ? <ChevronLeft size={15} /> : null}
               </button>
             </div>
           ))}
@@ -256,7 +257,10 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
         </nav>
         {tab === "operations" && <OperationsDashboard orders={orders} stores={stores} couriers={couriers} connected={connected} onNavigate={navigate} />}
         {tab === "couriers-map" && <CouriersLiveMap orders={orders} stores={stores} couriers={couriers} connected={connected} />}
-        {tab === "fleet-intelligence" && <FleetIntelligence orders={orders} stores={stores} couriers={couriers} />}
+        {tab === "fleet-intelligence" && <>
+          <AdminNearbyDispatchSettings />
+          <FleetIntelligence orders={orders} stores={stores} couriers={couriers} />
+        </>}
         {tab === "finance" && <FinancialReports orders={orders} stores={stores} products={products} />}
         {tab === "kitchen" && <PreparationMonitor orders={orders} stores={stores} connected={connected} />}
         {tab === "categories" && <CategoryManager stores={stores} products={products} />}

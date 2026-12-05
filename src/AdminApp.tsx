@@ -266,9 +266,17 @@ export default function AdminApp() {
       }
     }, 20000);
 
+    const jobChannel = supabase
+      .channel('admin:job_applications')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'job_applications' }, () => {
+        if (active) void loadApplications();
+      })
+      .subscribe();
+
     const stops = [
       subscribeToAdminOrders(setOrders, () => {}, setConnected),
       () => { unsubCatalog(); },
+      () => { void supabase.removeChannel(jobChannel); },
       () => window.clearInterval(applicationsTimer),
       () => window.removeEventListener('focus', onFocusOrVisible),
       () => document.removeEventListener('visibilitychange', onFocusOrVisible),
@@ -372,7 +380,8 @@ export default function AdminApp() {
               {(() => {
                 const pendingOrders = orders.filter(o => !o.orderStatus || o.orderStatus === 'received' || o.orderStatus === 'pending');
                 const pendingOffers = products.filter(p => p.offerStatus === 'pending_approval');
-                const totalNotifs = pendingOrders.length + pendingOffers.length;
+                const pendingJobs = jobs.filter(j => j.status === 'pending');
+                const totalNotifs = pendingOrders.length + pendingOffers.length + pendingJobs.length;
                 return (
               <div className="relative">
                 <button
@@ -430,6 +439,41 @@ export default function AdminApp() {
                               </div>
                             );
                           })}
+                        </div>
+                      </div>
+                    )}
+
+                    {pendingJobs.length > 0 && (
+                      <div className="space-y-1.5 pb-2 border-b border-slate-100">
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-xs text-emerald-800 flex items-center gap-1.5">
+                            <Bell size={14} className="text-emerald-600" />
+                            <span>طلبات توظيف جديدة</span>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                            {pendingJobs.length}
+                          </span>
+                        </div>
+                        <div className="max-h-36 overflow-y-auto space-y-1.5">
+                          {pendingJobs.slice(0, 5).map((job) => (
+                            <div
+                              key={job.id}
+                              className="p-2 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200/70 transition text-xs space-y-0.5 cursor-pointer"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent('sangoub:admin-navigate', { detail: 'jobs' }));
+                                setShowAdminNotifs(false);
+                              }}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-black text-slate-900 text-[11px] truncate">{job.applicantName}</span>
+                                <span className="text-[10px] font-black text-emerald-700 shrink-0">{job.jobTitle}</span>
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] text-slate-600">
+                                <span className="truncate max-w-[160px]">{job.preferredArea || job.residenceArea}</span>
+                                <span className="text-emerald-800 font-bold">مراجعة الطلب</span>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
@@ -534,6 +578,7 @@ export default function AdminApp() {
             couriers={staff.filter((p) => p.role === "courier")}
             staff={staff}
             coupons={coupons}
+            pendingJobsCount={jobs.filter((j) => j.status === "pending").length}
             connected={connected}
             onError={report}
             onProductUpdate={handleProductUpdate}

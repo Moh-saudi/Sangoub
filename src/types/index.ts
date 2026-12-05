@@ -365,8 +365,11 @@ export interface JobApplication {
   experienceYears: string;
   residenceArea: string;
   preferredArea?: string;
+  preferredAreas?: string[];
   vehicleType?: "motorcycle" | "car" | "bicycle";
   hasThermalBox?: boolean;
+  cvFileName?: string;
+  cvUrl?: string;
   summary: string;
   status: ApplicationStatus;
   createdAt: string;

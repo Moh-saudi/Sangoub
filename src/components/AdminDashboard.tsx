@@ -21,6 +21,10 @@ import {
   MapPin,
   PlusCircle,
   Globe,
+  Car,
+  FileText,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 import type {
   ApplicationStatus,
@@ -664,28 +668,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {job.jobTitle}
                         </span>
                         {(job.preferredArea || job.residenceArea) && (
-                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
-                            📍 {job.preferredArea || job.residenceArea}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
+                            <MapPin className="w-3 h-3 text-slate-500" />
+                            <span>{job.preferredArea || job.residenceArea}</span>
                           </span>
                         )}
                         {job.vehicleType && (
-                          <span className="px-2 py-0.5 rounded-lg bg-orange-50 text-orange-800 border border-orange-200 text-[11px] font-bold">
-                            {job.vehicleType === 'motorcycle'
-                              ? '🏍️ موتوسيكل'
-                              : job.vehicleType === 'car'
-                                ? '🚗 سيارة'
-                                : '🚲 عجلة'}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-50 text-orange-800 border border-orange-200 text-[11px] font-bold">
+                            {job.vehicleType === 'car' ? (
+                              <Car className="w-3 h-3 text-orange-600" />
+                            ) : (
+                              <Bike className="w-3 h-3 text-orange-600" />
+                            )}
+                            <span>
+                              {job.vehicleType === 'motorcycle'
+                                ? 'موتوسيكل'
+                                : job.vehicleType === 'car'
+                                  ? 'سيارة'
+                                  : 'عجلة'}
+                            </span>
                           </span>
                         )}
                         {typeof job.hasThermalBox === 'boolean' && (
                           <span
-                            className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
                               job.hasThermalBox
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                 : 'bg-amber-50 text-amber-800 border-amber-200'
                             }`}
                           >
-                            {job.hasThermalBox ? '✅ معه صندوق توصيل' : '⚠️ بدون صندوق'}
+                            {job.hasThermalBox ? (
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <AlertTriangle className="w-3 h-3 text-amber-600" />
+                            )}
+                            <span>{job.hasThermalBox ? 'معه صندوق توصيل' : 'بدون صندوق'}</span>
                           </span>
                         )}
                       </div>
@@ -746,6 +763,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <Phone className="w-3.5 h-3.5 text-slate-600" />
                         <span>اتصال هاتفي</span>
                       </a>
+                      {job.cvUrl && (
+                        <a
+                          href={job.cvUrl}
+                          download={job.cvFileName || `cv-${job.applicantName}`}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>تحميل السيرة الذاتية</span>
+                        </a>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
