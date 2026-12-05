@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Store } from '../types';
 import { supabase, resolveSupabaseStoreUuid } from '../lib/supabase';
+import { authenticatedApi } from '../lib/authenticatedApi';
 import { saveRecord } from '../lib/firebase';
 import { validateCatalogImage } from '../lib/catalogImages';
 import { operationsApi } from '../lib/operationsApi';
@@ -292,27 +293,34 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
 
     try {
       const nowIso = new Date().toISOString();
-      const { error } = await supabase
+      const { data: updatedRow, error } = await supabase
         .from('stores')
         .update({
           status: nextStatus,
           stopped_at: nextStatus === 'closed' ? nowIso : null,
           updated_at: nowIso,
         })
-        .eq('id', targetUuid);
+        .eq('id', targetUuid)
+        .select('id, status')
+        .maybeSingle();
 
-      if (error) {
-        throw new Error(error.message || 'تعذر تحديث حالة المتجر في قاعدة البيانات');
-      }
-
-      try {
-        await operationsApi('operations', {
+      if (error || !updatedRow) {
+        // Fallback through authenticated backend API (service role) if direct RLS blocks merchant update
+        await authenticatedApi('/api/operations', {
           action: 'set-store-status',
           storeId: userStore.id,
           status: nextStatus,
         });
-      } catch {
-        // Non-fatal on static web
+      } else {
+        try {
+          await operationsApi('operations', {
+            action: 'set-store-status',
+            storeId: userStore.id,
+            status: nextStatus,
+          });
+        } catch {
+          // Non-fatal on static web
+        }
       }
 
       if (nextStatus === 'open') {
@@ -320,6 +328,22 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
           localStorage.removeItem('sangoub_store_stoppage_' + userStore.id);
         } catch {}
       }
+
+      // Update storefront local cache so opening sangoub.el7lm.com in the same browser reflects immediately
+      try {
+        const cachedRaw = localStorage.getItem('sangoub_cached_stores_v3');
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (Array.isArray(parsed)) {
+            const updatedCache = parsed.map((s: any) =>
+              s?.id === userStore.id || s?.id === targetUuid ? { ...s, status: nextStatus } : s
+            );
+            localStorage.setItem('sangoub_cached_stores_v3', JSON.stringify(updatedCache));
+          }
+        }
+      } catch {}
+
+      userStore.status = nextStatus;
 
       window.dispatchEvent(
         new CustomEvent('sangoub:store_updated', {

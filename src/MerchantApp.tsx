@@ -354,7 +354,8 @@ export default function MerchantApp() {
             console.warn('Failed to fetch products from Supabase:', err);
             return [] as Product[];
           }),
-          Promise.resolve(supabase.from('profiles').select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id').eq('role', 'courier').then(r => r.data || [])).catch(() => [])
+          Promise.resolve(supabase.from('profiles').select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id')
+            .eq('role', 'courier').eq('store_id', targetStoreUuid).then(r => r.data || [])).catch(() => [])
         ]);
 
         let catalog: Product[] = [];
@@ -381,11 +382,9 @@ export default function MerchantApp() {
         }
         if (active) {
           if (Array.isArray(sbCouriers)) {
-            // Strict Isolation: Merchant must ONLY see their store's couriers or unassigned fleet
-            // Couriers assigned to other stores (store_id !== currentStoreId) MUST NEVER appear!
+            // Direct assignment is scoped to the store's own fleet.
             const isolatedCouriers = sbCouriers.filter((c: any) => {
               const cStore = c.store_id || (c as any).storeId;
-              if (!cStore) return true; // general platform fleet
               return cStore === currentStoreId || cStore === targetStoreUuid;
             });
 
@@ -955,6 +954,9 @@ export default function MerchantApp() {
                       className={`w-2 h-2 rounded-full shrink-0 transition-colors ${userStore?.status === 'open'
                         ? 'bg-emerald-400'
                         : 'bg-rose-400'
+                        : userStore?.status === 'busy'
+                    ? 'bg-amber-400'
+                    : 'bg-rose-400'
                         }`}
                     />
 
@@ -1059,8 +1061,11 @@ export default function MerchantApp() {
                                           <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'open' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
                                           <span className={s.status === 'open' ? 'text-emerald-400' : 'text-rose-400'}>
                                             {s.status === 'open' ? 'مفتوح' : 'مغلق'}
+                                            <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'open' ? 'bg-emerald-400' : s.status === 'busy' ? 'bg-amber-400' : 'bg-rose-400'}`} />
+                                            <span className={s.status === 'open' ? 'text-emerald-400' : s.status === 'busy' ? 'text-amber-400' : 'text-rose-400'}>
+                                              {s.status === 'open' ? 'مفتوح' : s.status === 'busy' ? 'مشغول' : 'مغلق'}
+                                            </span>
                                           </span>
-                                        </span>
                                       </div>
                                     </div>
                                   </div>
@@ -1094,6 +1099,9 @@ export default function MerchantApp() {
                     className={`w-2 h-2 rounded-full shrink-0 transition-colors ${userStore?.status === 'open'
                       ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
                       : 'bg-rose-400'
+                      : userStore?.status === 'busy'
+                  ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]'
+                  : 'bg-rose-400'
                       }`}
                   />
                 </div>

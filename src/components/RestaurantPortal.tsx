@@ -21,6 +21,7 @@ import { MerchantModal } from './ui/MerchantModal';
 import { cairoDay } from "../utils/orderIntegration";
 import { KitchenDisplay } from "./KitchenDisplay";
 import { MerchantOrdersKanban } from "./MerchantOrdersKanban";
+import { MerchantNearbyDispatch } from './NearbyCourierDispatch';
 import { MerchantOrderHistory } from "./MerchantOrderHistory";
 import { CouriersLiveMap } from "./CouriersLiveMap";
 import { cleanCourierName, cleanCustomerName } from "../utils/sanitizeName";
@@ -1027,21 +1028,46 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               </div>
             </div>
 
-            {/* Store Status Toggle: Clean iOS switch with tooltip, no verbose text */}
-            <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">استقبال الطلبات:</span>
+            {/* Store Status Toggle: Clean iOS switch with 3-state badge */}
+            <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-500">استقبال الطلبات:</span>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                  userStore.status === "open"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : userStore.status === "busy"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-rose-100 text-rose-700"
+                }`}>
+                  {userStore.status === "open" ? "مفتوح" : userStore.status === "busy" ? "مشغول" : "مغلق"}
+                </span>
+              </div>
               <button
                 type="button"
                 disabled={!canManage || !connected}
                 onClick={() => onToggleStoreStatus(userStore.id)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  userStore.status === "open" ? "bg-emerald-500" : "bg-slate-300"
+                  userStore.status === "open"
+                    ? "bg-emerald-500"
+                    : userStore.status === "busy"
+                      ? "bg-amber-500"
+                      : "bg-slate-300"
                 }`}
-                title={userStore.status === "open" ? "مفتوح ويستقبل الطلبات - اضغط للإغلاق" : "مغلق مؤقتاً - اضغط للفتح"}
+                title={
+                  userStore.status === "open"
+                    ? "مفتوح ويستقبل الطلبات - اضغط للإغلاق"
+                    : userStore.status === "busy"
+                      ? "مشغول مؤقتاً - اضغط للعودة لمفتوح"
+                      : "مغلق مؤقتاً - اضغط للفتح"
+                }
               >
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                    userStore.status === "open" ? "-translate-x-5" : "translate-x-0"
+                    userStore.status === "open"
+                      ? "-translate-x-5"
+                      : userStore.status === "busy"
+                        ? "-translate-x-2.5"
+                        : "translate-x-0"
                   }`}
                 />
               </button>
@@ -3809,6 +3835,8 @@ function MerchantOrderTracking({
                 )}
               </div>
             </div>
+
+            {open && order.orderStatus === 'ready' && !order.courierId && <MerchantNearbyDispatch orderId={order.id} />}
 
             {/* 2. Courier Dossier Card & Reassignment */}
             <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs space-y-2.5">
