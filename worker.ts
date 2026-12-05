@@ -68,6 +68,18 @@ export default {
       return withSecurityHeaders(apiNotFound({ request }));
     }
     const assetResponse = await env.ASSETS.fetch(request);
+    if ((pathname === '/careers' || pathname === '/careers/') && assetResponse.headers.get('content-type')?.includes('text/html')) {
+      const html = await assetResponse.text();
+      const careersHtml = html
+        .replace(/<title>[^<]*<\/title>/, '<title>انضم إلى فريق سنجوب | التوظيف</title>')
+        .replace(/<meta property="og:title" content="[^"]*"\s*\/>/, '<meta property="og:title" content="انضم إلى فريق سنجوب | بوابة التوظيف" />')
+        .replace(/<meta property="og:description" content="[^"]*"\s*\/>/, '<meta property="og:description" content="قدم الآن للعمل مع سنجوب: مندوب توصيل، محاسب، مبيعات، علاقات تجار، مشرفين، وتحضير منتجات." />')
+        .replace(/<meta property="og:url" content="[^"]*"\s*\/>/, '<meta property="og:url" content="https://sangoub.el7lm.com/careers" />')
+        .replace(/<meta name="twitter:description" content="[^"]*"\s*\/>/, '<meta name="twitter:description" content="قدم الآن للعمل مع سنجوب: مندوب توصيل، محاسب، مبيعات، علاقات تجار، مشرفين، وتحضير منتجات." />');
+      const headers = new Headers(assetResponse.headers);
+      headers.delete('content-length');
+      return withSecurityHeaders(new Response(careersHtml, { status: assetResponse.status, headers }));
+    }
     return withSecurityHeaders(assetResponse);
   },
 };
