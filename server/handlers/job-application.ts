@@ -100,18 +100,25 @@ export default async function handler(req: any, res: any) {
       ...(typeof hasThermalBox === 'boolean' ? { hasThermalBox } : {}),
     };
 
-    const phoneHash = createHash('sha256').update(normalizedPhone).digest('hex');
-
-    const { error } = await supabaseAdminClient()
+    let { error } = await supabaseAdminClient()
       .from('job_applications')
       .insert({
         id: input.id,
         payload,
         status: 'pending',
-        phone_hash: phoneHash,
         created_at: nowIso,
-        updated_at: nowIso,
       });
+
+    if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('column'))) {
+      const retry = await supabaseAdminClient()
+        .from('job_applications')
+        .insert({
+          id: input.id,
+          payload,
+          status: 'pending',
+        });
+      error = retry.error;
+    }
 
     if (error) {
       if (error.code === '23505') {

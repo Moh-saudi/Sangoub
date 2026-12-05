@@ -13,6 +13,10 @@ create index if not exists idx_job_applications_status on public.job_application
 
 alter table public.job_applications enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant insert on public.job_applications to anon, authenticated;
+grant select, update on public.job_applications to authenticated;
+
 drop policy if exists "job_applications_public_insert" on public.job_applications;
 create policy "job_applications_public_insert"
   on public.job_applications

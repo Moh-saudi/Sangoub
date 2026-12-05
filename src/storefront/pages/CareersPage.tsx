@@ -220,7 +220,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
-  const handleSubmit = async (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent, options?: { openWhatsapp?: boolean }) => {
     if (e) e.preventDefault();
     setError('');
 
@@ -233,8 +233,8 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     }
 
     const phoneMatch = /^(?:\+20|0)?(1[0125][0-9]{8})$/.exec(rawPhone);
-    if (!phoneMatch) {
-      setError('يرجى إدخال رقم موبايل مصري صحيح (يبدأ بـ 010 أو 011 أو 012 أو 015).');
+    if (!phoneMatch || rawPhone.length !== 11) {
+      setError('يرجى إدخال رقم موبايل مصري صحيح مكون من 11 رقماً (يبدأ بـ 010 أو 011 أو 012 أو 015).');
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
@@ -266,6 +266,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     setSubmitting(true);
     try {
       let savedViaApi = false;
+      let apiErrorMsg = '';
       try {
         const res = await fetch(apiUrl('/api/job-application'), {
           method: 'POST',
@@ -275,8 +276,11 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         const json = await res.json().catch(() => ({}));
         if (res.ok && json?.ok) {
           savedViaApi = true;
-        } else if (res.status >= 400 && res.status < 500 && json?.error) {
-          throw new Error(json.error);
+        } else {
+          apiErrorMsg = json?.error || '';
+          if (res.status >= 400 && res.status < 500 && apiErrorMsg) {
+            throw new Error(apiErrorMsg);
+          }
         }
       } catch (apiErr: any) {
         if (apiErr?.message && (apiErr.message.includes('رقم') || apiErr.message.includes('يرجى'))) {
@@ -291,10 +295,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
           payload: requestBody,
           status: 'pending',
           created_at: nowIso,
-          updated_at: nowIso,
         });
         if (sbErr) {
-          throw new Error(sbErr.message || 'تعذر تسجيل الطلب في قاعدة البيانات حالياً.');
+          throw new Error(apiErrorMsg || sbErr.message || 'تعذر تسجيل الطلب في قاعدة البيانات حالياً.');
         }
       }
 
@@ -305,6 +308,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         jobTitle: activeRole.title,
         areasLabel,
       });
+      if (options?.openWhatsapp) {
+        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ أثناء إرسال الطلب، يرجى المحاولة مرة أخرى.');
@@ -581,13 +587,15 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">رقم الموبايل (واتساب) *</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">رقم الموبايل (واتساب — 11 رقم) *</label>
                   <input
                     type="tel"
                     required
                     dir="ltr"
+                    inputMode="numeric"
+                    maxLength={11}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 11))}
                     placeholder="01012345678"
                     className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-[#FF5900] focus:bg-white text-left"
                   />
@@ -693,13 +701,16 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                   يصل الطلب مباشرة إلى لوحة الإدارة مع إمكانية الإرسال الفوري عبر واتساب.
                 </p>
                 <div className="flex items-center gap-2.5">
-                  <div
-                    className="h-11 px-3 rounded-xl border border-emerald-200 bg-emerald-50 flex items-center gap-1.5 text-xs font-bold text-emerald-800"
-                    title="مرتبط بواتساب التوظيف"
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleSubmit(undefined, { openWhatsapp: true })}
+                    className="h-11 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center gap-1.5 text-xs font-black text-emerald-800 cursor-pointer transition disabled:opacity-60"
+                    title="إرسال البيانات إلى مسؤول التوظيف على واتساب (01017799580)"
                   >
                     <WhatsAppBrandIcon size={20} />
-                    <span>واتساب</span>
-                  </div>
+                    <span>إرسال واتساب</span>
+                  </button>
                   <button
                     type="submit"
                     disabled={submitting}
@@ -718,10 +729,16 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
       {/* Sticky Mobile CTA Bar (Replaces storefront mobile bar on /careers) */}
       {!submittedRecord && (
         <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3.5 py-2.5 flex items-center gap-2.5">
-          <div className="h-11 px-3 rounded-xl border border-emerald-200 bg-emerald-50 flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-800 shrink-0">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleSubmit(undefined, { openWhatsapp: true })}
+            className="h-11 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 active:bg-emerald-100 flex items-center justify-center gap-1.5 text-xs font-black text-emerald-800 shrink-0 cursor-pointer disabled:opacity-60"
+            title="إرسال البيانات مباشرة إلى مسؤول التوظيف على واتساب 01017799580"
+          >
             <WhatsAppBrandIcon size={20} />
             <span>واتساب</span>
-          </div>
+          </button>
           <button
             type="button"
             disabled={submitting}
