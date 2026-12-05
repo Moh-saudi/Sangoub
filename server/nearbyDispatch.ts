@@ -1,0 +1,86 @@
+import { AdminError } from './adminRequest.ts';
+import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
+import { supabaseAdminClient } from './supabaseAdmin.ts';
+
+export const nearbyDispatchActions = [
+  'nearby-dispatch-settings', 'save-nearby-dispatch-settings',
+  'nearby-couriers', 'request-nearby-courier',
+  'courier-availability', 'courier-dispatch-inbox', 'respond-to-dispatch',
+];
+
+const errors: Record<string, [number, string]> = {
+  DISPATCH_DISABLED: [409, 'الإسناد للمناديب القريبين متوقف حاليًا.'],
+  STORE_LOCATION_MISSING: [409, 'حدّد موقع المتجر في لوحة الإدارة لعرض المناديب القريبين.'],
+  ORDER_NOT_READY: [409, 'الطلب لازم يكون جاهز للتسليم ومتاح للإسناد.'],
+  ORDER_NOT_FOUND: [404, 'الطلب غير متاح لهذا المتجر.'],
+  COURIER_UNAVAILABLE: [409, 'المندوب لم يعد متاحًا أو خرج من نطاق البحث.'],
+  REQUEST_PENDING: [409, 'يوجد طلب إسناد بانتظار الرد.'],
+  REQUEST_EXPIRED: [409, 'انتهت مهلة طلب الإسناد.'],
+  REQUEST_NOT_FOUND: [404, 'طلب الإسناد غير متاح لهذا الحساب.'],
+};
+
+function uuid(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new AdminError(400, 'مرجع الإسناد غير صالح.');
+  }
+  return value;
+}
+
+export async function nearbyDispatch(input: any, context: OperationIdentity) {
+  requireOperationalAccess(context);
+  const { role, staff, actor, profile } = context;
+  const client = supabaseAdminClient();
+  const action = input.action;
+  if (action === 'nearby-dispatch-settings' || action === 'save-nearby-dispatch-settings') {
+    if (role !== 'admin') throw new AdminError(403, 'إعدادات الإسناد للإدارة فقط.');
+    const settings = client.from('nearby_dispatch_settings');
+    if (action === 'save-nearby-dispatch-settings') {
+      if (!Number.isInteger(input.radiusMeters) || input.radiusMeters < 200 || input.radiusMeters > 500 || typeof input.enabled !== 'boolean') {
+        throw new AdminError(400, 'أدخل نطاقًا بين 200 و500 متر.');
+      }
+      const { error } = await settings.update({ radius_meters: input.radiusMeters, enabled: input.enabled }).eq('id', true);
+      if (error) throw new AdminError(503, 'تعذر حفظ إعدادات الإسناد.');
+    }
+    const { data, error } = await settings.select('enabled,radius_meters').eq('id', true).single();
+    if (error) throw new AdminError(503, 'تعذر تحميل إعدادات الإسناد.');
+    return { enabled: data.enabled, radiusMeters: data.radius_meters };
+  }
+
+  const args: Record<string, unknown> = { p_action: action, p_actor_id: actor.uid };
+  if (action === 'nearby-couriers' || action === 'request-nearby-courier') {
+    if (role !== 'restaurant' || !staff?.storeId) throw new AdminError(403, 'هذه العملية متاحة للتاجر المرتبط بالمتجر.');
+    args.p_store_id = uuid(staff.storeId);
+    args.p_order_id = uuid(input.orderId);
+    if (action === 'request-nearby-courier') args.p_courier_id = uuid(input.courierId);
+  } else {
+    if (role !== 'courier') throw new AdminError(403, 'هذه العملية متاحة لحساب المندوب.');
+    if (staff?.storeId || profile?.store_id || profile?.courier_status !== 'active') {
+      if (action === 'courier-dispatch-inbox') return { enabled: false, requests: [] };
+      throw new AdminError(403, 'الإسناد القريب متاح لمناديب سنجوب المعتمدين غير المرتبطين بمتجر.');
+    }
+    if (action === 'courier-availability') {
+      if (input.available !== true && input.available !== false) throw new AdminError(400, 'حدد حالة التوفر.');
+      args.p_available = input.available;
+      if (input.available) {
+        const { latitude, longitude, accuracy } = input.coordinates ?? {};
+        if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 150) {
+          throw new AdminError(400, 'حدّد موقعك بدقة لتلقي طلبات قريبة، ثم حاول مرة أخرى.');
+        }
+        args.p_latitude = latitude;
+        args.p_longitude = longitude;
+      }
+    } else if (action === 'respond-to-dispatch') {
+      if (typeof input.accept !== 'boolean') throw new AdminError(400, 'حدد قبول الطلب أو رفضه.');
+      args.p_request_id = uuid(input.requestId);
+      args.p_accept = input.accept;
+    }
+  }
+
+  const { data, error } = await client.rpc('sangoub_nearby_dispatch', args);
+  if (error) throw new AdminError(503, 'تعذر الاتصال بخدمة الإسناد القريب.');
+  if (data?.error) {
+    const [status, message] = errors[data.error] ?? [409, 'الإسناد غير متاح حاليًا.'];
+    throw new AdminError(status, message);
+  }
+  return data;
+}

@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState } from 'react';
+import { Bike, MapPin } from 'lucide-react';
+import { authenticatedApi } from '../lib/authenticatedApi';
+
+const actionButton = 'min-h-11 rounded-xl bg-[#a83800] px-4 text-sm font-bold text-white disabled:opacity-50';
+const secondaryButton = 'min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-800 disabled:opacity-50';
+const panel = 'space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900';
+
+function dispatch(body: Record<string, unknown>) {
+  return authenticatedApi('/api/operations', body);
+}
+
+type Candidate = { id: string; name: string; distanceMeters: number };
+type NearbyList = { enabled: boolean; pending?: boolean; assigned?: boolean; radiusMeters?: number; couriers: Candidate[] };
+
+export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
+  const [result, setResult] = useState<NearbyList>();
+  const [sending, setSending] = useState<string>();
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    let loading = false;
+    async function load() {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const next = await dispatch({ action: 'nearby-couriers', orderId });
+        if (active) { setResult(next); setError(''); }
+      } catch (cause) {
+        if (active) setError((cause as Error).message);
+      } finally { loading = false; }
+    }
+    void load();
+    const interval = window.setInterval(load, 8000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [orderId, refresh]);
+
+  async function request(courierId: string) {
+    setSending(courierId);
+    setError('');
+    try {
+      await dispatch({ action: 'request-nearby-courier', orderId, courierId });
+      setResult(previous => previous && { ...previous, pending: true, couriers: [] });
+      setRefresh(value => value + 1);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally { setSending(undefined); }
+  }
+
+  if (result?.enabled === false) return null;
+  const number = new Intl.NumberFormat('ar-EG');
+  return (
+    <section className={panel} aria-label="مناديب سنجوب القريبون">
+      <h4 className="flex items-center gap-2 text-sm font-bold"><Bike size={18} aria-hidden="true" /> مناديب سنجوب القريبون</h4>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <div aria-live="polite" className="text-sm text-slate-700">
+        {!result && !error && 'جارٍ البحث عن مناديب متاحين…'}
+        {result?.assigned && 'تم إسناد الطلب.'}
+        {result?.pending && 'في انتظار قبول المندوب. تنتهي مهلة الرد بعد دقيقة.'}
+        {result && !result.assigned && !result.pending && result.couriers.length === 0 &&
+          `لا يوجد مندوب متاح ضمن ${number.format(result.radiusMeters ?? 500)} متر.`}
+      </div>
+      {result?.couriers.map(courier => (
+        <div key={courier.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+          <div className="text-sm">
+            <p className="font-bold">{courier.name || 'مندوب سنجوب'}</p>
+            <p className="flex items-center gap-1 text-slate-600"><MapPin size={14} aria-hidden="true" /> نحو {number.format(courier.distanceMeters)} متر</p>
+          </div>
+          <button type="button" className={actionButton} disabled={!!sending || !!error} onClick={() => void request(courier.id)}>
+            {sending === courier.id ? 'جارٍ الإرسال…' : 'اطلب المندوب'}
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+type Invitation = { id: string; storeName: string; orderNumber: string; expiresAt: string };
+
+function readPosition(): Promise<GeolocationCoordinates> {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject(new Error('خدمة الموقع غير متاحة في المتصفح.')); return; }
+    navigator.geolocation.getCurrentPosition(({ coords }) => resolve(coords),
+      () => reject(new Error('تعذر تحديد موقعك. اسمح للمتصفح بالوصول إلى الموقع وحاول مرة أخرى.')),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+  });
+}
+
+async function sharePosition() {
+  const { latitude, longitude, accuracy } = await readPosition();
+  await dispatch({ action: 'courier-availability', available: true, coordinates: { latitude, longitude, accuracy } });
+}
+
+export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiveOrder: boolean; onAccepted: () => Promise<void> }) {
+  const [enabled, setEnabled] = useState(false);
+  const [available, setAvailable] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [requests, setRequests] = useState<Invitation[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const availabilityWrite = useRef<Promise<unknown> | undefined>(undefined);
+  const sharingEnabled = useRef(false);
+
+  async function stopSharing() {
+    sharingEnabled.current = false;
+    setAvailable(false);
+    await availabilityWrite.current?.catch(() => {});
+    await dispatch({ action: 'courier-availability', available: false });
+  }
+
+  useEffect(() => {
+    let active = true;
+    let loading = false;
+    async function load() {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const result = await dispatch({ action: 'courier-dispatch-inbox' });
+        if (active) { setEnabled(result.enabled); setRequests(result.requests); }
+      } catch {
+        if (active) setRequests([]);
+      } finally { loading = false; }
+    }
+    void load();
+    const interval = window.setInterval(load, 8000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!available) return;
+    if (hasActiveOrder || !enabled) {
+      void stopSharing().catch(() => {});
+      return;
+    }
+    let active = true;
+    let sharing = false;
+    async function renew() {
+      if (sharing || document.hidden || !sharingEnabled.current) return;
+      sharing = true;
+      try {
+        const { latitude, longitude, accuracy } = await readPosition();
+        if (!active || document.hidden || !sharingEnabled.current) return;
+        availabilityWrite.current = dispatch({ action: 'courier-availability', available: true, coordinates: { latitude, longitude, accuracy } });
+        await availabilityWrite.current;
+      } catch (cause) {
+        if (active && sharingEnabled.current) { setAvailable(false); setError((cause as Error).message); }
+      } finally {
+        availabilityWrite.current = undefined;
+        sharing = false;
+      }
+    }
+    const interval = window.setInterval(renew, 30000);
+    document.addEventListener('visibilitychange', renew);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', renew);
+    };
+  }, [available, hasActiveOrder, enabled]);
+
+  async function toggle() {
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      if (available) await stopSharing();
+      else {
+        await sharePosition();
+        sharingEnabled.current = true;
+        setAvailable(true);
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally { setPending(false); }
+  }
+
+  async function respond(request: Invitation, accept: boolean) {
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      await dispatch({ action: 'respond-to-dispatch', requestId: request.id, accept });
+      setRequests(current => current.filter(item => item.id !== request.id));
+      if (accept) {
+        sharingEnabled.current = false;
+        setAvailable(false);
+        setNotice('تم قبول الطلب وإضافته إلى مهامك.');
+        await onAccepted();
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally { setPending(false); }
+  }
+
+  if (!enabled) return null;
+  return (
+    <section className={panel} aria-label="الطلبات القريبة">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold">الطلبات القريبة</h2>
+        <button type="button" className={available ? secondaryButton : actionButton} disabled={pending || hasActiveOrder}
+          aria-pressed={available} onClick={() => void toggle()}>
+          {available ? 'إيقاف التوفر' : 'متاح لاستلام الطلبات'}
+        </button>
+      </div>
+      <p className="text-sm text-slate-600">
+        {hasActiveOrder ? 'يمكنك استقبال طلبات جديدة بعد إنهاء طلبك الحالي.' : available
+          ? 'موقعك يُستخدم للعثور على طلبات قريبة أثناء التوفر.'
+          : 'فعّل التوفر واسمح بتحديد موقعك حتى تصلك طلبات المتاجر القريبة.'}
+      </p>
+      {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {requests.map(request => (
+        <div key={request.id} className="space-y-2 border-t border-slate-200 pt-3">
+          <p className="font-bold">{request.storeName} · <bdi>{request.orderNumber}</bdi></p>
+          <p className="text-sm text-slate-600">طلب جاهز للاستلام</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={actionButton} disabled={pending || hasActiveOrder} onClick={() => void respond(request, true)}>قبول الطلب</button>
+            <button type="button" className={secondaryButton} disabled={pending} onClick={() => void respond(request, false)}>رفض</button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function AdminNearbyDispatchSettings() {
+  const [settings, setSettings] = useState<{ enabled: boolean; radiusMeters: number }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    dispatch({ action: 'nearby-dispatch-settings' }).then(value => { if (active) setSettings(value); })
+      .catch(cause => { if (active) setError(cause.message); });
+    return () => { active = false; };
+  }, []);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!settings) return;
+    setBusy(true);
+    setSaved(false);
+    setError('');
+    try {
+      setSettings(await dispatch({ action: 'save-nearby-dispatch-settings', ...settings }));
+      setSaved(true);
+    } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <form className={panel} onSubmit={save}>
+      <h2 className="font-bold">الإسناد للمناديب القريبين</h2>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {settings ? <fieldset disabled={busy} className="flex flex-wrap items-end gap-3">
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={settings.enabled} onChange={event => { setSettings({ ...settings, enabled: event.target.checked }); setSaved(false); }} /> تفعيل الإسناد القريب
+        </label>
+        <label className="grid gap-1 text-sm">نطاق البحث بالمتر
+          <input type="number" className="min-h-11 w-32 rounded-xl border border-slate-300 px-3" min={200} max={500} required value={settings.radiusMeters || ''} onChange={event => { setSettings({ ...settings, radiusMeters: Number(event.target.value) }); setSaved(false); }} />
+        </label>
+        <button className={actionButton} type="submit">{busy ? 'جارٍ الحفظ…' : 'حفظ الإعدادات'}</button>
+      </fieldset> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}
+      {saved && <p role="status" className="text-sm text-emerald-800">تم حفظ إعدادات الإسناد.</p>}
+    </form>
+  );
+}
