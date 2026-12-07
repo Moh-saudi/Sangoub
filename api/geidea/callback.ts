@@ -39,8 +39,9 @@ export default async function handler(req: any, res: any) {
     });
     if (confirmError || confirmed !== true) return res.status(409).json({ error: 'لم يؤكد الخادم سداد هذا الطلب بعد.' });
     if (!wasPaid && order.customer_phone) {
-      void ChatAmanGateway.sendDirectMessage(order.customer_phone,
+      const paymentNotice = ChatAmanGateway.sendDirectMessage(order.customer_phone,
         `تم تأكيد سداد طلب سنجوب ${order.order_number || order.id} بقيمة ${verified.amount} ج.م عبر جيديا.`).catch(() => {});
+      req.waitUntil?.(paymentNotice);
     }
     return res.status(200).json({ ok: true });
   } catch {

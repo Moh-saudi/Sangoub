@@ -7,15 +7,11 @@ import {
   Clock,
   Banknote,
   MapPin,
-  Home,
-  Briefcase,
-  Navigation,
   User,
   Phone,
   ShoppingBag,
   ArrowRight,
   ShieldCheck,
-  CheckCircle2,
   MessageSquare,
   Smartphone,
   CreditCard,
@@ -24,6 +20,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { usableDeliveryAddress } from '../../services/deliveryAddress';
 import { formatEGP, applyCouponDiscount } from '../../utils/orderCalculations';
 import { isCashPaymentAllowed, CASH_PAYMENT_LIMIT_MESSAGE } from '../../utils/paymentPolicy';
 import { matchStoreId, getStoreLogo } from '../../utils/storeAssets';
@@ -39,6 +36,7 @@ interface Props {
   onRequestRegister: () => void;
   onOpenAreaModal: () => void;
   onOrderPlaced?: (order: TrackableOrder) => void;
+  voltLine?: React.ReactNode;
 }
 
 export function CartCheckoutModal({
@@ -47,6 +45,7 @@ export function CartCheckoutModal({
   onRequestRegister,
   onOpenAreaModal,
   onOrderPlaced,
+  voltLine,
 }: Props) {
   const {
     cartItems,
@@ -68,21 +67,12 @@ export function CartCheckoutModal({
     showToast,
   } = useStore();
 
-  // Delivery & Customer Form (Universal: Home, Work, Anywhere)
-  const [placeType, setPlaceType] = useState<'home' | 'work' | 'other'>('home');
   const [fullName, setFullName] = useState(
     user?.fullName && user.fullName !== 'زائر بدون تسجيل' ? user.fullName : ''
   );
   const [phone, setPhone] = useState(user?.phone || '');
   const [hasWhatsApp, setHasWhatsApp] = useState(true);
   const [customWhatsApp, setCustomWhatsApp] = useState('');
-  const [streetAddress, setStreetAddress] = useState(
-    serviceArea?.name || user?.ministry || ''
-  );
-  const [buildingNumber, setBuildingNumber] = useState('');
-  const [floorNumber, setFloorNumber] = useState(user?.floorNumber || '');
-  const [unitNumber, setUnitNumber] = useState(user?.roomNumber || '');
-  const [deliveryNotes, setDeliveryNotes] = useState('');
   const [activeFeeHint, setActiveFeeHint] = useState<'delivery' | 'service' | null>(null);
 
   // Sanitize Egyptian Phone Number: only digits, convert Arabic numbers ٠-٩ to 0-9, max 11 digits
@@ -124,9 +114,6 @@ export function CartCheckoutModal({
     if (user && user.fullName && user.fullName !== 'زائر بدون تسجيل') {
       setFullName(user.fullName);
       if (user.phone) setPhone(user.phone);
-      if (user.ministry && !streetAddress) setStreetAddress(user.ministry);
-      if (user.floorNumber && !floorNumber) setFloorNumber(user.floorNumber);
-      if (user.roomNumber && !unitNumber) setUnitNumber(user.roomNumber);
     }
   }, [user]);
 
@@ -147,11 +134,6 @@ export function CartCheckoutModal({
           const p = JSON.parse(saved);
           if (p.fullName && !fullName) setFullName(p.fullName);
           if (p.phone && !phone) setPhone(p.phone);
-          if (p.streetAddress && !streetAddress) setStreetAddress(p.streetAddress);
-          if (p.buildingNumber && !buildingNumber) setBuildingNumber(p.buildingNumber);
-          if (p.floorNumber && !floorNumber) setFloorNumber(p.floorNumber);
-          if (p.unitNumber && !unitNumber) setUnitNumber(p.unitNumber);
-          if (p.placeType) setPlaceType(p.placeType);
           if (typeof p.hasWhatsApp === 'boolean') setHasWhatsApp(p.hasWhatsApp);
           if (p.customWhatsApp) setCustomWhatsApp(p.customWhatsApp);
         }
@@ -162,7 +144,6 @@ export function CartCheckoutModal({
   }, [user]);
 
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'cash' | 'vodafone_cash' | 'instapay' | 'card'>('cash');
-  const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
   // User Profile Phone State
@@ -203,11 +184,16 @@ export function CartCheckoutModal({
     }
   };
 
-  const hasExistingAddress = Boolean(
-    (streetAddress && streetAddress !== 'العاصمة وخامة المناطق' && streetAddress.trim().length > 3) ||
-    (serviceArea?.name && serviceArea.name.trim().length > 3) ||
-    user?.ministry
-  );
+  const streetAddress = serviceArea.name.trim();
+  const hasExistingAddress = serviceArea.id !== 'default_map' && usableDeliveryAddress(streetAddress);
+  const addressDetails = serviceArea.details?.trim();
+  const additionalDetails = addressDetails && !streetAddress.includes(addressDetails) ? addressDetails : '';
+  const legacyAddress = hasExistingAddress && !serviceArea.title && !addressDetails && streetAddress === user?.ministry?.trim();
+  const floorNumber = (legacyAddress ? user?.floorNumber?.trim() : '') || '';
+  const unitNumber = (legacyAddress ? user?.roomNumber?.trim() : '') || '';
+  const coordinates = serviceArea.latitude != null && serviceArea.longitude != null
+    ? { latitude: serviceArea.latitude, longitude: serviceArea.longitude }
+    : undefined;
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('');
@@ -284,7 +270,7 @@ export function CartCheckoutModal({
 
     const cleanName = (user?.fullName || fullName || 'عميل سنجوب').trim();
     const cleanPhone = sanitizePhone(effectivePhone || user?.phone || phone || '');
-    const cleanAddress = streetAddress.trim();
+    const cleanAddress = [streetAddress, additionalDetails].filter(Boolean).join(' • ');
 
     if (!cleanName || cleanName.length < 2) {
       setError('يرجى التأكد من اسم الحساب.');
@@ -297,8 +283,8 @@ export function CartCheckoutModal({
       return;
     }
 
-    if (!cleanAddress) {
-      setError('يرجى إدخال عنوان التوصيل (المنطقة / الشارع).');
+    if (!hasExistingAddress) {
+      onOpenAreaModal();
       return;
     }
 
@@ -306,7 +292,6 @@ export function CartCheckoutModal({
 
     try {
       const fullNotes = [
-        deliveryNotes.trim(),
         hasWhatsApp ? 'واتساب متاح على الرقم' : '',
         customWhatsApp.trim() ? `واتساب بديل: ${sanitizePhone(customWhatsApp)}` : '',
       ].filter(Boolean).join(' • ');
@@ -319,14 +304,15 @@ export function CartCheckoutModal({
         try { sessionStorage.setItem(attemptKey, requestId); } catch {}
       }
 
-      const destination = [cleanAddress, buildingNumber.trim() && `مبنى ${buildingNumber.trim()}`, floorNumber.trim() && `الدور ${floorNumber.trim()}`, unitNumber.trim() && (placeType === 'work' ? `مكتب ${unitNumber.trim()}` : `وحدة ${unitNumber.trim()}`)].filter(Boolean).join(' • ');
+      const destination = [cleanAddress, floorNumber && 'الدور ' + floorNumber, unitNumber && 'وحدة ' + unitNumber].filter(Boolean).join(' • ');
       const payload = {
         id: requestId,
         profileName: cleanName,
         phone: cleanPhone,
         ministry: cleanAddress,
-        floorNumber: [buildingNumber.trim(), floorNumber.trim()].filter(Boolean).join(' / ') || 'غير محدد',
-        roomNumber: unitNumber.trim() || 'غير محدد',
+        ...(coordinates ? { coordinates } : {}),
+        floorNumber: floorNumber || 'غير محدد',
+        roomNumber: unitNumber || 'غير محدد',
         notes: fullNotes,
         paymentMethod: selectedPaymentMethod,
         tip: 0,
@@ -393,9 +379,9 @@ export function CartCheckoutModal({
             taxTotal: 0,
             deliveryAddress: destination,
             ministry: cleanAddress,
-            floorNumber: [buildingNumber.trim(), floorNumber.trim()].filter(Boolean).join(' / ') || 'غير محدد',
-            roomNumber: unitNumber.trim() || 'غير محدد',
-            coordinates: serviceArea?.latitude ? { latitude: serviceArea.latitude, longitude: serviceArea.longitude } : null,
+            floorNumber: floorNumber || 'غير محدد',
+            roomNumber: unitNumber || 'غير محدد',
+            coordinates: coordinates ?? null,
             paymentMethod: selectedPaymentMethod === 'card' ? 'geidea' : selectedPaymentMethod,
             notes: fullNotes,
             couponCode: appliedCoupon?.code || null,
@@ -461,18 +447,18 @@ export function CartCheckoutModal({
               tip: 0,
               delivery_address: destination,
               delivery_ministry: cleanAddress,
-              delivery_floor: [buildingNumber.trim(), floorNumber.trim()].filter(Boolean).join(' / ') || 'غير محدد',
-              delivery_room: unitNumber.trim() || 'غير محدد',
+              delivery_floor: floorNumber || 'غير محدد',
+              delivery_room: unitNumber || 'غير محدد',
               payment_method: selectedPaymentMethod === 'card' ? 'geidea' : selectedPaymentMethod,
               payment_status: selectedPaymentMethod === 'cash' ? 'cash_on_delivery' : 'pending',
               notes: fullNotes,
               coupon_code: appliedCoupon?.code || null,
             };
 
-            if (serviceArea?.latitude && serviceArea?.longitude) {
-              orderInsertData.delivery_lat = serviceArea.latitude;
-              orderInsertData.delivery_lng = serviceArea.longitude;
-              orderInsertData.coordinates = { latitude: serviceArea.latitude, longitude: serviceArea.longitude };
+            if (coordinates) {
+              orderInsertData.delivery_lat = coordinates.latitude;
+              orderInsertData.delivery_lng = coordinates.longitude;
+              orderInsertData.coordinates = coordinates;
             }
 
             const { data: insertedOrder, error: insertError } = await supabase
@@ -598,11 +584,6 @@ export function CartCheckoutModal({
             JSON.stringify({
               fullName: cleanName,
               phone: cleanPhone,
-              streetAddress: cleanAddress,
-              buildingNumber: buildingNumber.trim(),
-              floorNumber: floorNumber.trim(),
-              unitNumber: unitNumber.trim(),
-              placeType,
               hasWhatsApp,
               customWhatsApp,
             })
@@ -797,7 +778,7 @@ export function CartCheckoutModal({
                 سلة المشتريات
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                {cartItems.length} {cartItems.length === 1 ? 'صنف' : 'أصناف'} • {currentStore.name}
+                {cartItems.length > 0 ? `${cartItems.length} ${cartItems.length === 1 ? 'صنف' : 'أصناف'} • ${currentStore.name}` : voltLine ? 'خدمة توصيل سنجوب' : 'سنجوب'}
               </p>
             </div>
           </div>
@@ -813,7 +794,9 @@ export function CartCheckoutModal({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 pb-36 sm:pb-24 overscroll-contain">
+          {voltLine}
           {!cartItems.length ? (
+            voltLine ? null : (
             <div className="py-12 text-center space-y-4">
               <div className="w-20 h-20 mx-auto rounded-3xl bg-orange-100 text-orange-600 flex items-center justify-center text-4xl shadow-inner">
                 🛒
@@ -828,7 +811,7 @@ export function CartCheckoutModal({
               >
                 تصفح المنتجات الآن
               </button>
-            </div>
+            </div>)
           ) : (
             <>
               {/* 🏷️ STORE HEADER & ITEMS CARD */}
@@ -1047,194 +1030,30 @@ export function CartCheckoutModal({
                 </div>
               )}
 
-              {/* 📍 DELIVERY DETAILS SECTION */}
-              <div className="border border-slate-200 rounded-2xl p-3.5 sm:p-4 bg-white shadow-2xs space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-slate-900 font-bold text-xs sm:text-sm">
-                    <MapPin size={16} className="text-orange-600 shrink-0" />
-                    <span>عنوان وتفاصيل التوصيل</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onOpenAreaModal}
-                    className="w-7 h-7 flex items-center justify-center text-orange-700 hover:text-orange-800 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors cursor-pointer"
-                    title="تغيير على الخريطة"
-                    aria-label="تغيير على الخريطة"
-                  >
-                    <Navigation size={13} />
+              <section aria-labelledby="cart-delivery-title" className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 id="cart-delivery-title" className="flex items-center gap-2 text-xs font-bold text-slate-900 sm:text-sm">
+                    <MapPin size={16} className="shrink-0 text-orange-600" aria-hidden="true" />
+                    عنوان التوصيل
+                  </h3>
+                  <button type="button" onClick={onOpenAreaModal}
+                    className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-orange-800 hover:bg-orange-50">
+                    {hasExistingAddress ? 'تغيير العنوان' : 'حدد العنوان على الخريطة'}
                   </button>
                 </div>
-
-                {/* If address exists and user is NOT in edit mode -> SHOW COMPACT SAVED ADDRESS CARD */}
-                {hasExistingAddress && !isEditingAddress ? (
-                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-3 flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-2 min-w-0">
-                      <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5 text-xs shadow-2xs">
-                        ✓
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] font-bold bg-orange-100 text-orange-800 px-2 py-0.2 rounded-md">
-                            {placeType === 'home' ? '🏠 المنزل' : placeType === 'work' ? '🏢 العمل' : '📍 موقعي'}
-                          </span>
-                          <span className="text-xs font-bold text-slate-900 line-clamp-1">
-                            {streetAddress || serviceArea?.name || user?.ministry}
-                          </span>
-                        </div>
-
-                        {(buildingNumber || floorNumber || unitNumber) && (
-                          <p className="text-[11px] text-slate-600 font-medium mt-1">
-                            {[
-                              buildingNumber && `عمارة ${buildingNumber}`,
-                              floorNumber && `الدور ${floorNumber}`,
-                              unitNumber && (placeType === 'work' ? `مكتب ${unitNumber}` : `شقة ${unitNumber}`),
-                            ].filter(Boolean).join(' • ')}
-                          </p>
-                        )}
-
-                        {deliveryNotes && (
-                          <p className="text-[10.5px] text-slate-500 mt-1 line-clamp-1">
-                            ملاحظة: {deliveryNotes}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingAddress(true)}
-                      className="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-orange-600 bg-white border border-slate-200 hover:border-orange-300 rounded-lg shrink-0 shadow-2xs transition-colors cursor-pointer"
-                      title="تعديل العنوان"
-                      aria-label="تعديل العنوان"
-                    >
-                      <Pencil size={13} />
-                    </button>
-                  </div>
-                ) : (
-                  /* Expanded Editable Form */
-                  <div className="space-y-3 pt-1">
-                    {/* Location Type Selector */}
-                    <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
-                      <button
-                        type="button"
-                        onClick={() => setPlaceType('home')}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                          placeType === 'home'
-                            ? 'bg-orange-600 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                        }`}
-                      >
-                        <Home size={13} className="shrink-0" />
-                        <span>منزل</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setPlaceType('work')}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                          placeType === 'work'
-                            ? 'bg-orange-600 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                        }`}
-                      >
-                        <Briefcase size={13} className="shrink-0" />
-                        <span>مكتب / عمل</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setPlaceType('other')}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                          placeType === 'other'
-                            ? 'bg-orange-600 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-                        }`}
-                      >
-                        <MapPin size={13} className="shrink-0" />
-                        <span>مكان آخر</span>
-                      </button>
-                    </div>
-
-                    <div className="space-y-2.5 text-xs">
-                      <div>
-                        <label className="block text-slate-700 font-bold mb-1">
-                          العنوان / المنطقة / الشارع <span className="text-red-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={streetAddress}
-                          onChange={(e) => setStreetAddress(e.target.value)}
-                          placeholder="اسم الحي أو المنطقة أو الشارع الرئيسي..."
-                          required
-                          className="w-full px-3 py-1.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="block text-[10.5px] text-slate-700 font-bold mb-1 truncate">
-                            المبنى/العمارة
-                          </label>
-                          <input
-                            type="text"
-                            value={buildingNumber}
-                            onChange={(e) => setBuildingNumber(e.target.value)}
-                            placeholder="عمارة 15"
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10.5px] text-slate-700 font-bold mb-1 truncate">
-                            الدور/الطابق
-                          </label>
-                          <input
-                            type="text"
-                            value={floorNumber}
-                            onChange={(e) => setFloorNumber(e.target.value)}
-                            placeholder="الدور 2"
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10.5px] text-slate-700 font-bold mb-1 truncate">
-                            {placeType === 'work' ? 'رقم المكتب' : 'الشقة/الوحدة'}
-                          </label>
-                          <input
-                            type="text"
-                            value={unitNumber}
-                            onChange={(e) => setUnitNumber(e.target.value)}
-                            placeholder={placeType === 'work' ? 'مكتب 204' : 'شقة 12'}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-slate-700 font-bold mb-1">علامة مميزة أو تعليمات التوصيل</label>
-                        <input
-                          type="text"
-                          value={deliveryNotes}
-                          onChange={(e) => setDeliveryNotes(e.target.value)}
-                          placeholder="مثال: بجوار صيدلية... أو الاتصال قبل الوصول"
-                          className="w-full px-3 py-1.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium"
-                        />
-                      </div>
-                    </div>
-
-                    {hasExistingAddress && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingAddress(false)}
-                        className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all cursor-pointer"
-                      >
-                        حفظ العنوان والرجوع للطلب ✓
-                      </button>
+                {hasExistingAddress ? (
+                  <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed">
+                    {serviceArea.title && <p className="font-bold text-orange-800">{serviceArea.title}</p>}
+                    <p className="break-words font-bold text-slate-900">{streetAddress}</p>
+                    {additionalDetails && <p className="break-words text-slate-600">{additionalDetails}</p>}
+                    {(floorNumber || unitNumber) && (
+                      <p className="text-slate-600">
+                        {[floorNumber && 'الدور ' + floorNumber, unitNumber && 'وحدة ' + unitNumber].filter(Boolean).join(' • ')}
+                      </p>
                     )}
                   </div>
-                )}
-              </div>
+                ) : <p className="text-xs text-slate-600">اختار عنوان التوصيل عشان تكمّل الطلب.</p>}
+              </section>
 
               {/* 💳 PAYMENT METHOD SELECTION SECTION */}
               <div className="border border-slate-200 rounded-2xl p-3 sm:p-3.5 bg-white shadow-2xs space-y-2.5">

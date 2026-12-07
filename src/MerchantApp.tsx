@@ -953,7 +953,6 @@ export default function MerchantApp() {
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 transition-colors ${userStore?.status === 'open'
                         ? 'bg-emerald-400'
-                        : 'bg-rose-400'
                         : userStore?.status === 'busy'
                     ? 'bg-amber-400'
                     : 'bg-rose-400'
@@ -1058,9 +1057,6 @@ export default function MerchantApp() {
                                           {s.locationInDistrict ? s.locationInDistrict.replace(/^الحي الحكومي - /g, '') : (s.category || 'متجر')}
                                         </span>
                                         <span className="flex items-center gap-1">
-                                          <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'open' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                                          <span className={s.status === 'open' ? 'text-emerald-400' : 'text-rose-400'}>
-                                            {s.status === 'open' ? 'مفتوح' : 'مغلق'}
                                             <span className={`w-1.5 h-1.5 rounded-full ${s.status === 'open' ? 'bg-emerald-400' : s.status === 'busy' ? 'bg-amber-400' : 'bg-rose-400'}`} />
                                             <span className={s.status === 'open' ? 'text-emerald-400' : s.status === 'busy' ? 'text-amber-400' : 'text-rose-400'}>
                                               {s.status === 'open' ? 'مفتوح' : s.status === 'busy' ? 'مشغول' : 'مغلق'}
@@ -1098,7 +1094,6 @@ export default function MerchantApp() {
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 transition-colors ${userStore?.status === 'open'
                       ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
-                      : 'bg-rose-400'
                       : userStore?.status === 'busy'
                   ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]'
                   : 'bg-rose-400'

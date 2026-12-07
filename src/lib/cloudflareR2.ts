@@ -2,20 +2,16 @@
 // authenticated, scoped catalog endpoint; never return temporary blob URLs.
 import { uploadCatalogImage } from "./catalogImages";
 export const R2_CONFIG = {
-  bucketName: "sangoub",
+  bucketName: "capitaltalabat",
   accountId: "14521cdfec73fa908fbf7e760fae362a",
   region: "EEUR",
-  s3Endpoint: "https://14521cdfec73fa908fbf7e760fae362a.r2.cloudflarestorage.com/sangoub",
-  publicBaseUrl: import.meta.env.VITE_R2_PUBLIC_URL || "",
+  s3Endpoint: "https://14521cdfec73fa908fbf7e760fae362a.r2.cloudflarestorage.com",
 };
 export function getR2MediaUrl(objectKey: string): string {
   if (!objectKey) return "";
-  if (objectKey.startsWith("https://")) return objectKey;
-  if (!R2_CONFIG.publicBaseUrl) return "";
-  const base = new URL(R2_CONFIG.publicBaseUrl);
-  if (base.protocol !== "https:") return "";
-  const result = new URL(objectKey.replace(/^\/+/, ""), base.href.replace(/\/$/, "") + "/");
-  return result.protocol === "https:" ? result.href : "";
+  if (/^https?:\/\//i.test(objectKey)) return objectKey;
+  if (objectKey.startsWith('/')) return objectKey;
+  return `/api/catalog-images?key=${encodeURIComponent(objectKey)}`;
 }
 export const getR2MealImageUrl = (id: string, ext = "png") => getR2MediaUrl(`meals/${id}.${ext}`);
 export const getR2RestaurantLogoUrl = (id: string, ext = "png") => getR2MediaUrl(`restaurants/${id}.${ext}`);

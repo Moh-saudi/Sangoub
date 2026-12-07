@@ -1,4 +1,5 @@
 const orderIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const appId = 'com.el7lm.sangoub';
 
 export function onRequest({ request }: { request: Request }) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -17,8 +18,8 @@ export function onRequest({ request }: { request: Request }) {
   const android = /Android/i.test(request.headers.get('User-Agent') || '');
   const appPath = `payment/return?orderId=${orderId.toLowerCase()}`;
   const appUrl = android
-    ? `intent://${appPath}#Intent;scheme=com.el7lm.sangoub;package=eg.gov.capital.capital_talabat_app;end`
-    : `com.el7lm.sangoub://${appPath}`;
+    ? `intent://${appPath}#Intent;scheme=${appId};package=${appId};end`
+    : `${appId}://${appPath}`;
   const nonce = crypto.randomUUID();
   const heading = valid ? 'متابعة الطلب في سنجوب' : 'رابط الطلب غير صالح';
   const html = `<!doctype html>

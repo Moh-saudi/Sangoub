@@ -19,12 +19,13 @@ import {
   Pentagon,
   Circle as CircleIcon,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { authenticatedApi } from '../lib/authenticatedApi';
+import { loadDeliveryCoverage } from '../lib/deliveryCoverage';
 import { OSM_CONFIG } from '../services/osmRouting';
 import {
   DEFAULT_SERVICE_ZONES_CONFIG,
   findMatchingServiceZone,
-  parseServiceZonesConfig,
+  readServiceZonesConfig,
   type ServiceZone,
   type ServiceZonesConfig,
   type ZoneMatchResult,
@@ -39,6 +40,7 @@ export const AdminServiceZonesManager: React.FC = () => {
   const [testResult, setTestResult] = useState<{ lat: number; lng: number; result: ZoneMatchResult } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -62,20 +64,19 @@ export const AdminServiceZonesManager: React.FC = () => {
     configRef.current = config;
   }, [config]);
 
-  // Load current config from Supabase app_content
   useEffect(() => {
     let active = true;
     (async () => {
       setIsLoading(true);
       try {
-        const { data: row } = await supabase.from('app_content').select('content').eq('id', true).maybeSingle();
-        if (active && row?.content) {
-          const parsed = parseServiceZonesConfig(row.content);
-          setConfig(parsed);
-          if (parsed.zones.length > 0) setSelectedZoneId(parsed.zones[0].id);
+        const saved = await loadDeliveryCoverage();
+        if (active) {
+          setConfig(saved.config);
+          setUpdatedAt(saved.updatedAt);
+          setSelectedZoneId(saved.config.zones[0]?.id || '');
         }
-      } catch (err) {
-        console.warn('Failed to load service zones from app_content:', err);
+      } catch {
+        if (active) setStatusMessage({ type: 'err', text: 'تعذر تحميل التغطية. أعد فتح الصفحة.' });
       } finally {
         if (active) setIsLoading(false);
       }
@@ -275,32 +276,17 @@ export const AdminServiceZonesManager: React.FC = () => {
   };
 
   const handleSave = async () => {
+    if (!updatedAt || isSaving) return;
     setIsSaving(true);
     setStatusMessage(null);
     try {
-      const { data: row } = await supabase.from('app_content').select('content').eq('id', true).maybeSingle();
-      let currentContent: Record<string, any> = {};
-      if (row?.content) {
-        currentContent = typeof row.content === 'string' ? JSON.parse(row.content) : { ...row.content };
-      }
-      const nextContent = {
-        ...currentContent,
-        serviceZones: config,
-      };
-
-      const { error: rpcErr } = await supabase.rpc('save_sangoub_app_content', { p_content: nextContent });
-      if (rpcErr) {
-        const { error: upsertErr } = await supabase
-          .from('app_content')
-          .upsert({ id: true, content: nextContent, updated_at: new Date().toISOString() });
-        if (upsertErr) throw upsertErr;
-      }
-
-      try {
-        localStorage.setItem('sangoub_cached_app_content', JSON.stringify(nextContent));
-      } catch {}
-
-      setStatusMessage({ type: 'ok', text: 'تم حفظ مناطق التغطية الجغرافية في قاعدة البيانات وتطبيقها فوراً على الخريطة!' });
+      const saved = await authenticatedApi('/api/admin-data', { action: 'save-service-coverage', config, expectedUpdatedAt: updatedAt });
+      const updated = readServiceZonesConfig(saved.config);
+      if (!updated || typeof saved.updatedAt !== 'string') throw new Error('تعذر تأكيد حفظ التغطية.');
+      setConfig((current) => current === config ? updated : current);
+      setUpdatedAt(saved.updatedAt);
+      window.dispatchEvent(new Event('sangoub_coverage_updated'));
+      setStatusMessage({ type: 'ok', text: 'تم حفظ مناطق التغطية.' });
     } catch (err: any) {
       setStatusMessage({ type: 'err', text: err?.message || 'تعذر حفظ الإعدادات. تأكد من صلاحيات الأدمن.' });
     } finally {
@@ -350,7 +336,7 @@ export const AdminServiceZonesManager: React.FC = () => {
           <button
             type="button"
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || !updatedAt}
             className="px-4 py-2 rounded-xl text-xs font-black bg-[#FF5900] hover:bg-[#E04D00] text-white flex items-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
           >
             {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}

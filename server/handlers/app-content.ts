@@ -50,7 +50,10 @@ export default async function handler(req: any, res: any) {
     if (req.method === 'GET') {
       if (req.query?.view === 'checkout') {
         res.setHeader('Cache-Control', 'no-store');
-        return res.status(200).json({ geideaAvailable: GeideaGateway.isConfigured(), currency: 'EGP' });
+        return res.status(200).json({
+          geideaAvailable: req.geideaEnabled !== false && GeideaGateway.isConfigured(),
+          currency: 'EGP',
+        });
       }
 
       const local = await readAppContent();

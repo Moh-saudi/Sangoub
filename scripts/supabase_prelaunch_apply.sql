@@ -803,6 +803,7 @@ BEGIN
   END IF;
   IF p_otp !~ '^[0-9]{4}$' THEN RAISE EXCEPTION 'INVALID_OTP' USING ERRCODE = '22023'; END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_customer_id::text || ':' || p_request_id, 0));
   SELECT * INTO v_existing FROM public.orders
   WHERE customer_id = p_customer_id AND client_request_id = p_request_id;
   IF FOUND THEN
@@ -1412,6 +1413,15 @@ GRANT EXECUTE ON FUNCTION public.admin_update_sangoub_order(uuid,uuid,text,uuid)
 -- Admin order dashboard access through authenticated Supabase sessions.
 DROP POLICY IF EXISTS "Admins read all orders" ON public.orders;
 CREATE POLICY "Admins read all orders" ON public.orders FOR SELECT TO authenticated USING (
+  EXISTS (
+    SELECT 1 FROM public.user_roles ur JOIN public.roles r ON r.id=ur.role_id
+    WHERE ur.user_id=auth.uid()
+      AND lower(COALESCE(r.name_en,r.name_ar,'')) IN ('super admin','مدير النظام','مدير المنظومة')
+  )
+);
+
+DROP POLICY IF EXISTS "Admins read all order items" ON public.order_items;
+CREATE POLICY "Admins read all order items" ON public.order_items FOR SELECT TO authenticated USING (
   EXISTS (
     SELECT 1 FROM public.user_roles ur JOIN public.roles r ON r.id=ur.role_id
     WHERE ur.user_id=auth.uid()

@@ -215,6 +215,7 @@ BEGIN
   END IF;
   IF p_otp !~ '^[0-9]{4}$' THEN RAISE EXCEPTION 'INVALID_OTP' USING ERRCODE = '22023'; END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_customer_id::text || ':' || p_request_id, 0));
   SELECT * INTO v_existing FROM public.orders
   WHERE customer_id = p_customer_id AND client_request_id = p_request_id;
   IF FOUND THEN

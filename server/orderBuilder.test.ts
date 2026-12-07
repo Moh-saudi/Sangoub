@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildOrder } from "./orderBuilder.ts";
+import { checkoutQuoteHash } from "./checkoutQuote.ts";
 import type { Product, Store, Coupon } from "../src/types/index.ts";
 const product = {
   id: "p1",
@@ -51,7 +52,8 @@ const build = (input: any, p = product, s = store, c?: Coupon) =>
   buildOrder(input, "real-uid", new Map([[p.id, p]]), new Map([[s.id, s]]), c);
 test("server ignores submitted prices, totals and identity", () => {
   const order = build({ ...payload(), profileId: "someone-else" });
-  assert.equal(order.total, 85);
+  assert.equal(order.total, 89.9);
+  assert.equal(order.serviceFee, 4.9);
   assert.equal(order.subtotal, 70);
   assert.equal(order.items[0].extraPrice, 5);
   assert.equal(order.profileId, "real-uid");
@@ -99,13 +101,50 @@ test("server only accepts configured cash payment and valid coupons", () => {
     value: 10,
     discountType: "fixed",
   } as Coupon);
-  assert.equal(order.total, 75);
+  assert.equal(order.total, 79.9);
 });
 
 test("cash payment is allowed for any valid order total", () => {
-  assert.equal(build({ ...payload(), tip: 219 }).total, 299);
-  assert.equal(build({ ...payload(), tip: 220 }).total, 300);
-  assert.equal(build({ ...payload(), tip: 500 }).total, 580);
+  assert.equal(build({ ...payload(), tip: 214.1 }).total, 299);
+  assert.equal(build({ ...payload(), tip: 215.1 }).total, 300);
+  assert.equal(build({ ...payload(), tip: 500 }).total, 584.9);
+});
+
+test('service fee uses the trusted subtotal, including options, with web limits', () => {
+  for (const [price, serviceFee] of [[0, 4.9], [100, 8.4], [500, 16.5]]) {
+    const order = build({...payload(), serviceFee: 0}, {...product, price});
+    assert.equal(order.serviceFee, serviceFee);
+    assert.equal(order.total, order.subtotal + 15 + serviceFee);
+  }
+  const free = build({...payload(), items: [{...payload().items[0], selectedOptions: {}}]}, {...product, price: 0, optionGroups: []});
+  assert.equal(free.serviceFee, 0);
+});
+
+test('fee breakdown participates in quote confirmation even if total stays unchanged', () => {
+  const order = build(payload());
+  assert.notEqual(checkoutQuoteHash(order), checkoutQuoteHash({...order, serviceFee: 0}));
+});
+
+test('fractional discounts and tips are rounded before totaling the saved invoice', () => {
+  const order = build({...payload(), couponCode: 'PERCENT', tip: .005}, product, store, {
+    code: 'PERCENT', minOrder: 0, value: 33.33, discountType: 'percent',
+  } as Coupon);
+  assert.equal(order.discount, 23.33);
+  assert.equal(order.tip, .01);
+  assert.equal(order.total, 61.58);
+});
+
+test('service fee is charged once while included tax is not added again', () => {
+  const input = {...payload(), tip: 0};
+  const taxableStore = {...store, taxRate: 14, taxRegistrationNumber: '123456789'};
+  const order = build(input, {...product, price: 52}, {...taxableStore, pricesIncludeTax: true});
+  assert.equal(order.subtotal, 114);
+  assert.equal(order.includedTax, 14);
+  assert.equal(order.additionalTax, 0);
+  assert.equal(order.total, 128.9);
+  const exclusive = build(input, {...product, price: 45}, {...taxableStore, pricesIncludeTax: false});
+  assert.equal(exclusive.additionalTax, 14);
+  assert.equal(exclusive.total, 128.9);
 });
 
 test("electronic payment selection does not mark an order paid", () => {

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
@@ -8,6 +9,10 @@ import { StoreHeader } from './components/StoreHeader';
 import { StoreFooter } from './components/StoreFooter';
 import { ServiceAreaModal } from './components/ServiceAreaModal';
 import { CartCheckoutModal } from './components/CartCheckoutModal';
+import { VoltAssistant, VoltCartLine, type VoltScreen } from './components/VoltAssistant';
+import { BRAND } from '../brand';
+import { useVoltRequests } from '../lib/voltDelivery';
+import { useVoltDraft, voltResumeScreen } from './voltDraft';
 import { SwitchStoreModal } from './components/SwitchStoreModal';
 import { SangoubAuthModal } from './components/SangoubAuthModal';
 import { OrderTrackingModal, type TrackableOrder } from './components/OrderTrackingModal';
@@ -53,6 +58,22 @@ const StorefrontRouter: React.FC = () => {
   const { currentPath, navigate, cartItems, serviceArea, catalogError, user, isNotificationsModalOpen, setIsNotificationsModalOpen } = useStore();
   const [areaModalOpen, setAreaModalOpen] = useState(false);
   const [cartModalOpen, setCartModalOpen] = useState(false);
+  const [voltScreen, setVoltScreen] = useState<VoltScreen | null>(null);
+  const [voltHidden, setVoltHidden] = useState(false);
+  const voltLauncher = useRef<HTMLButtonElement>(null);
+  const { draft: voltDraft, updateDraft: updateVoltDraft } = useVoltDraft(user && !user.isGuest ? user.id : undefined);
+  const voltResume = voltResumeScreen(voltDraft);
+  const voltOnWeb = !Capacitor.isNativePlatform() && import.meta.env.MODE !== 'mobile';
+  const voltReturnOrder = voltOnWeb && currentPath === '/checkout/success' ? new URLSearchParams(location.search).get('orderId') : null;
+  const volt = useVoltRequests('customer', voltOnWeb && (voltScreen === 'courier' || cartModalOpen || voltReturnOrder) && !user?.isGuest ? user?.id : undefined);
+  const voltCartRequest = volt.requests.find(request => request.state === 'cart' || request.state === 'awaiting_payment');
+  const [voltReturnHandled, setVoltReturnHandled] = useState<string>();
+  useEffect(() => {
+    if (voltReturnOrder && voltReturnOrder !== voltReturnHandled && volt.requests.some(request => request.orderId === voltReturnOrder)) {
+      setVoltReturnHandled(voltReturnOrder);
+      setVoltScreen('courier');
+    }
+  }, [voltReturnOrder, voltReturnHandled, volt.requests]);
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
   const [trackingModalOpen, setTrackingModalOpen] = useState(false);
   const [activeOrder, setActiveOrder] = useState<TrackableOrder | null>(() => {
@@ -252,12 +273,38 @@ const StorefrontRouter: React.FC = () => {
     setTrackingModalOpen(true);
   };
 
+  const useMobileStorefront = isMobile && !isCareersPage && !isLegalPage;
+  const voltWidget = voltOnWeb && !isLegalPage && (
+    <>
+      {!voltHidden && !voltScreen && !cartModalOpen && !registerModalOpen && !areaModalOpen && !trackingModalOpen && !isNotificationsModalOpen && (
+        <div className="pointer-events-auto grid w-fit justify-items-center self-start" dir="ltr">
+          <button type="button" onClick={() => setVoltHidden(true)} aria-label="إخفاء سنجوب فولت" className="volt-icon-button">
+            <span className="volt-close-mark"><X size={14} aria-hidden="true" /></span>
+          </button>
+          <button ref={voltLauncher} type="button" onClick={() => setVoltScreen(voltResume || 'menu')}
+            aria-label={voltResume ? 'تابع اختياراتك في سنجوب فولت' : 'افتح سنجوب فولت'} aria-haspopup="dialog"
+            className="volt-launcher relative rounded-xl">
+            <img src={BRAND.mascot.voltScooter} alt="" width="100" height="100" className="size-[84px] object-contain sm:size-[100px]" />
+            {voltResume && <span aria-hidden="true" className="absolute right-0 top-1 size-3 rounded-full border-2 border-white bg-[#c64700]" />}
+          </button>
+        </div>
+      )}
+      <VoltAssistant screen={voltScreen} onNavigate={setVoltScreen} onClose={() => {
+        setVoltScreen(null);
+        requestAnimationFrame(() => voltLauncher.current?.focus());
+      }} authOpen={registerModalOpen} onSignIn={() => setRegisterModalOpen(true)}
+        onCart={() => { setVoltScreen(null); setCartModalOpen(true); }} request={volt.requests[0]} refresh={volt.refresh}
+        loadError={volt.error} draft={voltDraft} updateDraft={updateVoltDraft} />
+    </>
+  );
+
   return (
     <div className="sangoub-store min-h-screen bg-[#F7F7F8]" dir="rtl">
       {catalogError&&<div role="alert" className="p-3 bg-amber-50 text-amber-900 text-center">{catalogError}<button className="underline mx-2" onClick={()=>location.reload()}>إعادة المحاولة</button></div>}
       {/* 1. PURE MOBILE-FIRST EXPERIENCE (Dedicated for Mobile Screens < 768px, excluding /careers & legal pages) */}
-      {isMobile && !isCareersPage && !isLegalPage ? (
+      {useMobileStorefront ? (
         <MobileStorefront
+          floatingAssistant={voltWidget}
           onOpenAreaModal={() => setAreaModalOpen(true)}
           onOpenCartModal={() => setCartModalOpen(true)}
           onOpenRegisterModal={() => setRegisterModalOpen(true)}
@@ -329,6 +376,7 @@ const StorefrontRouter: React.FC = () => {
       )}
 
       {/* Global Modals */}
+      {!useMobileStorefront && voltWidget && <div className="pointer-events-none fixed bottom-4 left-5 z-[115] max-w-[calc(100%-2.5rem)]" dir="ltr">{voltWidget}</div>}
 
       {/* 1. Delivery Address Selector Modal */}
       <ServiceAreaModal
@@ -338,7 +386,7 @@ const StorefrontRouter: React.FC = () => {
 
       {/* 2. Cart & Order Checkout Modal */}
       <CartCheckoutModal
-        isOpen={cartModalOpen}
+        isOpen={cartModalOpen && !areaModalOpen}
         onClose={() => {
           setCartModalOpen(false);
           if (currentPath === '/cart') navigate('/');
@@ -347,11 +395,9 @@ const StorefrontRouter: React.FC = () => {
           setCartModalOpen(false);
           setRegisterModalOpen(true);
         }}
-        onOpenAreaModal={() => {
-          setCartModalOpen(false);
-          setAreaModalOpen(true);
-        }}
+        onOpenAreaModal={() => setAreaModalOpen(true)}
         onOrderPlaced={handleOrderPlaced}
+        voltLine={voltCartRequest && <VoltCartLine key={voltCartRequest.id} request={voltCartRequest} refresh={volt.refresh} />}
       />
 
       {/* Switch Store Confirmation Dialog */}
@@ -373,7 +419,7 @@ const StorefrontRouter: React.FC = () => {
         }}
         onSuccess={() => {
           setRegisterModalOpen(false);
-          if (cartItems.length > 0) {
+          if (!voltScreen && cartItems.length > 0) {
             setCartModalOpen(true);
           }
         }}

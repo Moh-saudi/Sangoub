@@ -82,3 +82,51 @@ test('export traversal includes subcollections below missing parents and chunks 
  assert.equal(paths.length,106);assert.ok(paths.includes('root/missing/children/live'));
  assert.ok(!paths.includes('root/missing'));assert.ok(Math.max(...batches)<=100);
 });
+
+test('registration initializes delivery details without overwriting later profile edits', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema auth;
+      create function auth.uid() returns uuid language sql as 'select null::uuid';
+      create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb);
+      create table public.profiles(id uuid primary key, auth_user_id uuid, full_name text);
+    `);
+    for (const file of [
+      '202611140001_customer_auth_profiles.sql',
+      '202611250001_customer_registration_address.sql',
+    ]) {
+      await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'));
+    }
+    const id = 'da389240-81e9-4d99-a529-402bb001ea01';
+    const oldClientId = 'a340bdf1-1c93-4320-8837-9a708f4b348e';
+    const insert = 'insert into auth.users values ($1, $2, $3::jsonb)';
+    await db.query(insert, [id, 'registration@example.test', JSON.stringify({
+      full_name: 'عميل الاختبار',
+      ministry: ' شارع الاختبار ',
+      floor_number: ' 4 ',
+      room_number: ' 402 ',
+      role: 'admin',
+    })]);
+    await db.query(insert, [oldClientId, 'old-client@example.test', JSON.stringify({
+      ministry: {bad: 'not a string'},
+      floor_number: null,
+    })]);
+    const select = 'select ministry, floor_number, room_number, role from public.profiles where id = $1';
+    assert.deepEqual((await db.query(select, [id])).rows[0], {
+      ministry: 'شارع الاختبار', floor_number: '4', room_number: '402', role: 'employee',
+    });
+    assert.deepEqual((await db.query(select, [oldClientId])).rows[0], {
+      ministry: '', floor_number: '', room_number: '', role: 'employee',
+    });
+    await db.query("update public.profiles set ministry = 'عنوان جديد', floor_number = '', room_number = '' where id = $1", [id]);
+    await db.query("update auth.users set email = 'confirmed@example.test' where id = $1", [id]);
+    assert.deepEqual((await db.query(select, [id])).rows[0], {
+      ministry: 'عنوان جديد', floor_number: '', room_number: '', role: 'employee',
+    });
+  } finally {
+    await db.close();
+  }
+});

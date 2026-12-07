@@ -29,7 +29,7 @@ import {
 import type { Order, Store, Product } from "../types";
 import { formatEGP } from "../utils/orderCalculations";
 import { cairoDay } from "../utils/orderIntegration";
-import { getMerchantPaymentSettings, updateMerchantPaymentSettings, type MerchantPaymentInfo } from "../utils/merchantPaymentSettings";
+import { getMerchantPaymentSettings, updateMerchantPaymentSettings } from "../utils/merchantPaymentSettings";
 
 interface StoreSettlement {
   storeId: string;
@@ -62,6 +62,7 @@ export function FinancialReports({
   const [ledger, setLedger] = useState<any[]>([]);
   const [financeError, setFinanceError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [paymentSettingsError, setPaymentSettingsError] = useState('');
   const [expandedStoreId, setExpandedStoreId] = useState<string | null>(null);
   const [editingPaymentStore, setEditingPaymentStore] = useState<{
     storeId: string;
@@ -592,15 +593,21 @@ export function FinancialReports({
                                 <span className="text-[10px] text-slate-400">{settlement.category}</span>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const info = getMerchantPaymentSettings(settlement.storeId);
-                                    setEditingPaymentStore({
-                                      storeId: settlement.storeId,
-                                      storeName: settlement.storeName,
-                                      instapayHandle: info.instapayHandle,
-                                      walletPhone: info.walletPhone,
-                                      instapayLink: info.instapayLink || '',
-                                    });
+                                  disabled={saving}
+                                  onClick={async () => {
+                                    setSaving(true);
+                                    setFinanceError('');
+                                    setPaymentSettingsError('');
+                                    try {
+                                      const info = await getMerchantPaymentSettings(settlement.storeId);
+                                      setEditingPaymentStore({
+                                        storeId: settlement.storeId, storeName: settlement.storeName, ...info,
+                                      });
+                                    } catch {
+                                      setFinanceError('تعذر تحميل إعدادات التحويل.');
+                                    } finally {
+                                      setSaving(false);
+                                    }
                                   }}
                                   className="inline-flex items-center gap-1 text-[10px] text-purple-700 bg-purple-50 hover:bg-purple-100 px-2 py-0.5 rounded-lg border border-purple-200 font-bold transition-colors cursor-pointer"
                                   title="تعديل حساب إنستاباي والمحفظة لهذا التاجر"
@@ -1134,8 +1141,10 @@ export function FinancialReports({
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              {paymentSettingsError && <span role="alert" className="me-auto text-xs text-red-700">{paymentSettingsError}</span>}
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setEditingPaymentStore(null)}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors"
               >
@@ -1143,13 +1152,22 @@ export function FinancialReports({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  updateMerchantPaymentSettings(editingPaymentStore.storeId, {
-                    instapayHandle: editingPaymentStore.instapayHandle,
-                    walletPhone: editingPaymentStore.walletPhone,
-                    instapayLink: editingPaymentStore.instapayLink || "https://ipn.eg/",
-                  });
-                  setEditingPaymentStore(null);
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  setPaymentSettingsError('');
+                  try {
+                    await updateMerchantPaymentSettings(editingPaymentStore.storeId, {
+                      instapayHandle: editingPaymentStore.instapayHandle,
+                      walletPhone: editingPaymentStore.walletPhone,
+                      instapayLink: editingPaymentStore.instapayLink || '',
+                    });
+                    setEditingPaymentStore(null);
+                  } catch (error) {
+                    setPaymentSettingsError(error instanceof Error ? error.message : 'تعذر حفظ إعدادات التحويل.');
+                  } finally {
+                    setSaving(false);
+                  }
                 }}
                 className="px-5 py-2 rounded-xl text-xs font-black bg-purple-700 hover:bg-purple-800 text-white shadow-xs transition-colors cursor-pointer"
               >

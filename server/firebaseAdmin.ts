@@ -22,7 +22,10 @@ export function adminServices() {
 
 /** Initialize Firebase only as the FCM transport; notification data stays in Supabase. */
 export function firebaseMessagingService() {
-  return getMessaging(firebaseAdminApp());
+  const messaging = getMessaging(firebaseAdminApp());
+  // Use the HTTP/1 transport for FCM v1 on Workers; Node HTTP/2 sessions are unavailable there.
+  if (globalThis.navigator?.userAgent === 'Cloudflare-Workers') messaging.enableLegacyHttpTransport();
+  return messaging;
 }
 
 function firebaseAdminApp() {

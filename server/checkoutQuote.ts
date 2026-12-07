@@ -17,6 +17,7 @@ export function checkoutQuoteHash(order: Order) {
         additionalTax: order.additionalTax,
         includedTax: order.includedTax,
         deliveryFee: order.deliveryFee,
+        serviceFee: order.serviceFee,
         discount: order.discount,
         total: order.total,
         paymentMethod: order.paymentMethod,

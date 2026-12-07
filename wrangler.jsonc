@@ -6,22 +6,15 @@
     "nodejs_compat",
     "nodejs_compat_populate_process_env"
   ],
-  "assets": {
-    "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  },
+  "pages_build_output_dir": "./dist",
   "r2_buckets": [
     {
       "binding": "CATALOG_IMAGES",
       "bucket_name": "capitaltalabat"
+    },
+    {
+      "binding": "PAYMENT_RECEIPTS",
+      "bucket_name": "sangoub-payment-receipts"
     }
-  ],
-  "previews": {
-    "r2_buckets": [
-      {
-        "binding": "CATALOG_IMAGES",
-        "bucket_name": "capitaltalabat"
-      }
-    ]
-  }
+  ]
 }

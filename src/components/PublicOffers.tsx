@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Search, ShoppingBag, Tag } from "lucide-react";
 import type { Product, Store } from "../types";
 import type { AppSelection } from "./AppPromotionDialog";
-import { availableOffers, productDiscountPercent } from "../utils/productOffers";
+import { availableOffers, compareOfferDiscount, compareOfferPlacement, productDiscountPercent, readProductOffer } from "../utils/productOffers";
 import { formatEGP } from "../utils/orderCalculations";
-import { supabase, getSupabaseStores } from "../lib/supabase";
+import { supabase, getSupabaseStores, subscribeToCatalog } from "../lib/supabase";
+import { observeAppForeground } from "../lib/appForeground";
 
 export default function PublicOffers({ onSelect }: { onSelect: (item: AppSelection) => void }) {
   const [products, setProducts] = useState<Product[]>([]);
@@ -21,14 +22,18 @@ export default function PublicOffers({ onSelect }: { onSelect: (item: AppSelecti
     setLoaded({ products: false, stores: false });
     setErrors({ products: false, stores: false });
     let active = true;
+    let request = 0;
 
     async function loadFromSupabase() {
+      const revision = ++request;
       try {
-        const [spStores, { data: spProds }] = await Promise.all([
-          getSupabaseStores().catch(() => [] as Store[]),
+        const [spStores, { data: spProds, error }] = await Promise.all([
+          getSupabaseStores(),
           supabase.from("products").select("*, stores(name, status)").gt("original_price", 0)
         ]);
-        if (!active) return;
+        if (!active || revision !== request) return;
+        if (error) throw error;
+        setErrors({ products: false, stores: false });
         if (spStores && spStores.length) {
           setStores(spStores);
           setLoaded(v => ({ ...v, stores: true }));
@@ -52,26 +57,33 @@ export default function PublicOffers({ onSelect }: { onSelect: (item: AppSelecti
             imageUrl: r.image_url || "",
             archived: Boolean(r.archived),
             imageType: "croissant",
+            ...readProductOffer(r, Number(r.price) || 0, Number(r.original_price)),
           }));
           setProducts(mapped);
           setLoaded(v => ({ ...v, products: true }));
         } else {
+          setProducts([]);
           setLoaded(v => ({ ...v, products: true }));
         }
       } catch (e) {
         console.warn("PublicOffers Supabase load error:", e);
-        if (active) setErrors({ products: true, stores: true });
+        if (active && revision === request) setErrors({ products: true, stores: true });
       }
     }
-    void loadFromSupabase();
+    const refresh = () => void loadFromSupabase();
+    const unsubscribe = subscribeToCatalog(refresh, refresh, refresh);
+    const unobserve = observeAppForeground(refresh);
+    refresh();
 
-    return () => { active = false; };
+    return () => { active = false; unsubscribe(); unobserve(); };
   }, [retry]);
 
   useEffect(() => { setPage(1); }, [search, storeId, sort]);
   const offers = availableOffers(products, stores);
   const term = search.trim().toLocaleLowerCase("ar");
-  const filtered = offers.filter(product => (!storeId || product.storeId === storeId) && `${product.name} ${stores.find(store => store.id === product.storeId)?.name || product.storeName}`.toLocaleLowerCase("ar").includes(term)).sort((a, b) => sort === "price" ? a.price - b.price : sort === "name" ? a.name.localeCompare(b.name, "ar") : productDiscountPercent(b) - productDiscountPercent(a));
+  const filtered = offers.filter(product => (!storeId || product.storeId === storeId) && `${product.name} ${stores.find(store => store.id === product.storeId)?.name || product.storeName}`.toLocaleLowerCase("ar").includes(term)).sort((a, b) =>
+    compareOfferPlacement(a, b, !!storeId) || (sort === "price" ? a.price - b.price : sort === "name" ? a.name.localeCompare(b.name, "ar") : compareOfferDiscount(a, b))
+  );
   const failed = errors.products || errors.stores;
   const ready = loaded.products && loaded.stores;
 

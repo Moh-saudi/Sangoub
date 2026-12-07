@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-const migration = readFileSync(new URL('../supabase/migrations/20261205142102_nearby_courier_dispatch.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../supabase/migrations/20261205170131_nearby_courier_dispatch.sql', import.meta.url), 'utf8');
 const id = (number: number) => `00000000-0000-0000-0000-${String(number).padStart(12, '0')}`;
 
 test('nearby dispatch filters by eligibility, reserves one invitation and assigns on acceptance', async t => {

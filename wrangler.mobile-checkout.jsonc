@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sangoub-mobile-checkout",
+  "main": "worker.mobile-checkout.ts",
+  "compatibility_date": "2026-11-14",
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "r2_buckets": [
+    { "binding": "PAYMENT_RECEIPTS", "bucket_name": "sangoub-payment-receipts" },
+    { "binding": "CATALOG_IMAGES", "bucket_name": "capitaltalabat" }
+  ],
+  "routes": [
+    { "pattern": "sangoub.el7lm.com/api/orders", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/admin-data", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/app-content*", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/catalog-images*", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/customer-account", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/geidea/checkout", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/geidea/session", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/geidea/return*", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/geidea/callback", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/notifications", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/operations", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/order-delivery", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/osm/search", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/osm/route", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/partner-application", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/user-avatar", "zone_name": "el7lm.com" }
+  ],
+  "vars": {
+    "APP_URL": "https://sangoub.el7lm.com",
+    "SUPABASE_URL": "https://tvnsqatkaqyubeznhnmu.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_9ORqYV9HK0AbacKtYSRZiA_K7hcJ4yI",
+    "GEIDEA_CALLBACK_URL": "https://sangoub.el7lm.com/api/geidea/callback",
+    "GEIDEA_RETURN_URL": "https://sangoub.el7lm.com/checkout/success"
+  }
+}

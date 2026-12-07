@@ -646,3 +646,29 @@ button.mascot-support { padding: 0; border: 0; background: transparent; font: in
 
 .sangoub-invite-actions .sangoub-invite-supermarket { background: #eef5f1; color: #184e3f; border: 1px solid #b6d1c2; }
 .sangoub-invite-actions .sangoub-invite-supermarket:hover { background: #dcece2; color: #184e3f; }
+
+.mascot-services-portrait { display: block; margin: 0 auto 6px; object-fit: contain; }
+.mascot-actions.is-services > header { justify-content: center; text-align: center; }
+.mascot-actions.is-services .mascot-actions-close { position: absolute; top: 10px; left: 10px; }
+.mascot-actions.is-services::backdrop { background: #10213f70; backdrop-filter: blur(3px); }
+@media (max-width: 640px) {
+  .capital-site .mascot-actions.is-services {
+    inset: auto 0 calc(8px + env(safe-area-inset-bottom));
+    width: min(400px, calc(100% - 16px));
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin-inline: auto;
+    overscroll-behavior: contain;
+  }
+  .is-services .mascot-services-portrait { width: 60px; height: 60px; }
+  .mascot-actions.is-services h2 { font-size: 1.125rem; }
+  .is-services .mascot-action-list > :is(a, button) { min-height: 52px; padding: 8px 10px; }
+  .is-services .mascot-action-list strong { font-size: .8125rem; }
+  .is-services .mascot-action-list small { font-size: .75rem; line-height: 1.5; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mascot-actions.is-services[open] { animation: mascot-services-enter 180ms ease-out; }
+  @keyframes mascot-services-enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}

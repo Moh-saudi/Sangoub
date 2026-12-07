@@ -1,3 +1,4 @@
+import { hasProductOffer } from '../../utils/productOffers';
 import React, { useState, useMemo } from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../context/StoreContext';
@@ -293,14 +294,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 <span className="text-2xl font-black text-[#FF5900]">
                   {formatEGP(product.price)}
                 </span>
-                {product.originalPrice && product.originalPrice > product.price && (
+                {hasProductOffer(product) && (
                   <span className="text-sm text-gray-400 line-through font-bold">
                     {formatEGP(product.originalPrice)}
                   </span>
                 )}
               </div>
 
-              {product.originalPrice && product.originalPrice > product.price && (
+              {hasProductOffer(product) && (
                 <span className="bg-red-500 text-white text-xs font-black px-2 py-0.5 rounded-md shadow-2xs">
                   وفر {formatEGP(product.originalPrice - product.price)} ({Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}%)
                 </span>

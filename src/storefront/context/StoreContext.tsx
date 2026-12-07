@@ -6,7 +6,10 @@ import { BRAND } from '../../brand';
 import { calculateCartSubtotal, calculateOrderTotal, applyCouponDiscount, calculateServiceFee, cleanDisplayAddress } from '../../utils/orderCalculations';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
 import { getSupabaseStores, getSupabaseProducts, KNOWN_STORE_ASSETS, subscribeToCatalog, supabase } from '../../lib/supabase';
+import { observeAppForeground } from '../../lib/appForeground';
+import { nextOfferBoundary, offerIsActive } from '../../utils/productOffers';
 import { getStoreSlug, matchStoreId } from '../../utils/storeAssets';
+import { loadDeliveryCoverage } from '../../lib/deliveryCoverage';
 
 import { StoreBanner, DEFAULT_SANGOUB_BANNERS } from '../types/banner';
 import { playAirportChime } from '../../utils/audioAlerts';
@@ -17,9 +20,7 @@ import {
 } from '../../constants/taxonomy';
 import { defaultCustomerHome, type HomeSection } from '../../types/appContent';
 import {
-  DEFAULT_SERVICE_ZONES_CONFIG,
   findMatchingServiceZone,
-  parseServiceZonesConfig,
   type ServiceZonesConfig,
 } from '../../utils/serviceZones';
 
@@ -45,6 +46,20 @@ export interface SavedAddress {
   latitude?: number;
   longitude?: number;
   isDefault?: boolean;
+}
+
+function areaFromSavedAddress(address: SavedAddress, userId?: string): ServiceArea {
+  return {
+    id: userId ? `account_${userId}` : 'guest_location',
+    name: address.fullAddress,
+    deliveryTime: '',
+    active: true,
+    latitude: address.latitude,
+    longitude: address.longitude,
+    city: address.city,
+    details: address.details,
+    title: address.title,
+  };
 }
 
 export interface MartBannerConfig {
@@ -126,7 +141,9 @@ export interface StoreContextType {
   selectSavedAddress: (addressId: string) => Promise<void>;
   deleteSavedAddress: (addressId: string) => Promise<void>;
   availableAreas: readonly ServiceArea[];
-  serviceZonesConfig: ServiceZonesConfig;
+  serviceZonesConfig: ServiceZonesConfig | null;
+  serviceCoverageError: string;
+  refreshDeliveryCoverage: () => Promise<void>;
 
   // Cart
   cartItems: CartItem[];
@@ -273,6 +290,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const saveDeliveryLocation = async (area: ServiceArea, options?: { title?: string }) => {
     if (!usableDeliveryAddress(area.name)) throw new Error('اكتب اسم الشارع والمنطقة وتفاصيل التوصيل.');
+    if (!serviceZonesConfig) throw new Error('تعذر التحقق من تغطية التوصيل. حاول مجددًا.');
     if (serviceZonesConfig.strictMode && area.latitude !== undefined && area.longitude !== undefined) {
       const check = findMatchingServiceZone(area.latitude, area.longitude, serviceZonesConfig);
       if (!check.allowed) {
@@ -360,18 +378,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSavedAddresses(updatedList);
     persistSavedAddressesLocal(updatedList, user?.id);
 
-    const newArea: ServiceArea = {
-      id: user ? `account_${user.id}` : 'guest_location',
-      name: target.fullAddress,
-      deliveryTime: '',
-      active: true,
-      latitude: target.latitude,
-      longitude: target.longitude,
-      city: target.city,
-      details: target.details,
-      title: target.title,
-    };
-    setServiceArea(newArea);
+    setServiceArea(areaFromSavedAddress(target, user?.id));
 
     if (user && !user.isGuest) {
       try {
@@ -384,10 +391,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? {
               ...prev,
               ministry: target.fullAddress.slice(0, 120),
-              coordinates:
-                target.latitude !== undefined && target.longitude !== undefined
+              defaultAddress: {
+                fullAddress: target.fullAddress,
+                city: target.city,
+                details: target.details,
+                coordinates: target.latitude != null && target.longitude != null
                   ? { latitude: target.latitude, longitude: target.longitude }
-                  : prev.coordinates,
+                  : undefined,
+              },
+              coordinates: target.latitude != null && target.longitude != null
+                ? { latitude: target.latitude, longitude: target.longitude }
+                : undefined,
             }
           : prev
       );
@@ -430,13 +444,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
   const [martBanner, setMartBanner] = useState<MartBannerConfig>(DEFAULT_MART_BANNER);
   const [sliderShowArrows, setSliderShowArrows] = useState(true);
-  const [serviceZonesConfig, setServiceZonesConfig] = useState<ServiceZonesConfig>(() => {
+  const [serviceZonesConfig, setServiceZonesConfig] = useState<ServiceZonesConfig | null>(null);
+  const [serviceCoverageError, setServiceCoverageError] = useState('');
+  const coverageRequest = useRef(0);
+  const refreshDeliveryCoverage = useCallback(async () => {
+    const request = ++coverageRequest.current;
+    setServiceZonesConfig(null);
+    setServiceCoverageError('');
     try {
-      const cached = typeof window !== 'undefined' ? localStorage.getItem('sangoub_cached_app_content') : null;
-      if (cached) return parseServiceZonesConfig(cached);
-    } catch {}
-    return DEFAULT_SERVICE_ZONES_CONFIG;
-  });
+      const { config } = await loadDeliveryCoverage();
+      if (request === coverageRequest.current) setServiceZonesConfig(config);
+    } catch {
+      if (request === coverageRequest.current) setServiceCoverageError('تعذر تحميل تغطية التوصيل.');
+    }
+  }, []);
   const [homeSections, setHomeSections] = useState<{ type: HomeSection; enabled: boolean }[]>(() => {
     try {
       const cached = typeof window !== 'undefined' ? localStorage.getItem('sangoub_cached_app_content') : null;
@@ -476,7 +497,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [rawStores, setRawStores] = useState<Store[]>(() => {
     try {
       if (typeof window !== 'undefined') {
-        const cached = localStorage.getItem('sangoub_cached_stores_v3');
+        const cached = localStorage.getItem('sangoub_cached_stores_v4');
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -489,7 +510,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       if (typeof window !== 'undefined') {
         const p = localStorage.getItem('sangoub_cached_products_v4');
-        const s = localStorage.getItem('sangoub_cached_stores_v3');
+        const s = localStorage.getItem('sangoub_cached_stores_v4');
         if (p && s) return false;
       }
     } catch { }
@@ -534,6 +555,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const effectiveStoreName = storeObj?.name || p.storeName || (p.storeId === 'a0000000-0000-0000-0000-000000000001' ? 'سنجوب ماركت' : '');
       return {
         ...p,
+        ...(offerIsActive(p) ? {} : { badge: undefined, offerTitle: undefined, originalPrice: undefined }),
         storeName: effectiveStoreName,
       };
     }).filter((p) => {
@@ -587,16 +609,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [rawProducts, rawStores, stores, disabledCategories, disabledStoreTypes]);
 
   useEffect(() => {
+    const boundary = nextOfferBoundary(rawProducts);
+    if (boundary === undefined) return;
+    const timer = setTimeout(() => setRawProducts(current => [...current]),
+      Math.min(Math.max(0, boundary - Date.now()), 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [rawProducts]);
+
+  useEffect(() => {
     setIsLoadingCatalog(true);
     setCatalogError('');
+    let disposed = false;
+    let loading = false;
+    let refreshQueued = false;
+    let lastCatalogStart = 0;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
 
     // Load from Supabase (Sole Database Source of Truth)
     const loadRealCatalog = async () => {
+      if (disposed || loading) return;
+      lastCatalogStart = Date.now();
+      loading = true;
       try {
         const [sbStores, sbProducts] = await Promise.all([
           getSupabaseStores().catch(() => [] as Store[]),
           getSupabaseProducts().catch(() => [] as Product[]),
         ]);
+        if (disposed) return;
 
         if (sbProducts && sbProducts.length > 0) {
           setRawProducts(sbProducts);
@@ -715,25 +754,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
           setRawStores(orderedStores);
           try {
-            localStorage.setItem('sangoub_cached_stores_v3', JSON.stringify(orderedStores));
+            localStorage.setItem('sangoub_cached_stores_v4', JSON.stringify(orderedStores));
           } catch { }
         }
       } catch (err) {
         console.warn('[Supabase Catalog] Fetch error:', err);
       } finally {
-        setIsLoadingCatalog(false);
+        loading = false;
+        if (!disposed) {
+          setIsLoadingCatalog(false);
+          if (refreshQueued) {
+            refreshQueued = false;
+            void loadRealCatalog();
+          }
+        }
       }
     };
 
-    loadRealCatalog();
+    const refresh = () => {
+      if (disposed || debounce !== undefined) return;
+      debounce = setTimeout(() => {
+        debounce = undefined;
+        if (loading) refreshQueued = true;
+        else void loadRealCatalog();
+      }, 200);
+    };
+    void loadRealCatalog();
 
     // Supabase Realtime Subscription (PostgreSQL live updates, zero Firebase)
-    const unsubscribe = subscribeToCatalog(
-      () => { void loadRealCatalog(); },
-      () => { void loadRealCatalog(); }
-    );
+    const unsubscribe = subscribeToCatalog(refresh, refresh, refresh);
+    const unobserve = observeAppForeground(() => {
+      if (!loading && Date.now() - lastCatalogStart >= 10_000) refresh();
+    });
 
     return () => {
+      disposed = true;
+      clearTimeout(debounce);
+      unobserve();
       unsubscribe();
     };
   }, []);
@@ -800,7 +857,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       if (data) {
-        setServiceZonesConfig(parseServiceZonesConfig(data));
         if (data.martBanner) {
           setMartBanner(data.martBanner);
         }
@@ -1401,6 +1457,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 longitude: row.coordinates?.longitude,
                 isDefault: Boolean(row.is_default),
               }));
+              const defaultAddress = mapped.find(address => address.isDefault && usableDeliveryAddress(address.fullAddress));
+              if (defaultAddress) {
+                setServiceAreaState(current => {
+                  if (current.title || (current.id !== 'default_map' && current.id !== `account_${user.id}`)) return current;
+                  return areaFromSavedAddress(defaultAddress, user.id);
+                });
+              }
               setSavedAddresses(mapped);
               persistSavedAddressesLocal(mapped, user.id);
               return;
@@ -1525,14 +1588,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const locationAccount = useRef<string | null>(null);
   useEffect(() => {
     if (!user && locationAccount.current === null) return;
+    const previousAccount = locationAccount.current;
     locationAccount.current = user?.id || null;
     const address = user?.defaultAddress;
-    setServiceAreaState(user && (address?.fullAddress || user.ministry) ? {
-      id: `account_${user.id}`, name: address?.fullAddress || user.ministry || '',
-      active: true, deliveryTime: '', city: address?.city || '', details: address?.details || '',
-      latitude: (address?.coordinates || user.coordinates)?.latitude,
-      longitude: (address?.coordinates || user.coordinates)?.longitude,
-    } : { id: 'default_map', name: LAUNCH_CONFIG.serviceAreaLabel, active: true, deliveryTime: '' });
+    setServiceAreaState(current => {
+      const sameAccount = user && current.id === `account_${user.id}`;
+      if (sameAccount && current.title && (address?.fullAddress || user.ministry) === current.name) return current;
+      if (sameAccount && current.title && !address?.fullAddress &&
+          (!user.ministry || current.name.slice(0, 120) === user.ministry)) return current;
+      if (user && !previousAccount && current.id === 'guest_location' && !address?.fullAddress && !user.ministry) {
+        return { ...current, id: `account_${user.id}` };
+      }
+      return user && (address?.fullAddress || user.ministry) ? {
+        id: `account_${user.id}`, name: address?.fullAddress || user.ministry || '',
+        active: true, deliveryTime: '', city: address?.city || '', details: address?.details || '',
+        latitude: (address?.coordinates || user.coordinates)?.latitude,
+        longitude: (address?.coordinates || user.coordinates)?.longitude,
+      } : { id: 'default_map', name: LAUNCH_CONFIG.serviceAreaLabel, active: true, deliveryTime: '' };
+    });
   }, [user?.id, user?.ministry, user?.defaultAddress, user?.coordinates]);
 
   const loginAsGuest = (name: string, phone: string) => {
@@ -1630,6 +1703,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         deleteSavedAddress,
         availableAreas,
         serviceZonesConfig,
+        serviceCoverageError,
+        refreshDeliveryCoverage,
         cartItems,
         addToCart,
         updateQuantity,

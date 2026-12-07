@@ -17,6 +17,7 @@ export const BRAND = {
   },
   mascot: {
     delivery: '/assets/sangoub/mascot-delivery.png',
+    voltScooter: '/assets/sangoub/volt-scooter.webp',
     wink: '/assets/sangoub/mascot-wink.png',
     banner: '/assets/sangoub/mascot-banner.png',
     icon: '/assets/sangoub/mascot-icon.png',

@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { customerNotificationDelivery, recipientNotificationData } from './customerNotificationDelivery.ts';
+import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from './customerNotificationDelivery.ts';
+
+test('iOS gets service pushes while promotional messages remain in the inbox', () => {
+  for (const type of ['general', 'promo']) {
+    assert.equal(canSendCustomerPush(type, 'ios'), false);
+    assert.equal(canSendCustomerPush(type, 'android'), true);
+    assert.equal(canSendCustomerPush(type, 'web'), true);
+  }
+  assert.equal(canSendCustomerPush('operational', 'ios'), true);
+  assert.equal(canSendCustomerPush('alert', 'ios'), true);
+});
 
 test('native payload selects the installed order/promotion channel and bundled chime', () => {
   for (const type of ['operational', 'alert', 'promo', 'general']) {

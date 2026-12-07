@@ -5,6 +5,8 @@ import { adminSangoubRequests } from '../sangoubRequests.ts';
 import { requireAdmin, AdminError, adminError, validId } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
+import { instapayPaymentLink, isTransferPayment, readTransferReceipt, walletPaymentNumber } from '../transferPayments.ts';
+import { readServiceZonesConfig } from '../../src/utils/serviceZones.ts';
 
 const fields:Record<string,string[]>={
   products:['id','storeId','storeName','name','nameEn','description','price','originalPrice','category','categoryId','barcode','merchantPosSku','verticalId','imageType','imageUrl','imageKey','inStock','archived','badge','isPopular','optionGroups','stockQuantity','minStockAlert','maxPerOrder','catalogProductId','offerTitle','isOccasion','occasionName','offerStartDate','offerEndDate'],
@@ -229,6 +231,64 @@ export default async function handler(req:any,res:any){
     }
     const {actor}=await requireAdmin(req);
     const client=supabaseAdminClient();
+    if (input.action === 'save-service-coverage') {
+      const config = readServiceZonesConfig(input.config);
+      if (!config || typeof input.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(input.expectedUpdatedAt))) {
+        bad('راجع أسماء المناطق وحدود الدوائر والمضلعات قبل الحفظ.');
+      }
+      const { data, error } = await client.from('delivery_service_coverage')
+        .update({ config })
+        .eq('id', true).eq('updated_at', input.expectedUpdatedAt).select('config,updated_at').maybeSingle();
+      if (error) throw new AdminError(503, 'تعذر حفظ مناطق التغطية.');
+      if (!data) throw new AdminError(409, 'تغيّرت التغطية في جلسة أخرى. أعد فتح الصفحة قبل الحفظ.');
+      return res.status(200).json({ config: data.config, updatedAt: data.updated_at });
+    }
+    if (input.action === 'view-transfer-receipt') {
+      validId(input.orderId);
+      const { data, error } = await client.from('orders').select('id,payment_method,receipt_url').eq('id', input.orderId).maybeSingle();
+      if (error) throw new AdminError(503, 'تعذر تحميل الإيصال.');
+      const receipt = data && isTransferPayment(data.payment_method)
+        ? await readTransferReceipt(req.receiptBucket, data.id, data.receipt_url) : null;
+      if (!receipt) throw new AdminError(404, 'إيصال التحويل غير متاح.');
+      return res.status(200).json({ receipt });
+    }
+    if (input.action === 'review-transfer-receipt') {
+      validId(input.orderId);
+      if (typeof input.reference !== 'string' || !input.reference.trim() || input.reference.length > 120) {
+        bad('أدخل الرقم المرجعي للتحويل الذي راجعته.');
+      }
+      const { data, error } = await client.rpc('review_sangoub_transfer_receipt', {
+        p_order_id: input.orderId, p_reviewer_id: actor.uid, p_reference: input.reference.trim(),
+      });
+      if (error) throw new AdminError(503, 'تعذر اعتماد التحويل.');
+      if (data !== true) throw new AdminError(409, 'تغيّرت حالة سداد الطلب. حدّث الطلب أولًا.');
+      return res.status(200).json({ ok: true });
+    }
+    if (input.action === 'transfer-settings') {
+      validId(input.storeId);
+      const settings = client.from('store_transfer_payment_settings');
+      if (input.settings === undefined) {
+        const { data, error } = await settings.select('instapay_link,instapay_handle,wallet_phone')
+          .eq('store_id', input.storeId).maybeSingle();
+        if (error) throw new AdminError(503, 'تعذر تحميل إعدادات التحويل.');
+        return res.status(200).json({ settings: data && {
+          instapayLink: data.instapay_link || '', instapayHandle: data.instapay_handle || '', walletPhone: data.wallet_phone || '',
+        } });
+      }
+      const { instapayLink, instapayHandle, walletPhone } = input.settings || {};
+      if (typeof instapayLink !== 'string' || typeof walletPhone !== 'string' ||
+        typeof instapayHandle !== 'string' || instapayHandle.length > 120) bad();
+      const link = instapayPaymentLink(instapayLink);
+      const phone = walletPaymentNumber(walletPhone);
+      if (instapayLink.trim() && !link) bad('أدخل رابط استلام إنستاباي الكامل من التطبيق.');
+      if (walletPhone.trim() && !phone) bad('أدخل رقم محفظة مصريًا من 11 رقمًا.');
+      const { error } = await settings.upsert({
+        store_id: input.storeId, instapay_link: link,
+        instapay_handle: instapayHandle.trim() || null, wallet_phone: phone,
+      }, { onConflict: 'store_id' });
+      if (error) throw new AdminError(503, 'تعذر حفظ إعدادات التحويل.');
+      return res.status(200).json({ ok: true });
+    }
     if(input.action==='contract-list'){
       const {data,error}=await client.from('stores').select('id,name,commission_rate,updated_at').order('name').limit(500);
       if(error)throw new AdminError(503,'تعذر تحميل عقود المتاجر من Supabase.');

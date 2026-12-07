@@ -1,5 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 
+export const serverOrderWorkflow = import.meta.env?.VITE_SANGOUB_ORDER_API === 'true';
+
 // Bundled mobile assets have no API server on their localhost origin.
 export function apiUrl(path: string): string {
   if (!path.startsWith("/api/")) throw new Error("Invalid API path");

@@ -32,7 +32,7 @@ interface SearchResult {
 }
 
 export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onClose }) => {
-  const { serviceArea, saveDeliveryLocation, user, serviceZonesConfig } = useStore();
+  const { serviceArea, saveDeliveryLocation, user, serviceZonesConfig, serviceCoverageError, refreshDeliveryCoverage } = useStore();
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -69,11 +69,24 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   const searchTimeoutRef = useRef<any>(null);
 
   const zoneMatch = useMemo(
-    () => findMatchingServiceZone(currentCoords.lat, currentCoords.lng, serviceZonesConfig),
+    () => serviceZonesConfig ? findMatchingServiceZone(currentCoords.lat, currentCoords.lng, serviceZonesConfig) : null,
     [currentCoords.lat, currentCoords.lng, serviceZonesConfig]
   );
 
-  const isOutsideZone = serviceZonesConfig.strictMode && !zoneMatch.allowed;
+  const isOutsideZone = pointSelected && Boolean(zoneMatch && !zoneMatch.matchedZone);
+  const outsideBlocked = isOutsideZone && serviceZonesConfig?.strictMode;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void refreshDeliveryCoverage();
+    const refresh = () => void refreshDeliveryCoverage();
+    window.addEventListener('sangoub_coverage_updated', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('sangoub_coverage_updated', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [isOpen, refreshDeliveryCoverage]);
 
   const reverseGeocode = useCallback((lat: number, lng: number) => {
     const request = ++reverseRequest.current;
@@ -114,8 +127,14 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
     if (!isOpen) return;
     setPointSelected(serviceArea.latitude !== undefined && serviceArea.longitude !== undefined);
     setCurrentCoords({lat: serviceArea.latitude ?? 30.025, lng: serviceArea.longitude ?? 31.725});
-    setResolvedAddress(serviceArea.id === 'default_map' ? '' : serviceArea.name);
-    setExtraBuildingDetails(serviceArea.details || '');
+    const details = serviceArea.details?.trim() || '';
+    const suffix = ' (' + details + ')';
+    const savedStreet = details && serviceArea.name.endsWith(suffix)
+      ? serviceArea.name.slice(0, -suffix.length)
+      : serviceArea.name;
+    setResolvedAddress(serviceArea.id === 'default_map' ? '' : savedStreet);
+    setExtraBuildingDetails(details);
+    setAddressTitle(serviceArea.title || 'المنزل');
     setDetectedCity(serviceArea.city || '');
     setError('');
     manualAddress.current = false;
@@ -134,6 +153,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   useEffect(() => {
     if (!isOpen) return;
 
+    let sizeTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       if (!mapContainerRef.current) return;
 
@@ -162,7 +182,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
       // Force size invalidation so tiles render fully
       map.invalidateSize({pan:false});
-      setTimeout(() => map.invalidateSize({pan:false}), 300);
+      sizeTimer = setTimeout(() => map.invalidateSize({pan:false}), 300);
 
       // Listen to map pan/drag end
       let lastCenter = {lat: initialLat, lng: initialLng};
@@ -193,6 +213,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
     return () => {
       clearTimeout(timer);
+      clearTimeout(sizeTimer);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -278,7 +299,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
   // Confirm Location Submission
   const handleConfirmLocation = async () => {
-    if (isSaving || !usableDeliveryAddress(resolvedAddress)) return;
+    if (!serviceZonesConfig || outsideBlocked || isSaving || !usableDeliveryAddress(resolvedAddress)) return;
     setIsSaving(true); setError('');
     try {
       const baseAddr = uniqueAddress([resolvedAddress]);
@@ -383,9 +404,9 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
 
           {/* Floating Center Pin */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-[400] flex flex-col items-center">
-            <div className={`text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg whitespace-nowrap mb-1 flex items-center gap-1 border border-white/20 ${isOutsideZone ? 'bg-red-600' : 'bg-[#111827]'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full animate-ping ${isOutsideZone ? 'bg-white' : 'bg-[#FF5900]'}`} />
-              <span>{isOutsideZone ? 'خارج النطاق' : isResolving ? 'جاري قراءة العنوان...' : 'نقطة توصيل طلبك'}</span>
+            <div aria-live="polite" className={`max-w-[220px] text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg mb-1 flex items-center gap-1 border border-white/20 ${isOutsideZone ? 'bg-red-600' : 'bg-[#111827]'}`}>
+              <span className={`w-1.5 h-1.5 shrink-0 rounded-full animate-ping ${isOutsideZone ? 'bg-white' : 'bg-[#FF5900]'}`} />
+              <span className="break-words [overflow-wrap:anywhere]">{isOutsideZone ? serviceZonesConfig?.outsideMessage : isResolving ? 'جاري قراءة العنوان...' : 'نقطة توصيل طلبك'}</span>
             </div>
 
             <svg
@@ -444,6 +465,10 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
           </div>
 
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+          {serviceCoverageError && <div className="flex items-center gap-2 text-xs text-red-700" role="alert">
+            <span>{serviceCoverageError}</span>
+            <button type="button" className="font-bold underline" onClick={() => void refreshDeliveryCoverage()}>إعادة المحاولة</button>
+          </div>}
           <label className="block text-xs font-bold">
             الشارع والمنطقة أو أقرب علامة مميزة
             <input aria-label="الشارع والمنطقة أو أقرب علامة مميزة" value={resolvedAddress} maxLength={350}
@@ -484,7 +509,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
           <button
             type="button"
             onClick={handleConfirmLocation}
-            disabled={isSaving || isResolving || isOutsideZone || !usableDeliveryAddress(resolvedAddress)}
+            disabled={!serviceZonesConfig || isSaving || isResolving || outsideBlocked || !usableDeliveryAddress(resolvedAddress)}
             className="w-full h-11 bg-[#FF5900] hover:bg-[#E04E00] active:scale-98 disabled:opacity-50 text-white text-xs font-black rounded-xl sm:rounded-2xl transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Check size={15} strokeWidth={2.5} />

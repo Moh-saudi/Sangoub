@@ -149,6 +149,34 @@ export const DEFAULT_SERVICE_ZONES_CONFIG: ServiceZonesConfig = {
   zones: DEFAULT_SERVICE_ZONES,
 };
 
+export function readServiceZonesConfig(value: unknown): ServiceZonesConfig | null {
+  if (!value || typeof value !== 'object') return null;
+  const { strictMode, outsideMessage, zones } = value as Partial<ServiceZonesConfig>;
+  if (typeof strictMode !== 'boolean' || typeof outsideMessage !== 'string' || !Array.isArray(zones)) return null;
+
+  const isPoint = (point: unknown): point is [number, number] => Array.isArray(point) && point.length === 2 &&
+    point.every(Number.isFinite) && Math.abs(point[0]) <= 90 && Math.abs(point[1]) <= 180;
+  const ids = new Set<string>();
+  const normalized: ServiceZone[] = [];
+  for (const zone of zones) {
+    if (!zone || typeof zone.id !== 'string' || !zone.id.trim() || ids.has(zone.id) ||
+      typeof zone.name !== 'string' || !zone.name.trim() || typeof zone.city !== 'string' ||
+      typeof zone.active !== 'boolean' || !isPoint(zone.center) || !Number.isFinite(zone.radiusMeters) ||
+      zone.radiusMeters <= 0 || (zone.type !== 'circle' && zone.type !== 'polygon') ||
+      (zone.type === 'polygon' && (!Array.isArray(zone.polygon) || zone.polygon.length < 3 || !zone.polygon.every(isPoint)))) {
+      return null;
+    }
+    ids.add(zone.id);
+    normalized.push({
+      id: zone.id, name: zone.name.trim(), city: zone.city.trim(), active: zone.active,
+      type: zone.type, center: zone.center, radiusMeters: zone.radiusMeters,
+      ...(zone.type === 'polygon' ? { polygon: zone.polygon } : {}),
+      color: typeof zone.color === 'string' && /^#[0-9a-f]{6}$/i.test(zone.color) ? zone.color : '#FF5900',
+    });
+  }
+  return { strictMode, outsideMessage: outsideMessage.trim() || DEFAULT_OUTSIDE_MESSAGE, zones: normalized };
+}
+
 /** Haversine distance in meters between two WGS84 coordinates */
 export function haversineDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000;

@@ -1,3 +1,4 @@
+import { compareOfferDiscount, compareOfferPlacement, hasOfferLabel, hasProductOffer } from '../../utils/productOffers';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
@@ -127,7 +128,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
         if (p.description?.toLowerCase().includes(q)) return true;
         if (p.brand?.toLowerCase().includes(q) || (p as any).brand_name?.toLowerCase().includes(q)) return true;
         if (p.badge?.toLowerCase().includes(q) || p.offerTitle?.toLowerCase().includes(q)) return true;
-        if (isOffersKeyword && ((p.originalPrice && p.originalPrice > p.price) || p.badge?.includes('عرض') || p.badge?.includes('خصم') || Boolean(p.offerTitle))) {
+        if (isOffersKeyword && hasOfferLabel(p)) {
           return true;
         }
         return false;
@@ -139,27 +140,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
     }
 
     if (activeFilter === 'offers' && !searchQuery?.trim()) {
-      list = list.filter((p) => {
-        if (p.offerStatus === 'pending_approval' || p.offerStatus === 'rejected') return false;
-        return (p.originalPrice && p.originalPrice > p.price) || p.badge?.includes('عرض') || p.badge?.includes('خصم') || Boolean(p.offerTitle);
-      }).sort((a, b) => {
-        const aTop = (a as any).offerPlacement === 'global_top20' || (a as any).offerPlacement === 'both_top';
-        const bTop = (b as any).offerPlacement === 'global_top20' || (b as any).offerPlacement === 'both_top';
-        if (aTop !== bTop) return aTop ? -1 : 1;
-        if (aTop && bTop) {
-          const priA = Number((a as any).offerPriority) || 999;
-          const priB = Number((b as any).offerPriority) || 999;
-          if (priA !== priB) return priA - priB;
-        }
-        const origA = a.originalPrice || a.price;
-        const origB = b.originalPrice || b.price;
-        const discA = origA > 0 ? ((origA - a.price) / origA) : 0;
-        const discB = origB > 0 ? ((origB - b.price) / origB) : 0;
-        if (discB !== discA) return discB - discA; // Highest discount percentage first (% الأعلى خصماً)
-        const savingsA = Math.max(0, origA - a.price);
-        const savingsB = Math.max(0, origB - b.price);
-        return savingsB - savingsA; // Highest savings in EGP second (أعلى توفير)
-      });
+      const now = Date.now();
+      list = list.filter(p => hasOfferLabel(p, now)).sort((a, b) =>
+        compareOfferPlacement(a, b, false, now) || compareOfferDiscount(a, b)
+      );
     } else if (activeFilter === 'popular' && !searchQuery?.trim()) {
       list = list.filter((p) => p.isPopular || p.badge?.includes('طلب') || p.badge?.includes('الأكثر'));
     } else if (activeFilter === 'fast_delivery' && !searchQuery?.trim()) {
@@ -314,7 +298,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
 
         <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-2 pt-1 w-full overscroll-x-contain touch-pan-x">
           {popularProducts.map((product, pIdx) => {
-            const discountPct = product.originalPrice && product.originalPrice > product.price
+            const discountPct = hasProductOffer(product)
               ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
               : 0;
 

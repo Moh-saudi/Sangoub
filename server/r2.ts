@@ -40,7 +40,7 @@ export function r2Services() {
       credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
       requestChecksumCalculation: "WHEN_REQUIRED",
     }),
-    bucket: process.env.CLOUDFLARE_R2_BUCKET || process.env.R2_BUCKET || "sangoub",
+    bucket: process.env.CLOUDFLARE_R2_BUCKET || process.env.R2_BUCKET || "capitaltalabat",
     publicUrl: publicUrl.href.replace(/\/$/, ""),
   };
 }

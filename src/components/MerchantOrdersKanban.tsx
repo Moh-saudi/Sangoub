@@ -39,6 +39,7 @@ import { supabase } from '../lib/supabase';
 import { operationsApi } from '../lib/operationsApi';
 import { matchStoreId } from '../utils/storeAssets';
 import { MerchantModal, MerchantDrawer } from './ui/MerchantModal';
+import { MerchantNearbyDispatch } from './NearbyCourierDispatch';
 
 export interface MerchantOrdersKanbanProps {
   orders: Order[];
@@ -309,8 +310,8 @@ export function MerchantOrdersKanban({
   }
 
   // Handle Order Stage Progression
-  async function handleAdvanceStage(order: Order, targetStage: 'review' | 'preparing' | 'ready') {
-    if (targetStage === 'ready' && !order.courierId) {
+  async function handleAdvanceStage(order: Order, targetStage: 'review' | 'preparing' | 'ready', forNearbyDispatch = false) {
+    if (targetStage === 'ready' && !order.courierId && !forNearbyDispatch) {
       setCourierRequiredNotice('يرجى اختيار المندوب (حقل مطلوب) قبل الانتقال إلى مرحلة جاهز للتوصيل.');
       setSelectedOrder(order);
       showToast('اختر المندوب أولاً لإتمام الانتقال لمرحلة جاهز للتوصيل', 'error');
@@ -1011,6 +1012,7 @@ export function MerchantOrdersKanban({
           onClose={() => { setSelectedOrder(null); setCourierRequiredNotice(''); }}
           onPrint={() => setPrintingOrder(selectedOrder)}
           onAdvance={stage => handleAdvanceStage(selectedOrder, stage)}
+          onReadyForNearby={() => handleAdvanceStage(selectedOrder, 'ready', true)}
           onAssignCourier={courierId => handleAssignCourierToOrder(selectedOrder, courierId)}
           courierRequiredNotice={courierRequiredNotice}
           onClearCourierNotice={() => setCourierRequiredNotice('')}
@@ -1380,6 +1382,7 @@ interface OrderDetailsDrawerProps {
   onPrint: () => void;
   onAdvance: (targetStage: 'review' | 'preparing' | 'ready') => Promise<void>;
   onAssignCourier: (courierId: string) => Promise<void>;
+  onReadyForNearby: () => Promise<void>;
   courierRequiredNotice?: string;
   onClearCourierNotice?: () => void;
   isProcessing: boolean;
@@ -1396,6 +1399,7 @@ function OrderDetailsDrawer({
   onPrint,
   onAdvance,
   onAssignCourier,
+  onReadyForNearby,
   courierRequiredNotice,
   onClearCourierNotice,
   isProcessing,
@@ -1613,6 +1617,16 @@ function OrderDetailsDrawer({
                 </button>
               </div>
             </div>
+          )}
+
+          {order.orderStatus === 'preparing' && order.fulfillmentVersion !== 2 && !order.courierId && (
+            <button type="button" className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 disabled:opacity-50"
+              disabled={isProcessing || isAssigningCourier} onClick={() => void onReadyForNearby()}>
+              تأكيد التجهيز للإسناد من سنجوب
+            </button>
+          )}
+          {order.orderStatus === 'ready' && (!order.courierId || order.courierId === '__platform__') && (
+            <MerchantNearbyDispatch key={order.id} orderId={order.id} />
           )}
 
           {/* Products List Section */}

@@ -1,3 +1,4 @@
+import { compareOfferDiscount, compareOfferPlacement, hasOfferLabel, hasProductOffer } from '../../utils/productOffers';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { ProductModal } from '../components/ProductModal';
@@ -67,6 +68,7 @@ interface MobileStorefrontProps {
   onOpenRegisterModal?: () => void;
   onOpenTrackingModal?: (order?: any) => void;
   activeOrder?: any;
+  floatingAssistant?: React.ReactNode;
 }
 
 export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
@@ -75,6 +77,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
   onOpenRegisterModal,
   onOpenTrackingModal,
   activeOrder,
+  floatingAssistant,
 }) => {
   const {
     products,
@@ -281,7 +284,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         if (p.badge?.toLowerCase().includes(q) || p.offerTitle?.toLowerCase().includes(q)) return true;
 
         // 7. Offers & discounts keyword
-        if (isOffersKeyword && ((p.originalPrice && p.originalPrice > p.price) || p.badge?.includes('عرض') || p.badge?.includes('خصم') || Boolean(p.offerTitle))) {
+        if (isOffersKeyword && hasOfferLabel(p)) {
           return true;
         }
 
@@ -299,27 +302,10 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
     }
 
     if (activeFilter === 'offers' && !isSearchActive) {
-      list = list.filter((p) => {
-        if (p.offerStatus === 'pending_approval' || p.offerStatus === 'rejected') return false;
-        return (p.originalPrice && p.originalPrice > p.price) || p.badge?.includes('عرض') || p.badge?.includes('خصم') || Boolean(p.offerTitle);
-      }).sort((a, b) => {
-        const aTop = (a as any).offerPlacement === 'global_top20' || (a as any).offerPlacement === 'both_top';
-        const bTop = (b as any).offerPlacement === 'global_top20' || (b as any).offerPlacement === 'both_top';
-        if (aTop !== bTop) return aTop ? -1 : 1;
-        if (aTop && bTop) {
-          const priA = Number((a as any).offerPriority) || 999;
-          const priB = Number((b as any).offerPriority) || 999;
-          if (priA !== priB) return priA - priB;
-        }
-        const origA = a.originalPrice || a.price;
-        const origB = b.originalPrice || b.price;
-        const discA = origA > 0 ? ((origA - a.price) / origA) : 0;
-        const discB = origB > 0 ? ((origB - b.price) / origB) : 0;
-        if (discB !== discA) return discB - discA; // Highest discount percentage first (% الأعلى خصماً)
-        const savingsA = Math.max(0, origA - a.price);
-        const savingsB = Math.max(0, origB - b.price);
-        return savingsB - savingsA; // Highest savings in EGP second (أعلى توفير)
-      });
+      const now = Date.now();
+      list = list.filter(p => hasOfferLabel(p, now)).sort((a, b) =>
+        compareOfferPlacement(a, b, false, now) || compareOfferDiscount(a, b)
+      );
     } else if (activeFilter === 'popular' && !isSearchActive) {
       list = list.filter((p) => p.isPopular || p.badge?.includes('طلب'));
     } else if (activeFilter === 'fast_delivery' && !isSearchActive) {
@@ -444,7 +430,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
               <span className="text-[11px] font-black text-[#FF5900]">
                 {formatEGP(product.price)}
               </span>
-              {product.originalPrice && product.originalPrice > product.price && (
+              {hasProductOffer(product) && (
                 <span className="text-[7.5px] text-[#9CA3AF] line-through block">
                   {formatEGP(product.originalPrice)}
                 </span>
@@ -727,7 +713,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
                         }
                       }}
                     />
-                    {product.originalPrice && product.originalPrice > product.price && (
+                    {hasProductOffer(product) && (
                       <span className="absolute top-1 right-1 bg-[#EF4444] text-white text-[8px] font-black px-1.5 py-0.2 rounded-md">
                         خصم
                       </span>
@@ -1035,8 +1021,12 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
     );
   };
 
+  const showCartBar = cartItemCount > 0 && !['/account', '/profile', '/orders', '/my-orders'].includes(currentPath);
+  const showTrackingBar = user && !user.isGuest && activeOrder && !['delivered', 'cancelled'].includes(activeOrder.orderStatus);
+  const dockPadding = showCartBar && showTrackingBar ? 'pb-48' : showCartBar || showTrackingBar ? 'pb-36' : 'pb-24';
+
   return (
-    <div className="min-h-screen bg-[#F7F7F8] text-[#1F2937] pb-24 font-['Cairo',sans-serif] select-none" dir="rtl">
+    <div className={`min-h-screen bg-[#F7F7F8] text-[#1F2937] font-['Cairo',sans-serif] select-none ${dockPadding}`} dir="rtl">
 
       {/* ══════════════════════════════════════════════════════════════
           1. TALABAT MOBILE NATIVE APP BAR (STICKY FIXED)
@@ -1302,13 +1292,17 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         )}
       </main>
 
+      <div dir="ltr" className="pointer-events-none fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-50 mx-auto flex max-h-[calc(100dvh-2rem)] max-w-lg flex-col gap-2">
+      {floatingAssistant}
+
       {/* ══════════════════════════════════════════════════════════════
           9. STICKY FLOATING CART BAR (Displays when Cart > 0)
           ══════════════════════════════════════════════════════════════ */}
-      {cartItemCount > 0 && currentPath !== '/account' && currentPath !== '/profile' && currentPath !== '/orders' && currentPath !== '/my-orders' && (
+      {showCartBar && (
         <aside
+          dir="rtl"
           aria-label="سلة المشتريات السريعة"
-          className="fixed bottom-16 inset-x-3.5 z-40 animate-fade-in-up"
+          className="pointer-events-auto shrink-0 animate-fade-in-up"
         >
           <div
             role="button"
@@ -1339,13 +1333,14 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
       {/* ══════════════════════════════════════════════════════════════
           9.5 LIVE ORDER TRACKING FLOATING BANNER (Only for Active In-Flight Orders)
           ══════════════════════════════════════════════════════════════ */}
-      {user && !user.isGuest && activeOrder && activeOrder.orderStatus !== 'delivered' && activeOrder.orderStatus !== 'cancelled' && (
+      {showTrackingBar && (
         <aside
+          dir="rtl"
           onClick={() => {
             if (onOpenTrackingModal) onOpenTrackingModal();
             else navigate('/track');
           }}
-          className="fixed bottom-[64px] inset-x-3 z-45 bg-[#111827] text-white p-2.5 rounded-2xl shadow-xl border border-white/10 flex items-center justify-between cursor-pointer animate-in slide-in-from-bottom-2 duration-200"
+          className="pointer-events-auto flex shrink-0 cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-[#111827] p-2.5 text-white shadow-xl animate-in slide-in-from-bottom-2 duration-200"
           aria-label="تتبع الطلب الجاري"
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1379,7 +1374,8 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
           10. INSTAGRAM / TALABAT-STYLE FLOATING MOBILE BOTTOM NAVIGATION DOCK (4 Tabs)
           ══════════════════════════════════════════════════════════════ */}
       <nav
-        className="fixed bottom-3 inset-x-3 max-w-lg mx-auto z-50 bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-3xl p-1.5 flex items-center justify-around shadow-[0_8px_32px_rgba(0,0,0,0.14)] transition-all"
+        dir="rtl"
+        className="pointer-events-auto flex shrink-0 items-center justify-around rounded-3xl border border-slate-200/90 bg-white/95 p-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.14)] backdrop-blur-xl transition-all"
         aria-label="شريط التنقل السفلي العائم"
       >
         <button
@@ -1422,6 +1418,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
           <span className="text-[10px] mt-0.5">حسابي</span>
         </button>
       </nav>
+      </div>
 
       {/* Product Details Modal */}
       <ProductModal

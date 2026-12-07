@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
-import { apiUrl } from "./apiUrl";
+import { apiUrl, serverOrderWorkflow } from "./apiUrl";
+import { authenticatedApi } from "./authenticatedApi";
 
 export function deriveOrderOtp(orderId: string, orderNumber?: string): string {
   const digits = (orderNumber || '').replace(/\D/g, '');
@@ -12,7 +13,8 @@ export function deriveOrderOtp(orderId: string, orderNumber?: string): string {
   return String(1000 + Math.abs(hash));
 }
 
-export async function orderDelivery(body: { action: "code" | "deliver"; orderId: string; otpCode?: string; collectedAmount?: number }) {
+export async function orderDelivery(body: { action: "code" | "deliver"; orderId: string; otpCode?: string; collectedAmount?: number; transferReference?: string }) {
+  if (serverOrderWorkflow || body.transferReference !== undefined) return authenticatedApi('/api/order-delivery', body);
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token;
   const user = session?.user;
@@ -57,29 +59,29 @@ export async function orderDelivery(body: { action: "code" | "deliver"; orderId:
 
   if (body.action === "deliver") {
     // Fetch order details for notification and verification
-    const { data: ord } = await supabase
+    const { data: ord, error: orderError } = await supabase
       .from('orders')
-      .select('id, customer_id, store_id, order_number, courier_name, total_amount')
+      .select('id, store_id, order_number, courier_name, total_amount, fulfillment_version')
       .eq('id', body.orderId)
       .maybeSingle();
+    if (orderError || !ord) throw orderError || new Error('تعذر العثور على الطلب.');
+    if (ord.fulfillment_version === 2)
+      return authenticatedApi('/api/order-delivery', body);
 
     const deliveredAt = new Date().toISOString();
     const collected = typeof body.collectedAmount === 'number' ? body.collectedAmount : Number(ord?.total_amount) || 0;
 
     // Update order status in Supabase (Clean schema - guaranteed columns only)
-    const { error: updErr } = await supabase
+    const { data: updated, error: updErr } = await supabase
       .from('orders')
       .update({
         status: 'delivered',
         payment_status: 'paid',
         updated_at: deliveredAt
       })
-      .eq('id', body.orderId);
+      .eq('id', body.orderId).select('id').maybeSingle();
 
-    if (updErr) {
-      console.warn('[orderDelivery] update error:', updErr);
-      throw new Error(updErr.message || 'تعذر تأكيد تسليم الطلب.');
-    }
+    if (updErr || !updated) throw updErr || new Error('تعذر تأكيد تسليم الطلب.');
 
     // Try optional metadata update non-blockingly (without non-existent collected_amount column)
     try {
@@ -95,36 +97,7 @@ export async function orderDelivery(body: { action: "code" | "deliver"; orderId:
     const orderNum = ord?.order_number || String(body.orderId).slice(0, 8);
     const courierName = ord?.courier_name || user?.user_metadata?.full_name || 'كابتن سنجوب';
 
-    // 1. Notify Customer in Supabase
-    if (ord?.customer_id) {
-      try {
-        await supabase.from('notifications').insert({
-          user_id: ord.customer_id,
-          title: 'تم تسليم طلبك بنجاح 🎉',
-          body: `تم تسليم طلبك رقم #${orderNum} بنجاح! شكراً لاختيارك منصة سنجوب، نتمنى لك تجربة ممتعة.`,
-          type: 'order',
-          data: { orderId: body.orderId, status: 'delivered' }
-        });
-      } catch (err) {
-        console.warn('[orderDelivery] Customer notification insert warning:', err);
-      }
-    }
-
-    // Persist in localStorage for customer fallback (guest or active browser session)
-    try {
-      const guestNotifs = JSON.parse(localStorage.getItem('sangoub_guest_notifications') || '[]');
-      guestNotifs.unshift({
-        id: `notif-${Date.now()}`,
-        title: 'تم تسليم طلبك بنجاح 🎉',
-        body: `تم تسليم طلبك رقم #${orderNum} بنجاح! شكراً لاختيارك منصة سنجوب.`,
-        created_at: deliveredAt,
-        is_read: false,
-        data: { orderId: body.orderId, status: 'delivered' }
-      });
-      localStorage.setItem('sangoub_guest_notifications', JSON.stringify(guestNotifs.slice(0, 30)));
-    } catch {}
-
-    // 2. Notify Merchant / Store Owner
+    // Notify Merchant / Store Owner
     if (ord?.store_id) {
       try {
         const { data: merchants } = await supabase

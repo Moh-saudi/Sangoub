@@ -75,13 +75,14 @@ export function MascotSupport({ autoInvite = false }: { autoInvite?: boolean }) 
       <span className="mascot-support-portrait" aria-hidden="true"><img src={BRAND.logo} width="256" height="256" alt="" decoding="async" /></span>
       <span className="mascot-support-badge" aria-hidden="true"><MessageCircle size={15} /></span>
     </button>
-    <dialog ref={dialog} id={id} className={`mascot-actions${(view === 'breakfast' || view === 'supermarket') ? ' is-order' : view === 'invite' ? ' is-invite' : ''}`} dir="rtl" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}
+    <dialog ref={dialog} id={id} className={`mascot-actions${(view === 'breakfast' || view === 'supermarket') ? ' is-order' : view === 'invite' ? ' is-invite' : ' is-services'}`} dir="rtl" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}
       onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => {
         if (event.target !== dialog.current) return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) setOpen(false);
       }}>
       {view === 'invite' && <div className="sangoub-invite-art" aria-hidden="true"><div className="sangoub-invite-character"><img src={BRAND.logoLarge} width="512" height="512" alt="" decoding="async" /></div><span>سنجوب وصل!</span></div>}
+      {view === 'services' && <img className="mascot-services-portrait" src={BRAND.logo} width="72" height="72" alt="" />}
       <header><div><h2 id={`${id}-title`}>{view === 'supermarket' ? 'طلب سوبر ماركت' : view === 'breakfast' ? 'طلب فطار' : view === 'invite' ? 'فطارك وطلباتك مع سنجوب' : 'نساعدك إزاي؟'}</h2><p id={`${id}-description`}>{(view === 'breakfast' || view === 'supermarket') ? 'جهز طلبك وراجعه قبل واتساب' : view === 'invite' ? 'فطارك أو احتياجات مكتبك؟ اختار الأصناف وحدد العدد، وهنكمل معاك على واتساب.' : 'اختار الخدمة المناسبة ليك'}</p></div><button type="button" className="mascot-actions-close" aria-label="إغلاق قائمة السنجاب" onClick={() => setOpen(false)}><X size={20} /></button></header>
       {view === 'invite' && <div className="sangoub-invite-actions"><button type="button" className="breakfast-primary" onClick={() => { trackSiteEvent('mascot_open'); trackSiteEvent('breakfast'); setView('breakfast'); }}><Coffee size={19} />اطلب فطارك</button><button type="button" className="breakfast-primary sangoub-invite-supermarket" onClick={() => { trackSiteEvent('mascot_open'); trackSiteEvent('supermarket'); setView('supermarket'); }}><ShoppingBag size={19} />اطلب من السوبرماركت</button><button type="button" className="sangoub-invite-later" onClick={() => setOpen(false)}>هطلب بعدين</button><p>تقدر تطلب في أي وقت من زر سنجوب أسفل الصفحة.</p></div>}
       <div hidden={view !== 'services'}>

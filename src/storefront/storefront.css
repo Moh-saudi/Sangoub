@@ -57,6 +57,109 @@
   animation: fadeInUp 0.25s ease-out forwards;
 }
 
+.volt-panel {
+  transform-origin: bottom left;
+  box-shadow: 0 12px 44px rgb(15 23 42 / 18%);
+}
+
+.volt-icon-button {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--talabat-text);
+}
+
+.volt-close-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 18%);
+}
+
+.volt-launcher img {
+  display: block;
+  filter: drop-shadow(0 4px 5px rgb(15 23 42 / 18%));
+}
+
+.volt-menu-action {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 4px;
+  text-align: start;
+}
+
+.volt-menu-icon,
+.volt-list-method {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 12px;
+  background: #fff0e7;
+  color: #a83800;
+}
+
+.volt-menu-icon {
+  min-width: 44px;
+}
+
+.volt-list-method {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.volt-list-method:disabled {
+  opacity: 0.55;
+}
+
+.volt-panel button:not(:disabled):hover .volt-menu-icon,
+.volt-list-method:not(:disabled):hover,
+.volt-panel .volt-icon-button:hover {
+  background: #ffe3d3;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .volt-panel {
+    animation: volt-open 330ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .volt-menu-action {
+    animation: volt-menu-enter 300ms 50ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .volt-menu-action + .volt-menu-action {
+    animation-delay: 90ms;
+  }
+
+  .volt-launcher img {
+    transition: transform 180ms ease-out;
+  }
+
+  .volt-launcher:hover img {
+    transform: translateY(-4px) rotate(-3deg);
+  }
+}
+
+@keyframes volt-open {
+  from { opacity: 0; transform: translateY(22px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes volt-menu-enter {
+  from { opacity: 0; transform: translateX(-9px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 /* Prevent lateral viewport jitter / horizontal wobble on mobile without breaking sticky headers */
 html, body {
   overflow-x: clip;
@@ -84,4 +187,109 @@ header.sticky,
   scrollbar-width: none;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+.volt-welcome[open] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: white;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.volt-welcome::backdrop { background: rgb(23 21 24 / 86%); backdrop-filter: blur(6px); }
+.volt-welcome-layout {
+  max-width: 32rem;
+  min-height: 100%;
+  margin: auto;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.volt-welcome-layout header, .volt-welcome-options, .volt-welcome-layout button, .volt-welcome-layout a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+}
+.volt-welcome-layout header { justify-content: space-between; }
+.volt-welcome-layout button, .volt-welcome-layout a { min-height: 46px; border-radius: 2rem; }
+.volt-welcome-layout header button { width: 46px; }
+.volt-welcome main { margin: auto 0; text-align: center; }
+.volt-welcome main img { margin: auto; object-fit: contain; height: clamp(84px, 20dvh, 144px); }
+.volt-welcome h2 { font-size: 1.35rem; font-weight: 800; margin: .75rem 0 1.25rem; }
+.volt-welcome-options { flex-wrap: wrap; }
+.volt-welcome-options button { background: #443c39; border: 1px solid #89796f; padding: 0 .875rem; font-size: .8125rem; }
+.volt-welcome-options svg { color: #ffac75; }
+.volt-welcome-layout a { background: #a83800; border: 1px solid #ffae7c; font-size: .875rem; font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) {
+  .volt-welcome[open] main { animation: volt-menu-enter 200ms ease-out both; }
+}
+
+.volt-flow-content {
+  width: min(100%, 34rem);
+  margin-inline: auto;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+}
+.volt-flow .volt-flow-content > header {
+  color: white;
+  background: rgb(36 31 33 / 95%);
+  border-radius: 16px 16px 0 0;
+}
+.volt-flow-content > div {
+  background: rgb(255 252 249 / 94%);
+  color: #232333;
+  border-radius: 0 0 16px 16px;
+}
+.volt-flow .volt-icon-button { color: white; }
+
+.volt-record-tools { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.volt-record-tools button { flex-direction: column; padding: 8px 4px; font-size: .78rem; min-height: 54px; }
+.volt-record-tools .volt-stop:enabled { background: #922d24; color: white; }
+.volt-record-tools .volt-stop:disabled { background: #ebe7e2; color: #665d56; }
+.volt-flow textarea { max-height: 30dvh; overflow-y: auto; }
+.volt-suggestion { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; min-height: 44px; border-radius: 10px; background: #fff0e7; color: #883500; text-align: start; }
+
+.volt-flow-content:has(.volt-chat) { height: 100dvh; display: flex; flex-direction: column; }
+.volt-flow-content:has(.volt-chat) > header { flex: none; }
+.volt-flow-content > .volt-chat { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; background: rgb(247 241 233 / 91%); }
+.volt-chat-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; display: flex; flex-direction: column; gap: 12px; font-size: .875rem; }
+.volt-chat-bubble, .volt-chat-sent { align-self: flex-start; max-width: 88%; padding: 10px 13px; border-radius: 14px 3px 14px 14px; background: #fffdfa; line-height: 1.7; }
+.volt-chat-sent { align-self: flex-end; display: flex; gap: 10px; align-items: baseline; text-align: start; background: #ffe3cc; border-radius: 3px 14px 14px 14px; }
+.volt-chat-sent span { white-space: pre-line; overflow-wrap: anywhere; }
+.volt-chat-sent svg { flex: none; }
+.volt-chat-footer { flex: none; padding: 8px; background: #f4ede6; }
+.volt-chat-footer p { font-size: .8125rem; margin: 0 8px 6px; }
+.volt-chat-footer [role=alert] { color: #922d24; }
+.volt-chat-controls, .volt-chat-field { display: flex; align-items: flex-end; gap: 6px; }
+.volt-chat-field { flex: 1; min-width: 0; background: white; border: 1px solid #d7cec6; border-radius: 24px; padding-inline-start: 13px; }
+.volt-chat-field textarea { flex: 1; min-width: 0; field-sizing: content; min-height: 44px; max-height: 7rem; border: 0; background: transparent; padding-block: 10px; font: inherit; font-size: 16px; line-height: 24px; resize: none; }
+.volt-chat-controls button { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; }
+.volt-chat-field button { color: #675a50; }
+.volt-chat-action { background: #a83800; color: white; }
+.volt-chat-stop { background: #972d27; color: white; }
+.volt-chat-controls button:disabled { opacity: .55; }
+
+.volt-chat-field textarea:focus, .volt-chat-field textarea:focus-visible { outline: none !important; box-shadow: none !important; }
+.volt-chat-field:focus-within { border-color: #ab795d; }
+.volt-turn { display: grid; gap: 8px; }
+.volt-turn .volt-chat-sent { justify-self: end; }
+.volt-offers { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; }
+.volt-offer { flex: 0 0 min(75%, 190px); display: grid; align-content: start; gap: 4px; text-align: start; background: white; border-radius: 13px; padding: 10px; border: 1px solid #ded5cb; }
+.volt-offer img { width: 100%; height: 92px; object-fit: contain; }
+.volt-offer[aria-pressed=true] { border-color: #aa4611; background: #fff7ef; }
+.volt-offer small { color: #594e48; }
+
+.volt-trip-points button[aria-pressed=true] {
+  background: #fff0e7;
+  border-color: #c45622;
+  color: #8b3000;
 }

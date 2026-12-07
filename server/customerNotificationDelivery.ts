@@ -1,7 +1,16 @@
 import type { AndroidConfig, ApnsConfig } from 'firebase-admin/messaging';
 
+function isPromotional(type: string): boolean {
+  return type === 'promo' || type === 'general';
+}
+
+export function canSendCustomerPush(type: string, platform: string): boolean {
+  // iOS devices currently grant permission for service notifications only.
+  return platform !== 'ios' || !isPromotional(type);
+}
+
 export function customerNotificationDelivery(type: string): { android: AndroidConfig; apns: ApnsConfig } {
-  const promotional = type === 'promo' || type === 'general';
+  const promotional = isPromotional(type);
   return {
     android: {
       priority: promotional ? 'normal' : 'high',

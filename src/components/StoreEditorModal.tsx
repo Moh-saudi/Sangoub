@@ -21,7 +21,7 @@ import {
 import type { Store, StoreCategory } from "../types";
 import { storeCategories } from "../utils/catalogManagement";
 import { uploadCatalogImage, validateCatalogImage } from "../lib/catalogImages";
-import { getMerchantPaymentSettings, type MerchantPaymentInfo } from "../utils/merchantPaymentSettings";
+import { emptyMerchantPaymentSettings, loadMerchantPaymentSettings, type MerchantPaymentInfo } from "../utils/merchantPaymentSettings";
 import { StoreLocationPickerModal } from "./StoreLocationPickerModal";
 
 export interface StoreEditorModalProps {
@@ -48,7 +48,7 @@ export interface StoreEditorModalProps {
     pricesIncludeTax: boolean;
     bannerUrl: string;
     logoUrl: string;
-    paymentSettings: MerchantPaymentInfo;
+    paymentSettings?: MerchantPaymentInfo;
   }) => Promise<void>;
 }
 
@@ -115,14 +115,42 @@ export function StoreEditorModal({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   // 6. Payment Settings (InstaPay & Vodafone Cash)
-  const [paymentSettings, setPaymentSettings] = useState<MerchantPaymentInfo>(() =>
-    getMerchantPaymentSettings(store?.id)
-  );
+  const [paymentSettings, setPaymentSettings] = useState<MerchantPaymentInfo>(emptyMerchantPaymentSettings);
+  const [paymentSettingsReady, setPaymentSettingsReady] = useState(!store?.id);
+  const [paymentSettingsError, setPaymentSettingsError] = useState("");
+  const [paymentSettingsEdited, setPaymentSettingsEdited] = useState(false);
+  const [paymentSettingsRestored, setPaymentSettingsRestored] = useState(false);
 
   // General States
   const [errorMsg, setErrorMsg] = useState("");
   const [saveSuccessMsg, setSaveSuccessMsg] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const storeId = store?.id;
+    setPaymentSettings(emptyMerchantPaymentSettings);
+    setPaymentSettingsReady(!storeId);
+    setPaymentSettingsError("");
+    setPaymentSettingsEdited(false);
+    setPaymentSettingsRestored(false);
+    if (!storeId) return;
+    let cancelled = false;
+    loadMerchantPaymentSettings(storeId).then(({ settings, restoredFromBrowser }) => {
+      if (!cancelled) {
+        setPaymentSettings(settings);
+        setPaymentSettingsRestored(restoredFromBrowser);
+        setPaymentSettingsReady(true);
+      }
+    }).catch(() => {
+      if (!cancelled) setPaymentSettingsError("تعذر تحميل إعدادات التحويل. أعد فتح محرر المتجر.");
+    });
+    return () => { cancelled = true; };
+  }, [store?.id]);
+
+  function updatePaymentSetting(field: keyof MerchantPaymentInfo, value: string) {
+    setPaymentSettingsEdited(true);
+    setPaymentSettings(previous => ({ ...previous, [field]: value }));
+  }
 
   // Close on Escape key
   useEffect(() => {
@@ -240,11 +268,8 @@ export function StoreEditorModal({
         pricesIncludeTax,
         bannerUrl: bannerUrl.trim(),
         logoUrl: logoUrl.trim(),
-        paymentSettings: {
-          instapayHandle: paymentSettings.instapayHandle?.trim() || "sangoub@instapay",
-          walletPhone: paymentSettings.walletPhone?.trim() || "01099887766",
-          instapayLink: paymentSettings.instapayLink?.trim() || "https://ipn.eg/",
-        },
+        paymentSettings: paymentSettingsReady && (paymentSettingsEdited || paymentSettingsRestored)
+          ? paymentSettings : undefined,
       });
       setSaveSuccessMsg("🎉 تم حفظ وتحديث بيانات وشعار وغلاف المتجر بنجاح!");
       setTimeout(() => {
@@ -829,57 +854,65 @@ export function StoreEditorModal({
           <div className="p-4 sm:p-5 bg-orange-50/70 rounded-2xl border-2 border-orange-200 space-y-4">
             <div className="flex items-center gap-2 pb-2 border-b border-orange-200 text-slate-800">
               <CreditCard size={17} className="text-orange-600" />
-              <h3 className="text-sm font-black">بيانات تحصيل إنستاباي والمحافظ الإلكترونية</h3>
+              <h3 className="text-sm font-black">إعدادات التحويل</h3>
             </div>
 
-            <p className="text-[11.5px] text-slate-600">
-              تظهر هذه البيانات للعميل عند اختيار إنستاباي للدفع لطلب هذا التاجر، وتُدار بالكامل من لوحة التحكم ديناميكياً دون أي كود ثابت.
-            </p>
+            {!paymentSettingsReady && (
+              <p role={paymentSettingsError ? "alert" : "status"} className={paymentSettingsError ? "text-xs text-red-700" : "text-xs text-slate-600"}>
+                {paymentSettingsError || 'جارٍ تحميل إعدادات التحويل…'}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  معرّف أو عنوان إنستاباي (InstaPay Handle)
+                <label htmlFor="store-instapay-handle" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  عنوان إنستاباي
                 </label>
                 <input
+                  id="store-instapay-handle"
                   type="text"
+                  dir="ltr"
                   value={paymentSettings.instapayHandle}
-                  onChange={(e) =>
-                    setPaymentSettings((prev) => ({ ...prev, instapayHandle: e.target.value }))
-                  }
-                  placeholder="مثال: sangoub@instapay"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  disabled={!paymentSettingsReady}
+                  onChange={(e) => updatePaymentSetting('instapayHandle', e.target.value)}
+                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-slate-50"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  رقم محفظة فودافون كاش / كاش فون
+                <label htmlFor="store-transfer-wallet" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  رقم المحفظة الإلكترونية
                 </label>
                 <input
+                  id="store-transfer-wallet"
                   type="tel"
+                  dir="ltr"
                   value={paymentSettings.walletPhone}
-                  onChange={(e) =>
-                    setPaymentSettings((prev) => ({ ...prev, walletPhone: e.target.value }))
-                  }
-                  placeholder="مثال: 01099887766"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  disabled={!paymentSettingsReady}
+                  onChange={(e) => updatePaymentSetting('walletPhone', e.target.value)}
+                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-slate-50"
                 />
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  رابط دفع إنستاباي المباشر (Link / URL) — اختياري
+                <label htmlFor="store-instapay-link" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  رابط الدفع عبر إنستاباي
                 </label>
                 <input
+                  id="store-instapay-link"
                   type="url"
+                  dir="ltr"
                   value={paymentSettings.instapayLink}
-                  onChange={(e) =>
-                    setPaymentSettings((prev) => ({ ...prev, instapayLink: e.target.value }))
-                  }
-                  placeholder="https://ipn.eg/..."
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  disabled={!paymentSettingsReady}
+                  aria-describedby={paymentSettingsRestored ? "store-transfer-settings-restored" : undefined}
+                  onChange={(e) => updatePaymentSetting('instapayLink', e.target.value)}
+                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-slate-50"
                 />
+                {paymentSettingsRestored && (
+                  <p id="store-transfer-settings-restored" className="mt-2 text-xs text-slate-700">
+                    استُعيد الرابط من هذا المتصفح. احفظ تعديلات المتجر لإتاحته في التطبيق.
+                  </p>
+                )}
               </div>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import customerAccountHandler from './server/handlers/customer-account.ts';
 import avatarHandler from './server/handlers/user-avatar.ts';
 import portalAuthHandler from './server/handlers/portal-auth.ts';
 import partnerApplicationHandler from './server/handlers/partner-application.ts';
@@ -43,6 +44,8 @@ async function startServer() {
   app.post("/api/admin-data", adminDataHandler);
   app.options("/api/admin-data", adminDataHandler);
   app.post("/api/partner-application", partnerApplicationHandler);
+  app.post("/api/customer-account", customerAccountHandler);
+  app.options("/api/customer-account", customerAccountHandler);
   app.post("/api/user-avatar", avatarHandler);
   app.post("/api/auth/login", portalAuthHandler);
   app.options("/api/auth/login", portalAuthHandler);

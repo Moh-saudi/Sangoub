@@ -2,11 +2,13 @@ import { courierApprovalError } from '../../src/validation/accounts.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
+import { nearbyDispatch, nearbyDispatchActions } from '../nearbyDispatch.ts';
+import { voltActions, voltDelivery } from '../voltDelivery.ts';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
 import { AdminError, adminError, validId } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { operationIdentity, requireOperationalAccess, rolloutReady } from '../operations.ts';
-import { sendPushToUsers } from './notifications.ts';
+import { sendCustomerOrderStage, sendPushToUsers } from './notifications.ts';
 
 export default async function handler(req: any, res: any) {
  res.setHeader('Cache-Control','no-store');
@@ -16,6 +18,12 @@ export default async function handler(req: any, res: any) {
   const input = req.body || {};
   const context = await operationIdentity(req);
   const {actor,role,staff} = context;
+  if (voltActions.has(input.action)) {
+   return res.status(200).json(await voltDelivery(input, context, req.geideaEnabled !== false));
+  }
+  if (nearbyDispatchActions.includes(input.action)) {
+   return res.status(200).json(await nearbyDispatch(input, context));
+  }
   if (input.action === 'profile') {
    let store: any = null;
    if (role === 'restaurant' && staff?.storeId) {
@@ -47,8 +55,28 @@ export default async function handler(req: any, res: any) {
    return res.status(200).json({ok:true});
   }
   if (input.action==='merchant-tracking') return res.status(200).json(await merchantTracking(input,context));
-  if (portalOrderActions.includes(input.action)) return res.status(200).json(await portalOrders(input,context));
-  if (merchantActions.includes(input.action)) return res.status(200).json(await merchantAction(input,context));
+  if (portalOrderActions.includes(input.action) || input.action === 'pickup' || input.action === 'depart') {
+   const action = input.action === 'pickup' ? 'courier-pickup'
+     : input.action === 'depart' ? 'courier-depart' : input.action;
+   const result = await portalOrders({...input, action}, context);
+   if (action === 'courier-depart') {
+    const notice = sendCustomerOrderStage(input.orderId, 'with_courier')
+      .catch(error => console.warn('Courier departure notification failed:', error));
+    req.waitUntil?.(notice);
+   }
+   return res.status(200).json(result);
+  }
+  if (merchantActions.includes(input.action)) {
+   const result = await merchantAction(input, context);
+   if (input.action === 'legacy-prepare' &&
+       (result.orderStatus === 'preparing' || result.orderStatus === 'ready')) {
+    const notice = sendCustomerOrderStage(input.id, result.orderStatus)
+      .catch(error => console.warn('Fulfillment transition push failed:', error));
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
+   }
+   return res.status(200).json(result);
+  }
   if (input.action==='cancel') {
    if (!context.verified) throw new AdminError(403,'أكد بريدك الإلكتروني أو هاتفك أولًا.');
    if (!/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
@@ -59,22 +87,9 @@ export default async function handler(req: any, res: any) {
     throw new AdminError(503,'تعذر إلغاء الطلب في Supabase.');
    }
 
-   void (async () => {
-     try {
-       const client = supabaseAdminClient();
-       const { data: ord } = await client.from('orders').select('customer_id, order_number').eq('id', input.orderId).maybeSingle();
-       if (ord?.customer_id) {
-         await sendPushToUsers([ord.customer_id], {
-           title: `تم إلغاء الطلب #${ord.order_number || ''}`,
-           body: `تم إلغاء طلبك بنجاح. تواصل معنا إذا كنت بحاجة لأي استفسار.`,
-           type: 'operational',
-           targetScreen: 'orders',
-           targetId: input.orderId,
-           data: { orderId: input.orderId },
-         });
-       }
-     } catch {}
-   })();
+   const cancellationNotice = sendCustomerOrderStage(input.orderId, 'cancelled')
+     .catch(error => console.warn('Cancellation notification failed:', error));
+   req.waitUntil?.(cancellationNotice);
 
    return res.status(200).json(data||{ok:true});
   }
@@ -105,54 +120,30 @@ export default async function handler(req: any, res: any) {
    }
 
    if (input.action === 'prepare') {
-    void (async () => {
-      try {
-        const client = supabaseAdminClient();
-        const { data: ord } = await client.from('orders').select('customer_id, order_number, restaurant_name').eq('id', input.orderId).maybeSingle();
-        if (ord?.customer_id) {
-          if (input.next === 'preparing') {
-            await sendPushToUsers([ord.customer_id], {
-              title: `طلبك قيد التحضير الآن 👨‍🍳`,
-              body: `بدأ ${ord.restaurant_name || 'المتجر'} بتجهيز أصناف طلبك رقم #${ord.order_number || ''}.`,
-              type: 'operational',
-              targetScreen: 'track',
-              targetId: input.orderId,
-              data: { orderId: input.orderId },
-            });
-          } else if (input.next === 'ready') {
-            await sendPushToUsers([ord.customer_id], {
-              title: `طلبك جاهز للاستلام 📦`,
-              body: `تم تجهيز طلبك رقم #${ord.order_number || ''} وبانتظار استلام المندوب.`,
-              type: 'operational',
-              targetScreen: 'track',
-              targetId: input.orderId,
-              data: { orderId: input.orderId },
-            });
-
-            const { data: couriers } = await client.from('profiles').select('id').in('role', ['courier', 'store_courier']);
-            const courierIds = (couriers || []).map((c: any) => c.id).filter(Boolean);
-            if (courierIds.length) {
-              await sendPushToUsers(courierIds, {
-                title: `طلب جديد جاهز للتوصيل 🛵`,
-                body: `طلب جاهز للاستلام من ${ord.restaurant_name || 'المتجر'}. اضغط لمراجعة المهمة.`,
-                type: 'operational',
-                targetScreen: 'orders',
-                targetId: input.orderId,
-                data: { orderId: input.orderId },
-              });
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('Fulfillment transition push failed:', e);
-      }
-    })();
+    const notice = sendCustomerOrderStage(input.orderId, input.next)
+      .catch(error => console.warn('Fulfillment transition push failed:', error));
+    req.waitUntil?.(notice);
+    if (input.next === 'ready' && data?.orderStatus === 'ready') {
+     const notifyCouriers = (async () => {
+      const client = supabaseAdminClient();
+      const [{ data: order }, { data: couriers }] = await Promise.all([
+       client.from('orders').select('restaurant_name').eq('id', input.orderId).maybeSingle(),
+       client.from('profiles').select('id').in('role', ['courier', 'store_courier']),
+      ]);
+      const courierIds = (couriers || []).map(courier => courier.id).filter(Boolean);
+      await sendPushToUsers(courierIds, {
+       title: 'طلب جديد جاهز للتوصيل',
+       body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
+       type: 'operational', targetScreen: 'orders', targetId: input.orderId,
+       data: { orderId: input.orderId },
+      });
+     })().catch(error => console.warn('Ready order courier notification failed:', error));
+     req.waitUntil?.(notifyCouriers);
+    }
    }
 
    return res.status(200).json(data||{ok:true});
   }
-  if (input.action==='pickup') return res.status(200).json(await portalOrders({...input,action:'courier-pickup'},context));
-  if (input.action==='depart') return res.status(200).json(await portalOrders({...input,action:'courier-depart'},context));
   throw new AdminError(400,'عملية تشغيل غير معروفة.');
  } catch (error) { return adminError(res,error); }
 }

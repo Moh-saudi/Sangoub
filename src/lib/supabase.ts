@@ -2,7 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Profile, Store, Product, Order } from '../types';
 import { playAirportChime } from '../utils/audioAlerts';
-import { decodeOfferTitle } from '../utils/offerMetadata';
+import { readProductOffer } from '../utils/productOffers';
 // Removed static seedData stores
 export const INITIAL_STORES = [];
 export const INITIAL_PRODUCTS = [];
@@ -153,18 +153,24 @@ export const KNOWN_STORE_ASSETS: Record<string, { logoUrl: string; bannerUrl: st
   },
   '55508f0e-f818-452e-b946-ab803fe9d637': {
     name: 'كافيه سنجوب إكسبريس',
-    logoUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=400&q=80',
+    logoUrl: '/images/coffee.jpg',
     bannerUrl: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=800&q=80',
     logo: 'CAFE'
   },
   '54a6c2f6-6c29-4177-ac65-32fadddea83d': {
     name: 'سوبر ماركت النخبة',
-    logoUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80',
+    logoUrl: '/categories/fruits_vegetables.jpg',
     bannerUrl: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=800&q=80',
     logo: 'MART'
   }
 };
 
+
+function localStoreLogo(url: string) {
+  if (url.startsWith('https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?')) return '/images/coffee.jpg';
+  if (url.startsWith('https://images.unsplash.com/photo-1542838132-92c53300491e?')) return '/categories/fruits_vegetables.jpg';
+  return url;
+}
 
 export async function getSupabaseStores(): Promise<Store[]> {
   const { data, error } = await supabase
@@ -234,9 +240,9 @@ export async function getSupabaseStores(): Promise<Store[]> {
       latitude: row.latitude != null ? Number(row.latitude) : undefined,
       longitude: row.longitude != null ? Number(row.longitude) : undefined,
       coordinates: row.latitude != null && row.longitude != null ? { latitude: Number(row.latitude), longitude: Number(row.longitude) } : undefined,
-      logo: resolvedLogoUrl,
+      logo: localStoreLogo(resolvedLogoUrl),
       banner: resolvedBannerUrl,
-      logoUrl: resolvedLogoUrl,
+      logoUrl: localStoreLogo(resolvedLogoUrl),
       bannerUrl: resolvedBannerUrl,
       imageUrl: resolvedBannerUrl,
       commissionRate: row.commission_rate != null ? Number(row.commission_rate) : undefined,
@@ -364,9 +370,9 @@ export async function getSupabaseStore(storeId: string): Promise<Store | null> {
         latitude: data.latitude != null ? Number(data.latitude) : undefined,
         longitude: data.longitude != null ? Number(data.longitude) : undefined,
         coordinates: data.latitude != null && data.longitude != null ? { latitude: Number(data.latitude), longitude: Number(data.longitude) } : undefined,
-        logo: resolvedLogoUrl,
+        logo: localStoreLogo(resolvedLogoUrl),
         banner: resolvedBannerUrl,
-        logoUrl: resolvedLogoUrl,
+        logoUrl: localStoreLogo(resolvedLogoUrl),
         bannerUrl: resolvedBannerUrl,
         imageUrl: resolvedBannerUrl,
         commissionRate: data.commission_rate != null ? Number(data.commission_rate) : undefined,
@@ -401,7 +407,7 @@ export async function getSupabaseStore(storeId: string): Promise<Store | null> {
   return null;
 }
 
-export async function getSupabaseProducts(storeId?: string): Promise<Product[]> {
+export async function getSupabaseProducts(storeId?: string, searchTerms?: string[]): Promise<Product[]> {
   let dbProducts: Product[] = [];
   try {
     const PRODUCT_SELECT_FIELDS =
@@ -424,6 +430,10 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           }
         }
       }
+      if (searchTerms?.length) {
+        const terms = searchTerms.filter(term => /^[a-z\u0621-\u064a]{2,32}$/i.test(term));
+        if (terms.length) q = q.or(terms.map(term => 'name.ilike.%' + term + '%').join(','));
+      }
       return q;
     };
 
@@ -442,7 +452,7 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
       // fallback to chunked range if single pass encounters network issues
     }
 
-    if (allRows.length === 0) {
+    if (allRows.length === 0 && !searchTerms?.length) {
       const CHUNK_SIZE = 100;
       const ranges: [number, number][] = [];
       for (let f = 0; f < maxItems; f += CHUNK_SIZE) {
@@ -518,20 +528,9 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           row.store_id === '54a6c2f6-6c29-4177-ac65-32fadddea83d' ||
           !row.store_id;
 
-        const decodedOffer = decodeOfferTitle(row.offer_title);
-        const hasPendingOfferTitle =
-          Boolean(decodedOffer.offerTitle) &&
-          Boolean(row.original_price) &&
-          Number(row.original_price) > 0 &&
-          Number(row.original_price) <= Number(row.price);
-        const offerStatus =
-          row.offer_status ||
-          decodedOffer.meta?.status ||
-          (row.original_price && Number(row.original_price) > Number(row.price)
-            ? 'approved'
-            : hasPendingOfferTitle
-            ? 'pending_approval'
-            : undefined);
+        const price = Number(row.price) || 0;
+        const originalPrice = row.original_price == null ? undefined : Number(row.original_price);
+        const { meta, ...offer } = readProductOffer(row, price, originalPrice);
 
         return {
           id: row.id,
@@ -540,8 +539,8 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           name: row.name,
           nameEn: row.name_en || '',
           description: row.description || '',
-          price: Number(row.price) || 0,
-          originalPrice: row.original_price ? Number(row.original_price) : undefined,
+          price,
+          originalPrice,
           category: row.category || 'عام',
           categoryId: row.category_id || undefined,
           barcode: row.barcode || '',
@@ -552,20 +551,12 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
           imageType: row.image_type || 'croissant',
           badge: row.badge || undefined,
           isPopular: Boolean(row.badge),
-          offerStatus,
-          offerProposedPrice: row.offer_proposed_price ? Number(row.offer_proposed_price) : decodedOffer.meta?.proposed,
-          offerRejectionReason: row.offer_rejection_reason || decodedOffer.meta?.reason,
-          offerStartDate: row.offer_start_date || decodedOffer.meta?.start,
-          offerEndDate: row.offer_end_date || decodedOffer.meta?.end,
-          offerTitle: decodedOffer.offerTitle,
-          maxPerOrder: decodedOffer.meta?.max,
-          isOccasion: decodedOffer.meta?.occasion,
-          occasionName: decodedOffer.meta?.occasionName,
-          offerPlacement: decodedOffer.meta?.placement || 'default',
-          offerPriority: decodedOffer.meta?.priority,
-          offerSubmittedAt: decodedOffer.meta?.submittedAt,
-          offerApprovedAt: decodedOffer.meta?.approvedAt,
-          offerRejectedAt: decodedOffer.meta?.rejectedAt,
+          ...offer,
+          offerProposedPrice: row.offer_proposed_price ? Number(row.offer_proposed_price) : meta?.proposed,
+          offerRejectionReason: row.offer_rejection_reason || meta?.reason,
+          maxPerOrder: meta?.max,
+          isOccasion: meta?.occasion,
+          occasionName: meta?.occasionName,
           optionGroups: row.options || [],
         };
       }) as Product[];
@@ -591,7 +582,7 @@ export async function getSupabaseProducts(storeId?: string): Promise<Product[]> 
 }
 
 // ── Catalog Realtime Helpers ────────────────────────────────────────────────
-export function subscribeToCatalog(onStoresChange: () => void, onProductsChange: () => void) {
+export function subscribeToCatalog(onStoresChange: () => void, onProductsChange: () => void, onConnected?: () => void) {
   const channel = supabase
     .channel('public:catalog')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stores' }, () => {
@@ -600,7 +591,7 @@ export function subscribeToCatalog(onStoresChange: () => void, onProductsChange:
     .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
       onProductsChange();
     })
-    .subscribe();
+    .subscribe(status => { if (status === 'SUBSCRIBED') onConnected?.(); });
 
   return () => {
     supabase.removeChannel(channel);

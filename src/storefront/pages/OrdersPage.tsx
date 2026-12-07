@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Package, Clock, MapPin, ChevronRight, ChevronLeft, Search, Phone, ExternalLink, AlertCircle, ShoppingBag, ArrowRight, Star, CheckCircle2, Receipt, Bike, CreditCard, Banknote } from 'lucide-react';
+import { Package, Clock, MapPin, ChevronRight, ChevronLeft, Search, Phone, Headset, ExternalLink, AlertCircle, ShoppingBag, ArrowRight, Star, CheckCircle2, Receipt, Bike, CreditCard, Banknote } from 'lucide-react';
 import { formatEGP } from '../../utils/orderCalculations';
 import { supabase, KNOWN_STORE_ASSETS } from '../../lib/supabase';
 import { authenticatedApi } from '../../lib/authenticatedApi';
+import { observeAppForeground } from '../../lib/appForeground';
 import type { TrackableOrder } from '../components/OrderTrackingModal';
 import { useStore } from '../context/StoreContext';
 
@@ -113,13 +114,47 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     return { name, logo };
   };
 
-  // 1. Load initial orders from localStorage and current session
   useEffect(() => {
-    loadOrders();
-  }, []);
+    let active = true;
+    let loadingOrders = false;
+    let queued = false;
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    const refresh = async (initial = false) => {
+      if (!active) return;
+      if (loadingOrders) {
+        queued = true;
+        return;
+      }
+      loadingOrders = true;
+      try {
+        await loadOrders(initial, () => active);
+      } finally {
+        loadingOrders = false;
+        if (queued) {
+          queued = false;
+          void refresh();
+        }
+      }
+    };
+    void refresh(true);
+    const unobserve = observeAppForeground(() => void refresh());
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active || !session?.user.id) return;
+      const filter = `customer_id=eq.${session.user.id}`;
+      channel = supabase.channel(`customer:orders:${session.user.id}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders', filter }, () => void refresh())
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders', filter }, () => void refresh())
+        .subscribe(status => { if (status === 'SUBSCRIBED') void refresh(); });
+    });
+    return () => {
+      active = false;
+      unobserve();
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
 
-  const loadOrders = async () => {
-    setLoading(true);
+  const loadOrders = async (initial: boolean, isActive: () => boolean) => {
+    if (initial) setLoading(true);
     const loadedList: OrderItemDisplay[] = [];
 
     // Check localStorage for last placed order
@@ -158,6 +193,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           .order('created_at', { ascending: false })
           .limit(30);
 
+        if (!isActive()) return;
         if (sbOrders && sbOrders.length > 0) {
           for (const ord of sbOrders) {
             const statusKey = ord.status || 'pending';
@@ -224,8 +260,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       console.warn('Direct Supabase orders query notice:', err);
     }
 
-    setOrders(loadedList);
-    setLoading(false);
+    if (isActive()) {
+      setOrders(loadedList);
+      setLoading(false);
+    }
   };
 
   const mapTrackableToDisplay = (to: TrackableOrder): OrderItemDisplay => {
@@ -369,16 +407,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           </div>
         </div>
 
-        {/* WhatsApp Customer Support Button */}
-        <button
-          type="button"
-          onClick={() => window.open('https://wa.me/201017799580?text=' + encodeURIComponent('مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي'), '_blank')}
-          className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E8F8EE] text-[#16A34A] border border-[#BBF7D0] hover:bg-[#DCFCE7] active:scale-95 transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
-          title="تواصل مع الدعم الفني عبر واتساب"
+        <a
+          href={'https://wa.me/201017799580?text=' + encodeURIComponent('مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي')}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-grid size-11 shrink-0 place-items-center rounded-full border border-[#BBF7D0] bg-[#E8F8EE] text-[#047857] transition-colors hover:bg-[#DCFCE7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#047857]"
+          aria-label="الدعم الفني عبر واتساب"
+          title="الدعم الفني عبر واتساب"
         >
-          <Phone size={11} className="text-[#16A34A]" />
-          <span>الدعم الفني</span>
-        </button>
+          <Headset size={20} aria-hidden="true" />
+        </a>
       </div>
 
       {/* 2. Sleek Collapsible Guest Phone Lookup Card */}

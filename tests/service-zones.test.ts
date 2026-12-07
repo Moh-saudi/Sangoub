@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
 import {
   DEFAULT_SERVICE_ZONES_CONFIG,
   findMatchingServiceZone,
   computeZonesBoundingBox,
   isPointInPolygon,
   parseServiceZonesConfig,
+  readServiceZonesConfig,
 } from '../src/utils/serviceZones.ts';
 
 test('ServiceZones: Allows Government District, R1-R8, Badr, Capital Gardens, and Zahret El Assema', () => {
@@ -69,4 +72,46 @@ test('ServiceZones: parseServiceZonesConfig falls back safely on empty/invalid c
   const fallback = parseServiceZonesConfig(null);
   assert.equal(fallback.strictMode, true);
   assert.equal(fallback.zones.length, DEFAULT_SERVICE_ZONES_CONFIG.zones.length);
+});
+
+test('ServiceZones: stored configuration preserves empty coverage and rejects malformed shapes', () => {
+  const empty = { strictMode: true, outsideMessage: 'خارج النطاق', zones: [] };
+  assert.deepEqual(readServiceZonesConfig(empty), empty);
+  const zone = DEFAULT_SERVICE_ZONES_CONFIG.zones[0];
+  assert.equal(readServiceZonesConfig({ ...empty, zones: [{ ...zone, center: [91, 0] }] }), null);
+  assert.equal(readServiceZonesConfig({ ...empty, zones: [{ ...zone, type: 'polygon', polygon: [] }] }), null);
+});
+
+test('ServiceZones: Supabase registry seeds the active coverage and restricts writes', async () => {
+  const migration = await readFile(new URL('../supabase/migrations/20261202092034_persist_delivery_service_coverage.sql', import.meta.url), 'utf8');
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE ROLE service_role BYPASSRLS;
+      CREATE TABLE public.app_content (id boolean PRIMARY KEY, content jsonb);
+    `);
+    await db.exec(migration);
+    await db.exec('SET ROLE anon');
+    const coverage = await db.query<{ config: unknown; version: string }>('SELECT config, updated_at::text AS version FROM public.delivery_service_coverage');
+    assert.deepEqual(coverage.rows[0].config, DEFAULT_SERVICE_ZONES_CONFIG);
+    await db.exec('SET ROLE authenticated');
+    await assert.rejects(db.exec('UPDATE public.delivery_service_coverage SET updated_at = now()'), { code: '42501' });
+    await db.exec('SET ROLE service_role');
+    const empty = { ...DEFAULT_SERVICE_ZONES_CONFIG, zones: [] };
+    const update = 'UPDATE public.delivery_service_coverage SET config = $1 WHERE id AND updated_at = $2 RETURNING config';
+    const updated = await db.query(update, [empty, coverage.rows[0].version]);
+    assert.deepEqual(updated.rows, [{ config: empty }]);
+    const stale = await db.query(update, [DEFAULT_SERVICE_ZONES_CONFIG, coverage.rows[0].version]);
+    assert.deepEqual(stale.rows, []);
+    await db.exec('RESET ROLE');
+    await db.exec('DROP TABLE public.delivery_service_coverage');
+    await db.query('INSERT INTO public.app_content VALUES (true, $1)', [{ serviceZones: empty }]);
+    await db.exec(migration);
+    const restored = await db.query('SELECT config FROM public.delivery_service_coverage');
+    assert.deepEqual(restored.rows, [{ config: empty }]);
+  } finally {
+    await db.close();
+  }
 });

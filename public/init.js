@@ -68,6 +68,7 @@
 
 // Microsoft Clarity Heatmaps & Session Recordings Tag
 (function (c, l, a, r, i, t, y) {
+  if (l.currentScript?.dataset.mode === 'development') return;
   c[a] =
     c[a] ||
     function () {

@@ -65,20 +65,33 @@ export function decodeOfferTitle(
     const trimmed = raw.trim();
     return trimmed ? { offerTitle: trimmed } : {};
   }
-  const endIdx = raw.indexOf(OFFER_META_SUFFIX, startIdx + OFFER_META_PREFIX.length);
-  if (endIdx === -1) {
-    const trimmed = raw.trim();
-    return trimmed ? { offerTitle: trimmed } : {};
-  }
   const cleanTitle = raw.slice(0, startIdx).trim();
+  const endIdx = raw.lastIndexOf(OFFER_META_SUFFIX);
+  if (endIdx < startIdx + OFFER_META_PREFIX.length) {
+    return cleanTitle ? { offerTitle: cleanTitle } : {};
+  }
   const jsonText = raw.slice(startIdx + OFFER_META_PREFIX.length, endIdx);
   try {
     const parsed = JSON.parse(jsonText) as OfferWorkflowMeta;
     return {
       ...(cleanTitle ? { offerTitle: cleanTitle } : {}),
-      meta: parsed && typeof parsed === 'object' ? parsed : undefined,
+      meta: parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined,
     };
   } catch {
     return cleanTitle ? { offerTitle: cleanTitle } : {};
   }
+}
+
+export function resolveOfferStatus(
+  title: string | undefined,
+  price: number,
+  originalPrice: number | undefined,
+  status?: string
+): OfferWorkflowMeta['status'] {
+  if (status === 'pending_approval' || status === 'approved' || status === 'rejected') return status;
+  if (originalPrice !== undefined && Number.isFinite(originalPrice)) {
+    if (originalPrice > price) return 'approved';
+    if (title && originalPrice <= price) return 'pending_approval';
+  }
+  return undefined;
 }

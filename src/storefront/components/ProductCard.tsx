@@ -1,3 +1,4 @@
+import { hasProductOffer } from '../../utils/productOffers';
 import React from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../context/StoreContext';
@@ -70,20 +71,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
   };
 
   return (
-    <article 
+    <article
       onClick={handleCardClick}
-      className="bg-white border border-[#E5E7EB] hover:border-[#FF5900]/40 rounded-2xl p-2 sm:p-3 flex flex-col justify-between shadow-2xs hover:shadow-md transition-all cursor-pointer group relative select-none" 
+      className="bg-white border border-[#E5E7EB] hover:border-[#FF5900]/40 rounded-2xl p-2 sm:p-3 flex flex-col justify-between shadow-2xs hover:shadow-md transition-all cursor-pointer group relative select-none"
       aria-label={product.name}
     >
       {/* Wishlist Button */}
       <button
         type="button"
         onClick={handleFavClick}
-        className={`absolute top-3 left-3 z-10 w-7 h-7 rounded-full flex items-center justify-center transition-all ${
-          wishlisted
+        className={`absolute top-3 left-3 z-10 w-7 h-7 rounded-full flex items-center justify-center transition-all ${wishlisted
             ? 'bg-white text-[#FF5900] shadow-xs'
             : 'bg-white/80 backdrop-blur-xs text-[#9CA3AF] hover:text-[#FF5900] hover:bg-white'
-        }`}
+          }`}
         aria-label={wishlisted ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
       >
         <Heart size={14} fill={wishlisted ? '#FF5900' : 'none'} />
@@ -154,7 +154,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
             <span className="text-xs sm:text-sm font-black text-[#FF5900]">
               {formatEGP(product.price)}
             </span>
-            {product.originalPrice && product.originalPrice > product.price && (
+            {hasProductOffer(product) && (
               <span className="text-[10px] text-[#9CA3AF] line-through">
                 {formatEGP(product.originalPrice)}
               </span>
@@ -162,22 +162,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
           </div>
 
           {quantity > 0 ? (
-            <div 
+            <div
               className="flex items-center gap-1 bg-[#FFF2EC] border border-[#FFD4C2] rounded-xl px-1.5 py-0.5"
               onClick={(e) => e.stopPropagation()}
             >
-              <button 
-                type="button" 
-                onClick={handleMinus} 
+              <button
+                type="button"
+                onClick={handleMinus}
                 className="w-5 h-5 rounded-lg bg-white text-[#FF5900] flex items-center justify-center active:scale-95 shadow-2xs font-black cursor-pointer"
                 aria-label="تقليل الكمية"
               >
                 <Minus size={11} strokeWidth={3} />
               </button>
               <span className="text-xs font-black text-[#FF5900] px-1">{quantity}</span>
-              <button 
-                type="button" 
-                onClick={handlePlus} 
+              <button
+                type="button"
+                onClick={handlePlus}
                 className="w-5 h-5 rounded-lg bg-[#FF5900] text-white flex items-center justify-center active:scale-95 shadow-2xs font-black cursor-pointer"
                 aria-label="زيادة الكمية"
               >
@@ -189,11 +189,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
               type="button"
               disabled={isStoreClosed}
               onClick={handleAddClick}
-              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full sm:rounded-xl transition-all flex items-center justify-center shadow-2xs font-black ${
-                isStoreClosed
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full sm:rounded-xl transition-all flex items-center justify-center shadow-2xs font-black ${isStoreClosed
                   ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-75'
                   : 'bg-[#FFF2EC] hover:bg-[#FF5900] text-[#FF5900] hover:text-white cursor-pointer active:scale-95'
-              }`}
+                }`}
               aria-label={isStoreClosed ? `متجر ${product.name} مغلق حالياً` : `إضافة ${product.name} إلى السلة`}
               title={isStoreClosed ? 'المتجر مغلق حالياً ولا يستقبل طلبات' : 'إضافة إلى السلة'}
             >

@@ -1,6 +1,6 @@
 import {orderTaxSnapshots} from './orderTax.ts';
 import { productCandidateIds } from './productIdentity.ts';
-import { CASH_PAYMENT_LIMIT_EGP, CASH_PAYMENT_LIMIT_ERROR } from '../src/utils/paymentPolicy.ts';
+import { calculateServiceFee } from '../src/utils/orderCalculations.ts';
 import type {
   Order,
   Product,
@@ -8,6 +8,8 @@ import type {
   Coupon,
   CartItem,
 } from "../src/types/index.ts";
+export class OrderValidationError extends Error {}
+
 export function buildOrder(
   input: any,
   uid: string,
@@ -21,21 +23,22 @@ export function buildOrder(
     input.items.length < 1 ||
     input.items.length > 50
   )
-    throw new Error("السلة غير صالحة.");
+    throw new OrderValidationError("السلة غير صالحة.");
   const text = (key: string, max: number, required = true) => {
     const value = input[key];
+    if (!required && value == null) return "";
     if (
       typeof value !== "string" ||
       value.trim().length > max ||
       (required && !value.trim())
     )
-      throw new Error(`بيانات غير صالحة: ${key}`);
+      throw new OrderValidationError(`بيانات غير صالحة: ${key}`);
     return value.trim();
   };
   const allowedPaymentMethods = ["cash", "geidea", "vodafone_cash", "instapay", "card", "wallet"];
   const paymentMethod = input.paymentMethod || "cash";
   if (!allowedPaymentMethods.includes(paymentMethod))
-    throw new Error("طريقة الدفع المختارة غير صالحة.");
+    throw new OrderValidationError("طريقة الدفع المختارة غير صالحة.");
   const items: CartItem[] = input.items.map((item: any, index: number) => {
     const rawId = item?.product?.id;
     const product = productCandidateIds(rawId).map(id => products.get(id)).find(Boolean);
@@ -47,26 +50,26 @@ export function buildOrder(
       !Number.isFinite(product.price) ||
       product.price < 0
     )
-      throw new Error("أحد الأصناف غير متاح. حدّث المنيو.");
+      throw new OrderValidationError("أحد الأصناف غير متاح. حدّث المنيو.");
     if (
       !Number.isInteger(item.quantity) ||
       item.quantity < 1 ||
       item.quantity > 50
     )
-      throw new Error("كمية الصنف غير صالحة.");
+      throw new OrderValidationError("كمية الصنف غير صالحة.");
     const selectedOptions = item.selectedOptions ?? {};
     if (typeof selectedOptions !== "object" || Array.isArray(selectedOptions))
-      throw new Error("خيارات الصنف غير صالحة.");
+      throw new OrderValidationError("خيارات الصنف غير صالحة.");
     const groups = product.optionGroups || [];
-    if (Object.keys(selectedOptions).some(key => !groups.some(group => group.title === key))) throw new Error("خيارات الصنف غير صالحة.");
+    if (Object.keys(selectedOptions).some(key => !groups.some(group => group.title === key))) throw new OrderValidationError("خيارات الصنف غير صالحة.");
     let extraPrice = 0;
     for (const group of groups) {
       const selected = selectedOptions[group.title];
-      if (group.required && !selected) throw new Error(`اختر ${group.title}`);
-      if (selected !== undefined && (typeof selected !== "string" || !selected)) throw new Error("خيارات الصنف غير صالحة.");
+      if (group.required && !selected) throw new OrderValidationError(`اختر ${group.title}`);
+      if (selected !== undefined && (typeof selected !== "string" || !selected)) throw new OrderValidationError("خيارات الصنف غير صالحة.");
       if (selected) {
         const option = group.options.find((o) => o.name === selected);
-        if (!option || !Number.isFinite(option.price) || option.price < 0) throw new Error("اختيار الصنف غير متاح.");
+        if (!option || !Number.isFinite(option.price) || option.price < 0) throw new OrderValidationError("اختيار الصنف غير متاح.");
         extraPrice += option.price;
       }
     }
@@ -91,10 +94,10 @@ export function buildOrder(
       !Number.isFinite(store.deliveryFee) ||
       store.deliveryFee < 0
     )
-      throw new Error("أحد المتاجر لا يستقبل طلبات الآن.");
+      throw new OrderValidationError("أحد المتاجر لا يستقبل طلبات الآن.");
     const total = storeTotals.get(id)!;
     if (total < store.minOrder)
-      throw new Error(
+      throw new OrderValidationError(
         `الحد الأدنى للطلب من ${store.name}: ${store.minOrder} جنيه`,
       );
     deliveryFee += store.deliveryFee;
@@ -115,21 +118,25 @@ export function buildOrder(
       !Number.isFinite(coupon.value) ||
       coupon.value < 0
     )
-      throw new Error("كود الخصم غير صالح لهذا الطلب.");
+      throw new OrderValidationError("كود الخصم غير صالح لهذا الطلب.");
     discount =
       coupon.discountType === "percent"
         ? Math.min(subtotal, (subtotal * coupon.value) / 100)
         : Math.min(subtotal, coupon.value);
   }
-  const tip = input.tip ?? 0;
-  if (!Number.isFinite(tip) || tip < 0 || tip > 1000)
-    throw new Error("الإكرامية غير صالحة.");
+  discount = round(discount);
+  deliveryFee = round(deliveryFee);
+  const requestedTip = input.tip ?? 0;
+  if (!Number.isFinite(requestedTip) || requestedTip < 0 || requestedTip > 1000)
+    throw new OrderValidationError("الإكرامية غير صالحة.");
+  const tip = round(requestedTip);
   const taxes=orderTaxSnapshots(items,stores,discount);
-  const total = round(subtotal + deliveryFee - discount + tip + taxes.additionalTax);
-  if (total > 100000) throw new Error("قيمة الطلب تتجاوز الحد المسموح.");
+  const serviceFee = calculateServiceFee(subtotal);
+  const total = round(subtotal + deliveryFee + serviceFee - discount + tip + taxes.additionalTax);
+  if (total > 100000) throw new OrderValidationError("قيمة الطلب تتجاوز الحد المسموح.");
   const phone = text("phone", 30);
   if (!/^(\+20|0)1[0125]\d{8}$/.test(phone))
-    throw new Error("أدخل رقم هاتف مصري صحيح.");
+    throw new OrderValidationError("أدخل رقم هاتف مصري صحيح.");
   const coordinates = input.coordinates;
   if (
     coordinates &&
@@ -138,7 +145,7 @@ export function buildOrder(
       Math.abs(coordinates.latitude) > 90 ||
       Math.abs(coordinates.longitude) > 180)
   )
-    throw new Error("إحداثيات غير صالحة.");
+    throw new OrderValidationError("إحداثيات غير صالحة.");
   return {
     id: input.id,
     orderNumber: `SNG-${input.id.slice(-12).toUpperCase()}`,
@@ -146,8 +153,8 @@ export function buildOrder(
     profileName: text("profileName", 120),
     phone,
     ministry: text("ministry", 120),
-    floorNumber: text("floorNumber", 60),
-    roomNumber: text("roomNumber", 80),
+    floorNumber: text("floorNumber", 60, false),
+    roomNumber: text("roomNumber", 80, false),
     items,
     storeIds,
     kitchenStatus: Object.fromEntries(storeIds.map((id) => [id, "received"])),
@@ -156,6 +163,7 @@ export function buildOrder(
     subtotal,
     ...taxes,
     deliveryFee: round(deliveryFee),
+    serviceFee,
     discount: round(discount),
     tip: round(tip),
     total,

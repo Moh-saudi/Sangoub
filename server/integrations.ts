@@ -18,7 +18,7 @@ export const ASIMA_CONFIG = {
         "3448c010-87b1-41e7-9771-cac444268cfb",
       apiPassword:
         process.env.GEIDEA_API_PASSWORD ||
-        "ecba1701-4889-4357-ba09-4d8d864f6d64",
+        "",
       baseUrl:
         process.env.GEIDEA_BASE_URL || "https://api.merchant.geidea.net",
     },
@@ -28,7 +28,7 @@ export const ASIMA_CONFIG = {
         "3448c010-87b1-41e7-9771-cac444268cfb",
       apiPassword:
         process.env.GEIDEA_TEST_API_PASSWORD ||
-        "ecba1701-4889-4357-ba09-4d8d864f6d64",
+        "",
       baseUrl: "https://api.merchant.geidea.net",
     },
     callbackUrl:
@@ -116,7 +116,7 @@ export class GeideaGateway {
       const creds = isTest ? ASIMA_CONFIG.geidea.test : ASIMA_CONFIG.geidea.live;
       if (!creds.apiPassword) throw new Error("GEIDEA_NOT_CONFIGURED");
       const currency = options.currency.toUpperCase();
-      const referenceId = `SNG_${crypto.createHash("sha256").update(options.orderId).digest("hex").slice(0,24)}`;
+      const referenceId = `SNG_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
       const timestamp = this.formatTimestamp();
 
       const signature = this.generateSignature(
@@ -135,9 +135,8 @@ export class GeideaGateway {
         merchantReferenceId: referenceId,
         timestamp,
         signature,
+        paymentOperation: "Pay",
         callbackUrl: options.callbackUrl || ASIMA_CONFIG.geidea.callbackUrl,
-        callback: options.callbackUrl || ASIMA_CONFIG.geidea.callbackUrl,
-        callBackUrl: options.callbackUrl || ASIMA_CONFIG.geidea.callbackUrl,
         returnUrl: options.returnUrl || ASIMA_CONFIG.geidea.returnUrl,
         language: "ar",
         customer: {
@@ -201,6 +200,63 @@ export class GeideaGateway {
     }
   }
 
+  public static async hasUnpaidClosedAttempts(
+    referenceId: string,
+    providerId: string | null,
+    { requireCancellation = false } = {},
+  ) {
+    const creds = ASIMA_CONFIG.geidea.environment === 'test'
+      ? ASIMA_CONFIG.geidea.test : ASIMA_CONFIG.geidea.live;
+    if (!this.isConfigured()) throw new Error('GEIDEA_NOT_CONFIGURED');
+
+    const url = new URL('/pgw/api/v1/direct/order', creds.baseUrl);
+    url.searchParams.set('MerchantReferenceId', referenceId);
+    const response = await fetch(url, {
+      headers: {
+        Authorization: 'Basic ' + Buffer.from(`${creds.merchantPublicKey}:${creds.apiPassword}`).toString('base64'),
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error('GEIDEA_ORDER_LOOKUP_FAILED');
+    const data: {
+      responseCode?: string;
+      totalCount?: number;
+      orders?: Array<{
+        orderId?: string;
+        merchantReferenceId?: string;
+        status?: string;
+        detailedStatus?: string;
+        totalAuthorizedAmount?: number;
+        totalCapturedAmount?: number;
+        transactions?: Array<{ codes?: { responseCode?: string; detailedResponseCode?: string } } | null>;
+      } | null>;
+    } = await response.json();
+    if (data.responseCode !== '000' || !Array.isArray(data.orders) ||
+        data.totalCount !== data.orders.length) {
+      throw new Error('GEIDEA_ORDER_LOOKUP_INCOMPLETE');
+    }
+    if (providerId && !data.orders.some(order => order?.orderId === providerId)) return false;
+
+    // A failed 3DS attempt is not final while the provider order is InProgress.
+    const cancelled = (order: (typeof data.orders)[number]) =>
+      order?.status === 'Cancelled' && order.detailedStatus === 'OrderCancelled';
+    const allClosed = data.orders.every(order => order?.merchantReferenceId === referenceId &&
+      order.totalAuthorizedAmount === 0 && order.totalCapturedAmount === 0 &&
+      ((order.status === 'Failed' && order.detailedStatus === 'OrderFailed') ||
+        cancelled(order)));
+    if (!allClosed || !requireCancellation) return allClosed;
+
+    // Geidea can report a closed HPP cancellation as a failed authentication
+    // carrying its cancellation code. A failed or empty lookup is insufficient.
+    return data.orders.some(order => cancelled(order) ||
+      (Array.isArray(order?.transactions) && order.transactions.some(transaction => {
+        const codes = transaction?.codes;
+        return codes?.responseCode === '010' &&
+          ['001', '002', '010.001', '010.002'].includes(codes.detailedResponseCode ?? '');
+      })));
+  }
+
   /**
    * فحص بيانات الـ Callback من جيديا للتأكد من دفع العميل بنجاح
    */
@@ -208,9 +264,24 @@ export class GeideaGateway {
     if(!/^[a-zA-Z0-9-]{1,100}$/.test(providerId))throw new Error('GEIDEA_INVALID_ORDER');
     const c=ASIMA_CONFIG.geidea.environment==='test'?ASIMA_CONFIG.geidea.test:ASIMA_CONFIG.geidea.live;
     if(!this.isConfigured())throw new Error('GEIDEA_NOT_CONFIGURED');
-    const response=await fetch(`${c.baseUrl}/pgw/api/v2/direct/order/${encodeURIComponent(providerId)}`,{headers:{Authorization:'Basic '+Buffer.from(`${c.merchantPublicKey}:${c.apiPassword}`).toString('base64'),Accept:'application/json'},signal:AbortSignal.timeout(15000)});
-    const data=await response.json();const order=data.order;
-    if(!response.ok||!order||!['SUCCESS','PAID'].includes(String(order.status).toUpperCase())||order.orderId!==providerId||order.merchantReferenceId!==expected.referenceId||String(order.currency).toUpperCase()!==expected.currency||!Number.isFinite(Number(order.amount))||Math.round(Number(order.amount)*100)!==Math.round(expected.amount*100))throw new Error('GEIDEA_PAYMENT_NOT_VERIFIED');
+    const response = await fetch(`${c.baseUrl}/pgw/api/v1/direct/order/${encodeURIComponent(providerId)}`, {
+      headers: {
+        Authorization: 'Basic ' + Buffer.from(`${c.merchantPublicKey}:${c.apiPassword}`).toString('base64'),
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    const { order } = await response.json();
+    const amount = Number(order?.amount);
+    if (!response.ok || !order || order.orderId !== providerId ||
+      order.merchantReferenceId !== expected.referenceId ||
+      String(order.status).toUpperCase() !== 'SUCCESS' ||
+      String(order.detailedStatus).toUpperCase() !== 'PAID' ||
+      (order.isTest === true && ASIMA_CONFIG.geidea.environment !== 'test') ||
+      String(order.currency).toUpperCase() !== expected.currency ||
+      !Number.isFinite(amount) || Math.round(amount * 100) !== Math.round(expected.amount * 100)) {
+      throw new Error('GEIDEA_PAYMENT_NOT_VERIFIED');
+    }
     const method=typeof order.paymentMethod==='string'?order.paymentMethod:typeof order.paymentMethod?.type==='string'?order.paymentMethod.type:'';
     return {providerId,amount:expected.amount,currency:expected.currency,referenceId:expected.referenceId,method:method.slice(0,80)};
   }

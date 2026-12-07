@@ -7,6 +7,8 @@ import { operationsApi } from './lib/operationsApi';
 import { serverOrderWorkflow } from './lib/apiUrl';
 import { orderDelivery } from './lib/orderDelivery';
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
+import { CourierNearbyDispatch } from './components/NearbyCourierDispatch';
+import { VoltCourierOperations } from './components/VoltOperations';
 import { LoadingState, ErrorState } from './components/ui/DataStates';
 import { BRAND } from './brand';
 import { customerMessage } from './utils/customerMessage';
@@ -1025,6 +1027,12 @@ export default function CourierApp() {
           </div>
         </div>
       </header>
+      <div className="mx-auto max-w-md px-4 [&:empty]:hidden">
+        <div className="mt-3 [&:empty]:hidden">
+          <CourierNearbyDispatch hasActiveOrder={activeOrders + readyOrders > 0} onAccepted={feed.refresh} />
+          {uid && <VoltCourierOperations courierId={uid} />}
+        </div>
+      </div>
 
       {/* Main Container */}
       <div className="max-w-md mx-auto px-3 pt-4">

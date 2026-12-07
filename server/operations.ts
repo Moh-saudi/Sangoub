@@ -3,6 +3,7 @@ import { AdminError, validId } from './adminRequest.ts';
 import { attachAuditContext } from './audit.ts';
 import { supabaseIdentity } from './supabaseIdentity.ts';
 import type { SupabaseIdentity } from './supabaseIdentity.ts';
+import { isTransferPayment } from './transferPayments.ts';
 
 export const rolloutReady = () => process.env.OPERATIONS_V2_READY === 'true';
 export const terminal = (status: string) => ['delivered', 'cancelled'].includes(status);
@@ -49,7 +50,9 @@ export function requireOperationalAccess(context: OperationIdentity) {
  if(context.role==='courier'){const error=courierApprovalError(context.staff,context.profile);if(error)throw new AdminError(403,error);}
  if (!['admin', 'restaurant', 'courier'].includes(context.role)) throw new AdminError(403, 'الحساب غير مخصص للتحضير أو التوصيل.');
 }
-export function paymentReady(order: any) {
- return order.paymentMethod === 'cash' || (order.paymentStatus === 'paid' && Boolean(order.paymentConfirmedAt));
+export function canPrepareOrder(order: any) {
+ return order.paymentMethod === 'cash' ||
+  (isTransferPayment(order.paymentMethod) && ['pending', 'failed'].includes(order.paymentStatus)) ||
+  (order.paymentStatus === 'paid' && Boolean(order.paymentConfirmedAt));
 }
 export function orderId(input: unknown): asserts input is string { validId(input); }

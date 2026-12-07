@@ -40,7 +40,7 @@ import { BulkProductImportModal } from "./BulkProductImportModal";
 import { StoreEditorModal } from "./StoreEditorModal";
 import { supabase } from "../lib/supabase";
 import { operationsApi } from "../lib/operationsApi";
-import { getMerchantPaymentSettings, updateMerchantPaymentSettings } from "../utils/merchantPaymentSettings";
+import { updateMerchantPaymentSettings } from "../utils/merchantPaymentSettings";
 
 const input = "form-control w-full border border-slate-300 rounded-xl p-3 bg-white text-sm text-slate-900";
 const button = "rounded-xl px-4 py-2 text-sm font-bold border border-slate-200 disabled:opacity-40";
@@ -1603,7 +1603,9 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             onStoreUpdate?.(updatedStoreObj);
 
             // 3. Update InstaPay / Vodafone Cash payment settings
-            updateMerchantPaymentSettings(storeId, payload.paymentSettings);
+            if (payload.paymentSettings) {
+              await updateMerchantPaymentSettings(storeId, payload.paymentSettings);
+            }
 
             // 4. Refresh parent if callback exists
             if (onProductsRefresh) {

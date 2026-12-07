@@ -91,6 +91,7 @@ export function saveClarityProjectId(projectId: string) {
 let clarityLoadedId = '';
 export function initMicrosoftClarity(overrideId?: string, channel?: DetailedChannel) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (import.meta.env.DEV) return;
   const projectId = (overrideId || getSavedClarityProjectId()).trim();
   if (!projectId || !/^[a-z0-9]{6,20}$/i.test(projectId)) return;
 

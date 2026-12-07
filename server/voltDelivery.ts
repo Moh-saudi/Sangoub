@@ -1,0 +1,131 @@
+import { findMatchingServiceZone, readServiceZonesConfig } from '../src/utils/serviceZones.ts';
+import { AdminError } from './adminRequest.ts';
+import { GeideaGateway } from './integrations.ts';
+import { ensureOrderPayment } from './orderPayments.ts';
+import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
+import { supabaseAdminClient } from './supabaseAdmin.ts';
+
+export const voltActions = new Set([
+  'volt-request', 'volt-retry', 'volt-customer', 'volt-accept', 'volt-cancel', 'volt-pay',
+  'volt-courier', 'volt-quote', 'volt-decline', 'volt-picked-up', 'volt-delivered', 'volt-admin',
+]);
+
+const errors: Record<string, [number, string]> = {
+  PROFILE_REQUIRED: [409, 'أكمل بيانات حسابك أولًا.'],
+  NOT_FOUND: [404, 'طلب فولت غير متاح لهذا الحساب.'],
+  NO_COURIER: [409, 'لا يوجد مندوب متاح قرب نقطة الاستلام حاليًا.'],
+  EXPIRED: [409, 'انتهت صلاحية العرض. اطلب عرضًا جديدًا.'],
+  OPEN_REQUEST: [409, 'لديك طلب فولت مفتوح بالفعل.'],
+  DISABLED: [409, 'خدمة مناديب سنجوب متوقفة حاليًا.'],
+  NOT_AVAILABLE: [409, 'تغيرت حالة الطلب. حدّث الصفحة وحاول مجددًا.'],
+  PAYMENT_STARTED: [409, 'بدأت جلسة الدفع. راجع حالة السداد أو تواصل مع الدعم قبل الإلغاء.'],
+};
+
+const selectRequest = `id, pickup, destination, description, state, amount, expires_at, courier_id, order_id,
+  courier:profiles!volt_delivery_requests_courier_id_fkey(full_name), order:orders!volt_delivery_requests_order_id_fkey(id,status,payment_status,order_number)`;
+
+function validatePoint(value: any) {
+  if (!Number.isFinite(value?.latitude) || Math.abs(value.latitude) > 90 ||
+      !Number.isFinite(value?.longitude) || Math.abs(value.longitude) > 180 ||
+      typeof value.address !== 'string' || !value.address.trim() || value.address.length > 300) {
+    throw new AdminError(400, 'حدّد العنوان والنقطة على الخريطة.');
+  }
+  return { latitude: value.latitude, longitude: value.longitude, address: value.address.trim() };
+}
+
+function project(row: any, role: string) {
+  const paymentStatus = row.order?.payment_status;
+  const expired = row.expires_at <= new Date().toISOString();
+  const state = row.state === 'booked'
+    ? row.order?.status === 'cancelled' ? 'cancelled' : paymentStatus === 'paid' ? row.order.status : 'awaiting_payment'
+    : expired && ['requested', 'quoted', 'cart'].includes(row.state) ? 'expired' : row.state;
+  const visiblePoints = role !== 'courier' || paymentStatus === 'paid';
+  return {
+    id: row.id, state, amount: row.amount == null ? null : Number(row.amount), description: row.description,
+    pickup: visiblePoints ? row.pickup : { address: row.pickup.address },
+    destination: visiblePoints ? row.destination : { address: row.destination.address },
+    courierName: row.courier?.full_name ?? null, orderId: row.order_id, orderNumber: row.order?.order_number ?? null,
+    expiresAt: row.expires_at,
+  };
+}
+
+export async function voltDelivery(input: any, context: OperationIdentity, geideaEnabled: boolean) {
+  const { actor, profile, role, staff } = context;
+  if (!context.verified) throw new AdminError(403, 'أكد بريدك الإلكتروني أو هاتفك أولًا.');
+  const action = input.action;
+  const isCourierAction = ['volt-courier', 'volt-quote', 'volt-decline', 'volt-picked-up', 'volt-delivered'].includes(action);
+  const requiredRole = isCourierAction ? 'courier' : action === 'volt-admin' ? 'admin' : 'employee';
+  if (role !== requiredRole) throw new AdminError(403, 'حسابك غير مصرح له بهذه العملية.');
+  if (isCourierAction) {
+    requireOperationalAccess(context);
+    if (staff?.storeId || profile?.store_id || profile?.courier_status !== 'active') {
+      if (action === 'volt-courier') return { requests: [] };
+      throw new AdminError(403, 'العملية لمناديب سنجوب المعتمدين غير التابعين لمتجر.');
+    }
+  }
+
+  const client = supabaseAdminClient();
+  if (['volt-customer', 'volt-courier', 'volt-admin'].includes(action)) {
+    let query = client.from('volt_delivery_requests').select(selectRequest).order('updated_at', { ascending: false });
+    if (role === 'employee') query = query.eq('customer_id', actor.uid);
+    if (role === 'courier') query = query.eq('courier_id', actor.uid).in('state', ['requested', 'quoted', 'cart', 'booked']);
+    const { data, error } = await query.limit(role === 'admin' ? 30 : 20);
+    if (error) throw new AdminError(503, 'تعذر تحميل طلبات فولت.');
+    const requests = (data ?? []).map(row => project(row, role));
+    return { requests: role === 'courier' ? requests.filter(row => ['requested', 'quoted', 'cart', 'awaiting_payment', 'ready', 'with_courier'].includes(row.state)) : requests };
+  }
+
+  const requestId = input.requestId;
+  if (typeof requestId !== 'string' || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId)) {
+    throw new AdminError(400, 'مرجع طلب فولت غير صالح.');
+  }
+  const operation = action === 'volt-pay' ? 'book' : action.slice(5);
+  const args: Record<string, unknown> = { p_action: operation, p_actor: actor.uid, p_request: requestId };
+  if (action === 'volt-request' || action === 'volt-retry') {
+    let source = input;
+    if (action === 'volt-retry') {
+      const { data, error } = await client.from('volt_delivery_requests').select('pickup,destination,description')
+        .eq('id', requestId).eq('customer_id', actor.uid).maybeSingle();
+      if (error) throw new AdminError(503, 'تعذر تحميل عناوين الرحلة.');
+      if (!data) throw new AdminError(404, 'طلب فولت غير متاح لهذا الحساب.');
+      source = data;
+    }
+    const pickup = validatePoint(source.pickup);
+    const destination = validatePoint(source.destination);
+    const description = typeof source.description === 'string' ? source.description.trim() : '';
+    if (description.length < 3 || description.length > 300) throw new AdminError(400, 'اكتب وصفًا مختصرًا للغرض المطلوب توصيله.');
+    if (pickup.latitude === destination.latitude && pickup.longitude === destination.longitude) {
+      throw new AdminError(400, 'اختر نقطتين مختلفتين للاستلام والتسليم.');
+    }
+    const { data, error } = await client.from('delivery_service_coverage').select('config').eq('id', true).single();
+    const zones = readServiceZonesConfig(data?.config);
+    if (error || !zones) throw new AdminError(503, 'تعذر التحقق من مناطق خدمة سنجوب.');
+    if (![pickup, destination].every(point => findMatchingServiceZone(point.latitude, point.longitude, zones).matchedZone)) {
+      throw new AdminError(400, 'نقطتا الاستلام والتسليم يجب أن تكونا داخل مناطق التغطية.');
+    }
+    Object.assign(args, { p_pickup: pickup, p_destination: destination, p_description: description });
+  }
+  if (action === 'volt-quote') {
+    if (typeof input.amount !== 'number' || !Number.isFinite(input.amount) || input.amount < 1 ||
+        input.amount > 10000 || Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-7) {
+      throw new AdminError(400, 'أدخل سعرًا صالحًا بالجنيه المصري.');
+    }
+    args.p_amount = input.amount;
+  }
+  if (action === 'volt-pay') {
+    if (!geideaEnabled || !GeideaGateway.isConfigured()) throw new AdminError(503, 'الدفع بالبطاقة غير متاح الآن.');
+    args.p_customer_name = profile?.full_name || actor.name || 'عميل سنجوب';
+    args.p_customer_phone = profile?.phone || actor.phone_number || '';
+  }
+  const { data, error } = await client.rpc('sangoub_volt_action', args);
+  if (error || !data) throw new AdminError(503, 'تعذر حفظ طلب فولت حاليًا.');
+  if (data.error) {
+    const [status, message] = errors[data.error] ?? errors.NOT_AVAILABLE;
+    throw new AdminError(status, message);
+  }
+  if (action === 'volt-pay') {
+    const payment = await ensureOrderPayment(data.orderId, actor.email || '', actor.uid);
+    return { orderId: data.orderId, ...payment };
+  }
+  return { ok: true };
+}

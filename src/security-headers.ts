@@ -12,7 +12,8 @@ export function withSecurityHeaders(response: Response): Response {
   // Responses from fetch() or ASSETS can be immutable, so clone into a mutable Response.
   const newResponse = new Response(response.body, response);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-    newResponse.headers.set(name, value);
+    // Payment pages set a nonce-based CSP and a stricter referrer policy.
+    if (!newResponse.headers.has(name)) newResponse.headers.set(name, value);
   }
   return newResponse;
 }

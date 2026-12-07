@@ -1,3 +1,4 @@
+import { compareOfferPlacement } from '../../utils/productOffers';
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../../types';
@@ -106,15 +107,7 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
         return matchName || matchDesc;
       }
       return true;
-    }).sort((a, b) => {
-      const aTop = (a as any).offerPlacement === 'store_top' || (a as any).offerPlacement === 'both_top';
-      const bTop = (b as any).offerPlacement === 'store_top' || (b as any).offerPlacement === 'both_top';
-      if (aTop !== bTop) return aTop ? -1 : 1;
-      if (aTop && bTop) {
-        return (Number((a as any).offerPriority) || 999) - (Number((b as any).offerPriority) || 999);
-      }
-      return 0;
-    });
+    }).sort((a, b) => compareOfferPlacement(a, b, true));
   }, [storeProducts, selectedCategory, search]);
 
   if (!store) {

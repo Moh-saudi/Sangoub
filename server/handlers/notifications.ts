@@ -3,6 +3,7 @@ import { requireAdmin, AdminError, adminError } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
+import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from '../customerNotificationDelivery.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const audiences = ['all', 'clients', 'couriers', 'stores', 'single'] as const;
@@ -206,8 +207,31 @@ export interface PushOptions {
   data?: Record<string, string>;
 }
 
-export async function sendPushToUsers(userIds: string[], options: PushOptions) {
-  if (!userIds.length) return { successCount: 0, failureCount: 0, recipientCount: 0, fcmDeliveryStatus: 'recorded_only' };
+export async function sendCustomerOrderStage(
+  orderId: string,
+  stage: 'received' | 'preparing' | 'ready' | 'with_courier' | 'delivered' | 'cancelled',
+) {
+  const { data, error } = await supabaseAdminClient()
+    .rpc('claim_sangoub_customer_order_push', { p_order_id: orderId, p_stage: stage })
+    .maybeSingle<{ recipient_id: string; message_title: string; message_body: string }>();
+  if (error) throw error;
+  if (!data) return;
+  return sendPushToUsers([data.recipient_id], {
+    title: data.message_title,
+    body: data.message_body,
+    type: 'operational',
+    targetScreen: 'track',
+    targetId: orderId,
+    data: { orderId, customerOrderStage: stage },
+  }, { inboxAlreadyRecorded: true });
+}
+
+export async function sendPushToUsers(
+  userIds: string[],
+  options: PushOptions,
+  { inboxAlreadyRecorded = false } = {},
+) {
+  if (!userIds.length) return { successCount: 0, failureCount: 0, recipientCount: 0, deviceCount: 0, fcmDeliveryStatus: 'recorded_only' };
   const admin = supabaseAdminClient();
   const cleanTitle = options.title.trim().slice(0, 120);
   const cleanBody = options.body.trim().slice(0, 500);
@@ -225,23 +249,20 @@ export async function sendPushToUsers(userIds: string[], options: PushOptions) {
   };
 
   // 1. Store one in-app inbox row per recipient in Supabase
-  try {
-    for (const userChunk of chunk(userIds, 500)) {
-      const rows = userChunk.map((userId) => ({
-        user_id: userId,
-        ...(options.campaignId ? { campaign_id: options.campaignId } : {}),
-        title: cleanTitle,
-        body: cleanBody,
-        type,
-        data: dataPayload,
-        target_screen: targetScreen,
-        image_url: cleanImageUrl,
-        is_read: false,
-      }));
-      await admin.from('notifications').insert(rows);
-    }
-  } catch (err) {
-    console.warn('Could not insert in-app notifications:', err);
+  for (const userChunk of inboxAlreadyRecorded ? [] : chunk(userIds, 500)) {
+    const rows = userChunk.map((userId) => ({
+      user_id: userId,
+      ...(options.campaignId ? { campaign_id: options.campaignId } : {}),
+      title: cleanTitle,
+      body: cleanBody,
+      type,
+      data: recipientNotificationData(dataPayload, userId),
+      target_screen: targetScreen,
+      image_url: cleanImageUrl,
+      is_read: false,
+    }));
+    const { error } = await admin.from('notifications').insert(rows);
+    if (error) throw error;
   }
 
   // 2. Fetch device FCM tokens
@@ -255,12 +276,17 @@ export async function sendPushToUsers(userIds: string[], options: PushOptions) {
         .in('user_id', userChunk)
         .range(from, to)));
     }
-  } catch (err) {
-    console.warn('Could not fetch notification devices:', err);
+  } catch {
+    console.warn('Could not fetch notification devices.');
+    return {
+      successCount: 0, failureCount: 0, recipientCount: userIds.length,
+      deviceCount: 0, fcmDeliveryStatus: 'failed', fcmError: 'تعذر استرجاع أجهزة الإشعارات.',
+    };
   }
 
+  devices = devices.filter((device) => canSendCustomerPush(type, device.platform));
   if (!devices.length) {
-    return { successCount: 0, failureCount: 0, recipientCount: userIds.length, fcmDeliveryStatus: 'recorded_only' };
+    return { successCount: 0, failureCount: 0, recipientCount: userIds.length, deviceCount: 0, fcmDeliveryStatus: 'recorded_only' };
   }
 
   // 3. Send via FCM Multicast
@@ -272,23 +298,15 @@ export async function sendPushToUsers(userIds: string[], options: PushOptions) {
   try {
     const messaging = firebaseMessagingService();
     for (const batch of chunk(devices, 500)) {
-      const response = await messaging.sendEachForMulticast({
-        tokens: batch.map((device) => device.token),
+      const response = await messaging.sendEach(batch.map((device) => ({
+        token: device.token,
         notification: {
           title: cleanTitle,
           body: cleanBody,
           ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
         },
-        data: dataPayload,
-        android: {
-          priority: 'high',
-          notification: {
-            channelId: 'capital_orders_channel',
-            sound: 'default',
-            color: '#FF5900',
-          },
-        },
-        apns: { payload: { aps: { sound: 'default' } } },
+        data: recipientNotificationData(dataPayload, device.user_id),
+        ...customerNotificationDelivery(type),
         webpush: {
           headers: { Urgency: 'high' },
           notification: {
@@ -299,7 +317,7 @@ export async function sendPushToUsers(userIds: string[], options: PushOptions) {
           },
           fcmOptions: { link: notificationWebLink(targetScreen, targetId) },
         },
-      });
+      })));
       successCount += response.successCount;
       failureCount += response.failureCount;
       response.responses.forEach((result, index) => {
@@ -330,7 +348,7 @@ export async function sendPushToUsers(userIds: string[], options: PushOptions) {
         ? 'partial'
         : 'failed';
 
-  return { successCount, failureCount, recipientCount: userIds.length, fcmDeliveryStatus, fcmError };
+  return { successCount, failureCount, recipientCount: userIds.length, deviceCount: devices.length, fcmDeliveryStatus, fcmError };
 }
 
 export default async function handler(req: any, res: any) {
@@ -375,7 +393,6 @@ export default async function handler(req: any, res: any) {
 
     const admin = supabaseAdminClient();
     const userIds = await audienceUserIds(admin, audience, targetUidValue);
-    const now = new Date().toISOString();
     const { data: campaign, error: campaignError } = await admin.from('notification_campaigns').insert({
       title: cleanTitle,
       body: cleanBody,
@@ -393,15 +410,25 @@ export default async function handler(req: any, res: any) {
     }).select('id').single();
     if (campaignError || !campaign) throw campaignError || new Error('Campaign insert was not confirmed.');
 
-    const pushResult = await sendPushToUsers(userIds, {
-      title: cleanTitle,
-      body: cleanBody,
-      type,
-      targetScreen,
-      targetId,
-      imageUrl: cleanImageUrl,
-      campaignId: campaign.id,
-    });
+    let pushResult: Awaited<ReturnType<typeof sendPushToUsers>>;
+    try {
+      pushResult = await sendPushToUsers(userIds, {
+        title: cleanTitle,
+        body: cleanBody,
+        type,
+        targetScreen,
+        targetId,
+        imageUrl: cleanImageUrl,
+        campaignId: campaign.id,
+      });
+    } catch (error) {
+      await admin.from('notification_campaigns').update({
+        status: 'failed',
+        fcm_delivery_status: 'failed',
+        fcm_error: 'تعذر حفظ الإشعار في صندوق المستخدمين.',
+      }).eq('id', campaign.id);
+      throw error;
+    }
 
     const status = pushResult.fcmDeliveryStatus === 'delivered' || pushResult.fcmDeliveryStatus === 'recorded_only'
       ? pushResult.fcmDeliveryStatus === 'delivered' ? 'sent' : 'recorded_only'
@@ -423,9 +450,17 @@ export default async function handler(req: any, res: any) {
       action: 'admin.notification.broadcast',
       entity_type: 'notification_campaigns',
       entity_id: campaign.id,
-      after_state: { title: cleanTitle, audience, type, recipientCount: userIds.length, successCount, failureCount },
+      after_state: {
+        title: cleanTitle,
+        audience,
+        type,
+        recipientCount: userIds.length,
+        deviceCount: pushResult.deviceCount,
+        successCount: pushResult.successCount,
+        failureCount: pushResult.failureCount,
+      },
       source: 'notifications-api',
-      status: successCount ? 'success' : 'partial',
+      status: pushResult.successCount ? 'success' : 'partial',
     });
     if (auditError) console.warn('Notification campaign audit write failed:', auditError.code || 'database-error');
 
@@ -434,15 +469,15 @@ export default async function handler(req: any, res: any) {
       id: campaign.id,
       title: cleanTitle,
       audience,
-      fcmSuccess: successCount > 0,
+      fcmSuccess: pushResult.successCount > 0,
       recipientCount: userIds.length,
-      deviceCount: devices.length,
-      successCount,
-      failureCount,
-      message: devices.length === 0
+      deviceCount: pushResult.deviceCount,
+      successCount: pushResult.successCount,
+      failureCount: pushResult.failureCount,
+      message: pushResult.fcmDeliveryStatus === 'recorded_only'
         ? 'تم حفظ الإشعار في سجل المستخدمين، ولا توجد أجهزة مسجلة لاستلام Push.'
-        : successCount > 0
-          ? `وصل الإشعار إلى ${successCount} جهاز من أصل ${devices.length}.`
+        : pushResult.successCount > 0
+          ? `وصل الإشعار إلى ${pushResult.successCount} جهاز من أصل ${pushResult.deviceCount}.`
           : 'حُفظ الإشعار في Supabase، لكن تعذر إرساله إلى أجهزة FCM.',
     });
   } catch (error: any) {

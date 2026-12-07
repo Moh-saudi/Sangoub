@@ -19,6 +19,7 @@ import { CouriersLiveMap } from "./CouriersLiveMap";
 import { FinancialReports } from "./FinancialReports";
 import { FleetIntelligence } from "./FleetIntelligence";
 import { AdminNearbyDispatchSettings } from './NearbyCourierDispatch';
+import { VoltAdminOperations } from './VoltOperations';
 import { CustomerAndPriceIntelligence } from "./CustomerAndPriceIntelligence";
 import { NotificationCenter } from "./NotificationCenter";
 import { AdminProductGalleryManager } from "./AdminProductGalleryManager";
@@ -255,10 +256,14 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
             {new Intl.DateTimeFormat("ar-EG", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "long" }).format(new Date())}
           </span>
         </nav>
-        {tab === "operations" && <OperationsDashboard orders={orders} stores={stores} couriers={couriers} connected={connected} onNavigate={navigate} />}
+        {tab === "operations" && <>
+          <OperationsDashboard orders={orders} stores={stores} couriers={couriers} connected={connected} onNavigate={navigate} />
+          <VoltAdminOperations onCoverage={() => navigate("service-zones")} />
+        </>}
         {tab === "couriers-map" && <CouriersLiveMap orders={orders} stores={stores} couriers={couriers} connected={connected} />}
         {tab === "fleet-intelligence" && <>
           <AdminNearbyDispatchSettings />
+          <VoltAdminOperations onCoverage={() => navigate('service-zones')} />
           <FleetIntelligence orders={orders} stores={stores} couriers={couriers} />
         </>}
         {tab === "finance" && <FinancialReports orders={orders} stores={stores} products={products} />}
