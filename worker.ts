@@ -7,6 +7,7 @@ import { onRequest as geideaCallback } from './functions/api/geidea/callback.ts'
 import { onRequest as geideaCheckout } from './functions/api/geidea/checkout.ts';
 import { onRequest as geideaSession } from './functions/api/geidea/session.ts';
 import { onRequest as geideaReturn } from './functions/api/geidea/return.ts';
+import { onRequest as gemini } from './functions/api/gemini/[action].ts';
 import { onRequest as notifications } from './functions/api/notifications.ts';
 import { onRequest as operations } from './functions/api/operations.ts';
 import { onRequest as orderDelivery } from './functions/api/order-delivery.ts';
@@ -56,6 +57,10 @@ export default {
     if (pathname === '/api/osm/search' || pathname === '/api/osm/route') {
       const { ASSETS, CATALOG_IMAGES, ...osmEnv } = env;
       const response = await osm({ request, env: osmEnv, params: { action: pathname.slice('/api/osm/'.length) } });
+      return withSecurityHeaders(response);
+    }
+    if (pathname === '/api/gemini/read-list' || pathname === '/api/gemini/list-voice') {
+      const response = await gemini({ request, env, params: { action: pathname.slice('/api/gemini/'.length) } });
       return withSecurityHeaders(response);
     }
     const handler = apiRoutes.get(pathname);
