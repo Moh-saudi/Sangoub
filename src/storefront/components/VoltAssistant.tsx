@@ -247,17 +247,17 @@ function TripMap({
     if (!routeMetrics?.polyline || routeMetrics.polyline.length < 2) return;
 
     L.polyline(routeMetrics.polyline, {
-      color: '#0F172A',
+      color: '#065F46',
       weight: 6,
-      opacity: 0.16,
+      opacity: 0.22,
       lineJoin: 'round',
       interactive: false,
     }).addTo(group);
 
     L.polyline(routeMetrics.polyline, {
-      color: '#FF5900',
-      weight: 4,
-      opacity: 0.92,
+      color: '#16A34A',
+      weight: 4.5,
+      opacity: 0.95,
       lineJoin: 'round',
       dashArray: routeMetrics.isFallback ? '7 7' : undefined,
       interactive: false,
@@ -1242,7 +1242,7 @@ export function VoltAssistant({
                     <label className="grid gap-1 text-xs font-bold text-[#0F172A]">
                       <span>إيه اللي هيتوصّل؟</span>
                       <textarea
-                        className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs sm:text-sm font-normal focus:border-[#FF5900] focus:bg-white focus:outline-none"
+                        className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs sm:text-sm font-normal focus:border-slate-300 focus:bg-white focus:outline-none focus-visible:outline-none"
                         rows={2}
                         placeholder="مثال: أوراق، طرد صغير، مفاتيح، جهاز..."
                         value={description}
