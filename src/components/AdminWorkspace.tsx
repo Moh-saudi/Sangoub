@@ -258,14 +258,13 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
         </nav>
         {tab === "operations" && <>
           <OperationsDashboard orders={orders} stores={stores} couriers={couriers} connected={connected} onNavigate={navigate} />
+          <AdminNearbyDispatchSettings />
           <VoltAdminOperations onCoverage={() => navigate("service-zones")} />
         </>}
         {tab === "couriers-map" && <CouriersLiveMap orders={orders} stores={stores} couriers={couriers} connected={connected} />}
-        {tab === "fleet-intelligence" && <>
-          <AdminNearbyDispatchSettings />
-          <VoltAdminOperations onCoverage={() => navigate('service-zones')} />
-          <FleetIntelligence orders={orders} stores={stores} couriers={couriers} />
-        </>}
+        {tab === "fleet-intelligence" && (
+          <FleetIntelligence orders={orders} stores={stores} couriers={couriers} onNavigate={navigate} />
+        )}
         {tab === "finance" && <FinancialReports orders={orders} stores={stores} products={products} />}
         {tab === "kitchen" && <PreparationMonitor orders={orders} stores={stores} connected={connected} />}
         {tab === "categories" && <CategoryManager stores={stores} products={products} />}

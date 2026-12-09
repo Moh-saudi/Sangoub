@@ -362,7 +362,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setFieldErrors({});
     setEditingUser(null);
     setFormAvatarUrl('');
-    const targetStoreId = fixedStoreId || stores[0]?.id || '';
+    const targetStoreId = fixedStoreId || '';
     if (mode === 'merchant') {
       setFormRole('restaurant');
       setFormDuty('cashier');
@@ -761,34 +761,62 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
       {/* 2. Unified Stat Widgets (Design System Specification) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        <StatCard
-          title="إجمالي الحسابات"
-          value={kpiData.total}
-          subtitle="كافة القيود المسجلة"
-          icon={<Building2 size={20} />}
-          iconBg="bg-slate-100 text-slate-700"
-        />
-        <StatCard
-          title="مناديب التوصيل"
-          value={kpiData.couriers}
-          subtitle="الكباتن والأسطول"
-          icon={<Bike size={20} />}
-          iconBg="bg-amber-50 text-amber-700 border border-amber-100"
-        />
-        <StatCard
-          title="المتاجر والشركاء"
-          value={kpiData.merchants}
-          subtitle="المطاعم والهايبر"
-          icon={<StoreIcon size={20} />}
-          iconBg="bg-teal-50 text-teal-700 border border-teal-100"
-        />
-        <StatCard
-          title="عملاء المنظومة"
-          value={kpiData.employees}
-          subtitle="الأفراد والمقرات"
-          icon={<Users size={20} />}
-          iconBg="bg-purple-50 text-purple-700 border border-purple-100"
-        />
+        <button
+          type="button"
+          onClick={() => setRoleFilter('')}
+          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
+        >
+          <StatCard
+            title="إجمالي الحسابات"
+            value={kpiData.total}
+            subtitle="كافة القيود المسجلة"
+            icon={<Building2 size={20} />}
+            iconBg="bg-slate-100 text-slate-700"
+            className={roleFilter === '' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'courier' ? '' : 'courier')}
+          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
+        >
+          <StatCard
+            title="مناديب التوصيل"
+            value={kpiData.couriers}
+            subtitle="الكباتن والأسطول"
+            icon={<Bike size={20} />}
+            iconBg="bg-amber-50 text-amber-700 border border-amber-100"
+            className={roleFilter === 'courier' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'restaurant' ? '' : 'restaurant')}
+          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
+        >
+          <StatCard
+            title="المتاجر والشركاء"
+            value={kpiData.merchants}
+            subtitle="المطاعم والهايبر"
+            icon={<StoreIcon size={20} />}
+            iconBg="bg-teal-50 text-teal-700 border border-teal-100"
+            className={roleFilter === 'restaurant' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'employee' ? '' : 'employee')}
+          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
+        >
+          <StatCard
+            title="عملاء المنظومة"
+            value={kpiData.employees}
+            subtitle="الأفراد والمقرات"
+            icon={<Users size={20} />}
+            iconBg="bg-purple-50 text-purple-700 border border-purple-100"
+            className={roleFilter === 'employee' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
+          />
+        </button>
         <StatCard
           title="مفعلة ومعتمدة"
           value={kpiData.verified}
@@ -1200,10 +1228,18 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         >
                           {roleNames[user.role] || user.role}
                         </span>
-                        {isCourier && store && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-amber-100/90 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-bold">
-                            مندوب خاص بـ: {store.name}
-                          </span>
+                        {isCourier && (
+                          store ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded font-bold">
+                              <Building2 size={11} className="text-amber-700 shrink-0" />
+                              <span>مخصص: {store.name}</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded font-bold">
+                              <Bike size={11} className="text-emerald-700 shrink-0" />
+                              <span>أسطول سنجوب الحر</span>
+                            </span>
+                          )
                         )}
                         {!isCourier && store && (
                           <span className="text-[10px] text-slate-500 font-medium">
@@ -1802,7 +1838,12 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       {/* Role 3: Courier */}
                       <button
                         type="button"
-                        onClick={() => setFormRole('courier')}
+                        onClick={() => {
+                          if (formRole !== 'courier') {
+                            setSelectedStoreId(fixedStoreId || (editingUser?.role === 'courier' ? editingUser.storeId || '' : ''));
+                          }
+                          setFormRole('courier');
+                        }}
                         className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
                           formRole === 'courier'
                             ? 'border-amber-600 bg-amber-50/90 text-amber-950 ring-2 ring-amber-600/20 shadow-xs'
@@ -2309,6 +2350,77 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         معايير السلامة والأمان
                       </span>
                     </div>
+
+                    {/* Fleet vs Store Dedicated Assignment (Admin Only) */}
+                    {!fixedStoreId && (
+                      <div className="rounded-xl border border-amber-200/80 bg-white p-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-[11px] font-black text-slate-900 flex items-center gap-1.5">
+                            <Building2 size={13} className="text-[#FF5900]" />
+                            <span>تبعية المندوب ونوع التوصيل</span>
+                          </h4>
+                          <span className="text-[10px] font-bold text-slate-500">
+                            {selectedStoreId ? 'مخصص لتوصيل متجر محدد فقط' : 'متاح لجميع الطلبات القريبة وفولت'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStoreId('')}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-right text-[11px] font-bold transition-colors cursor-pointer ${
+                              !selectedStoreId
+                                ? 'border-[#FF5900] bg-[#fff0e7] text-[#0F172A]'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <Bike size={14} className={!selectedStoreId ? 'text-[#FF5900]' : 'text-slate-400'} />
+                              <span>أسطول سنجوب الحر (عام)</span>
+                            </span>
+                            {!selectedStoreId && <CheckCircle2 size={14} className="text-[#FF5900] shrink-0" />}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!selectedStoreId && stores[0]?.id) {
+                                setSelectedStoreId(stores[0].id);
+                              }
+                            }}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-right text-[11px] font-bold transition-colors cursor-pointer ${
+                              selectedStoreId
+                                ? 'border-[#FF5900] bg-[#fff0e7] text-[#0F172A]'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <StoreIcon size={14} className={selectedStoreId ? 'text-[#FF5900]' : 'text-slate-400'} />
+                              <span>مخصص لمتجر محدد</span>
+                            </span>
+                            {selectedStoreId && <CheckCircle2 size={14} className="text-[#FF5900] shrink-0" />}
+                          </button>
+                        </div>
+
+                        {Boolean(selectedStoreId) && (
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                              اختر المتجر المخصص له هذا المندوب
+                            </label>
+                            <select
+                              value={selectedStoreId}
+                              onChange={(e) => setSelectedStoreId(e.target.value)}
+                              className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs bg-white font-bold text-slate-900 focus:border-[#FF5900] focus:outline-none"
+                            >
+                              {stores.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Group 1: Personal & Contact */}
                     <div className="space-y-1.5">

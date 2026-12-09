@@ -13,6 +13,7 @@
   "routes": [
     { "pattern": "sangoub.el7lm.com/api/orders", "zone_name": "el7lm.com" },
     { "pattern": "sangoub.el7lm.com/api/admin-data", "zone_name": "el7lm.com" },
+    { "pattern": "sangoub.el7lm.com/api/admin-users", "zone_name": "el7lm.com" },
     { "pattern": "sangoub.el7lm.com/api/app-content*", "zone_name": "el7lm.com" },
     { "pattern": "sangoub.el7lm.com/api/catalog-images*", "zone_name": "el7lm.com" },
     { "pattern": "sangoub.el7lm.com/api/customer-account", "zone_name": "el7lm.com" },

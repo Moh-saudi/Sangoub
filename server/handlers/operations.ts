@@ -38,6 +38,117 @@ export default async function handler(req: any, res: any) {
     destination:role==='admin'?'admin_web':role==='restaurant'?'store_preparation':role==='courier'?'courier_tasks':'customer_home',
     capabilities:['operations_v2'],rolloutReady:rolloutReady(),requiresStoreAssignment:role==='restaurant'&&!store});
   }
+  if (input.action === 'admin-couriers-live') {
+   requireOperationalAccess(context);
+   if (role !== 'admin') throw new AdminError(403, 'خريطة المناديب للإدارة فقط.');
+   const client = supabaseAdminClient();
+   const nowMs = Date.now();
+   const nowIso = new Date(nowMs).toISOString();
+   const [profilesRes, rolesRes, locationsRes, availabilityRes] = await Promise.all([
+    client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate'),
+    client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
+    client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
+    client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
+   ]);
+   if (profilesRes.error || rolesRes.error) {
+    throw new AdminError(503, 'تعذر تحميل بيانات المناديب من Supabase.');
+   }
+
+   const profileById = new Map<string, any>((profilesRes.data || []).map((p: any) => [String(p.id), p]));
+   const courierRoleMap = new Map<string, { storeId: string }>();
+   for (const r of rolesRes.data || []) {
+    const rel = Array.isArray(r.roles) ? r.roles[0] : r.roles;
+    const roleName = String(rel?.name_en || rel?.name_ar || '').trim().toLowerCase();
+    if (roleName === 'fleet courier' || roleName === 'store in-house courier') {
+     const uid = String(r.user_id || '');
+     if (uid && !courierRoleMap.has(uid)) {
+      courierRoleMap.set(uid, { storeId: String(r.store_id || '') });
+     }
+    }
+   }
+
+   const locationById = new Map<string, any>((locationsRes.data || []).map((l: any) => [String(l.courier_id), l]));
+   const availabilityById = new Map<string, any>((availabilityRes.data || []).map((a: any) => [String(a.courier_id), a]));
+
+   const courierIds = new Set<string>([...courierRoleMap.keys()]);
+   for (const p of profilesRes.data || []) {
+    if (p.role === 'courier' && p.id) courierIds.add(String(p.id));
+   }
+
+   const isValidCoord = (lat: unknown, lng: unknown) =>
+    Number.isFinite(Number(lat)) &&
+    Number.isFinite(Number(lng)) &&
+    Math.abs(Number(lat)) <= 90 &&
+    Math.abs(Number(lng)) <= 180;
+
+   const couriers = Array.from(courierIds).map((id) => {
+    const p = profileById.get(id) || {};
+    const rMeta = courierRoleMap.get(id);
+    const loc = locationById.get(id);
+    const avail = availabilityById.get(id);
+
+    const hasValidAvail = Boolean(avail && isValidCoord(avail.latitude, avail.longitude) && avail.expires_at > nowIso);
+    const hasValidLoc = Boolean(loc && isValidCoord(loc.latitude, loc.longitude));
+    const locUpdatedMs = loc?.updated_at ? new Date(loc.updated_at).getTime() : 0;
+    const isTrackingLive = Boolean(hasValidLoc && loc?.is_online === true && nowMs - locUpdatedMs <= 15 * 60 * 1000);
+    const isAvailableNearby = hasValidAvail;
+
+    let latitude: number | null = null;
+    let longitude: number | null = null;
+    let locationSource: 'available' | 'live' | 'last_known' | null = null;
+    let locationUpdatedAt: string | null = null;
+
+    if (isTrackingLive && hasValidAvail) {
+     const availTime = avail?.expires_at ? new Date(avail.expires_at).getTime() - 2 * 60 * 1000 : 0;
+     if (locUpdatedMs >= availTime) {
+      latitude = Number(loc.latitude);
+      longitude = Number(loc.longitude);
+      locationSource = 'live';
+      locationUpdatedAt = loc.updated_at || null;
+     } else {
+      latitude = Number(avail.latitude);
+      longitude = Number(avail.longitude);
+      locationSource = 'available';
+      locationUpdatedAt = avail.expires_at || null;
+     }
+    } else if (isTrackingLive) {
+     latitude = Number(loc.latitude);
+     longitude = Number(loc.longitude);
+     locationSource = 'live';
+     locationUpdatedAt = loc.updated_at || null;
+    } else if (hasValidAvail) {
+     latitude = Number(avail.latitude);
+     longitude = Number(avail.longitude);
+     locationSource = 'available';
+     locationUpdatedAt = avail.expires_at || null;
+    } else if (hasValidLoc) {
+     latitude = Number(loc.latitude);
+     longitude = Number(loc.longitude);
+     locationSource = 'last_known';
+     locationUpdatedAt = loc.updated_at || null;
+    }
+
+    return {
+     id,
+     name: String(p.full_name || '').trim() || 'مندوب سنجوب',
+     phone: String(p.phone || '').trim(),
+     avatarUrl: p.avatar_url || null,
+     storeId: String(rMeta?.storeId || p.store_id || ''),
+     courierStatus: String(p.courier_status || 'pending'),
+     vehicleType: String(p.vehicle_type || 'motorcycle'),
+     vehiclePlate: String(p.vehicle_plate || ''),
+     latitude,
+     longitude,
+     locationSource,
+     locationUpdatedAt,
+     isAvailableNearby,
+     isTrackingLive,
+     isOnline: isAvailableNearby || isTrackingLive,
+    };
+   });
+
+   return res.status(200).json({ couriers, updatedAt: nowIso });
+  }
   if (input.action === 'courier-location') {
    requireOperationalAccess(context);
    if (role !== 'courier') throw new AdminError(403,'تحديث الموقع متاح لحساب المندوب فقط.');

@@ -1,5 +1,6 @@
 import { onRequest as apiNotFound } from './functions/api/[[path]].ts';
 import { onRequest as adminData } from './functions/api/admin-data.ts';
+import { onRequest as adminUsers } from './functions/api/admin-users.ts';
 import { onRequest as appContent } from './functions/api/app-content.ts';
 import { onRequest as catalogImages } from './functions/api/catalog-images.ts';
 import { onRequest as customerAccount } from './functions/api/customer-account.ts';
@@ -35,6 +36,7 @@ type Handler = (context: {
 
 const apiRoutes = new Map<string, Handler>([
   ['/api/admin-data', adminData],
+  ['/api/admin-users', adminUsers],
   ['/api/app-content', appContent],
   ['/api/catalog-images', catalogImages],
   ['/api/customer-account', customerAccount],

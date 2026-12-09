@@ -22,7 +22,15 @@ import { cairoDay, dailyOperations } from "../utils/orderIntegration";
 import { formatEGP } from "../utils/orderCalculations";
 import { OrderMap } from "./OrderMap";
 
-export type OperationsCourier = { id: string; name: string; phone: string };
+export type OperationsCourier = {
+  id: string;
+  name: string;
+  phone: string;
+  storeId?: string;
+  vehicleType?: string;
+  courierStatus?: string;
+  avatarUrl?: string;
+};
 
 const stages = [
   { id: "received", label: "طلبات جديدة", color: "orange" },

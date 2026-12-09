@@ -1,5 +1,6 @@
 import { onRequest as orders } from './functions/api/orders.ts';
 import { onRequest as adminData } from './functions/api/admin-data.ts';
+import { onRequest as adminUsers } from './functions/api/admin-users.ts';
 import { onRequest as appContent } from './functions/api/app-content.ts';
 import { onRequest as catalogImages } from './functions/api/catalog-images.ts';
 import { onRequest as customerAccount } from './functions/api/customer-account.ts';
@@ -24,6 +25,7 @@ type Context = PagesRequestContext & { env: Env };
 const routes = new Map<string, (context: Context) => Response | Promise<Response>>([
   ['/api/orders', orders],
   ['/api/admin-data', adminData],
+  ['/api/admin-users', adminUsers],
   ['/api/app-content', appContent],
   ['/api/catalog-images', catalogImages],
   ['/api/customer-account', customerAccount],

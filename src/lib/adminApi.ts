@@ -6,6 +6,17 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
   if (serverOrderWorkflow && endpoint === 'data' && body.collection === 'orders') {
     return authenticatedApi('/api/admin-data', body);
   }
+  if (endpoint === 'users') {
+    try {
+      return await authenticatedApi('/api/admin-users', body);
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 0;
+      if (status && status !== 404) {
+        throw err;
+      }
+      // fallback to direct Supabase only on network failure or 404
+    }
+  }
   const isStaticWeb = typeof window !== 'undefined' && 
     (window.location.hostname.includes('el7lm.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('workers.dev'));
 

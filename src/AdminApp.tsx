@@ -233,7 +233,14 @@ export default function AdminApp() {
     void adminApi('users', { action: 'list' }).then(result => {
       if (!active) return;
       setStaff((result.users || []).filter((user: any) => !user.disabled && ['restaurant', 'courier'].includes(user.role)).map((user: any) => ({
-        id: user.uid, role: user.role, name: user.fullName, phone: user.phone, storeId: user.storeId,
+        id: user.uid,
+        role: user.role,
+        name: user.fullName,
+        phone: user.phone,
+        storeId: user.storeId,
+        avatarUrl: user.avatarUrl,
+        vehicleType: user.vehicleType,
+        courierStatus: user.courierStatus,
       })));
     }).catch(err => { if (active) console.warn('[AdminApp] Supabase account load error:', err); });
 

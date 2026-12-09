@@ -20,10 +20,12 @@ function accountRole(value: unknown): string | undefined {
     : undefined;
 }
 
-function matchesRequestedRole(name: string, role: string, duty: string): boolean {
+function matchesRequestedRole(name: string, role: string, duty: string, storeId = ''): boolean {
   const normalized = name.trim().toLowerCase();
   if (role === 'admin') return normalized === 'super admin';
-  if (role === 'courier') return normalized === 'fleet courier';
+  if (role === 'courier') {
+    return storeId ? normalized === 'store in-house courier' : normalized === 'fleet courier';
+  }
   if (role === 'employee') return normalized === 'customer';
   if (role !== 'restaurant') return false;
   if (duty === 'accountant') return normalized === 'store accountant';
@@ -59,18 +61,27 @@ export default async function handler(req: any, res: any) {
       if (role === 'admin' && actor.uid !== input.uid && input.allowAdmin !== true) {
         throw new AdminError(403, 'لا يمكن إنشاء مدير آخر من هذا النموذج.');
       }
-      if ((role === 'restaurant' || role === 'courier') && !storeId) throw new AdminError(400, 'حدد المتجر المرتبط بالحساب.');
+      if (role === 'restaurant' && !storeId) throw new AdminError(400, 'حدد المتجر المرتبط بالحساب.');
       if (!isCreate && (typeof input.uid !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.uid) || input.uid === actor.uid && role !== 'admin')) throw new AdminError(400, 'معرّف الحساب غير صالح.');
 
       const { data: roleRows, error: roleError } = await client.from('roles').select('id,name_en,name_ar');
       if (roleError) throw new AdminError(503, 'تعذر قراءة أدوار Supabase.');
-      const roleRow = (roleRows || []).find((row: any) => matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty));
+      const roleRow =
+        (roleRows || []).find((row: any) =>
+          matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, storeId)
+        ) ||
+        (role === 'courier' && storeId
+          ? (roleRows || []).find((row: any) =>
+              matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, '')
+            )
+          : undefined);
       if (!roleRow) throw new AdminError(400, 'الدور غير مهيأ في جدول roles على Supabase.');
 
       const profile: Record<string, any> = {
         full_name: fullName,
         email,
         role,
+        store_id: role === 'restaurant' || role === 'courier' ? storeId || null : null,
         phone: validation.data.phone,
         avatar_url: typeof input.avatarUrl === 'string' ? input.avatarUrl.slice(0, 2000) : null,
         ministry: typeof input.ministry === 'string' ? input.ministry.trim().slice(0, 120) : null,
@@ -210,7 +221,9 @@ export default async function handler(req: any, res: any) {
       const profile: any = profiles.get(user.id) || {};
       const verification: any = verifications.get(user.id) || {};
       const userAssignments = assignments.get(user.id) || [];
-      const role = ['admin', 'restaurant', 'courier', 'employee'].find(candidate => userAssignments.some(item => item.role === candidate)) || 'employee';
+      const role =
+        ['admin', 'restaurant', 'courier', 'employee'].find(candidate => userAssignments.some(item => item.role === candidate)) ||
+        (['admin', 'restaurant', 'courier', 'employee'].includes(profile.role) ? profile.role : 'employee');
       const assignment = userAssignments.find(item => item.role === role);
       const row = {
         uid: user.id,
@@ -220,7 +233,7 @@ export default async function handler(req: any, res: any) {
         avatarUrl: profile.avatar_url || user.user_metadata?.avatar_url || '',
         phone: profile.phone || user.phone || '',
         role,
-        storeId: assignment?.storeId || '',
+        storeId: assignment?.storeId || profile.store_id || '',
         duty: assignment?.duty || '',
         disabled: Boolean(user.banned_until && new Date(user.banned_until).getTime() > Date.now()),
         emailVerified: Boolean(user.email_confirmed_at || user.phone_confirmed_at),
