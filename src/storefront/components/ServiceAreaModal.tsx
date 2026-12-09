@@ -2,6 +2,7 @@ import { placeAddress, uniqueAddress, usableDeliveryAddress } from '../../servic
 import { searchOsm } from '../../services/osmClient';
 import { OSM_CONFIG } from '../../services/osmRouting';
 import { findMatchingServiceZone } from '../../utils/serviceZones';
+import { getAccurateCurrentPosition } from '../../lib/browserGeolocation';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useStore, type ServiceArea } from '../context/StoreContext';
 import L from 'leaflet';
@@ -51,8 +52,10 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   const [extraBuildingDetails, setExtraBuildingDetails] = useState<string>(serviceArea.details || '');
   const [addressTitle, setAddressTitle] = useState<string>('المنزل');
   const [error, setError] = useState('');
+  const [gpsNotice, setGpsNotice] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const selectedPlace = useRef<{lat:number;lng:number} | null>(null);
+  const gpsAbortRef = useRef<AbortController | null>(null);
   const manualAddress = useRef(false);
   const reverseRequest = useRef(0);
   const searchRequest = useRef(0);
@@ -137,6 +140,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
     setAddressTitle(serviceArea.title || 'المنزل');
     setDetectedCity(serviceArea.city || '');
     setError('');
+    setGpsNotice('');
     manualAddress.current = false;
     setSearchQuery('');
     setSearchResults([]);
@@ -145,7 +149,8 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
       reverseRequest.current++; searchRequest.current++;
       clearTimeout(reverseTimer.current); clearTimeout(searchTimeoutRef.current);
       reverseAbort.current?.abort(); searchAbort.current?.abort();
-      setIsResolving(false); setIsSearching(false);
+      gpsAbortRef.current?.abort();
+      setIsResolving(false); setIsSearching(false); setIsLocatingUser(false);
     };
   }, [isOpen, user?.id]);
 
@@ -183,6 +188,8 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
       // Force size invalidation so tiles render fully
       map.invalidateSize({pan:false});
       sizeTimer = setTimeout(() => map.invalidateSize({pan:false}), 300);
+
+      map.on('dragstart', () => setGpsNotice(''));
 
       // Listen to map pan/drag end
       let lastCenter = {lat: initialLat, lng: initialLng};
@@ -261,6 +268,7 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
     setResolvedAddress(placeAddress(result));
     setDetectedCity(result.address?.city || result.address?.town || result.address?.state || '');
     setError('');
+    setGpsNotice('');
 
     if (mapInstanceRef.current) {
       mapInstanceRef.current.flyTo([lat, lon], 16, { duration: 1.2 });
@@ -271,30 +279,56 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
   };
 
   // Current GPS Location Finder (Direct Fly-to)
-  const handleFlyToCurrentLocation = () => {
-    if (!navigator.geolocation) { setError('الجهاز لا يدعم GPS؛ حدد النقطة على الخريطة.'); return; }
+  const handleFlyToCurrentLocation = async () => {
+    gpsAbortRef.current?.abort();
+    const controller = new AbortController();
+    gpsAbortRef.current = controller;
     setIsLocatingUser(true);
+    setError('');
+    setGpsNotice('');
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setIsLocatingUser(false);
-        const { latitude, longitude } = pos.coords;
-        setPointSelected(true);
-        setCurrentCoords({ lat: latitude, lng: longitude });
+    try {
+      const fix = await getAccurateCurrentPosition({ signal: controller.signal });
+      if (controller.signal.aborted) return;
 
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.flyTo([latitude, longitude], 16, { duration: 1 });
-          setTimeout(() => {
-            mapInstanceRef.current?.invalidateSize({pan:false});
-          }, 300);
-        }
-      },
-      () => {
-        setError('تعذر الوصول إلى GPS؛ اسمح بالموقع أو حدد النقطة على الخريطة.');
+      setPointSelected(true);
+      setCurrentCoords({ lat: fix.latitude, lng: fix.longitude });
+
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.flyTo(
+          [fix.latitude, fix.longitude],
+          fix.isVeryApproximate ? 14 : 16,
+          { duration: 1 }
+        );
+        setTimeout(() => {
+          mapInstanceRef.current?.invalidateSize({ pan: false });
+        }, 300);
+      }
+
+      reverseGeocode(fix.latitude, fix.longitude);
+
+      if (fix.isVeryApproximate) {
+        setGpsNotice(
+          `المتصفح يحدد موقعًا تقريبيًا فقط (${fix.accuracyLabel}) لعدم توفر GPS دقيق على هذا الجهاز — حرّك الخريطة لوضع الدبوس على موقعك الصحيح أو ابحث باسم المكان.`
+        );
+      } else if (fix.isApproximate) {
+        setGpsNotice(
+          `تم تحديد موقعك بدقة تقريبية (${fix.accuracyLabel}) — يمكنك تحريك الخريطة لضبط النقطة بدقة.`
+        );
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && (err as { name?: string })?.name !== 'AbortError') {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'تعذر الوصول إلى GPS؛ اسمح بالموقع أو حدد النقطة على الخريطة.'
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) {
         setIsLocatingUser(false);
-      },
-      { timeout: 8000, enableHighAccuracy: true }
-    );
+      }
+    }
   };
 
   // Confirm Location Submission
@@ -422,7 +456,12 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
           {/* Floating 'Fly to Current Location' Button */}
           <button
             type="button"
-            onClick={handleFlyToCurrentLocation}
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleFlyToCurrentLocation();
+            }}
             disabled={isLocatingUser}
             className="absolute bottom-4 left-4 z-[400] p-2.5 rounded-2xl bg-white shadow-lg border border-[#E5E7EB] text-[#374151] hover:text-[#FF5900] active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
             title="الانتقال إلى موقعي الحالي"
@@ -465,6 +504,11 @@ export const ServiceAreaModal: React.FC<ServiceAreaModalProps> = ({ isOpen, onCl
           </div>
 
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+          {gpsNotice && (
+            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
+              {gpsNotice}
+            </p>
+          )}
           {serviceCoverageError && <div className="flex items-center gap-2 text-xs text-red-700" role="alert">
             <span>{serviceCoverageError}</span>
             <button type="button" className="font-bold underline" onClick={() => void refreshDeliveryCoverage()}>إعادة المحاولة</button>

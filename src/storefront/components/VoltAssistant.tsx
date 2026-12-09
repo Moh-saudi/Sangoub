@@ -35,6 +35,7 @@ import {
   type VoltRouteMetrics,
 } from '../../lib/voltDelivery';
 import { openGeideaPayment } from '../../shop/geideaCheckout';
+import { getAccurateCurrentPosition } from '../../lib/browserGeolocation';
 import { VoltShoppingList } from './VoltShoppingList';
 import type { VoltCourierDraft, VoltDraft, VoltDraftPoint } from '../voltDraft';
 
@@ -74,6 +75,7 @@ function TripMap({
   side,
   config,
   customerLocation,
+  locateRequest,
   nearbyCouriers,
   assignedCourierPoint,
   routeMetrics,
@@ -87,6 +89,7 @@ function TripMap({
   side: TripSide;
   config: ServiceZonesConfig | null;
   customerLocation: GeoPoint | null;
+  locateRequest: { nonce: number; latitude: number; longitude: number; zoom: number } | null;
   nearbyCouriers: VoltNearbyCourier[];
   assignedCourierPoint: GeoPoint | null;
   routeMetrics: VoltRouteMetrics | null;
@@ -102,6 +105,7 @@ function TripMap({
   const couriersLayer = useRef<L.LayerGroup | null>(null);
   const customerLayer = useRef<L.LayerGroup | null>(null);
   const pinsLayer = useRef<L.LayerGroup | null>(null);
+  const lastViewportKeyRef = useRef('');
 
   const pickCallback = useRef(onPickForSide);
   pickCallback.current = onPickForSide;
@@ -183,7 +187,7 @@ function TripMap({
     group.clearLayers();
     if (!customerLocation) return;
 
-    const accuracy = Math.min(220, Math.max(25, customerLocation.accuracy || 45));
+    const accuracy = Math.min(1200, Math.max(20, customerLocation.accuracy || 45));
     L.circle([customerLocation.latitude, customerLocation.longitude], {
       radius: accuracy,
       color: '#2563EB',
@@ -305,19 +309,30 @@ function TripMap({
     const instance = map.current;
     if (!instance) return;
 
-    if (boundsPoints.length >= 2) {
-      const bounds = L.latLngBounds(boundsPoints);
-      instance.fitBounds(bounds, { padding: [46, 46], maxZoom: 16, animate: true });
-    } else {
-      const target =
-        (side === 'pickup' ? pickup : destination) ??
-        pickup ??
-        destination ??
-        customerLocation;
-      if (target) {
-        instance.setView([target.latitude, target.longitude], Math.max(15, instance.getZoom()), {
-          animate: true,
-        });
+    const viewportKey = [
+      pickup?.latitude ?? '',
+      pickup?.longitude ?? '',
+      destination?.latitude ?? '',
+      destination?.longitude ?? '',
+      assignedCourierPoint?.latitude ?? '',
+      assignedCourierPoint?.longitude ?? '',
+    ].join('|');
+
+    if (viewportKey !== lastViewportKeyRef.current) {
+      lastViewportKeyRef.current = viewportKey;
+      if (boundsPoints.length >= 2) {
+        const bounds = L.latLngBounds(boundsPoints);
+        instance.fitBounds(bounds, { padding: [46, 46], maxZoom: 16, animate: true });
+      } else {
+        const target =
+          (side === 'pickup' ? pickup : destination) ??
+          pickup ??
+          destination;
+        if (target) {
+          instance.setView([target.latitude, target.longitude], Math.max(15, instance.getZoom()), {
+            animate: true,
+          });
+        }
       }
     }
   }, [
@@ -327,11 +342,17 @@ function TripMap({
     destination?.longitude,
     assignedCourierPoint?.latitude,
     assignedCourierPoint?.longitude,
-    customerLocation?.latitude,
-    customerLocation?.longitude,
     side,
     editable,
   ]);
+
+  useEffect(() => {
+    if (!locateRequest || !map.current) return;
+    map.current.flyTo([locateRequest.latitude, locateRequest.longitude], locateRequest.zoom, {
+      animate: true,
+      duration: 0.75,
+    });
+  }, [locateRequest?.nonce]);
 
   return (
     <div className="relative h-[40dvh] min-h-[250px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 lg:h-full lg:min-h-[470px]">
@@ -342,7 +363,12 @@ function TripMap({
       />
       <button
         type="button"
-        onClick={onLocateCustomer}
+        onMouseDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onLocateCustomer();
+        }}
         disabled={locatingGps}
         className="absolute right-3 bottom-3 z-[800] flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3 text-xs font-bold text-[#0F172A] shadow-md backdrop-blur-xs hover:bg-white cursor-pointer disabled:opacity-60"
         title="تحديد موقعي الحالي على الخريطة"
@@ -402,12 +428,15 @@ export function VoltAssistant({
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
-  const [customerLocation, setCustomerLocation] = useState<GeoPoint | null>(() => {
-    if (serviceArea.latitude != null && serviceArea.longitude != null && serviceArea.id !== 'default_map') {
-      return { latitude: serviceArea.latitude, longitude: serviceArea.longitude };
-    }
-    return null;
-  });
+  const [customerLocation, setCustomerLocation] = useState<GeoPoint | null>(null);
+  const [gpsNotice, setGpsNotice] = useState('');
+  const [locateRequest, setLocateRequest] = useState<{
+    nonce: number;
+    latitude: number;
+    longitude: number;
+    zoom: number;
+  } | null>(null);
+  const gpsAbortRef = useRef<AbortController | null>(null);
   const [assignedCourierPoint, setAssignedCourierPoint] = useState<GeoPoint | null>(null);
   const lookup = useRef<AbortController | null>(null);
   const [error, setError] = useState('');
@@ -476,30 +505,57 @@ export function VoltAssistant({
     if (screen && !authOpen) heading.current?.focus();
   }, [screen, authOpen]);
 
-  const detectCustomerLocation = (setAsPickupIfInside = false) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setError('المتصفح لا يدعم تحديد الموقع الجغرافي.');
-      return;
-    }
+  const detectCustomerLocation = async (targetSide?: TripSide) => {
+    gpsAbortRef.current?.abort();
+    const controller = new AbortController();
+    gpsAbortRef.current = controller;
     setLocatingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const point: GeoPoint = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        };
-        setCustomerLocation(point);
-        setLocatingGps(false);
-        if (setAsPickupIfInside && serviceZonesConfig && findMatchingServiceZone(point.latitude, point.longitude, serviceZonesConfig).matchedZone) {
-          void pickOnMap('pickup', point.latitude, point.longitude);
+    setError('');
+    setGpsNotice('');
+    try {
+      const fix = await getAccurateCurrentPosition({ signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setCustomerLocation({
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        accuracy: fix.accuracy,
+      });
+      setLocateRequest((prev) => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        zoom: fix.isVeryApproximate ? 14 : 16,
+      }));
+
+      if (!active && targetSide) {
+        if (fix.isVeryApproximate) {
+          setGpsNotice(
+            `المتصفح يحدد موقعًا تقريبيًا فقط (${fix.accuracyLabel}) لعدم توفر GPS دقيق على هذا الجهاز — اضغط على موقعك الصحيح على الخريطة أو اسحب الدبوس أو ابحث باسم المكان.`
+          );
+        } else if (!covered(fix.latitude, fix.longitude)) {
+          setError(
+            serviceZonesConfig
+              ? `موقعك الحالي (${fix.accuracyLabel}) خارج نطاق تغطية سنجوب حاليًا؛ اختر نقطة داخل المنطقة المحددة أو اسحب الدبوس.`
+              : 'جارٍ تحميل مناطق التغطية؛ حاول مجددًا بعد لحظة.'
+          );
+        } else {
+          await pickOnMap(targetSide, fix.latitude, fix.longitude, { preserveGpsNotice: true });
+          if (!controller.signal.aborted && fix.isApproximate) {
+            setGpsNotice(
+              `تم تحديد موقعك بدقة تقريبية (${fix.accuracyLabel}) — يمكنك سحب الدبوس لتعديل النقطة بدقة.`
+            );
+          }
         }
-      },
-      () => {
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && (err as { name?: string })?.name !== 'AbortError') {
+        setError((err as Error).message || 'تعذر الوصول إلى موقعك الحالي.');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
         setLocatingGps(false);
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
-    );
+      }
+    }
   };
 
   useEffect(() => {
@@ -508,26 +564,31 @@ export function VoltAssistant({
     setQuery('');
     setResults([]);
     setError('');
+    setGpsNotice('');
     void refreshDeliveryCoverage();
 
     // Auto-capture customer GPS silently on opening courier screen
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          setCustomerLocation({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-          });
+          if (pos.coords.accuracy <= 1500) {
+            setCustomerLocation({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracy: pos.coords.accuracy,
+            });
+          }
         },
         () => {},
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
       );
     }
 
     return () => {
       lookup.current?.abort();
+      gpsAbortRef.current?.abort();
       setLocating(false);
+      setLocatingGps(false);
     };
   }, [screen]);
 
@@ -581,6 +642,7 @@ export function VoltAssistant({
 
   function selectSavedPickup() {
     if (serviceArea.latitude == null || serviceArea.longitude == null) return;
+    setGpsNotice('');
     selectPoint(
       {
         address: serviceArea.name.slice(0, 300),
@@ -591,7 +653,15 @@ export function VoltAssistant({
     );
   }
 
-  async function pickOnMap(targetSide: TripSide, latitude: number, longitude: number) {
+  async function pickOnMap(
+    targetSide: TripSide,
+    latitude: number,
+    longitude: number,
+    options?: { preserveGpsNotice?: boolean }
+  ) {
+    if (!options?.preserveGpsNotice) {
+      setGpsNotice('');
+    }
     if (!covered(latitude, longitude)) {
       setError(
         serviceZonesConfig
@@ -829,6 +899,14 @@ export function VoltAssistant({
                 {error || loadError}
               </p>
             )}
+            {gpsNotice && (
+              <p
+                role="status"
+                className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-amber-900"
+              >
+                {gpsNotice}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
               {/* Map Column */}
@@ -839,12 +917,13 @@ export function VoltAssistant({
                   side={side}
                   config={serviceZonesConfig}
                   customerLocation={customerLocation}
+                  locateRequest={locateRequest}
                   nearbyCouriers={active ? [] : nearbyCouriers}
                   assignedCourierPoint={assignedCourierPoint}
                   routeMetrics={routeMetrics}
                   editable={!active}
                   locatingGps={locatingGps}
-                  onLocateCustomer={() => detectCustomerLocation(!active && !pickup)}
+                  onLocateCustomer={() => void detectCustomerLocation(active ? undefined : side)}
                   onPickForSide={(targetSide, lat, lng) => void pickOnMap(targetSide, lat, lng)}
                 />
 
@@ -1064,16 +1143,15 @@ export function VoltAssistant({
 
                     {/* Quick Location Helpers */}
                     <div className="flex flex-wrap gap-2">
-                      {customerLocation && (
-                        <button
-                          type="button"
-                          onClick={() => void pickOnMap('pickup', customerLocation.latitude, customerLocation.longitude)}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
-                        >
-                          <Crosshair size={13} />
-                          <span>استلم من موقعي الآن</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={locatingGps}
+                        onClick={() => void detectCustomerLocation('pickup')}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer disabled:opacity-60"
+                      >
+                        {locatingGps ? <RefreshCw size={13} className="animate-spin" /> : <Crosshair size={13} />}
+                        <span>{locatingGps ? 'جارٍ تحديد موقعك…' : 'استلم من موقعي (GPS)'}</span>
+                      </button>
                       {serviceArea.latitude != null && serviceArea.longitude != null && serviceArea.id !== 'default_map' && (
                         <button
                           type="button"
@@ -1113,7 +1191,10 @@ export function VoltAssistant({
                             <button
                               className="block min-h-10 w-full px-3 py-2 text-right font-medium text-[#0F172A] hover:bg-[#fff0e7] cursor-pointer"
                               type="button"
-                              onClick={() => selectPoint(hit.point)}
+                              onClick={() => {
+                                setGpsNotice('');
+                                selectPoint(hit.point);
+                              }}
                             >
                               {hit.point.address}
                             </button>
