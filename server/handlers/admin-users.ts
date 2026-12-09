@@ -196,17 +196,28 @@ export default async function handler(req: any, res: any) {
     if (search.length > 160) throw new AdminError(400, 'نص البحث طويل.');
 
     const [authResult, profileResult, assignmentResult, verificationResult] = await Promise.all([
-      client.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+      client.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch((error: any) => ({ data: { users: [] }, error })),
       client.from('profiles').select('*'),
       client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
-      client.from('courier_verification').select('*'),
+      client.from('courier_verification').select('*').then(
+        (res) => res,
+        (error: any) => ({ data: [], error })
+      ),
     ]);
-    if (authResult.error || profileResult.error || assignmentResult.error || (verificationResult.error && verificationResult.error.code !== 'PGRST205')) {
+    if (profileResult.error || assignmentResult.error) {
       throw new AdminError(503, 'تعذر تحميل حسابات Supabase وصلاحياتها.');
+    }
+    if (authResult.error) {
+      console.warn('[admin-users] listUsers fallback to profiles:', authResult.error?.message || authResult.error);
+    }
+    if (verificationResult.error) {
+      console.warn('[admin-users] courier_verification fallback:', verificationResult.error?.message || verificationResult.error);
     }
 
     const profiles = new Map((profileResult.data || []).map((profile: any) => [profile.id, profile]));
-    const verifications = new Map((verificationResult.data || []).map((item: any) => [item.user_id, item]));
+    const verifications = new Map(
+      (!verificationResult.error ? verificationResult.data || [] : []).map((item: any) => [item.user_id, item])
+    );
     const assignments = new Map<string, Array<{ role: string; duty?: string; storeId?: string }>>();
     for (const item of assignmentResult.data || []) {
       const relation = Array.isArray(item.roles) ? item.roles[0] : item.roles;
@@ -217,29 +228,35 @@ export default async function handler(req: any, res: any) {
       assignments.set(item.user_id, rows);
     }
 
-    const users = authResult.data.users.map((user: any) => {
-      const profile: any = profiles.get(user.id) || {};
-      const verification: any = verifications.get(user.id) || {};
-      const userAssignments = assignments.get(user.id) || [];
+    const buildUserRow = (uid: string, authUser?: any) => {
+      const profile: any = profiles.get(uid) || {};
+      const verification: any = verifications.get(uid) || {};
+      const userAssignments = assignments.get(uid) || [];
       const role =
-        ['admin', 'restaurant', 'courier', 'employee'].find(candidate => userAssignments.some(item => item.role === candidate)) ||
-        (['admin', 'restaurant', 'courier', 'employee'].includes(profile.role) ? profile.role : 'employee');
-      const assignment = userAssignments.find(item => item.role === role);
-      const row = {
-        uid: user.id,
-        id: user.id,
-        email: user.email || '',
-        fullName: profile.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || '',
-        avatarUrl: profile.avatar_url || user.user_metadata?.avatar_url || '',
-        phone: profile.phone || user.phone || '',
+        ['admin', 'restaurant', 'courier', 'employee'].find((candidate) =>
+          userAssignments.some((item) => item.role === candidate)
+        ) || (['admin', 'restaurant', 'courier', 'employee'].includes(profile.role) ? profile.role : 'employee');
+      const assignment = userAssignments.find((item) => item.role === role);
+      const email = String(authUser?.email || profile.email || '');
+      return {
+        uid,
+        id: uid,
+        email,
+        fullName: profile.full_name || authUser?.user_metadata?.full_name || email.split('@')[0] || '',
+        avatarUrl: profile.avatar_url || authUser?.user_metadata?.avatar_url || '',
+        phone: profile.phone || authUser?.phone || '',
         role,
         storeId: assignment?.storeId || profile.store_id || '',
         duty: assignment?.duty || '',
-        disabled: Boolean(user.banned_until && new Date(user.banned_until).getTime() > Date.now()),
-        emailVerified: Boolean(user.email_confirmed_at || user.phone_confirmed_at),
-        providers: Array.isArray(user.app_metadata?.providers) ? user.app_metadata.providers : [],
-        createdAt: user.created_at || '',
-        lastSignInAt: user.last_sign_in_at || '',
+        disabled: authUser
+          ? Boolean(authUser.banned_until && new Date(authUser.banned_until).getTime() > Date.now())
+          : profile.courier_status === 'suspended',
+        emailVerified: authUser
+          ? Boolean(authUser.email_confirmed_at || authUser.phone_confirmed_at)
+          : true,
+        providers: Array.isArray(authUser?.app_metadata?.providers) ? authUser.app_metadata.providers : [],
+        createdAt: authUser?.created_at || profile.created_at || '',
+        lastSignInAt: authUser?.last_sign_in_at || '',
         ministry: profile.ministry || '',
         floorNumber: profile.floor_number || '',
         roomNumber: profile.room_number || '',
@@ -264,8 +281,29 @@ export default async function handler(req: any, res: any) {
         criminalRecordStatus: verification.criminal_record_status || 'pending',
         criminalRecordDate: verification.criminal_record_date || '',
       };
-      return row;
-    }).filter((user: any) => !search || [user.fullName, user.email, user.phone, user.vehiclePlate].some(value => String(value || '').toLowerCase().includes(search)));
+    };
+
+    const seenIds = new Set<string>();
+    const rawUsers: any[] = [];
+    const authUsers = !authResult.error && Array.isArray(authResult.data?.users) ? authResult.data.users : [];
+    for (const authUser of authUsers) {
+      if (!authUser?.id || seenIds.has(authUser.id)) continue;
+      seenIds.add(authUser.id);
+      rawUsers.push(buildUserRow(authUser.id, authUser));
+    }
+    for (const profile of profileResult.data || []) {
+      if (!profile?.id || seenIds.has(profile.id)) continue;
+      seenIds.add(profile.id);
+      rawUsers.push(buildUserRow(profile.id));
+    }
+
+    const users = rawUsers.filter(
+      (user: any) =>
+        !search ||
+        [user.fullName, user.email, user.phone, user.vehiclePlate].some((value) =>
+          String(value || '').toLowerCase().includes(search)
+        )
+    );
 
     if (!users.some((user: any) => user.uid === actor.uid)) {
       users.unshift({ uid: actor.uid, id: actor.uid, email: actor.email, fullName: actor.name, avatarUrl: '', phone: actor.phone_number, role: 'admin', storeId: '', duty: '', disabled: false, emailVerified: actor.email_verified, providers: [], createdAt: '', lastSignInAt: '', ministry: '', floorNumber: '', roomNumber: '', walletBalance: 0, vehicleType: '', vehicleMake: '', vehicleModel: '', vehiclePlate: '', hasThermalBox: false, hasThermalBackpack: false, courierStatus: '', nationalId: '', emergencyPhone: '', currentAddress: '', idCardAddress: '', drivingLicenseNumber: '', licenseExpiryDate: '', licenseIssueDate: '', vehicleYear: '', drugTestStatus: 'pending', drugTestDate: '', criminalRecordStatus: 'pending', criminalRecordDate: '' });

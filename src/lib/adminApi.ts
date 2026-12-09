@@ -17,6 +17,20 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
       // fallback to direct Supabase only on network failure or 404
     }
   }
+  if (
+    endpoint === 'data' &&
+    ['application-list', 'application-status', 'approve'].includes(body?.action)
+  ) {
+    try {
+      return await authenticatedApi('/api/admin-data', body);
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 0;
+      if (status && status !== 404) {
+        throw err;
+      }
+      // fallback to direct Supabase only on network failure or 404
+    }
+  }
   const isStaticWeb = typeof window !== 'undefined' && 
     (window.location.hostname.includes('el7lm.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('workers.dev'));
 
