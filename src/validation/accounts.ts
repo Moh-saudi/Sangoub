@@ -112,15 +112,49 @@ export function validateAccount(input: Record<string, any>, role: string, today 
     errors
   };
 }
+function normalizeCourierVehicleType(value: unknown): string {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (!raw || raw === 'auto' || raw === 'scooter' || raw.includes('موتوس') || raw.includes('سكوت')) {
+    return 'motorcycle';
+  }
+  if (raw === 'car' || raw.includes('سيار')) {
+    return 'car';
+  }
+  if (raw === 'bicycle' || raw === 'bike' || raw.includes('عجل') || raw.includes('دراج')) {
+    return 'bicycle';
+  }
+  return raw;
+}
+
 /** Legacy records without an approval marker are not silently migrated or suspended. */
 export function courierApprovalError(staff: any, profile: any, today = cairoToday()): string | null {
-  if (!staff?.courierStatus) return ['pending', 'suspended'].includes(profile?.courierStatus) ? 'ملف المندوب قيد الفحص أو موقوف؛ استكمل الاعتماد من الإدارة.' : null;
-  if (staff.courierStatus !== 'active') return 'ملف المندوب قيد الفحص أو موقوف؛ استكمل الاعتماد من الإدارة.';
-  const {
-    errors
-  } = validateAccount({
-    ...profile,
-    courierStatus: 'active'
-  }, 'courier', today);
+  const status = staff?.courierStatus ?? profile?.courierStatus ?? profile?.courier_status;
+  if (!status) return null;
+  if (status !== 'active') return 'ملف المندوب قيد الفحص أو موقوف؛ استكمل الاعتماد من الإدارة.';
+
+  const normalized = {
+    fullName: profile?.fullName ?? profile?.full_name ?? staff?.fullName ?? '',
+    email: profile?.email ?? staff?.email ?? '',
+    phone: profile?.phone ?? staff?.phone ?? '',
+    courierStatus: 'active',
+    vehicleType: normalizeCourierVehicleType(profile?.vehicleType ?? profile?.vehicle_type ?? staff?.vehicleType),
+    vehicleMake: profile?.vehicleMake ?? profile?.vehicle_make ?? '',
+    vehicleModel: profile?.vehicleModel ?? profile?.vehicle_model ?? '',
+    vehiclePlate: profile?.vehiclePlate ?? profile?.vehicle_plate ?? staff?.vehiclePlate ?? '',
+    nationalId: profile?.nationalId ?? profile?.national_id ?? '',
+    emergencyPhone: profile?.emergencyPhone ?? profile?.emergency_phone ?? '',
+    currentAddress: profile?.currentAddress ?? profile?.current_address ?? '',
+    idCardAddress: profile?.idCardAddress ?? profile?.id_card_address ?? '',
+    drivingLicenseNumber: profile?.drivingLicenseNumber ?? profile?.driving_license_number ?? '',
+    licenseIssueDate: profile?.licenseIssueDate ?? profile?.license_issue_date ?? '',
+    licenseExpiryDate: profile?.licenseExpiryDate ?? profile?.license_expiry_date ?? '',
+    vehicleYear: profile?.vehicleYear ?? profile?.vehicle_year ?? '',
+    drugTestStatus: profile?.drugTestStatus ?? profile?.drug_test_status ?? 'pending',
+    drugTestDate: profile?.drugTestDate ?? profile?.drug_test_date ?? '',
+    criminalRecordStatus: profile?.criminalRecordStatus ?? profile?.criminal_record_status ?? 'pending',
+    criminalRecordDate: profile?.criminalRecordDate ?? profile?.criminal_record_date ?? '',
+  };
+
+  const { errors } = validateAccount(normalized, 'courier', today);
   return Object.keys(errors).length ? 'اعتماد المندوب يحتاج تحديثًا: ' + Object.values(errors)[0] : null;
 }

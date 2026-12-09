@@ -118,18 +118,31 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
   useEffect(() => {
     let active = true;
     let loading = false;
+    let authBlocked = false;
+    let interval = 0;
     async function load() {
-      if (loading || document.hidden) return;
+      if (!active || authBlocked || loading || document.hidden) return;
       loading = true;
       try {
         const result = await dispatch({ action: 'courier-dispatch-inbox' });
-        if (active) { setEnabled(result.enabled); setRequests(result.requests); }
-      } catch {
-        if (active) setRequests([]);
+        if (active) {
+          setEnabled(result.enabled);
+          setRequests(result.requests);
+          setError('');
+        }
+      } catch (cause) {
+        if (!active) return;
+        const status = (cause as { status?: number })?.status;
+        if (status === 401 || status === 403) {
+          authBlocked = true;
+          if (interval) window.clearInterval(interval);
+          setError((cause as Error).message || 'حسابك غير مصرح له بهذه العملية.');
+        }
+        setRequests([]);
       } finally { loading = false; }
     }
     void load();
-    const interval = window.setInterval(load, 8000);
+    interval = window.setInterval(load, 8000);
     document.addEventListener('visibilitychange', load);
     return () => {
       active = false;
@@ -204,7 +217,14 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
     } finally { setPending(false); }
   }
 
-  if (!enabled) return null;
+  if (!enabled && !error) return null;
+  if (!enabled && error) {
+    return (
+      <section className={panel} aria-label="الطلبات القريبة">
+        <p role="alert" className="text-sm font-bold text-red-700">{error}</p>
+      </section>
+    );
+  }
   return (
     <section className={panel} aria-label="الطلبات القريبة">
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -71,9 +71,11 @@ export function useVoltRequests(role: 'customer' | 'courier' | 'admin', identity
   const [snapshot, setSnapshot] = useState<{ identity: string; requests: VoltRequest[]; error: string }>();
   const version = useRef(0);
   const owner = useRef(identity);
+  const authBlocked = useRef(false);
   owner.current = identity;
   const refresh = useCallback(async () => {
     if (!identity) return;
+    authBlocked.current = false;
     const revision = ++version.current;
     try {
       const result = await voltApi(role);
@@ -81,6 +83,10 @@ export function useVoltRequests(role: 'customer' | 'courier' | 'admin', identity
         setSnapshot({ identity, requests: result.requests, error: '' });
       }
     } catch (cause) {
+      const status = (cause as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        authBlocked.current = true;
+      }
       if (revision === version.current && owner.current === identity) {
         setSnapshot(current => ({ identity, requests: current?.identity === identity ? current.requests : [], error: (cause as Error).message }));
       }
@@ -88,21 +94,31 @@ export function useVoltRequests(role: 'customer' | 'courier' | 'admin', identity
   }, [role, identity]);
   useEffect(() => {
     if (!identity) return;
+    authBlocked.current = false;
     let busy = false;
+    let interval = 0;
     async function update() {
-      if (busy || document.hidden) return;
+      if (authBlocked.current || busy || document.hidden) return;
       busy = true;
-      try { await refresh(); } finally { busy = false; }
+      try {
+        await refresh();
+      } finally {
+        busy = false;
+        if (authBlocked.current && interval) {
+          window.clearInterval(interval);
+          interval = 0;
+        }
+      }
     }
     void update();
-    const interval = window.setInterval(update, role === 'admin' ? 12000 : 4000);
+    interval = window.setInterval(update, role === 'admin' ? 12000 : 4000);
     document.addEventListener('visibilitychange', update);
     const channel = role === 'admin' ? null : supabase.channel(`volt:${identity}:${crypto.randomUUID()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'volt_delivery_updates', filter: `recipient_id=eq.${identity}` }, () => { void update(); })
       .subscribe(status => { if (status === 'SUBSCRIBED') void update(); });
     return () => {
       version.current++;
-      window.clearInterval(interval);
+      if (interval) window.clearInterval(interval);
       document.removeEventListener('visibilitychange', update);
       if (channel) void supabase.removeChannel(channel);
     };

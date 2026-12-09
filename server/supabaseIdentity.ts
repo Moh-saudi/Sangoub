@@ -101,7 +101,20 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
       role,
       ...(activeAssignment?.storeId ? { store_id: activeAssignment.storeId } : {}),
     },
-    profile: profile ? { ...profile, ...courierVerification } : profile,
+    profile: profile
+      ? {
+          ...profile,
+          ...courierVerification,
+          fullName:
+            profile.full_name ||
+            (typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : ''),
+          email: profile.email || (typeof user.email === 'string' ? user.email : ''),
+          phone: profile.phone || (typeof user.phone === 'string' ? user.phone : ''),
+          courierStatus: profile.courier_status ?? null,
+          vehicleType: profile.vehicle_type ?? null,
+          vehiclePlate: profile.vehicle_plate ?? null,
+        }
+      : profile,
     roleAssignments,
   };
 }

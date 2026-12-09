@@ -145,7 +145,7 @@ async function supabaseOrderMutation(input:any,actor:any){
     const [{data:{user},error:userError},{data:assignments,error:rolesError},{data:profile,error:profileError},{data:verification,error:verificationError}]=await Promise.all([
       client.auth.admin.getUserById(patch.courierId),
       client.from('user_roles').select('roles(name_en,name_ar)').eq('user_id',patch.courierId),
-      client.from('profiles').select('courier_status,vehicle_type,vehicle_plate,has_thermal_box,has_thermal_backpack').eq('id',patch.courierId).maybeSingle(),
+      client.from('profiles').select('full_name,email,phone,courier_status,vehicle_type,vehicle_plate,has_thermal_box,has_thermal_backpack').eq('id',patch.courierId).maybeSingle(),
       client.from('courier_verification').select('*').eq('user_id',patch.courierId).maybeSingle(),
     ]);
     if(userError||!user)throw new AdminError(404,'حساب المندوب غير موجود في Supabase.');
@@ -157,6 +157,9 @@ async function supabaseOrderMutation(input:any,actor:any){
     });
     if(!hasCourierRole||(user.banned_until&&new Date(user.banned_until).getTime()>Date.now()))bad('المندوب غير متاح أو لا يملك دور التوصيل.');
     const approval=courierApprovalError({courierStatus:profile?.courier_status},profile?{
+      fullName:profile.full_name||user.user_metadata?.full_name||'',
+      email:profile.email||user.email||'',
+      phone:profile.phone||user.phone||'',
       courierStatus:profile.courier_status,vehicleType:profile.vehicle_type,vehiclePlate:profile.vehicle_plate,
       hasThermalBox:profile.has_thermal_box,hasThermalBackpack:profile.has_thermal_backpack,
       nationalId:verification?.national_id,emergencyPhone:verification?.emergency_phone,currentAddress:verification?.current_address,
