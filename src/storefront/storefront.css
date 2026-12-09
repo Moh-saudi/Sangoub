@@ -239,17 +239,102 @@ header.sticky,
   margin-inline: auto;
   padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
 }
+.volt-flow-content.volt-flow-wide {
+  width: min(100%, 62rem);
+}
 .volt-flow .volt-flow-content > header {
   color: white;
-  background: rgb(36 31 33 / 95%);
+  background: #0F172A;
   border-radius: 16px 16px 0 0;
 }
 .volt-flow-content > div {
-  background: rgb(255 252 249 / 94%);
-  color: #232333;
+  background: #F8FAFC;
+  color: #0F172A;
   border-radius: 0 0 16px 16px;
 }
 .volt-flow .volt-icon-button { color: white; }
+
+.volt-pin-wrapper,
+.volt-courier-pin-wrapper,
+.volt-gps-dot-wrapper {
+  background: transparent;
+  border: 0;
+}
+
+.volt-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(-2px);
+}
+.volt-pin span {
+  background: var(--pin-color, #FF5900);
+  color: #fff;
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 2px solid #fff;
+  box-shadow: 0 4px 12px var(--pin-ring, rgb(15 23 42 / 25%));
+  white-space: nowrap;
+}
+.volt-pin i {
+  width: 3px;
+  height: 10px;
+  background: var(--pin-color, #FF5900);
+  border-radius: 9999px;
+  margin-top: -1px;
+}
+
+.volt-courier-pin {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: #fff;
+  color: #0F172A;
+  border: 2px solid #0F172A;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 22%);
+  display: grid;
+  place-items: center;
+}
+.volt-courier-pin.is-assigned {
+  background: #FF5900;
+  color: #fff;
+  border-color: #fff;
+  box-shadow: 0 0 0 4px rgb(255 89 0 / 28%);
+}
+
+.volt-gps-dot {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.volt-gps-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgb(37 99 235 / 35%);
+  animation: volt-gps-pulse 1.8s ease-out infinite;
+}
+.volt-gps-dot span {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #2563EB;
+  border: 2.5px solid #fff;
+  box-shadow: 0 2px 6px rgb(37 99 235 / 45%);
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes volt-gps-pulse {
+  0% { transform: scale(0.8); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
 
 .volt-record-tools { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .volt-record-tools button { flex-direction: column; padding: 8px 4px; font-size: .78rem; min-height: 54px; }

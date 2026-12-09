@@ -8,7 +8,25 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 export const voltActions = new Set([
   'volt-request', 'volt-retry', 'volt-customer', 'volt-accept', 'volt-cancel', 'volt-pay',
   'volt-courier', 'volt-quote', 'volt-decline', 'volt-picked-up', 'volt-delivered', 'volt-admin',
+  'volt-nearby-preview',
 ]);
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371e3;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function normalizeVehicleType(raw: unknown): 'motorcycle' | 'car' | 'bicycle' {
+  const s = String(raw || '').toLowerCase();
+  if (s === 'car' || s.includes('سيار')) return 'car';
+  if (s === 'bicycle' || s.includes('عجل') || s.includes('دراج')) return 'bicycle';
+  return 'motorcycle';
+}
 
 const errors: Record<string, [number, string]> = {
   PROFILE_REQUIRED: [409, 'أكمل بيانات حسابك أولًا.'],
@@ -44,15 +62,89 @@ function project(row: any, role: string) {
     id: row.id, state, amount: row.amount == null ? null : Number(row.amount), description: row.description,
     pickup: visiblePoints ? row.pickup : { address: row.pickup.address },
     destination: visiblePoints ? row.destination : { address: row.destination.address },
-    courierName: row.courier?.full_name ?? null, orderId: row.order_id, orderNumber: row.order?.order_number ?? null,
+    courierName: row.courier?.full_name ?? null,
+    courierId: role !== 'courier' && paymentStatus === 'paid' && ['ready', 'with_courier'].includes(row.order?.status) ? row.courier_id : null,
+    orderId: row.order_id, orderNumber: row.order?.order_number ?? null,
     expiresAt: row.expires_at,
   };
 }
 
 export async function voltDelivery(input: any, context: OperationIdentity, geideaEnabled: boolean) {
   const { actor, profile, role, staff } = context;
-  if (!context.verified) throw new AdminError(403, 'أكد بريدك الإلكتروني أو هاتفك أولًا.');
   const action = input.action;
+
+  if (action === 'volt-nearby-preview') {
+    const latitude = Number(input?.latitude);
+    const longitude = Number(input?.longitude);
+    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+      throw new AdminError(400, 'أدخل إحداثيات صالحة لعرض المناديب القريبين.');
+    }
+    const rawRadius = Number(input?.radiusMeters);
+    const radiusMeters = Number.isFinite(rawRadius) ? Math.max(500, Math.min(10000, Math.round(rawRadius))) : 5000;
+    const nowIso = new Date().toISOString();
+    const client = supabaseAdminClient();
+
+    const [settingsRes, availRes, profilesRes, storeRolesRes, activeOrdersRes, activeVoltRes] = await Promise.all([
+      client.from('nearby_dispatch_settings').select('enabled, radius_meters').eq('id', true).maybeSingle(),
+      client.from('nearby_courier_availability').select('courier_id, latitude, longitude, expires_at').gt('expires_at', nowIso),
+      client.from('profiles').select('id, vehicle_type').eq('role', 'courier').eq('courier_status', 'active').is('store_id', null),
+      client.from('user_roles').select('user_id').not('store_id', 'is', null),
+      client.from('orders').select('courier_id').not('courier_id', 'is', null).not('status', 'in', '("delivered","cancelled")'),
+      client.from('volt_delivery_requests').select('courier_id, state, expires_at').not('courier_id', 'is', null),
+    ]);
+
+    const dispatchEnabled = settingsRes.data?.enabled !== false;
+    const dispatchRadiusMeters = Number(settingsRes.data?.radius_meters) || 500;
+    const eligibleProfiles = new Map<string, string>(
+      (profilesRes.data || []).map((p: any) => [String(p.id), String(p.vehicle_type || 'motorcycle')])
+    );
+    const blockedIds = new Set<string>();
+    for (const r of storeRolesRes.data || []) if (r.user_id) blockedIds.add(String(r.user_id));
+    for (const o of activeOrdersRes.data || []) if (o.courier_id) blockedIds.add(String(o.courier_id));
+    for (const v of activeVoltRes.data || []) {
+      if (!v.courier_id) continue;
+      const isReserved =
+        (['requested', 'quoted', 'cart'].includes(v.state) && v.expires_at > nowIso) ||
+        v.state === 'booked';
+      if (isReserved) blockedIds.add(String(v.courier_id));
+    }
+
+    const candidates: Array<{
+      latitude: number;
+      longitude: number;
+      vehicleType: 'motorcycle' | 'car' | 'bicycle';
+      distanceMeters: number;
+      etaMinutes: number;
+    }> = [];
+
+    for (const row of availRes.data || []) {
+      const cid = String(row.courier_id || '');
+      if (!cid || !eligibleProfiles.has(cid) || blockedIds.has(cid)) continue;
+      const lat = Number(row.latitude);
+      const lng = Number(row.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      const distanceMeters = Math.round(haversineMeters(latitude, longitude, lat, lng));
+      if (distanceMeters > radiusMeters) continue;
+      const etaMinutes = Math.max(2, Math.ceil((distanceMeters * 1.3) / ((30 * 1000) / 3600) / 60));
+      candidates.push({
+        latitude: lat,
+        longitude: lng,
+        vehicleType: normalizeVehicleType(eligibleProfiles.get(cid)),
+        distanceMeters,
+        etaMinutes,
+      });
+    }
+
+    candidates.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const couriers = candidates.slice(0, 15).map((item, idx) => ({
+      id: `c-${idx + 1}`,
+      ...item,
+    }));
+
+    return { couriers, dispatchEnabled, dispatchRadiusMeters };
+  }
+
+  if (!context.verified) throw new AdminError(403, 'أكد بريدك الإلكتروني أو هاتفك أولًا.');
   const isCourierAction = ['volt-courier', 'volt-quote', 'volt-decline', 'volt-picked-up', 'volt-delivered'].includes(action);
   const requiredRole = isCourierAction ? 'courier' : action === 'volt-admin' ? 'admin' : 'employee';
   if (role !== requiredRole) throw new AdminError(403, 'حسابك غير مصرح له بهذه العملية.');
