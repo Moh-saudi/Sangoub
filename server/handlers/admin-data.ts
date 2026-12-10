@@ -145,16 +145,16 @@ async function supabaseOrderMutation(input:any,actor:any){
     const [{data:{user},error:userError},{data:assignments,error:rolesError},{data:profile,error:profileError},{data:verification,error:verificationError}]=await Promise.all([
       client.auth.admin.getUserById(patch.courierId),
       client.from('user_roles').select('roles(name_en,name_ar)').eq('user_id',patch.courierId),
-      client.from('profiles').select('full_name,email,phone,courier_status,vehicle_type,vehicle_plate,has_thermal_box,has_thermal_backpack').eq('id',patch.courierId).maybeSingle(),
+      client.from('profiles').select('full_name,email,phone,role,courier_status,vehicle_type,vehicle_plate,has_thermal_box,has_thermal_backpack').eq('id',patch.courierId).maybeSingle(),
       client.from('courier_verification').select('*').eq('user_id',patch.courierId).maybeSingle(),
     ]);
     if(userError||!user)throw new AdminError(404,'حساب المندوب غير موجود في Supabase.');
-    if(rolesError||profileError||verificationError)throw new AdminError(503,'تعذر التحقق من اعتماد المندوب.');
-    if(!profile||!verification)throw new AdminError(409,'ملف اعتماد المندوب غير مكتمل في Supabase.');
+    if(rolesError||profileError||(verificationError&&verificationError.code!=='PGRST205'))throw new AdminError(503,'تعذر التحقق من اعتماد المندوب.');
+    if(!profile)throw new AdminError(409,'ملف اعتماد المندوب غير مكتمل في Supabase.');
     const hasCourierRole=(assignments||[]).some((row:any)=>{
       const relation=Array.isArray(row.roles)?row.roles[0]:row.roles;
-      return ['fleet courier','store in-house courier'].includes(String(relation?.name_en||relation?.name_ar||'').trim().toLowerCase());
-    });
+      return ['fleet courier','store in-house courier','courier','store_courier','مندوب توصيل','مندوب أسطول','مندوب سنجوب','مندوب متجر'].includes(String(relation?.name_en||relation?.name_ar||'').trim().toLowerCase());
+    })||['courier','store_courier'].includes(String(profile.role||'').trim().toLowerCase());
     if(!hasCourierRole||(user.banned_until&&new Date(user.banned_until).getTime()>Date.now()))bad('المندوب غير متاح أو لا يملك دور التوصيل.');
     const approval=courierApprovalError({courierStatus:profile?.courier_status},profile?{
       fullName:profile.full_name||user.user_metadata?.full_name||'',

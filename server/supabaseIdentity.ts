@@ -5,12 +5,20 @@ const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_9ORqY
 
 const roleDefinitions: Record<string, { role: string; duty?: string }> = {
   'super admin': { role: 'admin' },
+  'مدير النظام': { role: 'admin' },
+  'مدير المنظومة': { role: 'admin' },
   'store owner': { role: 'restaurant', duty: 'manager' },
   'store manager': { role: 'restaurant', duty: 'manager' },
   'store accountant': { role: 'restaurant', duty: 'accountant' },
   'kitchen & prep staff': { role: 'restaurant', duty: 'kitchen' },
   'fleet courier': { role: 'courier' },
   'store in-house courier': { role: 'courier' },
+  courier: { role: 'courier' },
+  store_courier: { role: 'courier' },
+  'مندوب توصيل': { role: 'courier' },
+  'مندوب أسطول': { role: 'courier' },
+  'مندوب سنجوب': { role: 'courier' },
+  'مندوب متجر': { role: 'courier' },
   customer: { role: 'employee' },
 };
 
@@ -67,8 +75,22 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
     const definition = roleDefinitions[name.toLowerCase()];
     return definition ? [{ ...definition, name, ...(assignment.store_id ? { storeId: assignment.store_id } : {}) }] : [];
   });
+  const ranked = ['admin', 'restaurant', 'courier', 'employee'];
+  const assignedRole = ranked.find(candidate => roleAssignments.some((assignment: any) => assignment.role === candidate)) || 'employee';
+  const profileRole = typeof profile?.role === 'string' ? profile.role.trim().toLowerCase() : '';
+  const role =
+    assignedRole === 'employee' && (profileRole === 'courier' || profileRole === 'store_courier')
+      ? 'courier'
+      : assignedRole;
+  const activeAssignment = roleAssignments.find((assignment: any) => assignment.role === role);
+  const storeId =
+    activeAssignment?.storeId ||
+    (role === 'courier' && typeof profile?.store_id === 'string' && profile.store_id.trim()
+      ? profile.store_id.trim()
+      : undefined);
+
   let courierVerification: Record<string, any> = {};
-  if (roleAssignments.some((assignment: any) => assignment.role === 'courier')) {
+  if (role === 'courier') {
     const { data, error } = await supabaseAdminClient().from('courier_verification').select('*').eq('user_id', user.id).maybeSingle();
     if (error && error.code !== 'PGRST205') throw new Error('تعذر قراءة اعتماد المندوب من Supabase.');
     if (data) courierVerification = {
@@ -86,9 +108,6 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
       criminalRecordDate: data.criminal_record_date,
     };
   }
-  const ranked = ['admin', 'restaurant', 'courier', 'employee'];
-  const role = ranked.find(candidate => roleAssignments.some((assignment: any) => assignment.role === candidate)) || 'employee';
-  const activeAssignment = roleAssignments.find((assignment: any) => assignment.role === role);
 
   return {
     actor: {
@@ -99,7 +118,7 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
       auth_time: tokenIssuedAt(token),
       name: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '',
       role,
-      ...(activeAssignment?.storeId ? { store_id: activeAssignment.storeId } : {}),
+      ...(storeId ? { store_id: storeId } : {}),
     },
     profile: profile
       ? {
