@@ -36,6 +36,27 @@ function normalizeProfileRole(value: unknown): 'admin' | 'restaurant' | 'courier
   return undefined;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function authAdminError(error: any, fallback: string): AdminError {
+  console.error('[admin-users] auth error:', error);
+  const message = String(error?.message || '').toLowerCase();
+  if (message.includes('already been registered') || message.includes('already exists') || error?.code === 'email_exists') {
+    return new AdminError(409, 'البريد الإلكتروني مستخدم بالفعل في حساب آخر.');
+  }
+  const status = typeof error?.status === 'number' ? error.status : 0;
+  if (status >= 400 && status < 500) {
+    return new AdminError(status, String(error?.message || fallback));
+  }
+  return new AdminError(503, fallback);
+}
+
+function isMissingColumnError(error: any, column: string): boolean {
+  const code = String(error?.code || '');
+  const msg = String(error?.message || '').toLowerCase();
+  return code === 'PGRST204' || code === '42703' || msg.includes(column.toLowerCase());
+}
+
 function accountRole(value: unknown): string | undefined {
   return typeof value === 'string' && ['admin', 'restaurant', 'courier', 'employee'].includes(value)
     ? value
@@ -77,7 +98,7 @@ export default async function handler(req: any, res: any) {
         password,
         email_confirm: true,
       });
-      if (error) throw error;
+      if (error) throw authAdminError(error, 'تعذر تحديث كلمة مرور الحساب في Supabase.');
       return res.status(200).json({ ok: true, uid: input.uid });
     }
 
@@ -103,39 +124,52 @@ export default async function handler(req: any, res: any) {
       if (role === 'admin' && actor.uid !== input.uid && input.allowAdmin !== true) {
         throw new AdminError(403, 'لا يمكن إنشاء مدير آخر من هذا النموذج.');
       }
-      if (role === 'restaurant' && !storeId) throw new AdminError(400, 'حدد المتجر المرتبط بالحساب.');
-      if (!isCreate && (typeof input.uid !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.uid) || input.uid === actor.uid && role !== 'admin')) throw new AdminError(400, 'معرّف الحساب غير صالح.');
+      const safeStoreId = (role === 'restaurant' || role === 'courier') && UUID_RE.test(storeId) ? storeId : null;
+      if (role === 'restaurant' && !safeStoreId) throw new AdminError(400, 'حدد المتجر المرتبط بالحساب.');
+      if (!isCreate && (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || input.uid === actor.uid && role !== 'admin')) throw new AdminError(400, 'معرّف الحساب غير صالح.');
 
       const { data: roleRows, error: roleError } = await client.from('roles').select('id,name_en,name_ar');
-      if (roleError) throw new AdminError(503, 'تعذر قراءة أدوار Supabase.');
+      if (roleError) {
+        console.error('[admin-users] roles query failed:', roleError);
+        throw new AdminError(503, `تعذر قراءة أدوار Supabase (${roleError.code || 'ROLE_ERR'}).`);
+      }
       const roleRow =
         (roleRows || []).find((row: any) =>
-          matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, storeId)
+          matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, safeStoreId || '')
         ) ||
-        (role === 'courier' && storeId
+        (role === 'courier' && safeStoreId
           ? (roleRows || []).find((row: any) =>
               matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, '')
             )
           : undefined);
       if (!roleRow) throw new AdminError(400, 'الدور غير مهيأ في جدول roles على Supabase.');
 
+      const rawVehicleType = typeof input.vehicleType === 'string' ? input.vehicleType.trim().toLowerCase() : '';
+      const safeVehicleType = role === 'courier' && ['motorcycle', 'bicycle', 'car', 'auto'].includes(rawVehicleType)
+        ? rawVehicleType
+        : null;
+      const rawCourierStatus = String(validation.data.courierStatus || '').trim();
+      const safeCourierStatus = role === 'courier'
+        ? (['active', 'pending', 'suspended'].includes(rawCourierStatus) ? rawCourierStatus : 'active')
+        : null;
+
       const profile: Record<string, any> = {
         full_name: fullName,
         email,
         role,
-        store_id: role === 'restaurant' || role === 'courier' ? storeId || null : null,
+        store_id: safeStoreId,
         phone: validation.data.phone,
         avatar_url: typeof input.avatarUrl === 'string' ? input.avatarUrl.slice(0, 2000) : null,
         ministry: typeof input.ministry === 'string' ? input.ministry.trim().slice(0, 120) : null,
         floor_number: typeof input.floorNumber === 'string' ? input.floorNumber.trim().slice(0, 30) : null,
         room_number: typeof input.roomNumber === 'string' ? input.roomNumber.trim().slice(0, 30) : null,
-        vehicle_type: role === 'courier' && typeof input.vehicleType === 'string' ? input.vehicleType.slice(0, 40) : null,
+        vehicle_type: safeVehicleType,
         vehicle_make: role === 'courier' && typeof input.vehicleMake === 'string' ? input.vehicleMake.slice(0, 80) : null,
         vehicle_model: role === 'courier' && typeof input.vehicleModel === 'string' ? input.vehicleModel.slice(0, 80) : null,
         vehicle_plate: role === 'courier' && typeof input.vehiclePlate === 'string' ? input.vehiclePlate.slice(0, 40) : null,
         has_thermal_box: role === 'courier' && input.hasThermalBox === true,
         has_thermal_backpack: role === 'courier' && input.hasThermalBackpack === true,
-        courier_status: role === 'courier' ? validation.data.courierStatus : null,
+        courier_status: safeCourierStatus,
         updated_at: new Date().toISOString(),
       };
 
@@ -148,12 +182,12 @@ export default async function handler(req: any, res: any) {
             email_confirm: true,
             user_metadata: { full_name: fullName },
           });
-          if (error) throw error;
+          if (error) throw authAdminError(error, 'تعذر إنشاء حساب Supabase.');
           if (!data.user) throw new AdminError(503, 'تعذر إنشاء حساب Supabase.');
           uid = data.user.id;
         } else {
           const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName } });
-          if (error) throw error;
+          if (error) throw authAdminError(error, 'تعذر إرسال دعوة إنشاء الحساب في Supabase.');
           if (!data.user) throw new AdminError(503, 'تعذر إنشاء حساب Supabase.');
           uid = data.user.id;
         }
@@ -164,64 +198,132 @@ export default async function handler(req: any, res: any) {
           user_metadata: { full_name: fullName },
           ...(rawPassword.length >= 6 ? { password: rawPassword } : {}),
         });
-        if (error) throw error;
+        if (error) throw authAdminError(error, 'تعذر تحديث بيانات الدخول في Supabase.');
       }
       profile.id = uid;
       const { error: profileError } = await client.from('profiles').upsert(profile, { onConflict: 'id' });
       if (profileError) {
+        console.error('[admin-users] profile upsert failed:', profileError);
         if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
-        throw new AdminError(503, 'تعذر حفظ ملف الحساب في Supabase.');
+        throw new AdminError(503, `تعذر حفظ ملف الحساب في Supabase (${profileError.code || 'PROFILE_ERR'}).`);
       }
       if (role === 'courier') {
+        const drugTestStatus = ['passed', 'failed', 'pending'].includes(String(validation.data.drugTestStatus || ''))
+          ? validation.data.drugTestStatus
+          : 'pending';
+        const criminalRecordStatus = ['passed', 'failed', 'pending'].includes(String(validation.data.criminalRecordStatus || ''))
+          ? validation.data.criminalRecordStatus
+          : 'pending';
         const courierVerification = {
           user_id: uid,
-          national_id: validation.data.nationalId,
-          emergency_phone: validation.data.emergencyPhone,
-          current_address: validation.data.currentAddress,
-          id_card_address: validation.data.idCardAddress,
+          national_id: String(validation.data.nationalId || '').trim(),
+          emergency_phone: String(validation.data.emergencyPhone || '').trim(),
+          current_address: String(validation.data.currentAddress || '').trim(),
+          id_card_address: String(validation.data.idCardAddress || '').trim(),
           driving_license_number: validation.data.drivingLicenseNumber || null,
           license_issue_date: validation.data.licenseIssueDate || null,
           license_expiry_date: validation.data.licenseExpiryDate || null,
           vehicle_year: validation.data.vehicleYear || null,
-          drug_test_status: validation.data.drugTestStatus,
+          drug_test_status: drugTestStatus,
           drug_test_date: validation.data.drugTestDate || null,
-          criminal_record_status: validation.data.criminalRecordStatus,
+          criminal_record_status: criminalRecordStatus,
           criminal_record_date: validation.data.criminalRecordDate || null,
           updated_at: new Date().toISOString(),
         };
+        const hasVerificationInput = Boolean(
+          courierVerification.national_id ||
+            courierVerification.emergency_phone ||
+            courierVerification.driving_license_number ||
+            courierVerification.license_issue_date ||
+            courierVerification.license_expiry_date,
+        );
         const { error } = await client.from('courier_verification').upsert(courierVerification, { onConflict: 'user_id' });
-        if (error && error.code !== 'PGRST205') throw new AdminError(503, 'تعذر حفظ ملف التحقق الخاص بالمندوب في Supabase.');
+        if (error && error.code !== 'PGRST205') {
+          console.error('[admin-users] courier_verification upsert failed:', error);
+          if (hasVerificationInput) {
+            throw new AdminError(503, `تعذر حفظ ملف التحقق الخاص بالمندوب في Supabase (${error.code || 'VERIFY_ERR'}).`);
+          }
+        }
       } else if (!isCreate) {
         const { error } = await client.from('courier_verification').delete().eq('user_id', uid!);
-        if (error && error.code !== 'PGRST205') throw new AdminError(503, 'تعذر إزالة بيانات التحقق غير المستخدمة.');
+        if (error && error.code !== 'PGRST205') {
+          console.warn('[admin-users] courier_verification delete notice:', error);
+        }
       }
 
+      const updateUserRoleRow = async (rowId: string, fields: { role_id?: number; store_id: string | null }) => {
+        let result = await client.from('user_roles').update({ ...fields, assigned_by: actor.uid }).eq('id', rowId);
+        if (result.error && isMissingColumnError(result.error, 'assigned_by')) {
+          result = await client.from('user_roles').update(fields).eq('id', rowId);
+        }
+        return result;
+      };
+
+      const insertUserRoleRow = async () => {
+        let result = await client
+          .from('user_roles')
+          .insert({ user_id: uid, role_id: roleRow.id, store_id: safeStoreId, assigned_by: actor.uid })
+          .select('id')
+          .single();
+        if (result.error && isMissingColumnError(result.error, 'assigned_by')) {
+          result = await client
+            .from('user_roles')
+            .insert({ user_id: uid, role_id: roleRow.id, store_id: safeStoreId })
+            .select('id')
+            .single();
+        }
+        return result;
+      };
+
       const { data: oldAssignments, error: oldAssignmentError } = await client.from('user_roles').select('id,role_id').eq('user_id', uid!);
-      if (oldAssignmentError) throw new AdminError(503, 'تعذر قراءة صلاحيات الحساب الحالية.');
+      if (oldAssignmentError) {
+        console.error('[admin-users] user_roles read failed:', oldAssignmentError);
+        throw new AdminError(503, `تعذر قراءة صلاحيات الحساب الحالية (${oldAssignmentError.code || 'ROLE_READ'}).`);
+      }
       const sameRole = (oldAssignments || []).find((item: any) => item.role_id === roleRow.id);
       if (sameRole) {
-        const { error } = await client.from('user_roles').update({ store_id: storeId || null, assigned_by: actor.uid }).eq('id', sameRole.id);
-        if (error) throw new AdminError(503, 'تعذر تحديث ارتباط الدور بالمتجر.');
+        const { error } = await updateUserRoleRow(sameRole.id, { store_id: safeStoreId });
+        if (error) {
+          console.error('[admin-users] user_roles update failed:', error);
+          throw new AdminError(503, `تعذر تحديث ارتباط الدور بالمتجر (${error.code || 'ROLE_UPD'}).`);
+        }
         const obsoleteIds = (oldAssignments || []).map((item: any) => item.id).filter((id: string) => id && id !== sameRole.id);
         if (obsoleteIds.length) {
           const { error: cleanupError } = await client.from('user_roles').delete().in('id', obsoleteIds);
-          if (cleanupError) throw new AdminError(503, 'تم تحديث الدور مع تعذر حذف التعيينات القديمة؛ راجع صلاحيات الحساب.');
+          if (cleanupError) {
+            console.error('[admin-users] user_roles cleanup failed:', cleanupError);
+            throw new AdminError(503, 'تم تحديث الدور مع تعذر حذف التعيينات القديمة؛ راجع صلاحيات الحساب.');
+          }
         }
       } else {
-        const { data: inserted, error: assignmentError } = await client.from('user_roles')
-          .insert({ user_id: uid, role_id: roleRow.id, store_id: storeId || null, assigned_by: actor.uid })
-          .select('id').single();
+        const { data: inserted, error: assignmentError } = await insertUserRoleRow();
         if (assignmentError) {
-          if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
-          throw new AdminError(503, 'تعذر ربط الدور بحساب Supabase.');
-        }
-        const oldIds = (oldAssignments || []).map((item: any) => item.id).filter(Boolean);
-        if (oldIds.length) {
-          const { error } = await client.from('user_roles').delete().in('id', oldIds);
-          if (error) {
-            await client.from('user_roles').delete().eq('id', inserted.id);
+          if (assignmentError.code === '23505' && (oldAssignments || []).length > 0) {
+            const firstId = oldAssignments![0].id;
+            const { error: fallbackUpdateErr } = await updateUserRoleRow(firstId, { role_id: roleRow.id, store_id: safeStoreId });
+            if (fallbackUpdateErr) {
+              console.error('[admin-users] user_roles fallback update failed:', fallbackUpdateErr);
+              throw new AdminError(503, `تعذر تحديث صلاحيات الحساب (${fallbackUpdateErr.code || 'ROLE_UNIQ'}).`);
+            }
+            const restIds = (oldAssignments || []).slice(1).map((item: any) => item.id).filter(Boolean);
+            if (restIds.length) {
+              await client.from('user_roles').delete().in('id', restIds).then(() => undefined, () => undefined);
+            }
+          } else {
+            console.error('[admin-users] user_roles insert failed:', assignmentError);
             if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
-            throw new AdminError(503, 'لم تكتمل عملية استبدال صلاحيات الحساب؛ أُبقيت الصلاحيات السابقة.');
+            throw new AdminError(503, `تعذر ربط الدور بحساب Supabase (${assignmentError.code || 'ROLE_INS'}).`);
+          }
+        } else {
+          const oldIds = (oldAssignments || []).map((item: any) => item.id).filter(Boolean);
+          if (oldIds.length) {
+            const { error } = await client.from('user_roles').delete().in('id', oldIds);
+            if (error) {
+              console.error('[admin-users] user_roles replace delete failed:', error);
+              await client.from('user_roles').delete().eq('id', inserted.id);
+              if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
+              throw new AdminError(503, 'لم تكتمل عملية استبدال صلاحيات الحساب؛ أُبقيت الصلاحيات السابقة.');
+            }
           }
         }
       }
@@ -229,21 +331,21 @@ export default async function handler(req: any, res: any) {
     }
 
     if (['disable', 'enable'].includes(input.action)) {
-      if (typeof input.uid !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.uid) || input.uid === actor.uid) throw new AdminError(400, 'لا يمكن إيقاف حساب المدير الحالي.');
+      if (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || input.uid === actor.uid) throw new AdminError(400, 'لا يمكن إيقاف حساب المدير الحالي.');
       const { error } = await client.auth.admin.updateUserById(input.uid, {
         ban_duration: input.action === 'disable' ? '876000h' : 'none',
       });
-      if (error) throw error;
+      if (error) throw authAdminError(error, 'تعذر تغيير حالة الحساب في Supabase.');
       return res.status(200).json({ ok: true });
     }
 
     if (input.action === 'delete') {
-      if (typeof input.uid !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.uid) || input.uid !== input.confirmation || input.uid === actor.uid) throw new AdminError(400, 'تأكيد حذف الحساب غير صالح.');
+      if (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || input.uid !== input.confirmation || input.uid === actor.uid) throw new AdminError(400, 'تأكيد حذف الحساب غير صالح.');
       const { count, error: ordersError } = await client.from('orders').select('id', { count: 'exact', head: true }).or(`customer_id.eq.${input.uid},courier_id.eq.${input.uid}`);
       if (ordersError) throw new AdminError(503, 'تعذر التحقق من ارتباطات الحساب.');
       if ((count || 0) > 0) throw new AdminError(409, 'لا يمكن حذف حساب مرتبط بطلبات؛ عطّله بدلًا من ذلك.');
       const { error } = await client.auth.admin.deleteUser(input.uid);
-      if (error) throw error;
+      if (error) throw authAdminError(error, 'تعذر حذف الحساب من Supabase.');
       return res.status(200).json({ ok: true });
     }
 
@@ -257,7 +359,10 @@ export default async function handler(req: any, res: any) {
     const [authResult, profileResult, assignmentResult, verificationResult, storesResult] = await Promise.all([
       client.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch((error: any) => ({ data: { users: [] }, error })),
       client.from('profiles').select('*'),
-      client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
+      client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)').then(
+        (res) => res,
+        (error: any) => ({ data: [], error })
+      ),
       client.from('courier_verification').select('*').then(
         (res) => res,
         (error: any) => ({ data: [], error })
@@ -267,8 +372,12 @@ export default async function handler(req: any, res: any) {
         (error: any) => ({ data: [], error })
       ),
     ]);
-    if (profileResult.error || assignmentResult.error) {
-      throw new AdminError(503, 'تعذر تحميل حسابات Supabase وصلاحياتها.');
+    if (profileResult.error) {
+      console.error('[admin-users] profiles query failed:', profileResult.error);
+      throw new AdminError(503, `تعذر تحميل حسابات Supabase (${profileResult.error.code || 'PROFILES_ERR'}).`);
+    }
+    if (assignmentResult.error) {
+      console.warn('[admin-users] user_roles fallback to profiles:', assignmentResult.error?.message || assignmentResult.error);
     }
     if (authResult.error) {
       console.warn('[admin-users] listUsers fallback to profiles:', authResult.error?.message || authResult.error);

@@ -191,3 +191,107 @@ test('admin-users set-password updates Auth user password via admin API and vali
   assert.equal(updatedBodies[0].body?.password, 'San@998877');
   assert.equal(updatedBodies[0].body?.email_confirm, true);
 });
+
+test('admin-users update for courier coalesces blank verification fields and replaces legacy customer role', async (t) => {
+  const priorSecret = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = 'local-service-key';
+  t.after(() => {
+    if (priorSecret === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = priorSecret;
+  });
+
+  const adminId = '00000000-0000-4000-8000-000000000001';
+  const courierId = '00000000-0000-4000-8000-000000000002';
+  let capturedVerification: any = null;
+  let capturedInsertedRole: any = null;
+  let deletedOldRole = false;
+
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const rawBody =
+      typeof init?.body === 'string'
+        ? init.body
+        : input instanceof Request
+          ? await input.clone().text()
+          : '';
+    const parsedBody = rawBody ? JSON.parse(rawBody) : null;
+
+    if (url.pathname === '/auth/v1/user') {
+      return json({
+        id: adminId,
+        email: 'admin@sangoub.test',
+        email_confirmed_at: '2026-12-01T10:00:00Z',
+        user_metadata: { full_name: 'Admin' },
+      });
+    }
+    if (url.pathname === '/rest/v1/profiles') {
+      if (method === 'POST') return json([parsedBody]);
+      return json([{ id: adminId, role: 'admin', full_name: 'Admin' }]);
+    }
+    if (url.pathname === '/rest/v1/roles') {
+      return json([
+        { id: 1, name_en: 'Fleet Courier', name_ar: 'مندوب أسطول' },
+        { id: 2, name_en: 'Store In-House Courier', name_ar: 'مندوب متجر' },
+        { id: 3, name_en: 'Customer', name_ar: 'عميل' },
+      ]);
+    }
+    if (url.pathname === `/auth/v1/admin/users/${courierId}`) {
+      return json({ id: courierId, email: 'pilot1@sangoub.test' });
+    }
+    if (url.pathname === '/rest/v1/courier_verification') {
+      capturedVerification = parsedBody;
+      return json([parsedBody]);
+    }
+    if (url.pathname === '/rest/v1/user_roles') {
+      if (method === 'GET') {
+        if (url.searchParams.get('user_id') === `eq.${adminId}`) {
+          return json([{ store_id: null, roles: { name_en: 'Super Admin', name_ar: 'مدير المنظومة' } }]);
+        }
+        return json([{ id: 'ur-old', role_id: 3 }]);
+      }
+      if (method === 'POST') {
+        capturedInsertedRole = parsedBody;
+        return json({ id: 'ur-new' });
+      }
+      if (method === 'DELETE') {
+        deletedOldRole = true;
+        return json([]);
+      }
+    }
+    throw new Error(`Unexpected path in courier update test: ${method} ${url.pathname}`);
+  });
+
+  const { res, getStatus, getBody } = createRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer header.eyJpYXQiOjF9.sig' },
+      body: {
+        action: 'update',
+        uid: courierId,
+        email: 'pilot1@sangoub.test',
+        fullName: 'الطيار1',
+        phone: '01017799580',
+        role: 'courier',
+        storeId: '',
+        courierStatus: 'active',
+        vehicleType: 'motorcycle',
+        drugTestStatus: 'pending',
+        criminalRecordStatus: 'pending',
+        nationalId: '',
+      },
+    },
+    res,
+  );
+
+  assert.equal(getStatus(), 200);
+  assert.equal(getBody()?.ok, true);
+  assert.equal(capturedVerification?.national_id, '');
+  assert.equal(capturedVerification?.emergency_phone, '');
+  assert.equal(capturedVerification?.current_address, '');
+  assert.equal(capturedVerification?.id_card_address, '');
+  assert.equal(capturedInsertedRole?.role_id, 1);
+  assert.equal(capturedInsertedRole?.store_id, null);
+  assert.equal(deletedOldRole, true);
+});
