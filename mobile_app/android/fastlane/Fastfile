@@ -93,7 +93,10 @@ platform :android do
     unless options[:skip_build]
       Dir.chdir(APP_ROOT) do
         sh("flutter", "pub", "get", "--enforce-lockfile")
+        # Obfuscated Dart code; the symbols stay in build/symbols (never in
+        # the bundle) so crash stack traces can still be decoded.
         sh("flutter", "build", "appbundle", "--release", "--no-pub",
+           "--obfuscate", "--split-debug-info=build/symbols",
            "--build-name=#{version_name}", "--build-number=#{build_number}")
       end
     end

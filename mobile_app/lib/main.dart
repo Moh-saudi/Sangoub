@@ -28,6 +28,9 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Release builds keep diagnostics out of the device log, where other tools
+  // could read error text that carries URLs, ids or server messages.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   AppLinks();
   GoogleFonts.config.allowRuntimeFetching = false;
   for (final weight in FontWeight.values.skip(1)) {

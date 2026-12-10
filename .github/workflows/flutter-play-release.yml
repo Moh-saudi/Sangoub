@@ -45,6 +45,8 @@ jobs:
       LANG: C.UTF-8
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Check release secrets
         run: |
@@ -92,14 +94,19 @@ jobs:
           flutter test
 
       - name: Build and upload with Fastlane
-        run: bundle exec fastlane android closed track:${{ inputs.track }} status:${{ inputs.status }}
+        env:
+          PLAY_TRACK: ${{ inputs.track }}
+          PLAY_RELEASE_STATUS: ${{ inputs.status }}
+        run: bundle exec fastlane android closed
 
-      - name: Keep the uploaded bundle
+      - name: Keep the uploaded bundle and its debug symbols
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: sangoub-flutter-android-${{ github.run_number }}
-          path: mobile_app/build/app/outputs/bundle/release/app-release.aab
+          path: |
+            mobile_app/build/app/outputs/bundle/release/app-release.aab
+            mobile_app/build/symbols/
           retention-days: 30
 
       - name: Remove signing files
