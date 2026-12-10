@@ -11,6 +11,15 @@ val releaseProperties = Properties()
 val releasePropertiesFile = rootProject.file("key.properties")
 if (releasePropertiesFile.isFile) {
     releasePropertiesFile.inputStream().use(releaseProperties::load)
+} else {
+    mapOf(
+        "storeFile" to "SANGOUB_ANDROID_UPLOAD_KEYSTORE",
+        "storePassword" to "SANGOUB_ANDROID_UPLOAD_STORE_PASSWORD",
+        "keyAlias" to "SANGOUB_ANDROID_UPLOAD_KEY_ALIAS",
+        "keyPassword" to "SANGOUB_ANDROID_UPLOAD_KEY_PASSWORD"
+    ).forEach { (property, variable) ->
+        providers.environmentVariable(variable).orNull?.let { releaseProperties.setProperty(property, it) }
+    }
 }
 
 android {
@@ -52,7 +61,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
         val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
         check(required.all { !releaseProperties.getProperty(it).isNullOrBlank() } &&
             rootProject.file(releaseProperties.getProperty("storeFile")).isFile) {
-            "Configure the Sangoub upload key in mobile_app/android/key.properties before building Android Release."
+            "Configure the Sangoub upload key in android/key.properties or the Android upload signing environment."
         }
     }
 }
