@@ -59,7 +59,7 @@ export default async function handler(req: any, res: any) {
    for (const r of rolesRes.data || []) {
     const rel = Array.isArray(r.roles) ? r.roles[0] : r.roles;
     const roleName = String(rel?.name_en || rel?.name_ar || '').trim().toLowerCase();
-    if (roleName === 'fleet courier' || roleName === 'store in-house courier') {
+    if (['fleet courier', 'store in-house courier', 'courier', 'store_courier', 'مندوب توصيل', 'مندوب أسطول', 'مندوب سنجوب', 'مندوب متجر'].includes(roleName)) {
      const uid = String(r.user_id || '');
      if (uid && !courierRoleMap.has(uid)) {
       courierRoleMap.set(uid, { storeId: String(r.store_id || '') });
@@ -72,7 +72,7 @@ export default async function handler(req: any, res: any) {
 
    const courierIds = new Set<string>([...courierRoleMap.keys()]);
    for (const p of profilesRes.data || []) {
-    if (p.role === 'courier' && p.id) courierIds.add(String(p.id));
+    if (['courier', 'store_courier'].includes(String(p.role || '').trim().toLowerCase()) && p.id) courierIds.add(String(p.id));
    }
 
    const isValidCoord = (lat: unknown, lng: unknown) =>

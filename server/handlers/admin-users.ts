@@ -5,14 +5,36 @@ import { validateAccount } from '../../src/validation/accounts.ts';
 
 const roleDefinitions: Record<string, { role: string; duty?: string }> = {
   'super admin': { role: 'admin' },
+  'مدير النظام': { role: 'admin' },
+  'مدير المنظومة': { role: 'admin' },
   'store owner': { role: 'restaurant', duty: 'manager' },
+  'مالك المتجر': { role: 'restaurant', duty: 'manager' },
   'store manager': { role: 'restaurant', duty: 'manager' },
+  'مدير المتجر': { role: 'restaurant', duty: 'manager' },
   'store accountant': { role: 'restaurant', duty: 'accountant' },
+  'محاسب المتجر': { role: 'restaurant', duty: 'accountant' },
   'kitchen & prep staff': { role: 'restaurant', duty: 'kitchen' },
+  'طاقم المطبخ والتحضير': { role: 'restaurant', duty: 'kitchen' },
   'fleet courier': { role: 'courier' },
   'store in-house courier': { role: 'courier' },
+  courier: { role: 'courier' },
+  store_courier: { role: 'courier' },
+  'مندوب توصيل': { role: 'courier' },
+  'مندوب أسطول': { role: 'courier' },
+  'مندوب سنجوب': { role: 'courier' },
+  'مندوب متجر': { role: 'courier' },
   customer: { role: 'employee' },
 };
+
+function normalizeProfileRole(value: unknown): 'admin' | 'restaurant' | 'courier' | undefined {
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (['admin', 'super_admin', 'super admin'].includes(normalized)) return 'admin';
+  if (['restaurant', 'merchant', 'store_owner', 'store_manager', 'store_accountant', 'kitchen'].includes(normalized)) {
+    return 'restaurant';
+  }
+  if (['courier', 'store_courier', 'driver', 'delivery'].includes(normalized)) return 'courier';
+  return undefined;
+}
 
 function accountRole(value: unknown): string | undefined {
   return typeof value === 'string' && ['admin', 'restaurant', 'courier', 'employee'].includes(value)
@@ -131,7 +153,7 @@ export default async function handler(req: any, res: any) {
           updated_at: new Date().toISOString(),
         };
         const { error } = await client.from('courier_verification').upsert(courierVerification, { onConflict: 'user_id' });
-        if (error) throw new AdminError(503, 'تعذر حفظ ملف التحقق الخاص بالمندوب في Supabase.');
+        if (error && error.code !== 'PGRST205') throw new AdminError(503, 'تعذر حفظ ملف التحقق الخاص بالمندوب في Supabase.');
       } else if (!isCreate) {
         const { error } = await client.from('courier_verification').delete().eq('user_id', uid!);
         if (error && error.code !== 'PGRST205') throw new AdminError(503, 'تعذر إزالة بيانات التحقق غير المستخدمة.');
@@ -195,11 +217,15 @@ export default async function handler(req: any, res: any) {
     const search = typeof input.search === 'string' ? input.search.trim().toLowerCase() : '';
     if (search.length > 160) throw new AdminError(400, 'نص البحث طويل.');
 
-    const [authResult, profileResult, assignmentResult, verificationResult] = await Promise.all([
+    const [authResult, profileResult, assignmentResult, verificationResult, storesResult] = await Promise.all([
       client.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch((error: any) => ({ data: { users: [] }, error })),
       client.from('profiles').select('*'),
       client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
       client.from('courier_verification').select('*').then(
+        (res) => res,
+        (error: any) => ({ data: [], error })
+      ),
+      client.from('stores').select('id,owner_id').then(
         (res) => res,
         (error: any) => ({ data: [], error })
       ),
@@ -215,6 +241,12 @@ export default async function handler(req: any, res: any) {
     }
 
     const profiles = new Map((profileResult.data || []).map((profile: any) => [profile.id, profile]));
+    const storeOwnerMap = new Map<string, string>();
+    for (const store of !storesResult.error ? storesResult.data || [] : []) {
+      if (store?.owner_id && store?.id && !storeOwnerMap.has(store.owner_id)) {
+        storeOwnerMap.set(store.owner_id, store.id);
+      }
+    }
     const verifications = new Map(
       (!verificationResult.error ? verificationResult.data || [] : []).map((item: any) => [item.user_id, item])
     );
@@ -232,10 +264,10 @@ export default async function handler(req: any, res: any) {
       const profile: any = profiles.get(uid) || {};
       const verification: any = verifications.get(uid) || {};
       const userAssignments = assignments.get(uid) || [];
-      const role =
-        ['admin', 'restaurant', 'courier', 'employee'].find((candidate) =>
-          userAssignments.some((item) => item.role === candidate)
-        ) || (['admin', 'restaurant', 'courier', 'employee'].includes(profile.role) ? profile.role : 'employee');
+      const elevatedRole = ['admin', 'restaurant', 'courier'].find((candidate) =>
+        userAssignments.some((item) => item.role === candidate)
+      );
+      const role = elevatedRole || normalizeProfileRole(profile.role) || (storeOwnerMap.has(uid) ? 'restaurant' : 'employee');
       const assignment = userAssignments.find((item) => item.role === role);
       const email = String(authUser?.email || profile.email || '');
       return {
@@ -246,7 +278,7 @@ export default async function handler(req: any, res: any) {
         avatarUrl: profile.avatar_url || authUser?.user_metadata?.avatar_url || '',
         phone: profile.phone || authUser?.phone || '',
         role,
-        storeId: assignment?.storeId || profile.store_id || '',
+        storeId: assignment?.storeId || profile.store_id || storeOwnerMap.get(uid) || '',
         duty: assignment?.duty || '',
         disabled: authUser
           ? Boolean(authUser.banned_until && new Date(authUser.banned_until).getTime() > Date.now())
