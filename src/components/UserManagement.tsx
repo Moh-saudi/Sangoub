@@ -13,7 +13,7 @@ import {
   Plus, Search, RefreshCw, Users, X, ShieldCheck, ChevronLeft, ChevronRight,
   Copy, Check, MapPin, Bike, Navigation, AlertCircle, FileCheck, Stethoscope,
   Shield, Car, ExternalLink, Store as StoreIcon, UserCheck, PhoneCall, Building2,
-  Calendar, Award, Eye, Edit3, Power, Trash2, Camera, Upload, User,
+  Calendar, Award, Eye, EyeOff, Edit3, Power, Trash2, Camera, Upload, User, Lock,
   Clock, CheckCircle2, Wallet, DollarSign, Coins, ChevronDown, Send, Sparkles, Key
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
@@ -198,6 +198,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
   const [deleteConfirmationUser, setDeleteConfirmationUser] = useState<AccountRecord | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [accessAccount, setAccessAccount] = useState<{
+    uid?: string;
     email: string;
     role: string;
     fullName?: string;
@@ -302,6 +303,22 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
   const [formAvatarUrl, setFormAvatarUrl] = useState('');
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [formFullName, setFormFullName] = useState('');
+  const [formPassword, setFormPassword] = useState('');
+  const [showFormPassword, setShowFormPassword] = useState(false);
+
+  const generateFormPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(8);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    let suffix = '';
+    for (let i = 0; i < bytes.length; i += 1) suffix += chars[bytes[i] % chars.length];
+    setFormPassword(`San@${suffix}`);
+    setShowFormPassword(true);
+  };
   const [selectedStoreId, setSelectedStoreId] = useState('');
   const [isStoreSelectOpen, setIsStoreSelectOpen] = useState(false);
   const [storeFilterText, setStoreFilterText] = useState('');
@@ -372,6 +389,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     }
     setSelectedStoreId(targetStoreId);
     setFormFullName('');
+    setFormPassword('');
+    setShowFormPassword(false);
     setFormVehicleType('motorcycle');
 
     const targetStore = stores.find((s) => s.id === targetStoreId || matchStoreId(s.id, targetStoreId));
@@ -400,6 +419,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setFormRole(user.role);
     setFormDuty((user.duty as any) || (user.role === 'courier' ? 'preparer' : 'manager'));
     setFormFullName(sanitizeDisplayName(user.fullName, user.role, user.email));
+    setFormPassword('');
+    setShowFormPassword(false);
     setFormAvatarUrl(user.avatarUrl || '');
     setFormAddress(user.locationAddress || user.currentAddress || '');
     setSelectedStoreId(fixedStoreId || user.storeId || '');
@@ -415,6 +436,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setStoreFilterText('');
     setEditingUser(null);
     setFormAvatarUrl('');
+    setFormPassword('');
+    setShowFormPassword(false);
     setError('');
     setGpsError('');
   }
@@ -539,6 +562,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     const payload: Record<string, any> = {
       ...data,
       fullName: formFullName || data.fullName,
+      ...(formPassword.length > 0 ? { password: formPassword } : {}),
       avatarUrl: formAvatarUrl || undefined,
       action,
       uid: editingUser?.uid,
@@ -555,6 +579,13 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       reason: (data.reason as string) || (editingUser ? 'تحديث بيانات الحساب المعتمد' : 'إنشاء حساب جديد بالمنظومة')
     };
 
+    if (formPassword.length > 0 && (formPassword.length < 6 || formPassword.length > 128)) {
+      setBusy(false);
+      setFieldErrors({ password: 'كلمة المرور يجب أن تكون بين 6 و128 حرفًا أو رقمًا.' });
+      setError('كلمة المرور يجب أن تكون بين 6 و128 حرفًا أو رقمًا.');
+      return;
+    }
+
     const validation=validateAccount(payload,formRole);
     setFieldErrors(validation.errors);
     if(Object.keys(validation.errors).length){
@@ -565,20 +596,25 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     }
     try {
       const result = await adminApi('users', {...payload,...validation.data});
+      const savedPassword = formPassword;
+      const targetStoreId = payload.storeId || selectedStoreId;
+      const targetStore = stores.find(s => s.id === targetStoreId || matchStoreId(s.id, targetStoreId));
       setIsFormModalOpen(false);
       setEditingUser(null);
       setFormAvatarUrl('');
+      setFormPassword('');
+      setShowFormPassword(false);
       setNotice(editingUser ? 'تم حفظ وتحديث بيانات الحساب بنجاح.' : 'تم اعتماد وإنشاء الحساب في المنظومة بنجاح.');
       setRevision((v) => v + 1);
 
-      if (!editingUser) {
-        const targetStore = stores.find(s => s.id === (payload.storeId || selectedStoreId) || matchStoreId(s.id, payload.storeId || selectedStoreId));
+      if (!editingUser || savedPassword.length >= 6) {
         setAccessAccount({
-          email: payload.email,
+          uid: editingUser?.uid || result?.uid,
+          email: validation.data.email || payload.email,
           role: payload.role,
-          fullName: payload.fullName || payload.name,
-          phone: payload.phone,
-          password: (payload as any).password || 'San@123456!',
+          fullName: validation.data.fullName || payload.fullName,
+          phone: validation.data.phone || payload.phone,
+          password: savedPassword,
           storeName: targetStore?.name || ''
         });
       }
@@ -1357,11 +1393,12 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                           onClick={() => {
                             const userStore = stores.find(s => s.id === user.storeId || matchStoreId(s.id, user.storeId));
                             setAccessAccount({
+                              uid: user.uid,
                               email: user.email,
                               role: user.role,
                               fullName: user.fullName,
                               phone: user.phone,
-                              password: 'San@123456!',
+                              password: '',
                               storeName: userStore?.name || ''
                             });
                           }}
@@ -1995,6 +2032,51 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] focus:outline-none focus:border-teal-600 bg-white"
                       />
                     </div>
+                  </div>
+
+                  {/* Password Assignment / Reset */}
+                  <div className="mt-2 pt-2 border-t border-slate-200/70">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-slate-700 font-bold text-[10px] flex items-center gap-1">
+                        <Lock size={11} className="text-amber-600" />
+                        <span>{editingUser ? 'تعيين كلمة مرور جديدة (اختياري)' : 'كلمة المرور للدخول المباشر (اختياري)'}</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={generateFormPassword}
+                        className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded text-[10px] font-bold text-amber-900 flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Sparkles size={10} className="text-amber-600" />
+                        <span>توليد كلمة مرور قوية</span>
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        name="password"
+                        type={showFormPassword ? 'text' : 'password'}
+                        value={formPassword}
+                        onChange={(e) => setFormPassword(e.target.value)}
+                        minLength={6}
+                        maxLength={128}
+                        dir="ltr"
+                        autoComplete="new-password"
+                        placeholder={editingUser ? 'اتركه فارغًا للإبقاء على كلمة المرور الحالية' : 'أدخل كلمة مرور (6 خانات فأكثر) أو اتركه فارغًا'}
+                        className="w-full h-8 pl-8 pr-2.5 border border-slate-300 rounded-lg text-[11px] font-mono focus:outline-none focus:border-teal-600 bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowFormPassword((v) => !v)}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        title={showFormPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                      >
+                        {showFormPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      {editingUser
+                        ? 'كلمات المرور السابقة مشفرة؛ عند كتابة كلمة مرور جديدة وحفظ التعديل ستظهر لك لنسخها أو إرسالها عبر واتساب.'
+                        : 'عند إدخال أو توليد كلمة مرور يتم تفعيل الدخول الفوري بها وعرضها في بطاقة الإرسال للواتساب.'}
+                    </p>
                   </div>
                 </div>
 
@@ -2688,6 +2770,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       {/* Account Access Dialog (إرسال بيانات الدخول المعتمدة عبر واتساب) */}
       {accessAccount && (
         <AccountAccessDialog
+          uid={accessAccount.uid}
           email={accessAccount.email}
           role={accessAccount.role}
           fullName={accessAccount.fullName}

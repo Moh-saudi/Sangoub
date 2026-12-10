@@ -65,6 +65,22 @@ export default async function handler(req: any, res: any) {
     const input = req.body || {};
     const client = supabaseAdminClient();
 
+    if (input.action === 'set-password') {
+      if (typeof input.uid !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.uid)) {
+        throw new AdminError(400, 'معرّف الحساب غير صالح.');
+      }
+      const password = typeof input.password === 'string' ? input.password : '';
+      if (password.length < 6 || password.length > 128) {
+        throw new AdminError(400, 'كلمة المرور يجب أن تكون بين 6 و128 حرفًا.');
+      }
+      const { error } = await client.auth.admin.updateUserById(input.uid, {
+        password,
+        email_confirm: true,
+      });
+      if (error) throw error;
+      return res.status(200).json({ ok: true, uid: input.uid });
+    }
+
     if (input.action === 'create' || input.action === 'update') {
       const isCreate = input.action === 'create';
       const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
@@ -72,9 +88,13 @@ export default async function handler(req: any, res: any) {
       const role = accountRole(input.role);
       const duty = typeof input.duty === 'string' ? input.duty : 'manager';
       const storeId = typeof input.storeId === 'string' ? input.storeId.trim() : '';
+      const rawPassword = typeof input.password === 'string' ? input.password : '';
       if (!/^\S+@\S+\.\S+$/.test(email)) throw new AdminError(400, 'البريد الإلكتروني غير صالح.');
       if (!fullName) throw new AdminError(400, 'اسم المستخدم مطلوب.');
       if (!role) throw new AdminError(400, 'الدور المحدد غير صالح.');
+      if (rawPassword.length > 0 && (rawPassword.length < 6 || rawPassword.length > 128)) {
+        throw new AdminError(400, 'كلمة المرور يجب أن تكون بين 6 و128 حرفًا.');
+      }
       const validation = validateAccount({ ...input, email, fullName }, role);
       if (Object.keys(validation.errors).length) {
         const first = Object.values(validation.errors)[0];
@@ -121,12 +141,29 @@ export default async function handler(req: any, res: any) {
 
       let uid = input.uid as string | undefined;
       if (isCreate) {
-        const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName } });
-        if (error) throw error;
-        if (!data.user) throw new AdminError(503, 'تعذر إنشاء حساب Supabase.');
-        uid = data.user.id;
+        if (rawPassword.length >= 6) {
+          const { data, error } = await client.auth.admin.createUser({
+            email,
+            password: rawPassword,
+            email_confirm: true,
+            user_metadata: { full_name: fullName },
+          });
+          if (error) throw error;
+          if (!data.user) throw new AdminError(503, 'تعذر إنشاء حساب Supabase.');
+          uid = data.user.id;
+        } else {
+          const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName } });
+          if (error) throw error;
+          if (!data.user) throw new AdminError(503, 'تعذر إنشاء حساب Supabase.');
+          uid = data.user.id;
+        }
       } else {
-        const { error } = await client.auth.admin.updateUserById(uid!, { email, email_confirm: true, user_metadata: { full_name: fullName } });
+        const { error } = await client.auth.admin.updateUserById(uid!, {
+          email,
+          email_confirm: true,
+          user_metadata: { full_name: fullName },
+          ...(rawPassword.length >= 6 ? { password: rawPassword } : {}),
+        });
         if (error) throw error;
       }
       profile.id = uid;

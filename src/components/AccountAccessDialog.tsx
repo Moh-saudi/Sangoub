@@ -14,10 +14,13 @@ import {
   EyeOff,
   Store,
   Sparkles,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 
 export interface AccountAccessDialogProps {
+  uid?: string;
   email: string;
   role: string;
   fullName?: string;
@@ -25,6 +28,23 @@ export interface AccountAccessDialogProps {
   password?: string;
   storeName?: string;
   onClose: () => void;
+}
+
+function generateStrongPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    suffix += chars[bytes[i] % chars.length];
+  }
+  return `San@${suffix}`;
 }
 
 const roleNames: Record<string, string> = {
@@ -42,6 +62,7 @@ const rolePortals: Record<string, { path: string; name: string }> = {
 };
 
 export function AccountAccessDialog({
+  uid,
   email,
   role,
   fullName = '',
@@ -50,10 +71,11 @@ export function AccountAccessDialog({
   storeName = '',
   onClose,
 }: AccountAccessDialogProps) {
-  const [currentPassword, setCurrentPassword] = useState(password || 'San@123456!');
-  const [isEditingPass, setIsEditingPass] = useState(false);
+  const [savedPassword, setSavedPassword] = useState(password || '');
+  const [draftPassword, setDraftPassword] = useState(password || '');
+  const [isEditingPass, setIsEditingPass] = useState(!password);
   const [updating, setUpdating] = useState(false);
-  const [updateMsg, setUpdateMsg] = useState('');
+  const [updateMsg, setUpdateMsg] = useState<{ text: string; tone: 'success' | 'info' | 'error' } | null>(null);
   const [copiedPass, setCopiedPass] = useState(false);
   const [copiedMessage, setCopiedMessage] = useState(false);
   const [showPassword, setShowPassword] = useState(true);
@@ -71,23 +93,27 @@ export function AccountAccessDialog({
     waPhone = waPhone.slice(1);
   }
 
+  const passwordLine = savedPassword
+    ? `كلمة المرور: ${savedPassword}`
+    : 'كلمة المرور: (استخدم كلمة مرورك الحالية، أو اطلب من الإدارة إعادة تعيينها)';
+
   // Official secure WhatsApp welcome message
-  const whatsappMessage = `مرحباً بك في منصة سنجوب 🚚
+  const whatsappMessage = `مرحباً بك في منصة سنجوب
 
-تم اعتماد وتفعيل حسابك بنجاح. إليك بيانات تسجيل الدخول الرسمية الخاصة بك:
+تم تفعيل بيانات حسابك بنجاح. إليك بيانات تسجيل الدخول الرسمية الخاصة بك:
 
-👤 الاسم: ${fullName || 'شريك سنجوب'}
-🏷️ نوع الحساب: ${roleTitle}${storeName ? `\n🏪 المتجر التابع له: ${storeName}` : ''}
-📧 البريد الإلكتروني: ${email}
-📱 رقم الهاتف: ${phone || 'المسجل بالنظام'}
-🔑 كلمة المرور (الرقم السري): ${currentPassword}
+الاسم: ${fullName || 'شريك سنجوب'}
+نوع الحساب: ${roleTitle}${storeName ? `\nالمتجر التابع له: ${storeName}` : ''}
+البريد الإلكتروني: ${email}
+رقم الهاتف: ${phone || 'المسجل بالنظام'}
+${passwordLine}
 
-🌐 رابط الدخول المباشر للبوابة:
+رابط الدخول المباشر للبوابة:
 ${portalUrl}
 
-📌 تعليمات أمنية:
+تعليمات أمنية:
 - يرجى الاحتفاظ بهذه البيانات وعدم مشاركتها مع أي جهة غير مخولة.
-- يمكنك تسجيل الدخول بالبريد الإلكتروني وكلمة المرور أعلاه مباشرة.
+- يمكنك تسجيل الدخول بالبريد الإلكتروني وكلمة المرور مباشرة.
 
 نتمنى لك تجربة موفقة ومتميزة مع فريق سنجوب!`;
 
@@ -106,33 +132,48 @@ ${portalUrl}
   }
 
   async function handleCopyPass() {
+    if (!savedPassword) return;
     try {
-      await navigator.clipboard.writeText(currentPassword);
+      await navigator.clipboard.writeText(savedPassword);
       setCopiedPass(true);
       setTimeout(() => setCopiedPass(false), 2000);
     } catch {}
   }
 
   async function handleSaveNewPassword() {
-    if (!currentPassword || currentPassword.length < 6) {
-      alert('كلمة المرور يجب أن تكون 6 خانات على الأقل.');
+    if (!uid) {
+      setUpdateMsg({
+        text: 'معرّف الحساب غير متاح لتحديث كلمة المرور مباشرة؛ استخدم زر "تعديل" بجانب الحساب.',
+        tone: 'error',
+      });
+      return;
+    }
+    if (!draftPassword || draftPassword.length < 6 || draftPassword.length > 128) {
+      setUpdateMsg({
+        text: 'كلمة المرور يجب أن تكون بين 6 و128 حرفًا أو رقمًا.',
+        tone: 'error',
+      });
       return;
     }
     setUpdating(true);
-    setUpdateMsg('');
+    setUpdateMsg(null);
     try {
       await adminApi('users', {
-        action: 'create',
-        email,
-        password: currentPassword,
-        fullName,
-        phone,
-        role
+        action: 'set-password',
+        uid,
+        password: draftPassword,
       });
-      setUpdateMsg('✓ تم حفظ واعتماد كلمة المرور في قاعدة البيانات بنجاح.');
+      setSavedPassword(draftPassword);
       setIsEditingPass(false);
+      setUpdateMsg({
+        text: 'تم اعتماد وتحديث كلمة المرور بنجاح. يمكنك نسخها أو إرسالها عبر واتساب الآن.',
+        tone: 'success',
+      });
     } catch (e: any) {
-      setUpdateMsg('تعذر التحديث: ' + (e?.message || 'خطأ غير معروف'));
+      setUpdateMsg({
+        text: 'تعذر التحديث: ' + (e?.message || 'خطأ غير معروف'),
+        tone: 'error',
+      });
     } finally {
       setUpdating(false);
     }
@@ -218,47 +259,75 @@ ${portalUrl}
             )}
 
             {/* Password Row with Edit & Generate options */}
-            <div className="space-y-2 py-2 px-3 bg-amber-50/90 border border-amber-200/90 rounded-xl">
-              <div className="flex items-center justify-between">
+            <div className="space-y-2 py-2.5 px-3 bg-amber-50/90 border border-amber-200/90 rounded-xl">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-amber-900 font-bold flex items-center gap-1.5 text-xs">
                   <Lock size={14} className="text-amber-700" />
-                  <span>كلمة المرور (الرقم السري):</span>
+                  <span>كلمة المرور (تعيين / تغيير):</span>
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      const generated = 'San@' + Math.floor(100000 + Math.random() * 900000);
-                      setCurrentPassword(generated);
+                      const generated = generateStrongPassword();
+                      setDraftPassword(generated);
+                      setShowPassword(true);
                       setIsEditingPass(true);
-                      setUpdateMsg('تم توليد رقم سري جديد، اضغط "حفظ واعتماد" لتطبيقه.');
+                      setUpdateMsg({
+                        text: 'تم توليد كلمة مرور قوية، اضغط "حفظ واعتماد بالنظام" لتفعيلها فورًا.',
+                        tone: 'info',
+                      });
                     }}
                     className="px-2 py-0.5 bg-white border border-amber-300 hover:bg-amber-100 rounded text-[10px] font-bold text-amber-900 flex items-center gap-1 cursor-pointer shadow-2xs"
-                    title="توليد رقم سري جديد تلقائياً"
+                    title="توليد كلمة مرور جديدة تلقائياً"
                   >
                     <Sparkles size={11} className="text-amber-600" />
-                    <span>توليد رقم جديد</span>
+                    <span>توليد كلمة مرور</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingPass(prev => !prev)}
-                    className="px-2 py-0.5 bg-white border border-slate-300 hover:bg-slate-100 rounded text-[10px] font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>{isEditingPass ? 'إلغاء' : 'تعديل'}</span>
-                  </button>
+                  {savedPassword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftPassword(savedPassword);
+                        setIsEditingPass((prev) => !prev);
+                      }}
+                      className="px-2 py-0.5 bg-white border border-slate-300 hover:bg-slate-100 rounded text-[10px] font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{isEditingPass ? 'إلغاء' : 'تغيير'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
+              {!savedPassword && (
+                <p className="text-[11px] leading-relaxed text-amber-900/90 bg-white/70 border border-amber-200/70 rounded-lg px-2.5 py-1.5">
+                  كلمات المرور مشفرة في النظام ولا يمكن عرض كلمة المرور القديمة. اكتب كلمة مرور جديدة أو اضغط «توليد كلمة مرور» ثم «حفظ واعتماد بالنظام» لتفعيلها فورًا.
+                </p>
+              )}
+
               {isEditingPass ? (
                 <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    dir="ltr"
-                    className="flex-1 h-8 px-2.5 bg-white border border-amber-400 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                    placeholder="أدخل كلمة المرور الجديدة"
-                  />
+                  <div className="relative flex-1">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={draftPassword}
+                      onChange={(e) => setDraftPassword(e.target.value)}
+                      dir="ltr"
+                      minLength={6}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      className="w-full h-8 pl-8 pr-2.5 bg-white border border-amber-400 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      placeholder="أدخل كلمة مرور جديدة (6 خانات فأكثر)"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      title={showPassword ? 'إخفاء' : 'إظهار'}
+                    >
+                      {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  </div>
                   <button
                     type="button"
                     disabled={updating}
@@ -271,7 +340,7 @@ ${portalUrl}
               ) : (
                 <div className="flex items-center justify-between pt-1">
                   <span className="font-mono font-bold text-amber-950 text-sm tracking-wider" dir="ltr">
-                    {showPassword ? currentPassword : '••••••••••••'}
+                    {showPassword ? savedPassword : '••••••••••••'}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -288,15 +357,28 @@ ${portalUrl}
                       className="px-2.5 py-1 bg-white border border-amber-300 rounded-md text-[11px] font-bold text-amber-900 hover:bg-amber-100 flex items-center gap-1 cursor-pointer shadow-2xs"
                     >
                       {copiedPass ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                      <span>{copiedPass ? 'تم النسخ ✓' : 'نسخ الرقم السري'}</span>
+                      <span>{copiedPass ? 'تم النسخ' : 'نسخ الرقم السري'}</span>
                     </button>
                   </div>
                 </div>
               )}
 
               {updateMsg && (
-                <p className={`text-[10px] font-medium pt-0.5 ${updateMsg.startsWith('✓') ? 'text-emerald-700' : 'text-amber-800'}`}>
-                  {updateMsg}
+                <p
+                  className={`text-[11px] font-medium pt-0.5 flex items-center gap-1 ${
+                    updateMsg.tone === 'success'
+                      ? 'text-emerald-700'
+                      : updateMsg.tone === 'error'
+                        ? 'text-rose-700'
+                        : 'text-amber-800'
+                  }`}
+                >
+                  {updateMsg.tone === 'success' ? (
+                    <CheckCircle2 size={12} className="shrink-0" />
+                  ) : updateMsg.tone === 'error' ? (
+                    <AlertCircle size={12} className="shrink-0" />
+                  ) : null}
+                  <span>{updateMsg.text}</span>
                 </p>
               )}
             </div>

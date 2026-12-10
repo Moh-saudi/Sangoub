@@ -118,3 +118,76 @@ test('admin-users list preserves courier, merchant, and store owner roles despit
   assert.equal(byId.get(ownerId)?.storeId, ownedStoreId);
   assert.equal(byId.get(customerId)?.role, 'employee');
 });
+
+test('admin-users set-password updates Auth user password via admin API and validates length', async (t) => {
+  const priorSecret = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = 'local-service-key';
+  t.after(() => {
+    if (priorSecret === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = priorSecret;
+  });
+
+  const adminId = '00000000-0000-4000-8000-000000000001';
+  const targetId = '00000000-0000-4000-8000-000000000002';
+  const updatedBodies: Array<{ method: string; path: string; body: any }> = [];
+
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    if (url.pathname === '/auth/v1/user') {
+      return json({
+        id: adminId,
+        email: 'admin@sangoub.test',
+        email_confirmed_at: '2026-12-01T10:00:00Z',
+        user_metadata: { full_name: 'Admin' },
+      });
+    }
+    if (url.pathname === '/rest/v1/profiles') {
+      return json([{ id: adminId, role: 'admin', full_name: 'Admin' }]);
+    }
+    if (url.pathname === '/rest/v1/user_roles') {
+      return json([{ store_id: null, roles: { name_en: 'Super Admin', name_ar: 'مدير المنظومة' } }]);
+    }
+    if (url.pathname === `/auth/v1/admin/users/${targetId}`) {
+      const rawBody =
+        typeof init?.body === 'string'
+          ? init.body
+          : input instanceof Request
+            ? await input.clone().text()
+            : '';
+      updatedBodies.push({
+        method: init?.method || (input instanceof Request ? input.method : 'GET'),
+        path: url.pathname,
+        body: rawBody ? JSON.parse(rawBody) : null,
+      });
+      return json({ id: targetId, email: 'courier@sangoub.test' });
+    }
+    throw new Error(`Unexpected path in set-password test: ${url.pathname}`);
+  });
+
+  const shortRes = createRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer header.eyJpYXQiOjF9.sig' },
+      body: { action: 'set-password', uid: targetId, password: '123' },
+    },
+    shortRes.res,
+  );
+  assert.equal(shortRes.getStatus(), 400);
+  assert.equal(updatedBodies.length, 0);
+
+  const okRes = createRes();
+  await handler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer header.eyJpYXQiOjF9.sig' },
+      body: { action: 'set-password', uid: targetId, password: 'San@998877' },
+    },
+    okRes.res,
+  );
+  assert.equal(okRes.getStatus(), 200);
+  assert.equal(updatedBodies.length, 1);
+  assert.equal(updatedBodies[0].method, 'PUT');
+  assert.equal(updatedBodies[0].body?.password, 'San@998877');
+  assert.equal(updatedBodies[0].body?.email_confirm, true);
+});
