@@ -12,3 +12,10 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Fastlane output and local Play credentials
+/fastlane/report.xml
+/fastlane/README.md
+/fastlane/*.json
+/vendor/bundle
+/.bundle

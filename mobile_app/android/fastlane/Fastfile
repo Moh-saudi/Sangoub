@@ -1,0 +1,144 @@
+# Sangoub customer app (Flutter) on Google Play: com.el7lm.sangoub.
+#
+# Credentials, never committed:
+#   SUPPLY_JSON_KEY       path to the Play service-account JSON key, or
+#   SUPPLY_JSON_KEY_DATA  the JSON key itself (used in GitHub Actions).
+#   ../key.properties     the upload key (storeFile, storePassword, keyAlias,
+#                         keyPassword), as the Gradle build already expects.
+#
+# Lanes:
+#   fastlane android check_access        confirm the key can reach the app
+#   fastlane android versions            highest versionCode on each track
+#   fastlane android closed              build and upload a closed-test draft
+#   fastlane android promote from:alpha to:production
+
+default_platform(:android)
+
+PACKAGE_NAME = "com.el7lm.sangoub".freeze
+APP_ROOT = File.expand_path("../..", __dir__)
+PUBSPEC = File.join(APP_ROOT, "pubspec.yaml")
+AAB = File.join(APP_ROOT, "build/app/outputs/bundle/release/app-release.aab")
+STANDARD_TRACKS = %w[internal alpha beta production].freeze
+RELEASE_STATUSES = %w[draft completed].freeze
+
+def play_credentials
+  data = ENV["SUPPLY_JSON_KEY_DATA"].to_s
+  return { json_key_data: data } unless data.strip.empty?
+
+  path = ENV["SUPPLY_JSON_KEY"].to_s
+  UI.user_error!("Set SUPPLY_JSON_KEY to the Play service-account key file, or SUPPLY_JSON_KEY_DATA to its contents.") if path.empty?
+  UI.user_error!("Play service-account key not found at #{path}.") unless File.file?(path)
+  { json_key: path }
+end
+
+# The version name and build number in pubspec.yaml, e.g. "1.0.2+3".
+def pubspec_version
+  line = File.readlines(PUBSPEC).find { |l| l.start_with?("version:") }
+  match = line && line.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)\s*$/)
+  UI.user_error!("pubspec.yaml needs a version like 1.0.2+3.") unless match
+  [match[1], match[2].to_i]
+end
+
+def track_version_codes(track)
+  google_play_track_version_codes(package_name: PACKAGE_NAME, track: track, **play_credentials)
+rescue StandardError => e
+  reason = e.message.lines.first.to_s.strip
+  # Only a track that does not exist yet counts as empty. Any other failure
+  # (a bad key, missing permission, no network) stops the lane, so numbering
+  # never starts below a release that is already on Play.
+  if reason.match?(/not\s*found|does not exist|no (releases|track)/i)
+    UI.message("#{track}: no releases yet")
+    []
+  else
+    UI.user_error!("Could not read versionCodes on #{track}: #{reason}")
+  end
+end
+
+def highest_version_code(extra_track = nil)
+  tracks = (STANDARD_TRACKS + [extra_track]).compact.uniq
+  tracks.flat_map { |track| track_version_codes(track) }.map(&:to_i).max || 0
+end
+
+platform :android do
+  desc "Confirm the Play service-account key can reach com.el7lm.sangoub"
+  lane :check_access do
+    UI.success("The Play key works. Highest versionCode on Play: #{highest_version_code}")
+  end
+
+  desc "Print the highest versionCode on each standard track"
+  lane :versions do |options|
+    tracks = (STANDARD_TRACKS + [options[:track]]).compact.uniq
+    tracks.each do |track|
+      codes = track_version_codes(track)
+      UI.message("#{track}: #{codes.empty? ? 'none' : codes.max}")
+    end
+  end
+
+  desc "Build a release bundle numbered above every Play track and upload it to a closed-testing track"
+  desc "Options: track (default alpha), status (draft or completed, default draft), build_number, skip_build"
+  lane :closed do |options|
+    track = (options[:track] || ENV["PLAY_TRACK"] || "alpha").to_s
+    status = (options[:status] || ENV["PLAY_RELEASE_STATUS"] || "draft").to_s
+    UI.user_error!("status must be one of #{RELEASE_STATUSES.join(', ')}.") unless RELEASE_STATUSES.include?(status)
+
+    version_name, pubspec_build = pubspec_version
+    build_number =
+      if options[:build_number]
+        options[:build_number].to_i
+      else
+        [pubspec_build, highest_version_code(track) + 1].max
+      end
+    UI.important("Releasing #{version_name} (#{build_number}) to #{track} as #{status}.")
+
+    unless options[:skip_build]
+      Dir.chdir(APP_ROOT) do
+        sh("flutter", "pub", "get", "--enforce-lockfile")
+        sh("flutter", "build", "appbundle", "--release", "--no-pub",
+           "--build-name=#{version_name}", "--build-number=#{build_number}")
+      end
+    end
+    UI.user_error!("No bundle at #{AAB}. Build it first or drop skip_build.") unless File.file?(AAB)
+
+    upload_to_play_store(
+      package_name: PACKAGE_NAME,
+      track: track,
+      release_status: status,
+      aab: AAB,
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+      **play_credentials
+    )
+    UI.success("Uploaded #{version_name} (#{build_number}) to #{track} as #{status}. " \
+               "Update pubspec.yaml to #{version_name}+#{build_number} so the next build starts above it.")
+  end
+
+  desc "Promote the latest release on one track to another, e.g. from:alpha to:production"
+  lane :promote do |options|
+    from = options[:from].to_s
+    to = options[:to].to_s
+    UI.user_error!("Give both from: and to: tracks.") if from.empty? || to.empty?
+    status = (options[:status] || "draft").to_s
+    UI.user_error!("status must be one of #{RELEASE_STATUSES.join(', ')}.") unless RELEASE_STATUSES.include?(status)
+    code = track_version_codes(from).map(&:to_i).max
+    UI.user_error!("Track #{from} has no release to promote.") unless code
+
+    upload_to_play_store(
+      package_name: PACKAGE_NAME,
+      track: from,
+      track_promote_to: to,
+      track_promote_release_status: status,
+      version_code: code,
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+      **play_credentials
+    )
+    UI.success("Promoted #{code} from #{from} to #{to} as #{status}.")
+  end
+end
