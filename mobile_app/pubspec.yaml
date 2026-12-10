@@ -57,6 +57,7 @@ dependencies:
   flutter_svg: 2.4.1
   flutter_avif: 3.1.0
   image: 4.8.0
+  record: ^7.2.0
 
 
 dev_dependencies:

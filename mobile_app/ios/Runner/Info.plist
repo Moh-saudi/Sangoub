@@ -44,9 +44,11 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>يستخدم سنجوب موقعك عند الضغط على «موقعي الحالي» لتحديد عنوان التوصيل. يمكنك اختيار العنوان يدويًا.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>يستخدم سنجوب الكاميرا عندما تختار التقاط صورة لحسابك.</string>
+	<string>يستخدم سنجوب الكاميرا عندما تختار التقاط صورة لحسابك أو لقائمة مشترياتك.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>يستخدم سنجوب الميكروفون عندما تسجّل قائمة مشترياتك بصوتك في الطلب المجمّع.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>يتيح لك سنجوب اختيار صورة لحسابك أو إيصال تحويل من مكتبة الصور.</string>
+	<string>يتيح لك سنجوب اختيار صورة لحسابك أو لقائمة مشترياتك أو إيصال تحويل من مكتبة الصور.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

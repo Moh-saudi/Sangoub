@@ -125,3 +125,98 @@ class VoltDraftStore {
     return guest;
   }
 }
+
+/// Unsent grouped-order list ("طلب مجمّع"): the list text, whether it is in
+/// review, and the product chosen for each line (by line index).
+class VoltShoppingDraft {
+  const VoltShoppingDraft({
+    this.text = '',
+    this.reviewing = false,
+    this.choices = const {},
+  });
+
+  final String text;
+  final bool reviewing;
+  final Map<int, String> choices;
+
+  static const empty = VoltShoppingDraft();
+
+  bool get hasContent => text.trim().isNotEmpty;
+
+  VoltShoppingDraft copyWith({
+    String? text,
+    bool? reviewing,
+    Map<int, String>? choices,
+  }) => VoltShoppingDraft(
+    text: text ?? this.text,
+    reviewing: reviewing ?? this.reviewing,
+    choices: choices ?? this.choices,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'text': text,
+    'reviewing': reviewing,
+    'choices': {
+      for (final MapEntry(:key, :value) in choices.entries)
+        if (value.isNotEmpty) '$key': value,
+    },
+  };
+
+  static VoltShoppingDraft fromJson(Object? raw) {
+    if (raw is! Map || raw['text'] is! String) return empty;
+    final rawChoices = raw['choices'];
+    return VoltShoppingDraft(
+      text: raw['text'] as String,
+      reviewing: raw['reviewing'] == true,
+      choices: {
+        if (rawChoices is Map)
+          for (final MapEntry(:key, :value) in rawChoices.entries)
+            if (int.tryParse('$key') case final index?)
+              if (value is String && value.isNotEmpty) index: value,
+      },
+    );
+  }
+}
+
+/// Persists the grouped-order list per account; a guest list moves to the
+/// account that signs in, like the courier draft.
+class VoltShoppingDraftStore {
+  VoltShoppingDraftStore(this._preferences);
+
+  final SharedPreferences? _preferences;
+  static const _prefix = 'sangoub_volt_shopping_v1:';
+
+  static String keyFor(String? userId) =>
+      '$_prefix${userId == null || userId.isEmpty ? 'guest' : userId}';
+
+  VoltShoppingDraft read(String? userId) {
+    final stored = _preferences?.getString(keyFor(userId));
+    if (stored == null) return VoltShoppingDraft.empty;
+    try {
+      return VoltShoppingDraft.fromJson(jsonDecode(stored));
+    } on FormatException {
+      return VoltShoppingDraft.empty;
+    }
+  }
+
+  Future<void> write(String? userId, VoltShoppingDraft draft) async {
+    final preferences = _preferences;
+    if (preferences == null) return;
+    final key = keyFor(userId);
+    if (draft.hasContent) {
+      await preferences.setString(key, jsonEncode(draft.toJson()));
+    } else {
+      await preferences.remove(key);
+    }
+  }
+
+  Future<VoltShoppingDraft> adoptGuestDraft(String userId) async {
+    final own = read(userId);
+    if (own.hasContent) return own;
+    final guest = read(null);
+    if (!guest.hasContent) return own;
+    await write(userId, guest);
+    await _preferences?.remove(keyFor(null));
+    return guest;
+  }
+}

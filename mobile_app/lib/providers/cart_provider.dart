@@ -51,7 +51,7 @@ class CartProvider with ChangeNotifier {
             !item.price.isFinite ||
             item.price < 0 ||
             !item.extraPrice.isFinite ||
-            (storeId != null && !_sameStore(storeId!, item.storeId))) {
+            (storeId != null && !sameStore(storeId!, item.storeId))) {
           continue;
         }
         _items[item.id] = item;
@@ -230,8 +230,7 @@ class CartProvider with ChangeNotifier {
   }) {
     if (!product.isAvailable) return false;
     final currentStoreId = storeId;
-    if (currentStoreId != null &&
-        !_sameStore(currentStoreId, product.storeId)) {
+    if (currentStoreId != null && !sameStore(currentStoreId, product.storeId)) {
       return false;
     }
 
@@ -283,7 +282,8 @@ class CartProvider with ChangeNotifier {
     return true;
   }
 
-  bool _sameStore(String first, String second) {
+  /// Whether two store ids belong to one cart (Sangoub Market has two ids).
+  static bool sameStore(String first, String second) {
     if (first == second) return true;
     const sangoubMarketIds = {
       'a0000000-0000-0000-0000-000000000001',

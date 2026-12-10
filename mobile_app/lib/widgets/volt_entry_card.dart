@@ -2,15 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../core/constants/colors.dart';
-import '../screens/volt/volt_courier_screen.dart';
+import '../screens/volt/volt_hub_screen.dart';
 
-/// Home entry to "مندوب سنجوب" (Sangoub Volt courier trips).
+/// Home entry to Sangoub Volt: grouped shopping lists and courier trips.
 class VoltEntryCard extends StatelessWidget {
   const VoltEntryCard({super.key});
 
-  static void open(BuildContext context) => Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const VoltCourierScreen()));
+  static void open(BuildContext context) => VoltHubScreen.open(context);
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +39,7 @@ class VoltEntryCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'وصّل مفاتيح أو أوراق أو أي غرض داخل منطقتك، وأقرب مندوب يرسل لك السعر.',
+                        'ابعت قائمة مشترياتك أو اطلب مندوب يوصّل غرضًا داخل منطقتك.',
                         style: GoogleFonts.cairo(
                           fontSize: 12,
                           color: const Color(0xFF64748B),
@@ -50,7 +48,7 @@ class VoltEntryCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'اطلب مشوار',
+                        'ابدأ مع فولت',
                         style: GoogleFonts.cairo(
                           fontSize: 13,
                           fontWeight: FontWeight.w800,

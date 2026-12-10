@@ -20,7 +20,8 @@ Future<bool> addProductWithStoreSwitch(
     return false;
   }
   final currentStoreId = cart.storeId;
-  if (currentStoreId != null && !_sameStore(currentStoreId, product.storeId)) {
+  if (currentStoreId != null &&
+      !CartProvider.sameStore(currentStoreId, product.storeId)) {
     final currentStore = catalog.getStoreById(currentStoreId);
     final newStore = catalog.getStoreById(product.storeId);
     final shouldReplace = await showDialog<bool>(
@@ -69,13 +70,4 @@ Future<bool> addProductWithStoreSwitch(
     options: options,
     notes: notes,
   );
-}
-
-bool _sameStore(String first, String second) {
-  if (first == second) return true;
-  const sangoubMarketIds = {
-    'a0000000-0000-0000-0000-000000000001',
-    '54a6c2f6-6c29-4177-ac65-32fadddea83d',
-  };
-  return sangoubMarketIds.contains(first) && sangoubMarketIds.contains(second);
 }

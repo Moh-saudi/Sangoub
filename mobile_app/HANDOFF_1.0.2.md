@@ -38,3 +38,14 @@
 4. قائمة مشتريات فولت (قراءة القائمة بالذكاء الاصطناعي) لم تُنقل بعد.
 5. أعلى versionCode في Play Console لم يُفحص من الكونسول؛ المختار 3 بافتراض أن 2 هو الأعلى.
 6. iOS: لم يُبنَ. يحتاج macOS وXcode وفريق توقيع. التغييرات Dart فقط ولا تضيف أذونات جديدة (الموقع مستخدم من قبل).
+
+## إضافة: الطلب المجمّع وشاشة فولت (بعد 1.0.2+3)
+
+- المدخل في الرئيسية يفتح الآن شاشة «سنجوب فولت» (`lib/screens/volt/volt_hub_screen.dart`)، وفيها اختياران كما في الويب: «طلب مجمّع» و«اطلب مندوب سنجوب»، ثم زر واتساب للدعم.
+- «طلب مجمّع» (`lib/screens/volt/volt_shopping_screen.dart`): يكتب العميل قائمته أو يصوّرها أو يسجّلها بصوته، ثم يختار منتجًا لكل سطر من الكتالوج الحي ويضيف المختار إلى السلة. المطابقة في `lib/core/services/shopping_list_matcher.dart` بنفس قواعد `VoltShoppingList.tsx` (التهجئات البديلة، كلمات الحشو، الترتيب). المسودة محفوظة لكل حساب في `VoltShoppingDraftStore`.
+- الخادم بدون تغيير: `POST /api/gemini/read-list` (صورة JPEG مضغوطة) و`POST /api/gemini/list-voice` (تسجيل AAC بصيغة `audio/mp4`، بحد أقصى 90 ثانية).
+- تبعية جديدة: `record` 7.2.0. أُضيف إذن `RECORD_AUDIO` في Android و`NSMicrophoneUsageDescription` في iOS، وعُدّل نص الكاميرا والصور ليشمل قائمة المشتريات.
+- `CartProvider.sameStore` أصبح عامًا ويستخدمه `cart_store_switch.dart` بدل نسخة مكررة.
+- اختبارات: `test/shopping_list_matcher_test.dart` و`test/volt_shopping_screen_test.dart`. كل الاختبارات (227) ناجحة، و`flutter analyze` بلا أخطاء أو تحذيرات.
+
+غير متحقق: التسجيل الصوتي وقراءة الصورة على جهاز حقيقي مع الخادم المنشور، وقبول Gemini لصيغة `audio/mp4` من Android وiOS.
