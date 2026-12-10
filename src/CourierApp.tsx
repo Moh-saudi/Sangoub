@@ -150,6 +150,7 @@ export default function CourierApp() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [accessMessage, setAccessMessage] = useState('');
+  const [approvalWarning, setApprovalWarning] = useState('');
   const [currentEmail, setCurrentEmail] = useState('');
   const [revision, setRevision] = useState(0);
 
@@ -388,6 +389,7 @@ export default function CourierApp() {
         if (active) {
           setUid(undefined);
           setCurrentEmail('');
+          setApprovalWarning('');
           setAccess('login');
         }
         return;
@@ -436,6 +438,11 @@ export default function CourierApp() {
             });
             setAccess('courier');
             setAccessMessage('');
+            setApprovalWarning(
+              authority.needsVerification
+                ? 'حسابك يحتاج لتأكيد البريد الإلكتروني — افتح رابط التأكيد في بريدك أو اطلب من الإدارة فتح حسابك والضغط على حفظ.'
+                : authority.courierApprovalError || ''
+            );
             setError('');
           }
           return;
@@ -1028,7 +1035,15 @@ export default function CourierApp() {
         </div>
       </header>
       <div className="mx-auto max-w-md px-4 [&:empty]:hidden">
-        <div className="mt-3 [&:empty]:hidden">
+        <div className="mt-3 space-y-2 [&:empty]:hidden">
+          {approvalWarning && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-900"
+            >
+              {approvalWarning}
+            </div>
+          )}
           <CourierNearbyDispatch hasActiveOrder={activeOrders + readyOrders > 0} onAccepted={feed.refresh} />
           {uid && <VoltCourierOperations courierId={uid} />}
         </div>

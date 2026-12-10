@@ -82,3 +82,37 @@ test('courier with failed drug test or criminal record returns approval error', 
   );
   assert.ok(failedCriminal);
 });
+
+test('active legacy courier with empty phone, blank test status, and legacy plate passes approval', () => {
+  const result = courierApprovalError(
+    { courierStatus: 'active' },
+    {
+      full_name: 'محمد أحمد',
+      email: 'courier@example.com',
+      phone: '',
+      courier_status: 'active',
+      vehicle_type: 'motorcycle',
+      vehicle_plate: 'بدون',
+      drug_test_status: '',
+      criminal_record_status: '',
+    },
+    today
+  );
+  assert.equal(result, null);
+});
+
+test('active courier with expired license returns approval error', () => {
+  const result = courierApprovalError(
+    { courierStatus: 'active' },
+    {
+      full_name: 'محمد أحمد',
+      email: 'courier@example.com',
+      phone: '01012345678',
+      courier_status: 'active',
+      vehicle_type: 'motorcycle',
+      license_expiry_date: '2026-10-01',
+    },
+    today
+  );
+  assert.ok(result && result.includes('رخصة القيادة'));
+});

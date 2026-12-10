@@ -104,7 +104,7 @@ export default async function handler(req: any, res: any) {
         if (!data.user) throw new AdminError(503, 'تعذر إنشاء حساب Supabase.');
         uid = data.user.id;
       } else {
-        const { error } = await client.auth.admin.updateUserById(uid!, { email, user_metadata: { full_name: fullName } });
+        const { error } = await client.auth.admin.updateUserById(uid!, { email, email_confirm: true, user_metadata: { full_name: fullName } });
         if (error) throw error;
       }
       profile.id = uid;
