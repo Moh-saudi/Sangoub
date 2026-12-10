@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -5,8 +7,14 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val releaseProperties = Properties()
+val releasePropertiesFile = rootProject.file("key.properties")
+if (releasePropertiesFile.isFile) {
+    releasePropertiesFile.inputStream().use(releaseProperties::load)
+}
+
 android {
-    namespace = "eg.gov.capital.capital_talabat_app"
+    namespace = "com.el7lm.sangoub"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -18,7 +26,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "eg.gov.capital.capital_talabat_app"
+        applicationId = "com.el7lm.sangoub"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -27,11 +35,24 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    signingConfigs {
+        create("release") {
+            storeFile = releaseProperties.getProperty("storeFile")?.let(rootProject::file)
+            storePassword = releaseProperties.getProperty("storePassword")
+            keyAlias = releaseProperties.getProperty("keyAlias")
+            keyPassword = releaseProperties.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes { release { signingConfig = signingConfigs.getByName("release") } }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        check(required.all { !releaseProperties.getProperty(it).isNullOrBlank() } &&
+            rootProject.file(releaseProperties.getProperty("storeFile")).isFile) {
+            "Configure the Sangoub upload key in mobile_app/android/key.properties before building Android Release."
         }
     }
 }

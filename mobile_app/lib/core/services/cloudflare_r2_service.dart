@@ -17,18 +17,29 @@ class CloudflareR2Service {
   static const String s3Endpoint =
       'https://14521cdfec73fa908fbf7e760fae362a.r2.cloudflarestorage.com/capitaltalabat';
 
-  // الرابط العام المباشر لاستعراض الملفات (Public Development URL / Custom Domain)
-  static const String publicBaseUrl =
-      'https://pub-14521cdfec73fa908fbf7e760fae362a.r2.dev';
+  // Public object reads go through the Cloudflare Pages Function. The bucket
+  // stays private and its credentials never enter the mobile bundle.
+  static const String publicSiteOrigin = String.fromEnvironment(
+    'SANGOUB_SITE_ORIGIN',
+    defaultValue: 'https://sangoub.el7lm.com',
+  );
 
   /// توليد رابط مباشر لأي ملف مخزن في Cloudflare R2
   static String getMediaUrl(String objectKey) {
     if (objectKey.startsWith('http://') || objectKey.startsWith('https://')) {
       return objectKey;
     }
-    // إزالة السلاش في البداية إن وجد
-    final cleanKey = objectKey.startsWith('/') ? objectKey.substring(1) : objectKey;
-    return '$publicBaseUrl/$cleanKey';
+    if (objectKey.startsWith('data:image/')) return objectKey;
+    if (objectKey.startsWith('assets/')) return objectKey;
+    if (objectKey.startsWith('/')) {
+      return Uri.parse(publicSiteOrigin).resolve(objectKey).toString();
+    }
+    return Uri.parse(publicSiteOrigin)
+        .replace(
+          path: '/api/catalog-images',
+          queryParameters: {'key': objectKey},
+        )
+        .toString();
   }
 
   /// مسار مخصص لصور وجبات الفود كورت
@@ -37,22 +48,25 @@ class CloudflareR2Service {
   }
 
   /// مسار مخصص لشعارات مطاعم الفود كورت
-  static String getRestaurantLogoUrl(String restaurantId, {String ext = 'png'}) {
+  static String getRestaurantLogoUrl(
+    String restaurantId, {
+    String ext = 'png',
+  }) {
     return getMediaUrl('restaurants/$restaurantId.$ext');
   }
 
-  /// مسار مخصص لفواتير الموظفين الإلكترونية
+  /// مسار مخصص لفواتير العملاء الإلكترونية
   static String getInvoicePdfUrl(String orderId) {
     return getMediaUrl('invoices/$orderId.pdf');
   }
 
   /// فحص وتجهيز الرابط مع صورة بديلة تلقائية في حال انقطاع الشبكة
-  static String resolveImageUrl(String? urlOrKey, {required String fallbackAsset}) {
+  static String resolveImageUrl(
+    String? urlOrKey, {
+    required String fallbackAsset,
+  }) {
     if (urlOrKey == null || urlOrKey.trim().isEmpty) {
       return fallbackAsset;
-    }
-    if (urlOrKey.startsWith('assets/')) {
-      return urlOrKey;
     }
     return getMediaUrl(urlOrKey);
   }
@@ -62,25 +76,45 @@ class CloudflareR2Service {
     required Uint8List imageBytes,
     required String userId,
     String contentType = 'image/jpeg',
+    bool persistProfile = true,
   }) async {
     final user = SupabaseService().currentUser;
-    if (user == null || user.id != userId) throw Exception('يرجى تسجيل الدخول.');
+    if (user == null || user.id != userId) {
+      throw Exception('يرجى تسجيل الدخول.');
+    }
     final token = SupabaseService().client.auth.currentSession?.accessToken;
     if (token == null) throw Exception('انتهت جلسة تسجيل الدخول.');
-    final response = await http.post(
-      Uri.parse('${ApiService.baseUrl}/api/user-avatar'),
-      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-      body: jsonEncode({'contentType': contentType, 'size': imageBytes.length}),
-    ).timeout(const Duration(seconds: 20));
+    final response = await http
+        .post(
+          Uri.parse('${ApiService.baseUrl}/api/user-avatar'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'contentType': contentType,
+            'size': imageBytes.length,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) throw Exception('تعذر تجهيز رفع الصورة.');
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final upload = await http.put(Uri.parse(data['uploadUrl'] as String),
-      headers: {'Content-Type': contentType}, body: imageBytes,
-    ).timeout(const Duration(seconds: 45));
-    if (upload.statusCode < 200 || upload.statusCode >= 300) throw Exception('تعذر رفع الصورة.');
-    final url = data['publicUrl'] as String;
-    await ApiService().updateOwnProfile({'avatarUrl': url});
+    final upload = await http
+        .put(
+          Uri.parse(data['uploadUrl'] as String),
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': imageBytes.length.toString(),
+            'Cache-Control': 'public, max-age=3600',
+          },
+          body: imageBytes,
+        )
+        .timeout(const Duration(seconds: 45));
+    if (upload.statusCode < 200 || upload.statusCode >= 300) {
+      throw Exception('تعذر رفع الصورة.');
+    }
+    final url = getMediaUrl(data['publicUrl'] as String);
+    if (persistProfile) await ApiService().updateOwnProfile({'avatarUrl': url});
     return url;
   }
 }
-

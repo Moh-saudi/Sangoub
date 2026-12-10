@@ -14,7 +14,7 @@
 - Project ID: `capital-talabat`؛ قاعدة Firestore: `(default)`.
 - Project Number: `462331103510`.
 - الهدف أن يقتصر Firebase على Core وMessaging لإشعارات FCM. مصادقة Flutter الآن عبر Supabase Auth؛ ما زالت بعض مواضع قراءة الكتالوج والطلبات في Flutter تستخدم Firestore ولم يكتمل ترحيل بياناتها بعد.
-- Android package: `eg.gov.capital.capital_talabat_app`.
+- Android package: `com.el7lm.sangoub`.
 - عنوان API الإنتاجي: `https://sangoub.el7lm.com`، واجعله قابلًا للضبط بـ`--dart-define=API_BASE_URL=...`. لا تثبّت رابط Preview داخل التطبيق. تحقّق من نشر وظائف API قبل الاختبار الحي؛ وجود موقع HTML لا يثبت تشغيل الخادم.
 - راجع تسجيل iOS وبصمات Android وإعداد Google الفعلي؛ لا تستخدم Android App ID كأنه تسجيل iOS معتمد.
 

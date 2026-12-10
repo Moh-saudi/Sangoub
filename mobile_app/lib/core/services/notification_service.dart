@@ -1,267 +1,483 @@
-import 'api_service.dart';
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import '../../screens/client/order_tracking_screen.dart';
-import '../../screens/client/offers_screen.dart';
+import '../../models/notification_tap.dart';
+import '../../models/foreground_notification.dart';
+import 'api_service.dart';
+import 'notification_presentation.dart';
+import 'notification_device_binding.dart';
+import 'notification_tap_queue.dart';
+import 'notification_chime_gate.dart';
+import 'fcm_debug_probe.dart';
+import 'package:uuid/uuid.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'supabase_service.dart';
 
-/// معالج الإشعارات في الخلفية عند غلق التطبيق (Top-level function مطلوب من FCM)
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  debugPrint('📩 FCM Background message received: ${message.messageId}');
+  // Notification payloads are displayed by the OS in the background.
+  // No UI, account data or notification text is logged from this isolate.
 }
 
-class NotificationService {
+class NotificationService with WidgetsBindingObserver {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
-
-  final FirebaseMessaging _fcm = FirebaseMessaging.instance;
-  final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
-
-  GlobalKey<NavigatorState>? _navigatorKey;
-  bool _isInitialized = false;
-
-  /// قناة إشعارات أندرويد ذات الأولوية القصوى والصوت
-  static const AndroidNotificationChannel _orderChannel = AndroidNotificationChannel(
-    'capital_orders_channel',
-    'إشعارات سنجوب',
-    description: 'تنبيهات فورية بمراحل الطلب، تحضير الشيف، وحركة المندوب',
-    importance: Importance.max,
-    playSound: true,
-    enableVibration: true,
+  static final _inboxUpdates = StreamController<void>.broadcast();
+  static Stream<void> get inboxUpdates => _inboxUpdates.stream;
+  static final _foregroundBanners =
+      StreamController<ForegroundNotification>.broadcast();
+  static Stream<ForegroundNotification> get foregroundBanners =>
+      _foregroundBanners.stream;
+  AudioPlayer? _chime;
+  late final _chimeGate = NotificationChimeGate(
+    currentOwner: () => SupabaseService().currentUser?.id,
+    permitted: () async =>
+        (await _fcm.getNotificationSettings()).authorizationStatus ==
+        AuthorizationStatus.authorized,
+    configure: _configureChime,
+    stop: () => _chime?.stop() ?? Future.value(),
+    play: () => _chime!.play(AssetSource('sounds/sangoub_chime.wav')),
   );
+  bool _foreground = true;
 
-  /// تهيئة خدمة الإشعارات وربطها بالواجهة
-  Future<void> initialize({GlobalKey<NavigatorState>? navigatorKey}) async {
-    if (_isInitialized) return;
-    _navigatorKey = navigatorKey;
+  FirebaseMessaging get _fcm => FirebaseMessaging.instance;
+  final _localNotifications = FlutterLocalNotificationsPlugin();
+  final _taps = NotificationTapQueue();
+  final _delivered = <String>{};
+  final _debugProbe = FcmDebugProbe();
+  StreamSubscription<RemoteMessage>? _foregroundSubscription;
+  StreamSubscription<RemoteMessage>? _openedSubscription;
+  StreamSubscription<String>? _tokenRefreshSubscription;
+  Future<void>? _initializing;
+  bool _localReady = false;
+  final _binding = NotificationDeviceBinding();
+
+  Future<void> initialize() {
+    if (_localReady) return Future.value();
+    return _initializing ??= _initialize().whenComplete(
+      () => _initializing = null,
+    );
+  }
+
+  Future<void> _initialize() async {
+    await _localNotifications.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings(NotificationPresentation.icon),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
+      ),
+      onDidReceiveNotificationResponse: (response) =>
+          _receiveLocalTap(response.payload),
+    );
+    final android = _localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    await android?.createNotificationChannel(
+      NotificationPresentation.orderChannel,
+    );
+    await android?.createNotificationChannel(
+      NotificationPresentation.offerChannel,
+    );
+    final localLaunch = await _localNotifications
+        .getNotificationAppLaunchDetails();
+    if (localLaunch?.didNotificationLaunchApp == true) {
+      _receiveLocalTap(localLaunch?.notificationResponse?.payload);
+    }
+    WidgetsBinding.instance.addObserver(this);
+    _localReady = true;
 
     try {
-      // 1. طلب إذن الإشعارات من المستخدم
-      final settings = await _fcm.requestPermission(
-        alert: true,
-        announcement: false,
-        badge: true,
-        carPlay: false,
-        criticalAlert: false,
-        provisional: false,
-        sound: true,
-      );
-
-      debugPrint('🔔 FCM Notification authorization: ${settings.authorizationStatus}');
-
-      // 2. إعدادات الإشعار في الواجهة الأمامية لنظام iOS / Android
+      // The app displays one floating foreground banner; the OS handles background delivery.
       await _fcm.setForegroundNotificationPresentationOptions(
-        alert: true,
-        badge: true,
-        sound: true,
+        alert: false,
+        badge: false,
+        sound: false,
       );
-
-      // 3. تهيئة إشعارات أندرويد المحلية
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const iosInit = DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
-        requestSoundPermission: true,
+      FirebaseMessaging.onBackgroundMessage(
+        _firebaseMessagingBackgroundHandler,
       );
-
-      const initSettings = InitializationSettings(
-        android: androidInit,
-        iOS: iosInit,
-      );
-
-      await _localNotifications.initialize(
-        initSettings,
-        onDidReceiveNotificationResponse: (response) {
-          _handleNotificationTap(response.payload);
-        },
-      );
-
-      // 4. إنشاء قناة الإشعارات في نظام أندرويد
-      final androidPlatform = _localNotifications.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      if (androidPlatform != null) {
-        await androidPlatform.createNotificationChannel(_orderChannel);
-      }
-
-      // 5. تسجيل معالج الرسائل في الخلفية والاشتراك في مواضيع البث الجماعي
-      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-
-      try {
-        await _fcm.subscribeToTopic('all_users');
-        await _fcm.subscribeToTopic('clients');
-      } catch (topicErr) {
-        debugPrint('FCM topic subscription note: $topicErr');
-      }
-
-      // 6. الاستماع للإشعارات أثناء تشغيل التطبيق في المقدمة (Foreground)
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        debugPrint('🔔 FCM Foreground message: ${message.notification?.title}');
-        final notification = message.notification;
-        final android = message.notification?.android;
-
-        if (notification != null) {
-          final screen = message.data['screen']?.toString() ?? '';
-          final targetId = message.data['orderId']?.toString() ?? message.data['targetId']?.toString() ?? '';
-          final combinedPayload = '$screen|$targetId';
-
-          _localNotifications.show(
-            notification.hashCode,
-            notification.title,
-            notification.body,
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                _orderChannel.id,
-                _orderChannel.name,
-                channelDescription: _orderChannel.description,
-                icon: android?.smallIcon ?? '@mipmap/ic_launcher',
-                importance: Importance.max,
-                priority: Priority.high,
-                color: const Color(0xFFF59E0B),
-              ),
-              iOS: const DarwinNotificationDetails(
-                presentAlert: true,
-                presentBadge: true,
-                presentSound: true,
-              ),
-            ),
-            payload: combinedPayload,
-          );
-        }
+      await _foregroundSubscription?.cancel();
+      _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
+        _inboxUpdates.add(null);
+        unawaited(_showForeground(message));
       });
-
-      // 7. الاستماع للنقر على الإشعار وفتح التطبيق من الخلفية
-      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        _handleRemoteMessageNavigation(message);
-      });
-
-      // 8. فحص ما إذا تم تشغيل التطبيق بالضغط على إشعار من حالة الإغلاق التام
-      final initialMessage = await _fcm.getInitialMessage();
-      if (initialMessage != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _handleRemoteMessageNavigation(initialMessage);
-        });
-      }
-
-      _isInitialized = true;
-      debugPrint('✅ تم تهيئة نظام الإشعارات FCM بنجاح');
-    } catch (e) {
-      debugPrint('⚠️ Notification service init error: $e');
+      await _openedSubscription?.cancel();
+      _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
+        _receiveRemoteTap,
+      );
+      final initial = await _fcm.getInitialMessage();
+      if (initial != null) _receiveRemoteTap(initial);
+    } catch (error) {
+      debugPrint('FCM initialization unavailable: ${error.runtimeType}');
     }
   }
 
-  /// جلب رمز الجهاز (FCM Token) وربطه بحساب Supabase عبر واجهة الخادم.
-  Future<String?> syncTokenWithUser(String uid) async {
+  void attachCustomerShell(
+    Object owner,
+    Future<void> Function(NotificationTap) handler,
+  ) => _taps.attach(owner, handler);
+  void detachCustomerShell(Object owner) => _taps.detach(owner);
+
+  void _receiveRemoteTap(RemoteMessage message) {
+    _inboxUpdates.add(null);
+    _taps.add(
+      NotificationTap.fromData(message.data, messageId: message.messageId),
+    );
+  }
+
+  void _receiveLocalTap(String? payload) {
+    _inboxUpdates.add(null);
+    final tap = NotificationTap.decode(payload);
+    if (tap != null) _taps.add(tap);
+  }
+
+  Future<void> _showForeground(RemoteMessage message) async {
+    if (kDebugMode &&
+        message.notification != null &&
+        _debugProbe.consume(
+          title: message.notification!.title,
+          now: DateTime.now(),
+          accountBound: message.data['userId'] != null,
+        )) {
+      await _presentBanner(
+        ForegroundNotification(
+          title: message.notification!.title!,
+          body: message.notification!.body ?? '',
+          isPreview: true,
+          tap: NotificationTap(screen: 'inbox', messageId: message.messageId),
+        ),
+      );
+      return;
+    }
+    final owner = SupabaseService().currentUser?.id;
+    // Devices are registered to accounts. A delayed message for an old account
+    // must not expose its contents to a guest in the foreground.
+    if (owner == null || message.notification == null) return;
+    if (!await _deviceEnabled(owner) || SupabaseService().currentUser?.id != owner) return;
+    if (message.data['userId'] is String && message.data['userId'] != owner) {
+      return;
+    }
+    final id = message.messageId;
+    if (id != null && !_delivered.add(id)) return;
+    if (_delivered.length > 64) _delivered.remove(_delivered.first);
+    final tap = NotificationTap.fromData(
+      message.data,
+      messageId: id,
+      ownerId: owner,
+    );
     try {
-      final token = await _fcm.getToken();
-      if (token != null && token.isNotEmpty) {
-        await ApiService().registerNotificationToken(token, kIsWeb ? 'web' : defaultTargetPlatform.name);
+      await _presentBanner(
+        ForegroundNotification(
+          title: message.notification!.title ?? 'إشعارات سنجوب',
+          body: message.notification!.body ?? '',
+          tap: tap.isSupported
+              ? tap
+              : NotificationTap(
+                  screen: 'inbox',
+                  messageId: tap.messageId,
+                  ownerId: owner,
+                ),
+        ),
+      );
+    } catch (error) {
+      if (id != null) _delivered.remove(id);
+      debugPrint('Foreground notification failed: ${error.runtimeType}');
+    }
+  }
 
-        debugPrint('📱 تم ربط رمز FCM بنجاح للمستخدم: $uid');
+  void openBanner(ForegroundNotification notification) =>
+      _taps.add(notification.tap);
+
+  Future<void> _presentBanner(ForegroundNotification notification) async {
+    if (!_foreground) return;
+    _foregroundBanners.add(notification);
+    try {
+      await _chimeGate.request(ownerId: notification.tap.ownerId);
+    } catch (error) {
+      debugPrint('Notification chime unavailable: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _configureChime() async {
+    final player = _chime ??= AudioPlayer();
+    await player.setAudioContext(
+      AudioContext(
+        android: const AudioContextAndroid(
+          usageType: AndroidUsageType.notification,
+          contentType: AndroidContentType.sonification,
+          audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+        ),
+        iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
+      ),
+    );
+  }
+
+  static int _notificationId(String key) {
+    var hash = 0x811c9dc5;
+    for (final value in key.codeUnits) {
+      hash = ((hash ^ value) * 0x01000193) & 0x7fffffff;
+    }
+    return hash;
+  }
+
+  Future<T> _tokenWork<T>(Future<T> Function() action) {
+    return _binding.serialize(action);
+  }
+
+  bool _ownsToken(String uid, int epoch) =>
+      _binding.isCurrent(uid, epoch) &&
+      SupabaseService().currentUser?.id == uid;
+
+  Future<String?> syncTokenWithUser(String uid) {
+    if (SupabaseService().currentUser?.id != uid) return Future.value(null);
+    return _binding.sync(uid, (epoch) => _syncToken(uid, epoch));
+  }
+
+  Future<bool> _deviceEnabled(String owner) async =>
+      (await SharedPreferences.getInstance()).getBool('notifications_enabled_$owner') ?? true;
+
+  Future<bool> setDeviceNotificationsEnabled(String owner, bool enabled) async {
+    if (SupabaseService().currentUser?.id != owner) return false;
+    final preferences = await SharedPreferences.getInstance();
+    if (SupabaseService().currentUser?.id != owner) return false;
+    await preferences.setBool('notifications_enabled_$owner', enabled);
+    if (SupabaseService().currentUser?.id != owner) return false;
+    if (!enabled) {
+      await unregisterCurrentDeviceToken();
+      return SupabaseService().currentUser?.id == owner;
+    }
+    return await syncTokenWithUser(owner) != null;
+  }
+
+  Future<String?> _syncToken(String uid, int epoch) async {
+    try {
+      if (!await _deviceEnabled(uid)) return null;
+      if (!_ownsToken(uid, epoch)) return null;
+      var settings = await _fcm.getNotificationSettings();
+      if (!_ownsToken(uid, epoch)) return null;
+      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+        settings = await _fcm.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
       }
-
-      // الاستماع لأي تجديد تلقائي لرمز الجهاز
-      _fcm.onTokenRefresh.listen((newToken) async {
-        try { await ApiService().registerNotificationToken(newToken, kIsWeb ? 'web' : defaultTargetPlatform.name); }
-        catch (e) { debugPrint('FCM registration failed: $e'); }
+      if (!_ownsToken(uid, epoch) ||
+          (settings.authorizationStatus != AuthorizationStatus.authorized &&
+              settings.authorizationStatus !=
+                  AuthorizationStatus.provisional)) {
+        return null;
+      }
+      final token = await _fcm.getToken();
+      if (!_ownsToken(uid, epoch) || token == null || token.isEmpty) {
+        return null;
+      }
+      await ApiService().registerNotificationToken(
+        token,
+        kIsWeb ? 'web' : defaultTargetPlatform.name,
+        expectedUserId: uid,
+      );
+      if (!_ownsToken(uid, epoch)) return null;
+      await _tokenRefreshSubscription?.cancel();
+      if (!_ownsToken(uid, epoch)) return null;
+      _tokenRefreshSubscription = _fcm.onTokenRefresh.listen((newToken) {
+        unawaited(
+          _tokenWork(() async {
+            if (!_ownsToken(uid, epoch)) return;
+            try {
+              await ApiService().registerNotificationToken(
+                newToken,
+                kIsWeb ? 'web' : defaultTargetPlatform.name,
+                expectedUserId: uid,
+              );
+            } catch (error) {
+              debugPrint('FCM token refresh failed: ${error.runtimeType}');
+            }
+          }),
+        );
       });
-
       return token;
-    } catch (e) {
-      debugPrint('Sync FCM token error: $e');
+    } catch (error) {
+      debugPrint('FCM registration failed: ${error.runtimeType}');
       return null;
     }
   }
 
-  /// تعطيل ربط رمز الجهاز بالحساب الحالي قبل تسجيل الخروج.
-  Future<void> unregisterCurrentDeviceToken() async {
-    final token = await _fcm.getToken();
-    if (token == null || token.isEmpty) return;
-    await ApiService().unregisterNotificationToken(token);
+  Future<String> permissionStatusName() async {
+    try {
+      final owner = SupabaseService().currentUser?.id;
+      if (owner != null && !await _deviceEnabled(owner)) return 'disabled';
+      return (await _fcm.getNotificationSettings()).authorizationStatus.name;
+    } catch (_) {
+      return 'unknown';
+    }
   }
 
-  /// إظهار تنبيه محلي فوري عند تغير حالة الطلب
+  Future<void> clearAccountNotifications() async {
+    _debugProbe.clear();
+    _binding.clear();
+    _taps.clear();
+    _delivered.clear();
+    await _chimeGate.cancel();
+    await _tokenRefreshSubscription?.cancel();
+    _tokenRefreshSubscription = null;
+    if (_localReady) await _localNotifications.cancelAll();
+  }
+
+  Future<void> unregisterCurrentDeviceToken() async {
+    final uid = SupabaseService().currentUser?.id;
+    await clearAccountNotifications();
+    await _tokenWork(() async {
+      if (SupabaseService().currentUser?.id != uid) return;
+      try {
+        final token = await _fcm.getToken();
+        if (token != null && token.isNotEmpty && uid != null) {
+          await ApiService().unregisterNotificationToken(
+            token,
+            expectedUserId: uid,
+          );
+        }
+      } finally {
+        // Invalidate the old token even when the server cannot be reached.
+        if (SupabaseService().currentUser?.id == uid) await _fcm.deleteToken();
+      }
+    });
+  }
+
   Future<void> showOrderStageAlert({
     required String orderId,
     required String title,
     required String body,
   }) async {
-    try {
-      await _localNotifications.show(
-        orderId.hashCode,
-        title,
-        body,
-        NotificationDetails(
-          android: AndroidNotificationDetails(
-            _orderChannel.id,
-            _orderChannel.name,
-            channelDescription: _orderChannel.description,
-            importance: Importance.max,
-            priority: Priority.high,
-            color: const Color(0xFFF59E0B),
-            playSound: true,
-            enableVibration: true,
+    final owner = SupabaseService().currentUser?.id;
+    if (owner == null) return;
+    if (!await _deviceEnabled(owner) || SupabaseService().currentUser?.id != owner) return;
+    if (_foreground) {
+      await _presentBanner(
+        ForegroundNotification(
+          title: title,
+          body: body,
+          tap: NotificationTap(
+            screen: 'track',
+            targetId: orderId,
+            ownerId: owner,
           ),
-          iOS: const DarwinNotificationDetails(
-            presentAlert: true,
-            presentBadge: true,
-            presentSound: true,
-          ),
-        ),
-        payload: orderId,
-      );
-    } catch (e) {
-      debugPrint('Error showing local alert: $e');
-    }
-  }
-
-  void _handleRemoteMessageNavigation(RemoteMessage message) {
-    final screen = message.data['screen']?.toString() ?? '';
-    final targetId = message.data['orderId']?.toString() ?? message.data['targetId']?.toString() ?? '';
-    _navigateToTarget(screen: screen, targetId: targetId);
-  }
-
-  void _handleNotificationTap(String? payload) {
-    if (payload != null && payload.isNotEmpty) {
-      if (payload.contains('|')) {
-        final parts = payload.split('|');
-        final screen = parts[0];
-        final targetId = parts.length > 1 ? parts[1] : '';
-        _navigateToTarget(screen: screen, targetId: targetId);
-      } else {
-        _navigateToTarget(screen: '', targetId: payload);
-      }
-    }
-  }
-
-  void _navigateToTarget({required String screen, required String targetId}) {
-    if (_navigatorKey?.currentState == null) return;
-    final nav = _navigatorKey!.currentState!;
-
-    if (screen == 'offers') {
-      nav.push(
-        MaterialPageRoute(
-          builder: (_) => const OffersScreen(),
         ),
       );
       return;
     }
-
-    if (targetId.isNotEmpty || screen == 'orders') {
-      final orderId = targetId.isNotEmpty ? targetId : '';
-      if (orderId.isNotEmpty) {
-        nav.push(
-          MaterialPageRoute(
-            builder: (_) => OrderTrackingScreen(orderId: orderId),
-          ),
-        );
-      }
-    }
+    await _localNotifications.show(
+      _notificationId(orderId),
+      title,
+      body,
+      NotificationPresentation.details(),
+      payload: NotificationTap(
+        screen: 'track',
+        targetId: orderId,
+        ownerId: owner,
+      ).encode(),
+    );
   }
 
-  void _navigateToOrder(String orderId) {
-    _navigateToTarget(screen: 'orders', targetId: orderId);
+  /// Local-only preview: no account registration, inbox row, order or FCM send.
+  Future<({String title, String token})> startFcmDebugProbe() async {
+    if (!kDebugMode) throw UnsupportedError('Debug only');
+    final owner = SupabaseService().currentUser?.id;
+    await initialize();
+    final settings = await _fcm.getNotificationSettings();
+    if (settings.authorizationStatus != AuthorizationStatus.authorized) {
+      throw StateError('فعّل إذن الإشعارات أولاً.');
+    }
+    final token = await _fcm.getToken();
+    if (owner != SupabaseService().currentUser?.id ||
+        token == null ||
+        !_foreground) {
+      throw StateError('تعذر بدء اختبار Firebase.');
+    }
+    return (
+      title: _debugProbe.arm(const Uuid().v4(), DateTime.now()),
+      token: token,
+    );
+  }
+
+  /// Local-only preview: no account registration, inbox row, order or FCM send.
+  Future<bool> previewStoreOnThisDevice({
+    required String storeId,
+    required String storeName,
+  }) async {
+    if (!kDebugMode || storeId.isEmpty || storeName.isEmpty) return false;
+    await initialize();
+    await _presentBanner(
+      ForegroundNotification(
+        title: storeName,
+        body: 'معاينة فتح صفحة هذا المتجر من التنبيه.',
+        isPreview: true,
+        tap: NotificationTap(
+          screen: 'store',
+          targetId: storeId,
+          messageId: 'store-preview-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      ),
+    );
+    return true;
+  }
+
+  Future<bool> previewOnThisDevice({bool system = false}) async {
+    if (!kDebugMode) return false;
+    await initialize();
+    if (!system) {
+      await _presentBanner(
+        ForegroundNotification(
+          title: 'تنبيهاتك تصلك هنا',
+          body: 'معاينة الشريط العلوي للطلبات والعروض. اضغط لفتح الإشعارات.',
+          tap: NotificationTap(
+            screen: 'inbox',
+            messageId:
+                'banner-preview-${DateTime.now().microsecondsSinceEpoch}',
+          ),
+          isPreview: true,
+        ),
+      );
+      return true;
+    }
+    final android = _localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    final ios = _localNotifications
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
+    final allowed =
+        await android?.requestNotificationsPermission() ??
+        await ios?.requestPermissions(alert: true, badge: true, sound: true) ??
+        false;
+    if (!allowed) return false;
+    await _localNotifications.show(
+      71001,
+      'سنجوب - معاينة الإشعار',
+      'اختبار محلي لصوت الإشعارات وشكلها على هذا الجهاز.',
+      NotificationPresentation.details(),
+      payload: NotificationTap(
+        screen: 'inbox',
+        messageId: 'local-preview-${DateTime.now().microsecondsSinceEpoch}',
+      ).encode(),
+    );
+    return true;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) _debugProbe.clear();
+    _taps.setForeground(_foreground);
+    unawaited(_chimeGate.setForeground(_foreground).catchError((Object _) {}));
   }
 }

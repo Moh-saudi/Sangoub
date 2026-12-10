@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/services/notification_service.dart';
@@ -9,10 +8,71 @@ import '../core/services/supabase_service.dart';
 import '../models/user_model.dart';
 
 class AuthProvider with ChangeNotifier {
-  final SupabaseService _supabase = SupabaseService();
-  final GoogleSignIn _googleSignIn = GoogleSignIn();
+  AuthProvider() {
+    _sessionOwner = _supabase.currentUser?.id;
+    _authSubscription = _supabase.client.auth.onAuthStateChange.listen(
+      (state) {
+        final nextOwner = state.session?.user.id;
+        final accountChanged =
+            _sessionOwner != null && _sessionOwner != nextOwner;
+        _sessionOwner = nextOwner;
+        if (_recoveryOwner != null && _recoveryOwner != nextOwner) {
+          _recoveryOwner = null;
+        }
+        if (state.event == AuthChangeEvent.passwordRecovery &&
+            nextOwner != null) {
+          _recoveryOwner = nextOwner;
+          _profileRequest++;
+          _currentUser = null;
+          _errorMessage = null;
+          _isLoading = false;
+          notifyListeners();
+          return;
+        }
+        if (accountChanged) {
+          unawaited(
+            NotificationService.instance.clearAccountNotifications().catchError(
+              (Object _) {},
+            ),
+          );
+        }
+        if (state.session == null) {
+          _currentUser = null;
+          _isLoading = false;
+          notifyListeners();
+        } else {
+          if (_currentUser?.id != state.session!.user.id) {
+            _currentUser = null;
+          }
+          unawaited(reloadUserSession());
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (_supabase.currentUser != null && !isRecoveringPassword) return;
+        _errorMessage = _friendlyAuthError(
+          error,
+          fallbackMessage: 'تعذر إكمال المصادقة. ابدأ محاولة جديدة من التطبيق.',
+        );
+        if (error is AuthPKCEGrantCodeExchangeError) {
+          _errorMessage =
+              'انتهت محاولة تسجيل الدخول. ابدأ محاولة جديدة من التطبيق.';
+        }
+        _isLoading = false;
+        notifyListeners();
+      },
+    );
+    if (_supabase.client.auth.currentSession != null) {
+      unawaited(reloadUserSession());
+    }
+  }
 
+  static const authRedirectUrl = 'com.el7lm.sangoub://auth/callback';
+
+  final SupabaseService _supabase = SupabaseService();
   StreamSubscription<AuthState>? _authSubscription;
+  String? _sessionOwner;
+  String? _recoveryOwner;
+  int _profileRequest = 0;
   UserModel? _currentUser;
   bool _isLoading = false;
   String? _errorMessage;
@@ -20,85 +80,83 @@ class AuthProvider with ChangeNotifier {
   UserModel? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
-  bool get isAuthenticated => _supabase.client.auth.currentSession != null;
+  bool get isRecoveringPassword => _recoveryOwner != null;
+  bool get isAuthenticated =>
+      !isRecoveringPassword && _supabase.client.auth.currentSession != null;
+  String? get authenticatedUserId =>
+      isRecoveringPassword ? null : _supabase.currentUser?.id;
 
-  UserRole get currentRole => _currentUser?.role ?? UserRole.employee;
-  bool get isAdmin => currentRole == UserRole.admin;
-  bool get isChef => currentRole == UserRole.restaurant;
-  bool get isCourier => currentRole == UserRole.courier;
-  bool get isEmployee => currentRole == UserRole.employee;
+  /// The customer app never routes store/courier/admin accounts to staff UIs.
+  UserRole get currentRole => UserRole.employee;
+  bool get isCustomer => isAuthenticated;
 
-  AuthProvider() {
-    _authSubscription = _supabase.client.auth.onAuthStateChange.listen((state) {
-      if (state.session == null) {
-        _currentUser = null;
-        _isLoading = false;
-        notifyListeners();
-      } else {
-        unawaited(reloadUserSession());
-      }
-    });
-    if (_supabase.client.auth.currentSession != null) {
-      unawaited(reloadUserSession());
-    }
-  }
-
-  /// تحميل ملف المستخدم من Supabase وتسجيل جهاز FCM لهذا الحساب.
   Future<void> reloadUserSession() async {
-    final user = _supabase.currentUser;
-    if (user == null) {
+    if (isRecoveringPassword) return;
+    final request = ++_profileRequest;
+    final authUser = _supabase.currentUser;
+    if (authUser == null) {
       _currentUser = null;
       notifyListeners();
       return;
     }
 
+    if (_currentUser?.id != authUser.id) _currentUser = null;
+
     try {
       _isLoading = true;
       notifyListeners();
-      _currentUser = await _supabase.getUserProfile(user.id);
+      final profile = await _supabase.getUserProfile(authUser.id);
+      if (request != _profileRequest ||
+          _supabase.currentUser?.id != authUser.id) {
+        return;
+      }
+      _currentUser = profile;
       if (_currentUser == null) {
-        throw const AuthException('ملف الحساب غير موجود في Supabase.');
+        throw const AuthException(
+          'لم يتم تجهيز ملف العميل في قاعدة البيانات بعد. أعد المحاولة بعد تحديث إعداد الحساب.',
+        );
       }
       _errorMessage = null;
-      unawaited(NotificationService.instance.syncTokenWithUser(user.id));
-    } catch (e) {
-      debugPrint('reloadUserSession error: $e');
-      _errorMessage = _friendlyAuthError(e);
+      unawaited(NotificationService.instance.syncTokenWithUser(authUser.id));
+    } catch (error) {
+      if (request != _profileRequest ||
+          _supabase.currentUser?.id != authUser.id) {
+        return;
+      }
+      _currentUser = null;
+      _errorMessage = _friendlyAuthError(error);
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (request == _profileRequest) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
-  Future<UserRole> signInWithEmailAndPassword({
+  Future<void> signInWithEmailAndPassword({
     required String email,
     required String password,
   }) async {
-    return _runAuth<UserRole>(() async {
+    await _runAuth<void>(() async {
       await _supabase.signInWithEmailPassword(
         email: email.trim(),
         password: password,
       );
       await reloadUserSession();
-      return _currentUser?.role ?? UserRole.employee;
-    }, fallbackMessage: 'حدث خطأ أثناء تسجيل الدخول.');
+      if (_currentUser == null) {
+        throw AuthException(_errorMessage ?? 'تعذر تحميل ملف العميل.');
+      }
+    }, fallbackMessage: 'تعذر تسجيل الدخول.');
   }
 
-  Future<void> sendPasswordResetEmail(String email) async {
-    await _runAuth<void>(() async {
-      await _supabase.client.auth.resetPasswordForEmail(email.trim());
-    }, fallbackMessage: 'تعذر إرسال رابط استعادة كلمة المرور.');
-  }
-
-  /// يعيد true عند تسجيل الدخول فورًا، وfalse إذا كانت هناك حاجة لتأكيد البريد.
   Future<bool> signUpWithEmailAndPassword({
     required String email,
     required String password,
     required String fullName,
     required String phone,
-    required String ministry,
-    required String floorNumber,
-    required String roomNumber,
+    String address = '',
+    String floor = '',
+    String room = '',
   }) async {
     return _runAuth<bool>(() async {
       final response = await _supabase.signUpWithEmailPassword(
@@ -107,106 +165,158 @@ class AuthProvider with ChangeNotifier {
         data: {
           'full_name': fullName.trim(),
           'phone': phone.trim(),
-          'ministry': ministry.trim(),
-          'floor_number': floorNumber.trim(),
-          'room_number': roomNumber.trim(),
+          'ministry': address.trim(),
+          'floor_number': floor.trim(),
+          'room_number': room.trim(),
         },
+        emailRedirectTo: authRedirectUrl,
       );
 
+      // Supabase creates the public profile through the database trigger.
+      // A missing session means email confirmation is required by project settings.
       if (response.session == null) return false;
 
-      await _supabase.updateProfile(response.user!.id, {
-        'full_name': fullName.trim(),
-        'phone': phone.trim(),
-        'ministry': ministry.trim(),
-        'floor_number': floorNumber.trim(),
-        'room_number': roomNumber.trim(),
-      });
       await reloadUserSession();
+      if (_currentUser == null) {
+        throw AuthException(_errorMessage ?? 'تعذر تحميل ملف العميل.');
+      }
       return true;
     }, fallbackMessage: 'تعذر إنشاء الحساب.');
   }
 
-  Future<UserRole> signInWithGoogle() async {
-    return _runAuth<UserRole>(() async {
-      final googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) return _currentUser?.role ?? UserRole.employee;
-
-      final googleAuth = await googleUser.authentication;
-      final idToken = googleAuth.idToken;
-      if (idToken == null) {
-        throw const AuthException('تعذر الحصول على رمز Google لتسجيل الدخول.');
-      }
-
-      await _supabase.client.auth.signInWithIdToken(
-        provider: OAuthProvider.google,
-        idToken: idToken,
-        accessToken: googleAuth.accessToken,
+  Future<void> signInWithGoogle() async {
+    await _runAuth<void>(() async {
+      final launched = await _supabase.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: authRedirectUrl,
+        authScreenLaunchMode: LaunchMode.externalApplication,
       );
-      await reloadUserSession();
-      return _currentUser?.role ?? UserRole.employee;
-    }, fallbackMessage: 'تعذر تسجيل الدخول عبر Google.');
+      if (!launched) {
+        throw const AuthException('تعذر فتح صفحة Google. حاول مرة أخرى.');
+      }
+    }, fallbackMessage: 'تعذر بدء تسجيل الدخول باستخدام Google.');
   }
 
-  Future<void> updateAddressProfile({
+  Future<void> sendPasswordResetEmail(String email) async {
+    await _runAuth<void>(() async {
+      await _supabase.client.auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo: authRedirectUrl,
+      );
+    }, fallbackMessage: 'تعذر إرسال رابط استعادة كلمة المرور.');
+  }
+
+  Future<void> finishPasswordRecovery(String password) async {
+    final owner = _recoveryOwner;
+    if (owner == null || _supabase.currentUser?.id != owner) {
+      throw const AuthException(
+        'انتهت جلسة استعادة كلمة المرور. اطلب رابطًا جديدًا.',
+      );
+    }
+    await _runAuth<void>(() async {
+      final result = await _supabase.client.auth.updateUser(
+        UserAttributes(password: password),
+      );
+      if (result.user?.id != owner || _supabase.currentUser?.id != owner) {
+        throw const AuthException('تعذر تأكيد تحديث كلمة المرور.');
+      }
+      _recoveryOwner = null;
+      await reloadUserSession();
+    }, fallbackMessage: 'تعذر تحديث كلمة المرور.');
+  }
+
+  Future<void> cancelPasswordRecovery() async {
+    final owner = _recoveryOwner;
+    if (owner != null && _supabase.currentUser?.id == owner) {
+      await _supabase.client.auth.signOut(scope: SignOutScope.local);
+    }
+  }
+
+  Future<void> updateCustomerProfile({
     required String fullName,
     required String phone,
-    required String ministry,
-    required String floorNumber,
-    required String roomNumber,
+    String? ministry,
+    String? floorNumber,
+    String? roomNumber,
   }) async {
-    final user = _currentUser;
-    if (user == null) return;
+    final user = _supabase.currentUser;
+    if (user == null) throw const AuthException('سجّل الدخول أولاً.');
+
     await _runAuth<void>(() async {
       await _supabase.updateProfile(user.id, {
         'full_name': fullName.trim(),
         'phone': phone.trim(),
-        'ministry': ministry.trim(),
-        'floor_number': floorNumber.trim(),
-        'room_number': roomNumber.trim(),
+        if (ministry != null) 'ministry': ministry.trim(),
+        if (floorNumber != null) 'floor_number': floorNumber.trim(),
+        if (roomNumber != null) 'room_number': roomNumber.trim(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
       });
       await reloadUserSession();
     }, fallbackMessage: 'تعذر تحديث بيانات الحساب.');
   }
 
+  Future<void> saveDeliveryLocation(String address) async {
+    final user = _supabase.currentUser;
+    if (user == null) return;
+    final profileAddress = address.length > 120
+        ? address.substring(0, 120)
+        : address;
+    await _supabase.updateProfile(user.id, {'ministry': profileAddress});
+    if (_currentUser?.id == user.id && _supabase.currentUser?.id == user.id) {
+      _currentUser = _currentUser!.copyWith(ministryName: profileAddress);
+      notifyListeners();
+    }
+  }
+
   Future<void> signOut() async {
+    final owner = _supabase.currentUser?.id;
     try {
       await NotificationService.instance.unregisterCurrentDeviceToken();
-    } catch (e) {
-      debugPrint('Notification token unregister note: $e');
+    } catch (error) {
+      debugPrint('FCM token unregister notice: $error');
     }
-    try {
-      await _googleSignIn.signOut();
-    } catch (_) {}
+    if (_supabase.currentUser?.id != owner) return;
     await _supabase.signOut();
+    if (_supabase.currentUser?.id != null &&
+        _supabase.currentUser?.id != owner) {
+      return;
+    }
     _currentUser = null;
     _errorMessage = null;
     notifyListeners();
   }
 
   void updateAvatarUrl(String url) {
-    if (_currentUser != null) {
-      _currentUser = _currentUser!.copyWith(avatarUrl: url);
-      notifyListeners();
-    }
+    if (_currentUser == null) return;
+    _currentUser = _currentUser!.copyWith(avatarUrl: url);
+    notifyListeners();
   }
 
-  Future<T> _runAuth<T>(Future<T> Function() action, {required String fallbackMessage}) async {
+  Future<T> _runAuth<T>(
+    Future<T> Function() action, {
+    required String fallbackMessage,
+  }) async {
     try {
       _isLoading = true;
       _errorMessage = null;
       notifyListeners();
       return await action();
-    } catch (e) {
-      _errorMessage = _friendlyAuthError(e, fallbackMessage: fallbackMessage);
-      throw Exception(_errorMessage);
+    } catch (error) {
+      _errorMessage = _friendlyAuthError(
+        error,
+        fallbackMessage: fallbackMessage,
+      );
+      throw AuthException(_errorMessage!);
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  String _friendlyAuthError(Object error, {String fallbackMessage = 'فشلت عملية المصادقة.'}) {
+  String _friendlyAuthError(
+    Object error, {
+    String fallbackMessage = 'فشلت عملية المصادقة.',
+  }) {
     final message = error.toString().toLowerCase();
     if (message.contains('invalid login credentials') ||
         message.contains('invalid_credentials')) {
@@ -218,13 +328,17 @@ class AuthProvider with ChangeNotifier {
     }
     if (message.contains('password should be at least') ||
         message.contains('weak_password')) {
-      return 'كلمة المرور ضعيفة. يرجى إدخال 6 خانات على الأقل.';
+      return 'كلمة المرور ضعيفة. أدخل 6 خانات على الأقل.';
     }
     if (message.contains('email not confirmed')) {
-      return 'يرجى تأكيد بريدك الإلكتروني أولاً.';
+      return 'أكد بريدك الإلكتروني من الرسالة التي أرسلناها ثم حاول الدخول.';
+    }
+    if (message.contains('redirect') ||
+        message.contains('provider is not enabled')) {
+      return 'إعداد مزود الدخول أو رابط العودة في Supabase يحتاج إلى استكمال.';
     }
     if (error is AuthException) return error.message;
-    return '$fallbackMessage $error';
+    return fallbackMessage;
   }
 
   @override

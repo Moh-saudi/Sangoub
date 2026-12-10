@@ -1,157 +1,377 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
-/// بروفايدر إدارة تهيئة السوق وعناوين الأقسام الديناميكية والعروض الترويجية
-/// يتيح تغيير العناوين مستقبلاً بسهولة ودون الحاجة لتعديل الكود أو عند التوسع لأسواق متعددة
+import 'package:flutter/material.dart';
+import '../core/services/supabase_service.dart';
+
 class AppConfigProvider with ChangeNotifier {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _configSub;
+  final SupabaseService _supabase = SupabaseService();
 
   String _marketName = 'العاصمة والمناطق المجاورة';
-  String _popularSectionTitle = 'الأكثر طلباً اليوم 🔥';
-  String _storesSectionTitle = 'أشهر المطاعم والمتاجر';
-  String _mealsSectionTitle = 'أشهى الوجبات والقوائم المتاحة';
-  String _offersSectionTitle = 'أقوى العروض والخصومات 🎁';
-  bool _hasCustomFirestoreTitle = false;
-
+  final String _popularSectionTitle = 'الأكثر طلباً وتوفيراً';
+  final String _storesSectionTitle = 'المتاجر';
+  final String _mealsSectionTitle = 'قائمة المنتجات';
+  final String _offersSectionTitle = 'العروض';
   List<Map<String, dynamic>> _offersBanners = [];
+  List<Map<String, dynamic>> _homeSections = [];
+  Map<String, dynamic> _martBanner = {
+    'enabled': true,
+    'title': 'سنجوب ماركت وكل طلبات البيت لحد بابك',
+    'badge': 'سنجوب بقالة',
+    'areaText': '',
+    'btnText': 'تسوق الآن',
+    'targetCategory': 'سوبرماركت',
+  };
+  final List<String> _disabledCategories = [];
+  final List<String> _disabledStoreTypes = [];
+  List<String> get disabledCategories => List.unmodifiable(_disabledCategories);
+  List<String> get disabledStoreTypes => List.unmodifiable(_disabledStoreTypes);
+  Map<String, dynamic> _categoryOverrides = {};
+  static const List<Map<String, String>> _categoryTemplates = [
+    {
+      'code': 'CAT-PRODUCE',
+      'name': 'الخضروات والفواكه',
+      'image': '/categories/fruits_vegetables.jpg',
+    },
+    {
+      'code': 'CAT-BAKERY',
+      'name': 'المخبوزات والخبز',
+      'image': '/categories/bakery.jpg',
+    },
+    {
+      'code': 'CAT-MEAT',
+      'name': 'اللحوم والدواجن',
+      'image': '/categories/meat_poultry.jpg',
+    },
+    {
+      'code': 'CAT-DAIRY',
+      'name': 'الألبان والبيض',
+      'image': '/categories/dairy_eggs.jpg',
+    },
+    {
+      'code': 'CAT-DELI',
+      'name': 'الجبن واللانشون',
+      'image': '/categories/cheese_deli.jpg',
+    },
+    {
+      'code': 'CAT-PANTRY',
+      'name': 'البقالة والمواد الغذائية',
+      'image': '/categories/pantry_canned.jpg',
+    },
+    {
+      'code': 'CAT-BREAKFAST',
+      'name': 'الفطار',
+      'image': '/categories/breakfast.jpg',
+    },
+    {
+      'code': 'CAT-COOKING',
+      'name': 'الطبخ والخبز',
+      'image': '/categories/cooking_baking.jpg',
+    },
+    {
+      'code': 'CAT-FROZEN',
+      'name': 'الأطعمة المجمدة',
+      'image': '/categories/frozen_food.jpg',
+    },
+    {
+      'code': 'CAT-DIET',
+      'name': 'أغذية الحمية',
+      'image': '/categories/special_diet.jpg',
+    },
+    {
+      'code': 'CAT-BEVERAGES',
+      'name': 'المشروبات',
+      'image': '/categories/beverages.jpg',
+    },
+    {
+      'code': 'CAT-COFFEE-TEA',
+      'name': 'القهوة والشاي',
+      'image': '/categories/coffee_tea.jpg',
+    },
+    {
+      'code': 'CAT-SNACKS',
+      'name': 'التسالي والشوكولاتة',
+      'image': '/categories/snacks_chocolate.jpg',
+    },
+    {
+      'code': 'CAT-ICECREAM',
+      'name': 'الآيس كريم',
+      'image': '/categories/ice_cream.jpg',
+    },
+    {
+      'code': 'CAT-CLEANING',
+      'name': 'المنظفات والغسيل',
+      'image': '/categories/cleaning_laundry.jpg',
+    },
+    {
+      'code': 'CAT-HOME',
+      'name': 'مستلزمات المنزل',
+      'image': '/categories/home_essentials.jpg',
+    },
+    {
+      'code': 'CAT-PERSONAL',
+      'name': 'العناية الشخصية',
+      'image': '/categories/personal_care.jpg',
+    },
+    {
+      'code': 'CAT-BABY',
+      'name': 'مستلزمات الأطفال',
+      'image': '/categories/baby_care.jpg',
+    },
+    {
+      'code': 'CAT-PET',
+      'name': 'مستلزمات الحيوانات الأليفة',
+      'image': '/categories/pet_care.jpg',
+    },
+    {
+      'code': 'CAT-DISPOSABLES',
+      'name': 'المستلزمات ذات الاستخدام الواحد',
+      'image': '/categories/disposables.jpg',
+    },
+    {
+      'code': 'CAT-STATIONERY',
+      'name': 'مستلزمات المكتب والمدرسة',
+      'image': '/categories/stationery_school.jpg',
+    },
+    {
+      'code': 'CAT-AUTO',
+      'name': 'مستلزمات السيارات',
+      'image': '/categories/automotive.jpg',
+    },
+    {
+      'code': 'CAT-OUTDOOR',
+      'name': 'مستلزمات الرحلات',
+      'image': '/categories/picnic_outdoor.jpg',
+    },
+    {
+      'code': 'CAT-SEASONAL',
+      'name': 'مستلزمات المواسم والمناسبات',
+      'image': '/categories/seasonal_products.jpg',
+    },
+  ];
+  int _maxSlides = 6;
+  String _sliderMode = 'automatic';
+  bool _isLoading = true;
+  String? _errorMessage;
 
   String get marketName => _marketName;
   String get popularSectionTitle => _popularSectionTitle;
   String get storesSectionTitle => _storesSectionTitle;
   String get mealsSectionTitle => _mealsSectionTitle;
   String get offersSectionTitle => _offersSectionTitle;
-  List<Map<String, dynamic>> get offersBanners => _offersBanners;
+  List<Map<String, dynamic>> get offersBanners =>
+      List.unmodifiable(_offersBanners);
+  List<Map<String, dynamic>> get homeSections =>
+      List.unmodifiable(_homeSections);
+  Map<String, dynamic> get martBanner => Map.unmodifiable(_martBanner);
+  List<Map<String, String>> get marketCategories {
+    final categories = _categoryTemplates
+        .where((category) {
+          final code = category['code']!;
+          final name = category['name']!;
+          return !_disabledCategories.contains(code) &&
+              !_disabledCategories.contains(name);
+        })
+        .map((category) {
+          final override = _categoryOverrides[category['code']];
+          final values = override is Map ? override : const <String, dynamic>{};
+          return <String, String>{
+            'code': category['code']!,
+            'name': (values['name_ar'] ?? category['name']).toString(),
+            'image': (values['image'] ?? category['image']).toString(),
+          };
+        })
+        .toList();
+    categories.sort((a, b) {
+      final left = _categoryOverrides[a['code']];
+      final right = _categoryOverrides[b['code']];
+      final leftOrder = left is Map ? left['sort_order'] as num? : null;
+      final rightOrder = right is Map ? right['sort_order'] as num? : null;
+      return (leftOrder ??
+              _categoryTemplates.indexWhere(
+                (item) => item['code'] == a['code'],
+              ))
+          .compareTo(
+            rightOrder ??
+                _categoryTemplates.indexWhere(
+                  (item) => item['code'] == b['code'],
+                ),
+          );
+    });
+    return List.unmodifiable(categories);
+  }
+
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+  int get maxSlides => _maxSlides;
+  bool get sliderIsAutomatic => _sliderMode == 'automatic';
+
+  static const List<String> _defaultHomeSectionOrder = [
+    'slider',
+    'stores',
+    'offers',
+    'products',
+  ];
+  static const Set<String> _knownHomeSectionTypes = {
+    'slider',
+    'stores',
+    'offers',
+    'products',
+  };
+
+  List<String> get orderedHomeSectionTypes {
+    if (_homeSections.isEmpty) return _defaultHomeSectionOrder;
+    final seen = <String>{};
+    return List.unmodifiable(
+      _homeSections
+          .map((section) => section['type']?.toString())
+          .whereType<String>()
+          .where((type) => _knownHomeSectionTypes.contains(type))
+          .where(seen.add),
+    );
+  }
+
+  bool isSectionEnabled(String type) {
+    final section = _homeSections.where((item) => item['type'] == type);
+    if (section.isEmpty) return true;
+    return section.first['enabled'] != false;
+  }
 
   AppConfigProvider() {
-    _initDefaultBanners();
-    _listenToMarketConfig();
+    unawaited(refresh());
   }
 
-  void _initDefaultBanners() {
-    _offersBanners = [
-      {
-        'image': 'assets/images/slide_1.png',
-        'title': 'قسيمة شراء 100 جنيه 🎁',
-        'subtitle': 'كود: CAPITAL100 لجميع العملاء والموظفين',
-        'tag': 'عرض ترحيبي حصري',
-        'gradient': const [Color(0xFFFF5A00), Color(0xFFFF8A00)],
-        'icon': Icons.card_giftcard_rounded,
-      },
-      {
-        'image': 'assets/images/slide_2.png',
-        'title': 'خصم 40% على الفود كورت 🍔',
-        'subtitle': 'على وجبات الغداء والمطاعم المميزة يومياً',
-        'tag': 'وجبات الغداء وساعات التوفير',
-        'gradient': const [Color(0xFF1B2538), Color(0xFF2C3E5D)],
-        'icon': Icons.lunch_dining_rounded,
-      },
-      {
-        'image': 'assets/images/slide_3.png',
-        'title': 'توصيل مجاني فوري 🛵',
-        'subtitle': 'توصيل سريع ومباشر لموقعك بدقة الـ GPS',
-        'tag': 'خدمة سريعة VIP',
-        'gradient': const [Color(0xFF0F766E), Color(0xFF14B8A6)],
-        'icon': Icons.electric_moped_rounded,
-      },
-      {
-        'image': 'assets/images/slide_4.png',
-        'title': 'قهوة الصباح وفطور طازج ☕',
-        'subtitle': 'خصم 25% مع كل طلب إفطار قبل الساعة 10 صباحاً',
-        'tag': 'إفطار الصباح الذكي',
-        'gradient': const [Color(0xFF7C2D12), Color(0xFFB45309)],
-        'icon': Icons.local_cafe_rounded,
-      },
-    ];
-  }
-
-  /// الاستماع اللحظي لإعدادات السوق وعناوين الأقسام من Firestore (/app_config/home_sections)
-  void _listenToMarketConfig() {
+  Future<void> refresh() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
     try {
-      _configSub = _firestore
-          .collection('app_config')
-          .doc('home_sections')
-          .snapshots()
-          .listen((snapshot) {
-        if (snapshot.exists && snapshot.data() != null) {
-          final data = snapshot.data()!;
-          _marketName = (data['marketName'] as String?) ?? _marketName;
-          
-          if (data['popularSectionTitle'] is String && (data['popularSectionTitle'] as String).isNotEmpty) {
-            _popularSectionTitle = data['popularSectionTitle'];
-            _hasCustomFirestoreTitle = true;
-          }
-          if (data['storesSectionTitle'] is String && (data['storesSectionTitle'] as String).isNotEmpty) {
-            _storesSectionTitle = data['storesSectionTitle'];
-          }
-          if (data['mealsSectionTitle'] is String && (data['mealsSectionTitle'] as String).isNotEmpty) {
-            _mealsSectionTitle = data['mealsSectionTitle'];
-          }
-          if (data['offersSectionTitle'] is String && (data['offersSectionTitle'] as String).isNotEmpty) {
-            _offersSectionTitle = data['offersSectionTitle'];
-          }
+      final row = await _supabase.client
+          .from('app_content')
+          .select('content')
+          .eq('id', true)
+          .maybeSingle();
+      final rawContent = row?['content'];
+      final content = rawContent is String
+          ? jsonDecode(rawContent) as Map<String, dynamic>
+          : rawContent is Map
+          ? Map<String, dynamic>.from(rawContent)
+          : <String, dynamic>{};
 
-          if (data['offersBanners'] is List && (data['offersBanners'] as List).isNotEmpty) {
-            _offersBanners = (data['offersBanners'] as List)
-                .map((b) => Map<String, dynamic>.from(b as Map))
-                .toList();
-          }
-
-          notifyListeners();
+      final config = content['config'];
+      if (content['martBanner'] is Map) {
+        _martBanner = Map<String, dynamic>.from(content['martBanner'] as Map);
+      }
+      _disabledCategories
+        ..clear()
+        ..addAll(
+          (content['disabledCategories'] as List? ?? const []).map(
+            (value) => value.toString(),
+          ),
+        );
+      _disabledStoreTypes
+        ..clear()
+        ..addAll(
+          (content['disabledStoreTypes'] as List? ?? const []).map(
+            (value) => value.toString(),
+          ),
+        );
+      if (content['categoryOverrides'] is Map) {
+        _categoryOverrides = Map<String, dynamic>.from(
+          content['categoryOverrides'] as Map,
+        );
+      }
+      if (config is Map && config['sections'] is List) {
+        _homeSections = (config['sections'] as List)
+            .whereType<Map>()
+            .map((section) => Map<String, dynamic>.from(section))
+            .toList();
+        final rawMaxSlides = config['maxSlides'];
+        if (rawMaxSlides is num) {
+          _maxSlides = rawMaxSlides.toInt().clamp(1, 10).toInt();
         }
-      }, onError: (err) {
-        debugPrint('AppConfigProvider stream error (using defaults): $err');
-      });
-    } catch (e) {
-      debugPrint('Error attaching app_config stream: $e');
-    }
-  }
-
-  /// الحصول على عنوان قسم الأكثر طلباً بمرونة وملاءمة للمطاعم والسوبر ماركت
-  String getDynamicPopularTitle({String? userAddressTitle}) {
-    // إذا كان هناك عنوان مخصص قادم من السيرفر/Firestore له الأولوية
-    if (_hasCustomFirestoreTitle) return _popularSectionTitle;
-
-    // تكيف بناءً على موقع العميل
-    if (userAddressTitle != null && userAddressTitle.trim().isNotEmpty) {
-      final loc = userAddressTitle.toLowerCase();
-      if (loc.contains('شروق')) {
-        return 'الأكثر طلباً في مدينة الشروق';
+        if (config['sliderMode'] is String) {
+          _sliderMode = config['sliderMode'] as String;
+        }
       }
-      if (loc.contains('مدينتي') || loc.contains('بدر') || loc.contains('r3') || loc.contains('r5') || loc.contains('r7') || loc.contains('عاصمة')) {
-        return 'الأكثر طلباً في منطقتك';
-      }
-    }
 
-    return 'الأصناف الأكثر طلباً ومبيعاً';
-  }
-
-  /// تحديث العناوين في Firestore بسهولة عند إضافة سوق جديد
-  Future<void> updateMarketTitles({
-    String? marketName,
-    String? popularTitle,
-    String? storesTitle,
-    String? mealsTitle,
-    String? offersTitle,
-  }) async {
-    try {
-      await _firestore.collection('app_config').doc('home_sections').set({
-        if (marketName != null) 'marketName': marketName,
-        if (popularTitle != null) 'popularSectionTitle': popularTitle,
-        if (storesTitle != null) 'storesSectionTitle': storesTitle,
-        if (mealsTitle != null) 'mealsSectionTitle': mealsTitle,
-        if (offersTitle != null) 'offersSectionTitle': offersTitle,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('Error updating market titles: $e');
+      _offersBanners = _activeCampaigns(
+        content['campaigns'],
+      ).take(_maxSlides).toList();
+      _marketName =
+          (content['martBanner'] is Map
+                  ? (content['martBanner'] as Map)['areaText']
+                  : null)
+              ?.toString() ??
+          _marketName;
+    } catch (error) {
+      _errorMessage = 'تعذر تحميل إعدادات الصفحة الرئيسية من Supabase.';
+      debugPrint('Supabase app content error: $error');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
-  @override
-  void dispose() {
-    _configSub?.cancel();
-    super.dispose();
+  List<Map<String, dynamic>> _activeCampaigns(dynamic rawCampaigns) {
+    if (rawCampaigns is! List) return [];
+    final now = DateTime.now().toUtc();
+    final campaigns =
+        rawCampaigns.whereType<Map>().map(Map<String, dynamic>.from).where((
+          campaign,
+        ) {
+          if (campaign['enabled'] != true) return false;
+          final startsAt = DateTime.tryParse(
+            (campaign['startsAt'] ?? '').toString(),
+          );
+          final endsAt = DateTime.tryParse(
+            (campaign['endsAt'] ?? '').toString(),
+          );
+          if (startsAt != null && now.isBefore(startsAt.toUtc())) return false;
+          if (endsAt != null && !now.isBefore(endsAt.toUtc())) return false;
+          return [
+            'imageUrl',
+            'image',
+            'title',
+            'subtitle',
+            'desc',
+            'btnText',
+            'tag',
+          ].any((key) => (campaign[key] ?? '').toString().trim().isNotEmpty);
+        }).toList()..sort(
+          (a, b) => ((a['priority'] as num?)?.toInt() ?? 0).compareTo(
+            (b['priority'] as num?)?.toInt() ?? 0,
+          ),
+        );
+
+    return campaigns.take(10).toList().asMap().entries.map((entry) {
+      final index = entry.key;
+      final campaign = entry.value;
+      final palettes = <List<Color>>[
+        const [Color(0xFFFF5A00), Color(0xFFFF8A00)],
+        const [Color(0xFF1B2538), Color(0xFF2C3E5D)],
+        const [Color(0xFF0F766E), Color(0xFF14B8A6)],
+      ];
+      final icons = <IconData>[
+        Icons.local_offer_rounded,
+        Icons.storefront_rounded,
+        Icons.shopping_bag_rounded,
+      ];
+      return <String, dynamic>{
+        ...campaign,
+        'image': campaign['imageUrl'] ?? campaign['image'],
+        'title': campaign['title'] ?? '',
+        'subtitle': campaign['subtitle'] ?? '',
+        'tag': campaign['tag'] ?? '',
+        'btnText': campaign['btnText'] ?? '',
+        'gradient': palettes[index % palettes.length],
+        'icon': icons[index % icons.length],
+        'targetType': campaign['targetType'] ?? 'offers',
+        'targetId': campaign['targetId'] ?? '',
+      };
+    }).toList();
   }
+
+  String getDynamicPopularTitle({String? userAddressTitle}) =>
+      _popularSectionTitle;
 }

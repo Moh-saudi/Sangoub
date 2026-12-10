@@ -1,17 +1,94 @@
-# capital_talabat_app
+# تطبيق سنجوب للعميل
 
-طلبات الحي الحكومي بالعاصمة الإدارية
+تطبيق Flutter مستقل لتجربة العميل على Android وiOS. يجلب بيانات المتاجر والمنتجات من Supabase، ويستخدم Firebase للإشعارات فقط. مسارات الوسائط الجديدة مهيأة لـ Cloudflare R2، لكن صور الحملات الحالية ما زالت تشير إلى Supabase Storage إلى أن تكتمل هجرتها.
 
-## Getting Started
+## تشغيل التطبيق على بيئة Staging
 
-This project is a starting point for a Flutter application.
+مرر عنوان Supabase ومفتاحه العام وعنوان API لبيئة Staging وقت التشغيل أو البناء:
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+flutter run `
+  --dart-define="SUPABASE_URL=$env:SANGOUB_STAGING_SUPABASE_URL" `
+  --dart-define="SUPABASE_PUBLISHABLE_KEY=$env:SANGOUB_STAGING_SUPABASE_PUBLISHABLE_KEY" `
+  --dart-define="API_BASE_URL=$env:SANGOUB_STAGING_API_BASE_URL" `
+  --dart-define="SANGOUB_SITE_ORIGIN=$env:SANGOUB_STAGING_SITE_ORIGIN"
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+يجب توفير هذه المتغيرات من إعدادات بيئة Staging قبل تشغيل تدفقات الحساب أو العنوان أو الطلب. المفتاح العام فقط مسموح داخل التطبيق؛ لا تضع `sb_secret` أو `service_role` أو مفاتيح R2 في `--dart-define` أو ملفات Dart.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+يشير الإعداد الافتراضي على Android وiOS إلى Supabase Production وخدمة سنجوب على `https://sangoub.el7lm.com`. لاستخدام خادم محلي أو بيئة اختبار معزولة، مرّر `API_BASE_URL` وعنوان Supabase والمفتاح العام لتلك البيئة صراحة أثناء البناء.
+
+## معاينة Pages محلياً على MuMu
+
+شغّل Pages من جذر المشروع بعد بناء الويب. تعطّل القيمة التالية تحميل ملفات `.env` في Wrangler، واستخدم جلسة محلية بدون ملفات `.dev.vars` الخاصة ببيئة الإنتاج.
+
+```powershell
+$env:CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV = "false"
+npx wrangler pages dev dist --ip 127.0.0.1 --port 8788
+```
+
+في نافذة أخرى، استخدم معرّف MuMu الظاهر في `adb devices` إذا اتصل أكثر من جهاز. ثم نفّذ التالي من `mobile_app`.
+
+```powershell
+adb reverse tcp:8788 tcp:8788
+flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8788
+```
+
+هذه المعاينة مناسبة للكتالوج وتصفح الضيف والبحث في الخريطة. لاختبار تسجيل الدخول أو إرسال الطلب، مرر كذلك عنوان Supabase المحلي ومفتاحه العام للعميل وبيانات البيئة المعزولة إلى Pages.
+
+عند بناء نسخة Debug لاختبار العناوين على MuMu، استخدم `--dart-define=SANGOUB_SIMULATED_LOCATION=true` حتى يطلب زر «موقعي الحالي» تحديد نقطة التوصيل على الخريطة. استخدم نسخة Debug بالإعداد الافتراضي لاختبار GPS على هاتف فعلي.
+
+### الرسم في MuMu أثناء الاختبار
+
+في 19 نوفمبر 2026، ظهرت عناصر الرأس في شجرة الواجهة لكنها اختفت بصريًا عند تبديل بعض التبويبات باستخدام Impeller على MuMu Android 15، ثم عادت عند التحريك. اختفت هذه الظاهرة في إعادة الاختبار باستخدام Skia. لذلك يحتوي `android/app/src/debug/AndroidManifest.xml` على `EnableImpeller=false` لنسخة Debug فقط؛ إعداد Release وiOS لم يتغير. هذا حل محلي لتوافق المحاكي، ولا يثبت وجود المشكلة على أجهزة حقيقية. يصدر Flutter تحذيرًا بأن إيقاف Impeller سيُلغى مستقبلًا، لذا تُراجع الحاجة لهذا الإعداد عند تحديث Flutter أو المحاكي. [توثيق خيارات الرسم في Flutter](https://docs.flutter.dev/perf/impeller).
+
+## الدفع بالكارت
+
+يفتح التطبيق صفحة جيديا المصرية المستضافة باستخدام معرّف الجلسة الذي يرجعه خادم الطلب. تتطلب مسارات الخادم مفاتيح `GEIDEA_MERCHANT_PUBLIC_KEY` و`GEIDEA_API_PASSWORD` في إعدادات البيئة. تستخدم بيئة الاختبار `GEIDEA_ENVIRONMENT=test` والمفتاحين المناظرين بالبادئة `GEIDEA_TEST_`.
+
+يحدد الخادم إتاحة الدفع من إعدادات جيديا. المتغير `SANGOUB_GEIDEA_ENABLED=false` يوقف الدفع في Pages عند الحاجة. يجب أن يصل callback إلى معالج التحقق المنشور وأن تُراجع صلاحيات دوال Supabase الخاصة بالطلب والسداد قبل اعتماد الدفع في إصدار التطبيق.
+
+## معرّفات المنصات
+
+معرّف تطبيق سنجوب على Android وiOS هو `com.el7lm.sangoub`. يحتوي المشروع على تهيئة Firebase للمنصتين. يحتاج تسليم الإشعارات على iPhone إلى ملف توقيع مناسب وربط APNs بمشروع Firebase والتحقق على جهاز فعلي.
+
+## بناء نسخ المتاجر
+
+- يتحقق مسار **Sangoub Flutter Android release** من توقيع حزمة AAB ويحتفظ بها ضمن مخرجات GitHub Actions. يتطلب رقم إصدار أعلى من آخر رقم مرفوع، وإعداد أسرار `FLUTTER_ANDROID_KEYSTORE_BASE64` و`FLUTTER_ANDROID_KEYSTORE_PASSWORD` و`FLUTTER_ANDROID_KEY_PASSWORD` و`FLUTTER_ANDROID_KEY_ALIAS` بمفتاح الرفع المطابق لتسجيل تطبيق Flutter في Play Console.
+- ينفّذ مسار **Flutter contract validation** عند تشغيله يدويًا بناء iOS للتحقق على macOS. لبناء أرشيف التوزيع على Mac بعد إعداد فريق التوقيع في Xcode، استخدم `BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ipa --release`. يضمن هذا الإعداد أن تطلب مكتبة الموقع الإذن أثناء استخدام التطبيق. يلزم فحص تقرير الخصوصية الناتج عن الأرشيف واختبار النسخة الموقّعة في TestFlight.
+- يستخدم إصدار iPhone البريد وكلمة المرور من حساب سنجوب. إذا كان حساب العميل قد أُنشئ عبر Google، يمكنه طلب تعيين كلمة مرور من «نسيت كلمة المرور؟» باستخدام البريد نفسه. يستمر خيار Google على Android.
+- يوصل الخادم تحديثات الطلب إلى أجهزة iOS، وتبقى الحملات الترويجية في صندوق الإشعارات داخل التطبيق على iPhone إلى أن يتوفر خيار مستقل للموافقة عليها.
+- رابط طلب حذف الحساب الخارجي بعد نشر سياسة الخصوصية هو `https://sangoub.el7lm.com/privacy.html#account-deletion`.
+
+
+## معاينة الإشعارات والصوت محليًا
+
+اختبار FCM الحقيقي في Debug: «حسابي» ← «الإعدادات» ← «اختبار اتصال Firebase». انسخ معرّف هذا الجهاز إلى Send test message في Firebase، واستخدم عنوان الاختبار المعروض حرفيًا خلال دقيقتين مع إبقاء التطبيق مفتوحًا. العنوان عشوائي، يُقبل مرة واحدة فقط، ويُلغى عند الخلفية أو تبديل الحساب؛ لا يقبل رسالة مرتبطة بمستخدم. هذه الأداة لا تسجّل رمز الجهاز بحساب Supabase ولا تظهر في Release. تبقى حماية رسائل الحسابات للضيف كما هي.
+
+وفق تعديل المالك في 20 نوفمبر 2026، لا يوجد جرس في هيدر Flutter. صندوق الإشعارات وعدّاده داخل «حسابي». التنبيه أثناء الاستخدام شريط عائم أعلى الشاشة بشعار سنجوب، يمكن فتحه أو سحبه لأعلى أو إغلاقه، ويختفي بعد 6 ثوانٍ؛ يبقى عند تفعيل إعداد الوصول الذي يحتاج وقتًا أطول. لا يحرك محتوى الصفحة ولا ينشئ إشعار نظام مكررًا في المقدمة. إشعارات الخلفية تظل عبر النظام.
+
+لتفعيل أدوات الاختبار المحلي في إعدادات نسخة Debug، شغّل Flutter مع `--dart-define=SANGOUB_ENABLE_LOCAL_TEST_TOOLS=true`. تعرض «معاينة صوت وشكل الإشعار» الشريط العلوي، وتعرض «معاينة إشعار النظام» تنبيه Android أو iOS. تستخدم «معاينة تنبيه متجر» أول متجر مفتوح له منتجات في الكتالوج ثم تفتح صفحته عند الضغط. تعرض المعاينة رسالة عند غياب بيانات الكتالوج. معاينة النظام تطلب الإذن عند الحاجة، والضغط على التنبيه يفتح صندوق الإشعارات بعد اكتمال شاشة البداية.
+
+«نداء هادئ» هي نغمة سنجوب المختارة، بثلاث نقرات هابطة مستوحاة من نداءات المطارات. يشغل الشريط نغمة الأصول عبر `audioplayers 6.8.1` بإعداد صوت إشعار Android وفئة ambient لـiOS. تتحقق بوابة الصوت من الحساب وحالة المقدمة، وتلغي التشغيل المتأخر عند الخروج أو الانتقال للخلفية. يلزم إذن إشعارات كامل. يزامن الأمر التالي ملف النغمة الأصلي مع نسختي النظام.
+
+```powershell
+node scripts/generate-mobile-notification-sound.mjs
+```
+
+يُنفذ الأمر من جذر المستودع. تُنسخ النغمة من `assets/sounds/sangoub_chime.wav` إلى `android/app/src/main/res/raw/sangoub_chime.wav` و`ios/Runner/sangoub_chime.wav`. الملفات متطابقة بصيغة PCM أحادية 16-bit/44.1kHz ومدة 1.24 ثانية. قيمة SHA-256 هي `a048244c176ae15c966204b52369a8320a32bf22382cf30b5ff737c5db6c2dd3`. ملف الصوت مسجل ضمن Xcode Resources ومحمي من حذف موارد Android. تتحكم إعدادات النظام والصوت وعدم الإزعاج في تشغيله.
+
+قناتا Android هما `sangoub_orders_v1` و`sangoub_offers_v1`. تعديل قناة منشأة لا يبدل صوتها على جهاز المستخدم؛ لذلك لا نعيد تعريف القناة القديمة بصوت جديد. [توثيق Android للقنوات](https://developer.android.com/develop/ui/compose/notifications/channels). الخادم المحلي يستخدم الاسمين و`sangoub_chime` و`sangoub_chime.wav` لـAPNs، مع بيانات المستلم لكل جهاز. يلزم إصدار التطبيق وإعداد الخادم المتطابقان عند اعتماد هذه التغييرات لاحقًا. لم تُنشر تغييرات الخادم، ولم يُختبر APNs من Windows. فحص MuMu يثبت المعاينة المحلية وفتح الوجهة من الخلفية ومن عملية مغلقة، وفحص قناة الصوت؛ لا يثبت إرسال خادم Cloudflare الآلي أو سماع الصوت على جهاز حقيقي.
+
+تحديث 20 نوفمبر 2026: نجح إرسال FCM مباشر من Firebase Console إلى MuMu واحد في الخلفية، وفتح Inbox بالضغط، ووصول معاينة المقدمة المحددة أعلاه. نجح أيضًا الفتح من عملية متوقفة فعلًا، بعد شاشة البداية. هذا يثبت المسار من Firebase إلى جهاز الاختبار؛ لا يثبت إرسال Cloudflare الآلي لحساب مسجّل أو إنشاء سجل Inbox في Supabase. لم تُنشر حملة عامة أو تُكتب بيانات عميل، ولم يُسجّل خرج السماعة.
+
+أُصلح تجهيز iOS: كان `FirebaseOptions.ios` يستخدم معرّف تطبيق Android. أصبح يستخدم `GoogleService-Info.plist` المسجل الموجود بالفعل في المشروع، مع هوية `com.el7lm.sangoub` المتوافقة مع رابط عودة Supabase. أُضيف الملف إلى موارد Runner، وأُضيف remote-notification وملف entitlements مع بيئة APNs development لـDebug وproduction لـProfile/Release. هذا فحص تهيئة محلي فقط؛ بناء Xcode والتوقيع وإعداد APNs في Firebase وتجربة iPhone ما زالت تحتاج تحققًا على Apple. [متطلبات Firebase الرسمية](https://firebase.google.com/docs/cloud-messaging/flutter/get-started).
+
+## حساب العميل والتنقل العائم
+
+صفحة الحساب الرئيسية تتبع `src/storefront/pages/AccountPage.tsx`: الهوية المصغرة، بطاقة المزايا البنفسجية، ترتيب القائمة ونصوصها، عداد الإشعارات للمستخدم المسجل، حالة الضيف والتسجيل الاختياري. الكوبونات تُقرأ من Supabase مع فلترة الصلاحية والحدود مثل الويب. البطاقات تستخدم أعمدة التعريف في `user_saved_cards` لنفس المالك؛ لا يُرسل رقم البطاقة الكامل أو CVV، ولا تُدّعى عملية tokenization لدى جيديا. لا توجد بطاقات أو كوبونات تجارية مولّدة محليًا. حفظ البطاقة/الحذف/الافتراضية لا ينجح في الواجهة قبل تأكيد الرد. تغيير الافتراضية يحتفظ بنمط الويب ذي التحديثين مع محاولة استعادة الاختيار السابق عند الفشل؛ ليس معاملة ذرّية في قاعدة البيانات.
+
+شريط التنقل يستخدم هندسة Lucide نفسها من حزمة الويب المثبّتة، بهامش 12 وradius 24، وأيقونات 19 وخط 10؛ اللون النشط `#FF5900` وغير النشط `#6B7280`. لتحديث الرسومات: `node scripts/generate-mobile-storefront-icons.mjs`. توجد رخصة Lucide ضمن أصول التطبيق وسجل التراخيص. نسخة التطبيق في «عن التطبيق» تأتي من PackageInfo الفعلي، وليست رقم إصدار الويب.
+
+## الخط العربي المحلي المضمّن
+
+أوزان Cairo من 200 إلى 900 مضمّنة في `assets/fonts/` مع رخصة SIL OFL. الملفات تطابق حزم الخط المحددة في `google_fonts 6.3.3` وتحقق تنزيلها باستخدام SHA-256. يتم تحميل الأوزان من الأصول قبل تشغيل الواجهة، وتنزيل الخطوط عبر الشبكة معطل. اختبارات الواجهة تحمّل نفس الملفات وأيقونات Material لقياس النص الفعلي.

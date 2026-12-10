@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:capital_talabat_app/providers/cart_provider.dart';
-import 'package:capital_talabat_app/models/product_model.dart';
-import 'package:capital_talabat_app/models/order_model.dart';
+import 'package:sangoub_customer_app/providers/cart_provider.dart';
+import 'package:sangoub_customer_app/models/product_model.dart';
+import 'package:sangoub_customer_app/models/order_model.dart';
 
 void main() {
   test('cart preserves exact product IDs and serializes canonical options', () {

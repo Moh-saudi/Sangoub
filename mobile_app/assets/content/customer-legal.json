@@ -1,0 +1,825 @@
+{
+  "source": "src/storefront/pages/LegalPolicyPage.tsx",
+  "pages": {
+    "terms": {
+      "tag": "div",
+      "className": "bg-white rounded-2xl border border-[#E5E7EB] p-5 sm:p-8 space-y-6 shadow-xs animate-in fade-in duration-150",
+      "children": [
+        " ",
+        {
+          "tag": "div",
+          "className": "border-b border-[#E5E7EB] pb-4 space-y-1.5",
+          "children": [
+            " ",
+            {
+              "tag": "div",
+              "className": "flex items-center gap-1.5 text-xs font-bold text-[#FF5900]",
+              "children": [
+                " ",
+                " ",
+                {
+                  "tag": "span",
+                  "className": "",
+                  "children": [
+                    "الوثيقة الرسمية"
+                  ]
+                },
+                " ",
+                {
+                  "tag": "span",
+                  "className": "text-gray-300",
+                  "children": [
+                    "·"
+                  ]
+                },
+                " ",
+                {
+                  "tag": "span",
+                  "className": "",
+                  "children": [
+                    "تنفيذ شركة ميسك للتكنولوجيا (Mesk Technology)"
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "h1",
+              "className": "text-xl sm:text-2xl font-black text-[#111827]",
+              "children": [
+                " الشروط والأحكام لمنصة وتطبيق سنجوب "
+              ]
+            },
+            " ",
+            {
+              "tag": "p",
+              "className": "text-xs text-[#6B7280]",
+              "children": [
+                " سارية لعام 2026 · البريد الرسمي: info@el7lm.com · واتساب: +01017799580 "
+              ]
+            },
+            " "
+          ]
+        },
+        " ",
+        {
+          "tag": "div",
+          "className": "space-y-5 text-xs sm:text-sm text-[#4B5563] leading-relaxed",
+          "children": [
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 01. تعريف المنصة ونطاق الخدمة "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " منصة وتطبيق ",
+                    {
+                      "tag": "strong",
+                      "className": "",
+                      "children": [
+                        "سنجوب"
+                      ]
+                    },
+                    " هي منصة إلكترونية وتطبيق هاتف محمول من تنفيذ وتطوير ",
+                    {
+                      "tag": "strong",
+                      "className": "",
+                      "children": [
+                        "شركة ميسك للتكنولوجيا (Mesk Technology)"
+                      ]
+                    },
+                    "، تهدف إلى توفير خدمات الطلب والتوصيل الذكي السريع داخل العاصمة الإدارية ومحيطها، وربط المستخدمين بالمطاعم والكافيهات والسوبرماركت المعتمدة، وتوصيل الطلبات مباشرة إلى مكاتب ومنازل العملاء. "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 02. شروط الحساب وتحديد موقع التوصيل "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " يلتزم المستخدم بتسجيل بيانات صحيحة ودقيقة تشمل الاسم ورقم الهاتف الفعال وعنوان التوصيل التفصيلي (المنطقة، المبنى، رقم الدور أو المكتب) لضمان وصول مندوب التوصيل في أسرع وقت وتجنب أي تأخير. "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 03. الطلبات والتوصيل والتتبع المباشر "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " تتيح المنصة توصيلاً فورياً وتتبعاً مباشراً للطلب عبر الخريطة لحظة بلحظة. يمكن للمستخدم إلغاء الطلب مجاناً طالما كان الطلب في مرحلة الاستلام وقبل بدء التجهيز الفعلي في المطبخ أو المتجر. "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-2.5 p-4 rounded-xl bg-orange-50/60 border border-orange-100",
+              "children": [
+                " ",
+                {
+                  "tag": "div",
+                  "className": "flex items-center gap-1.5 text-xs font-black text-[#FF5900]",
+                  "children": [
+                    " ",
+                    " ",
+                    {
+                      "tag": "span",
+                      "className": "",
+                      "children": [
+                        "04. السياسة المالية، الدفع الإلكتروني، وحفظ البطاقات"
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "text-slate-700",
+                  "children": [
+                    " تدعم المنصة وسائل دفع متعددة ومعتمدة تشمل: "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "ul",
+                  "className": "list-disc pr-5 space-y-1 text-slate-700",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "الدفع الإلكتروني بالبطاقات البنكية:"
+                          ]
+                        },
+                        " بطاقات (Visa / MasterCard / Meeza) عبر بوابة ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "Geidea"
+                          ]
+                        },
+                        " الآمنة والمرخصة من البنك المركزي المصري. "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "التحويل اللحظي عبر InstaPay والمحافظ الإلكترونية:"
+                          ]
+                        },
+                        " لضمان مرونة وسرعة التحويل. "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "الدفع النقدي (كاش):"
+                          ]
+                        },
+                        " عند استلام الطلب من مندوب التوصيل. "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "حفظ البطاقات المشفرة (Saved Cards):"
+                          ]
+                        },
+                        " عند تفعيل خيار حفظ البطاقة، يتم تخزين رمز توكن مشفر (Tokenized) مشفر بمعايير البنك المركزي دون تخزين أرقام البطاقة الأصلية، ويمكن للمستخدم حذف البطاقة في أي وقت من حسابه. "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "سياسة الاسترجاع ورد الأموال (Refunds):"
+                          ]
+                        },
+                        " في حال إلغاء الطلب المؤهل قبل التجهيز أو تعذر تسليمه، يتم رد كامل المبلغ المدفوع إلكترونياً إلى نفس وسيلة الدفع خلال دورة العمل البنكية المقررة. "
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 05. حقوق الملكية الفكرية والتواصل القانوني "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " جميع حقوق التصميم والبرمجيات والعلامة التجارية وقواعد البيانات محفوظة لصالح منصة سنجوب و",
+                    {
+                      "tag": "strong",
+                      "className": "",
+                      "children": [
+                        "شركة ميسك للتكنولوجيا (Mesk Technology)"
+                      ]
+                    },
+                    ". لأي استفسارات قانونية أو تعاقدية يرجى التواصل عبر البريد الرسمي ",
+                    {
+                      "tag": "code",
+                      "className": "",
+                      "children": [
+                        "info@el7lm.com"
+                      ]
+                    },
+                    " أو عبر واتساب الدعم ",
+                    {
+                      "tag": "code",
+                      "className": "",
+                      "children": [
+                        "+01017799580"
+                      ]
+                    },
+                    ". "
+                  ]
+                },
+                " "
+              ]
+            },
+            " "
+          ]
+        },
+        " "
+      ]
+    },
+    "privacy": {
+      "tag": "div",
+      "className": "bg-white rounded-2xl border border-[#E5E7EB] p-5 sm:p-8 space-y-6 shadow-xs animate-in fade-in duration-150",
+      "children": [
+        " ",
+        {
+          "tag": "div",
+          "className": "border-b border-[#E5E7EB] pb-4 space-y-1.5",
+          "children": [
+            " ",
+            {
+              "tag": "div",
+              "className": "flex items-center gap-1.5 text-xs font-bold text-emerald-600",
+              "children": [
+                " ",
+                " ",
+                {
+                  "tag": "span",
+                  "className": "",
+                  "children": [
+                    "حماية البيانات والخصوصية"
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "h1",
+              "className": "text-xl sm:text-2xl font-black text-[#111827]",
+              "children": [
+                " سياسة الخصوصية وحماية البيانات "
+              ]
+            },
+            " ",
+            {
+              "tag": "p",
+              "className": "text-xs text-[#6B7280]",
+              "children": [
+                " سارية لعام 2026 · تنفيذ شركة ميسك للتكنولوجيا "
+              ]
+            },
+            " "
+          ]
+        },
+        " ",
+        {
+          "tag": "div",
+          "className": "space-y-5 text-xs sm:text-sm text-[#4B5563] leading-relaxed",
+          "children": [
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 01. البيانات التي نجمعها "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " نستخدم بيانات الحساب، مثل الاسم والبريد الإلكتروني ورقم الهاتف، لإدارة الحساب والتواصل بشأن الطلب. ونحفظ عنوان التوصيل الذي تختاره وإحداثياته، وسجل الطلبات وطريقة السداد وحالته. يطلب تطبيق العميل إذن الموقع عند اختيار «موقعي الحالي»، ويمكنك أيضًا تحديد العنوان يدويًا. "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " عند تفعيل الإشعارات، نسجّل رمز الجهاز لإرسال تحديثات الطلب والإشعارات التي تختارها. نحفظ صورة الحساب أو صورة إيصال التحويل عندما تختار رفعها. تُستخدم صورة الإيصال للتحقق من السداد وربط التحويل بالطلب. "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 02. أمان وسرية البيانات وعدم مشاركتها "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " تصل بيانات الطلب اللازمة للتجهيز إلى المتجر، وبيانات التسليم إلى المندوب المعني. نستعين بخدمات استضافة البيانات والملفات وإرسال الإشعارات، وبمزود الدفع عند اختيار البطاقة. لا نبيع بيانات الحساب أو نؤجرها لجهات إعلانية. "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-2.5 p-4 rounded-xl bg-emerald-50/60 border border-emerald-100",
+              "children": [
+                " ",
+                {
+                  "tag": "div",
+                  "className": "flex items-center gap-1.5 text-xs font-black text-emerald-700",
+                  "children": [
+                    " ",
+                    " ",
+                    {
+                      "tag": "span",
+                      "className": "",
+                      "children": [
+                        "03. أمان بيانات الدفع والبطاقات البنكية (معايير PCI-DSS)"
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "ul",
+                  "className": "list-disc pr-5 space-y-1.5 text-slate-700",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "عدم تخزين أرقام البطاقات:"
+                          ]
+                        },
+                        " منصة سنجوب ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "لا تقوم مطلقاً"
+                          ]
+                        },
+                        " بتخزين أرقام البطاقات الائتمانية الكاملة أو رمز التحقق السري (CVV/CVC) على خوادمها. "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "المعالجة عبر Geidea والبنك المركزي:"
+                          ]
+                        },
+                        " تتم جميع عمليات معالجة الدفع عبر قنوات اتصال بنكية مشفرة (TLS 1.3) وبوابة الدفع المعتمدة ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "Geidea"
+                          ]
+                        },
+                        " الخاضعة لرقابة البنك المركزي المصري والمطابقة لمعايير أمان بطاقات الدفع العالمية (PCI-DSS Level 1). "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "li",
+                      "className": "",
+                      "children": [
+                        " ",
+                        {
+                          "tag": "strong",
+                          "className": "",
+                          "children": [
+                            "حفظ البطاقات بتقنية الرموز (Tokenization):"
+                          ]
+                        },
+                        " عند رغبة المستخدم في حفظ بطاقته، يتم إنشاء رمز تعريفي بنكي فريد (Token) دون كشف تفاصيل البطاقة الحساسة، ولا يمكن لأي مندوب أو مطعم أو موظف الاطلاع عليها. "
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "section",
+              "className": "space-y-1.5",
+              "children": [
+                " ",
+                {
+                  "tag": "h2",
+                  "className": "text-sm sm:text-base font-bold text-[#111827]",
+                  "children": [
+                    " 04. حق المستخدم في حذف أو تعديل بياناته "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "p",
+                  "className": "",
+                  "children": [
+                    " لحذف حساب عميل من التطبيق، افتح «حسابي» ثم «الإعدادات» ثم «بيانات الحساب» واختر «حذف الحساب». ويمكنك طلب حذف حسابك وبياناته خارج التطبيق من خلال البريد ",
+                    {
+                      "tag": "code",
+                      "className": "",
+                      "children": [
+                        "info@el7lm.com"
+                      ]
+                    },
+                    ". نتحقق من ملكية الحساب قبل تنفيذ الطلب. قد نحتفظ بسجلات الطلبات والفواتير والإيصالات بالقدر اللازم للالتزامات النظامية وتسوية المدفوعات والنزاعات. "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "a",
+                  "className": "inline-flex text-[#FF5900] font-bold underline",
+                  "href": "https://sangoub.el7lm.com/privacy.html#account-deletion",
+                  "children": [
+                    " طلب حذف حساب سنجوب خارج التطبيق "
+                  ]
+                },
+                " "
+              ]
+            },
+            " "
+          ]
+        },
+        " "
+      ]
+    },
+    "careers": {
+      "tag": "div",
+      "className": "bg-white rounded-2xl border border-[#E5E7EB] p-5 sm:p-8 space-y-6 shadow-xs animate-in fade-in duration-150",
+      "children": [
+        " ",
+        {
+          "tag": "div",
+          "className": "border-b border-[#E5E7EB] pb-4 space-y-1.5",
+          "children": [
+            " ",
+            {
+              "tag": "div",
+              "className": "flex items-center gap-1.5 text-xs font-bold text-[#FF5900]",
+              "children": [
+                " ",
+                " ",
+                {
+                  "tag": "span",
+                  "className": "",
+                  "children": [
+                    "فرص العمل والانضمام"
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "h1",
+              "className": "text-xl sm:text-2xl font-black text-[#111827]",
+              "children": [
+                " انضم إلى فريق سنجوب "
+              ]
+            },
+            " ",
+            {
+              "tag": "p",
+              "className": "text-xs text-[#6B7280]",
+              "children": [
+                " فرص عمل مستمرة في التوصيل، التشغيل، وخدمة العملاء لعام 2026. "
+              ]
+            },
+            " "
+          ]
+        },
+        " ",
+        {
+          "tag": "div",
+          "className": "grid grid-cols-1 sm:grid-cols-3 gap-3.5",
+          "children": [
+            " ",
+            {
+              "tag": "div",
+              "className": "p-4 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] flex flex-col justify-between",
+              "children": [
+                " ",
+                {
+                  "tag": "div",
+                  "className": "",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "div",
+                      "className": "w-9 h-9 rounded-lg bg-[#FFF2EC] text-[#FF5900] flex items-center justify-center mb-2.5",
+                      "children": [
+                        " ",
+                        " "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "h3",
+                      "className": "text-sm font-bold text-[#111827]",
+                      "children": [
+                        "فريق كباتن التوصيل"
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "p",
+                      "className": "text-xs text-[#6B7280] mt-1",
+                      "children": [
+                        "توصيل الطلبات باحترافية وسرعة داخل نطاق الخدمة."
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "a",
+                  "className": "mt-4 inline-flex items-center justify-between text-xs font-bold text-[#FF5900] hover:underline",
+                  "href": "https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D9%83%D8%A8%D8%A7%D8%AA%D9%86%20%D8%A7%D9%84%D8%AA%D9%88%D8%B5%D9%8A%D9%84%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "span",
+                      "className": "",
+                      "children": [
+                        "تقديم عبر واتساب"
+                      ]
+                    },
+                    " ",
+                    " "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "div",
+              "className": "p-4 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] flex flex-col justify-between",
+              "children": [
+                " ",
+                {
+                  "tag": "div",
+                  "className": "",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "div",
+                      "className": "w-9 h-9 rounded-lg bg-[#ECFDF5] text-[#059669] flex items-center justify-center mb-2.5",
+                      "children": [
+                        " ",
+                        " "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "h3",
+                      "className": "text-sm font-bold text-[#111827]",
+                      "children": [
+                        "فريق المطبخ والتجهيز"
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "p",
+                      "className": "text-xs text-[#6B7280] mt-1",
+                      "children": [
+                        "تنسيق وتجهيز طلبات المطاعم والشركاء المعتمدين."
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "a",
+                  "className": "mt-4 inline-flex items-center justify-between text-xs font-bold text-[#059669] hover:underline",
+                  "href": "https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%AA%D8%AC%D9%87%D9%8A%D8%B2%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "span",
+                      "className": "",
+                      "children": [
+                        "تقديم عبر واتساب"
+                      ]
+                    },
+                    " ",
+                    " "
+                  ]
+                },
+                " "
+              ]
+            },
+            " ",
+            {
+              "tag": "div",
+              "className": "p-4 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] flex flex-col justify-between",
+              "children": [
+                " ",
+                {
+                  "tag": "div",
+                  "className": "",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "div",
+                      "className": "w-9 h-9 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center mb-2.5",
+                      "children": [
+                        " ",
+                        " "
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "h3",
+                      "className": "text-sm font-bold text-[#111827]",
+                      "children": [
+                        "فريق التشغيل والدعم"
+                      ]
+                    },
+                    " ",
+                    {
+                      "tag": "p",
+                      "className": "text-xs text-[#6B7280] mt-1",
+                      "children": [
+                        "متابعة العمليات الميدانية وخدمة العملاء والشركاء."
+                      ]
+                    },
+                    " "
+                  ]
+                },
+                " ",
+                {
+                  "tag": "a",
+                  "className": "mt-4 inline-flex items-center justify-between text-xs font-bold text-[#2563EB] hover:underline",
+                  "href": "https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%AA%D8%B4%D8%BA%D9%8A%D9%84%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8",
+                  "children": [
+                    " ",
+                    {
+                      "tag": "span",
+                      "className": "",
+                      "children": [
+                        "تقديم عبر واتساب"
+                      ]
+                    },
+                    " ",
+                    " "
+                  ]
+                },
+                " "
+              ]
+            },
+            " "
+          ]
+        },
+        " "
+      ]
+    }
+  }
+}

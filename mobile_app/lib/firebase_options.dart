@@ -43,18 +43,19 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyC8riMf-65g49IqPvT_Ug2DD-X-cluDm54',
-    appId: '1:462331103510:android:bbcec7992b9a9b08e9e837',
+    appId: '1:462331103510:android:82b617c30e7f8276e9e837',
     messagingSenderId: '462331103510',
     projectId: 'capital-talabat',
     storageBucket: 'capital-talabat.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyC8riMf-65g49IqPvT_Ug2DD-X-cluDm54',
-    appId: '1:462331103510:android:bbcec7992b9a9b08e9e837',
+    apiKey: 'AIzaSyA6lVw7Sibpc0ashMtXsWFLUexZxgZ4kco',
+    appId: '1:462331103510:ios:bd17f7b0f882a2ede9e837',
     messagingSenderId: '462331103510',
     projectId: 'capital-talabat',
     storageBucket: 'capital-talabat.firebasestorage.app',
+    iosBundleId: 'com.el7lm.sangoub',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(

@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:462331103510:android:bbcec7992b9a9b08e9e837",
+        "mobilesdk_app_id": "1:462331103510:android:82b617c30e7f8276e9e837",
         "android_client_info": {
-          "package_name": "eg.gov.capital.capital_talabat_app"
+          "package_name": "com.el7lm.sangoub"
         }
       },
       "oauth_client": [
@@ -27,7 +27,7 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "462331103510-utg2t9madpduao18bgdag267oa4h96sc.apps.googleusercontent.com",
+              "client_id": "462331103510-lv6b99l4a49r86b5jf42jc6k76mdq7id.apps.googleusercontent.com",
               "client_type": 3
             }
           ]

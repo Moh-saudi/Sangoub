@@ -1,209 +1,223 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
-import '../core/services/firebase_service.dart';
+import 'package:flutter/foundation.dart';
 import '../core/services/api_service.dart';
-import '../core/services/notification_service.dart';
+import '../core/services/supabase_service.dart';
 import '../models/order_model.dart';
-import '../models/user_model.dart';
 
 class OrdersProvider with ChangeNotifier {
-  final FirebaseService _firebaseService = FirebaseService();
-  final ApiService _apiService = ApiService();
+  OrdersProvider({
+    Future<List<OrderModel>> Function()? loadOrders,
+    Future<int> Function(String, int)? saveRating,
+    String? Function()? ownerId,
+  }) : _loadOrders = loadOrders ?? ApiService().getCustomerOrders,
+       _saveRating = saveRating ?? ApiService().rateOrder,
+       _ownerId = ownerId ?? (() => SupabaseService().currentUser?.id);
 
-  StreamSubscription<List<OrderModel>>? _ordersSubscription;
+  final ApiService _apiService = ApiService();
+  final Future<List<OrderModel>> Function() _loadOrders;
+  final Future<int> Function(String, int) _saveRating;
+  final String? Function() _ownerId;
+  Future<void>? _activeRefresh;
+  String? _scopeOwner;
+  int _epoch = 0;
+  bool _disposed = false;
+  final Set<String> _savingRatings = {};
+  int _ratingRevision = 0;
+  final Map<String, ({int value, int revision})> _confirmedRatings = {};
+
   List<OrderModel> _orders = [];
   bool _isLoading = false;
+  bool _hasLoaded = false;
   String? _errorMessage;
 
-  List<OrderModel> get orders => [..._orders];
-  bool get isLoading => _isLoading;
-  String? get errorMessage => _errorMessage;
+  List<OrderModel> get orders =>
+      _scopeOwner == _ownerId() ? List.unmodifiable(_orders) : const [];
+  bool get isLoading => _scopeOwner == _ownerId() && _isLoading;
+  bool get hasLoaded => _scopeOwner == _ownerId() && _hasLoaded;
+  String? get errorMessage => _scopeOwner == _ownerId() ? _errorMessage : null;
+  Set<String> get savingRatings =>
+      _scopeOwner == _ownerId() ? Set.unmodifiable(_savingRatings) : const {};
+  bool _current(String owner, int epoch) =>
+      !_disposed && _epoch == epoch && _ownerId() == owner;
 
-  // فلاتر بحسب مراحل الطلب
-  List<OrderModel> get activeOrders => _orders
-      .where((o) =>
-          o.status != OrderStatus.delivered && o.status != OrderStatus.cancelled)
+  List<OrderModel> get activeOrders => orders
+      .where(
+        (order) =>
+            order.status != OrderStatus.delivered &&
+            order.status != OrderStatus.cancelled,
+      )
       .toList();
-
   List<OrderModel> get clientActiveOrders => activeOrders;
-  List<OrderModel> get chefOrders => [..._orders];
-  List<OrderModel> get courierOrders => [..._orders];
-  List<OrderModel> get courierAvailableOrders => _orders
-      .where((o) => o.status == OrderStatus.readyForPickup)
-      .toList();
-  List<OrderModel> get courierActiveOrders => _orders
-      .where((o) => o.status == OrderStatus.outForDelivery)
-      .toList();
-
-  List<OrderModel> get pastOrders => _orders
-      .where((o) =>
-          o.status == OrderStatus.delivered || o.status == OrderStatus.cancelled)
+  List<OrderModel> get pastOrders => orders
+      .where(
+        (order) =>
+            order.status == OrderStatus.delivered ||
+            order.status == OrderStatus.cancelled,
+      )
       .toList();
 
-  /// بدء الاستماع الحي للطلبات وفق الدور الموثق
-  void startListeningToOrders({
-    required String uid,
-    required UserRole role,
-    String? storeId,
-  }) {
-    _ordersSubscription?.cancel();
-    _isLoading = true;
-    _orders = [];
-    notifyListeners();
+  // Retained only so old staff screens fail clearly instead of writing to Firebase.
+  List<OrderModel> get chefOrders => const [];
+  List<OrderModel> get courierOrders => const [];
+  List<OrderModel> get courierAvailableOrders => const [];
+  List<OrderModel> get courierActiveOrders => const [];
 
-    Stream<List<OrderModel>> stream;
-    if (role == UserRole.restaurant) {
-      if (storeId == null || storeId.isEmpty) {
-        debugPrint('⚠️ الشيف غير مرتبط بمتجر storeId صالح');
-        _isLoading = false;
-        notifyListeners();
-        return;
-      }
-      stream = _firebaseService.streamOrdersForChef(storeId);
-    } else if (role == UserRole.courier) {
-      stream = _firebaseService.streamOrdersForCourier(uid);
-    } else {
-      // موظف / عميل
-      stream = _firebaseService.streamOrdersForEmployee(uid);
+  Future<void> refreshOrders({bool inBackground = false}) {
+    if (_disposed) return Future.value();
+    final owner = _ownerId();
+    if (owner == null) {
+      resetForAccountChange();
+      return Future.value();
     }
-
-    _ordersSubscription = stream.listen((ordersList) {
-      if (_orders.isNotEmpty && role == UserRole.employee) {
-        for (final newOrder in ordersList) {
-          final oldOrder = _orders.firstWhere(
-            (o) => o.id == newOrder.id,
-            orElse: () => newOrder,
+    if (_scopeOwner != owner) {
+      _epoch++;
+      _scopeOwner = owner;
+      _hasLoaded = false;
+      _orders = [];
+      _savingRatings.clear();
+      _confirmedRatings.clear();
+      _activeRefresh = null;
+    }
+    if (_activeRefresh != null) return _activeRefresh!;
+    final epoch = _epoch;
+    final ratingRevision = _ratingRevision;
+    final operation = Future<void>.microtask(() async {
+      try {
+        final loaded = await _loadOrders();
+        if (_current(owner, epoch)) {
+          _errorMessage = null;
+          _orders = loaded.where((order) => order.profileId == owner).map((
+            order,
+          ) {
+            final confirmed = _confirmedRatings[order.id];
+            return confirmed != null && confirmed.revision > ratingRevision
+                ? order.copyWith(customerRating: confirmed.value)
+                : order;
+          }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          _confirmedRatings.removeWhere(
+            (_, value) => value.revision <= ratingRevision,
           );
-          if (oldOrder.status != newOrder.status) {
-            _notifyOrderStatusChanged(newOrder);
-          }
+        }
+      } catch (error) {
+        if (_current(owner, epoch)) {
+          _errorMessage = error.toString().replaceFirst('Exception: ', '');
+          debugPrint('Customer orders request failed: $error');
+        }
+      } finally {
+        if (_current(owner, epoch)) {
+          _isLoading = false;
+          _hasLoaded = true;
+          _activeRefresh = null;
+          notifyListeners();
         }
       }
-      _orders = ordersList;
-      _isLoading = false;
+    });
+    _activeRefresh = operation;
+    if (!inBackground || !_hasLoaded) {
+      _isLoading = true;
       _errorMessage = null;
       notifyListeners();
-    }, onError: (e) {
-      debugPrint('Orders stream error: $e');
-      _errorMessage = 'خطأ في جلب الطلبات: $e';
-      _isLoading = false;
-      notifyListeners();
-    });
-  }
-
-  void _notifyOrderStatusChanged(OrderModel order) {
-    String title = 'تحديث حالة الطلب: ${order.orderNumber}';
-    String body = order.status.arabicLabel;
-
-    if (order.status == OrderStatus.preparing) {
-      title = 'طلبك قيد التحضير 👨‍🍳';
-      body = 'بدأ الشيف في تحضير وجبتك في ${order.restaurantName}';
-    } else if (order.status == OrderStatus.ready) {
-      title = 'طلبك جاهز للاستلام 🛍️';
-      body = 'تم تجهيز وتغليف وجبتك، بانتظار استلام كابتن التوصيل';
-    } else if (order.status == OrderStatus.withCourier) {
-      title = 'المندوب في الطريق لمكتبك 🛵';
-      body = 'كابتن العاصمة استلم وجبتك وهو متوجه الآن إلى مقر ${order.ministryName}';
-    } else if (order.status == OrderStatus.delivered) {
-      title = 'تم تسليم الطلب بنجاح ✅';
-      body = 'تم تسليم وجبتك بمكتبك. بالهناء والشفاء!';
     }
-
-    NotificationService.instance.showOrderStageAlert(
-      orderId: order.id,
-      title: title,
-      body: body,
-    );
+    return operation;
   }
 
-
-  /// إيقاف الاستماع ومسح بيانات الطلبات (عند الخروج أو تبديل الحساب)
-  void cancelListening() {
-    _ordersSubscription?.cancel();
-    _ordersSubscription = null;
-    _orders = [];
-    _isLoading = false;
-    _errorMessage = null;
+  Future<void> rateOrder(String orderId, int rating) async {
+    final owner = _ownerId();
+    final epoch = _epoch;
+    final order = getOrderById(orderId);
+    if (_disposed || owner == null || order?.profileId != owner) {
+      throw Exception('الطلب غير متاح لهذا الحساب.');
+    }
+    if (order?.status != OrderStatus.delivered || rating < 1 || rating > 5) {
+      throw Exception('يمكن تقييم الطلب من نجمة إلى خمس نجوم بعد تسليمه.');
+    }
+    if (_savingRatings.contains(orderId)) return;
+    _savingRatings.add(orderId);
     notifyListeners();
-  }
-
-  /// ترقية مرحلة المطبخ للشيف (received -> preparing -> ready)
-  Future<void> advanceKitchenStage({
-    required String orderId,
-    required String storeId,
-  }) async {
     try {
-      await _firebaseService.advanceKitchenStage(
-        orderId: orderId,
-        storeId: storeId,
-      );
-    } catch (e) {
-      debugPrint('advanceKitchenStage error: $e');
-      rethrow;
-    }
-  }
-
-  /// جلب رمز الاستلام السري للعميل من الخادم الموثق
-  Future<String> fetchOrderOtpCode(String orderId) async {
-    try {
-      final code = await _apiService.fetchDeliveryOtp(orderId);
-      // تحديث الطلب محلياً بالرمز
-      final index = _orders.indexWhere((o) => o.id == orderId);
-      if (index != -1) {
-        _orders[index] = _orders[index].copyWith(otpCode: code);
+      final savedRating = await _saveRating(orderId, rating);
+      if (savedRating != rating) {
+        throw const FormatException('لم يتم تأكيد حفظ التقييم.');
+      }
+      if (_current(owner, epoch)) {
+        _confirmedRatings[orderId] = (
+          value: savedRating,
+          revision: ++_ratingRevision,
+        );
+        _orders = _orders
+            .map(
+              (value) => value.id == orderId
+                  ? value.copyWith(customerRating: savedRating)
+                  : value,
+            )
+            .toList();
+      }
+    } finally {
+      if (_current(owner, epoch)) {
+        _savingRatings.remove(orderId);
         notifyListeners();
       }
-      return code;
-    } catch (e) {
-      debugPrint('fetchOrderOtpCode error: $e');
-      rethrow;
     }
   }
 
-  /// تأكيد المندوب لتسليم الطلب بالرمز والمبلغ
+  Stream<OrderModel?> watchOrder(String orderId) =>
+      _apiService.watchOrderStatus(orderId);
+
+  Future<String> fetchOrderOtpCode(String orderId) async =>
+      _apiService.fetchDeliveryOtp(orderId);
+
   Future<bool> confirmDelivery({
     required String orderId,
     required String otpCode,
     required double collectedAmount,
+  }) => _apiService.confirmDelivery(
+    orderId: orderId,
+    otpCode: otpCode,
+    collectedAmount: collectedAmount,
+  );
+
+  Future<void> advanceKitchenStage({
+    required String orderId,
+    required String storeId,
   }) async {
-    try {
-      final success = await _apiService.confirmDelivery(
-        orderId: orderId,
-        otpCode: otpCode,
-        collectedAmount: collectedAmount,
-      );
-      return success;
-    } catch (e) {
-      debugPrint('confirmDelivery error: $e');
-      rethrow;
-    }
+    throw UnsupportedError('عمليات المتجر غير متاحة في تطبيق العميل.');
   }
 
-  /// تأكيد المندوب لاستلام الوجبة والتوجه للوزارة
   Future<void> markOrderPickedUp(String orderId) async {
-    try {
-      await _firebaseService.markOrderPickedUp(orderId);
-    } catch (e) {
-      debugPrint('markOrderPickedUp error: $e');
-      rethrow;
-    }
+    throw UnsupportedError('عمليات المندوب غير متاحة في تطبيق العميل.');
   }
 
-  Future<void> assignCourier(String orderId, String courierName, String courierPhone) async {
-    await markOrderPickedUp(orderId);
-  }
+  Future<void> assignCourier(
+    String orderId,
+    String courierName,
+    String courierPhone,
+  ) => markOrderPickedUp(orderId);
 
   OrderModel? getOrderById(String orderId) {
-    try {
-      return _orders.firstWhere((o) => o.id == orderId);
-    } catch (_) {
-      return null;
+    for (final order in orders) {
+      if (order.id == orderId) return order;
     }
+    return null;
+  }
+
+  void resetForAccountChange() {
+    if (_disposed) return;
+    _epoch++;
+    _scopeOwner = null;
+    _activeRefresh = null;
+    _savingRatings.clear();
+    _confirmedRatings.clear();
+    _orders = [];
+    _isLoading = false;
+    _hasLoaded = false;
+    _errorMessage = null;
+    notifyListeners();
   }
 
   @override
   void dispose() {
-    _ordersSubscription?.cancel();
+    _disposed = true;
+    _epoch++;
     super.dispose();
   }
 }

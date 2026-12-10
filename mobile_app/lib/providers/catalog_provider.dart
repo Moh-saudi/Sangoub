@@ -1,110 +1,314 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
-import '../core/services/firebase_service.dart';
-import '../models/store_model.dart';
+
+import 'package:flutter/widgets.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/services/supabase_service.dart';
 import '../models/product_model.dart';
+import '../models/store_model.dart';
+import '../models/customer_catalog_visibility.dart';
+import '../models/customer_product_filter.dart';
+import 'package:flutter/foundation.dart';
 
-class CatalogProvider with ChangeNotifier {
-  final FirebaseService _firebaseService = FirebaseService();
-
-  StreamSubscription<List<StoreModel>>? _storesSubscription;
-  StreamSubscription<List<ProductModel>>? _productsSubscription;
+class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
+  final SupabaseService _supabase = SupabaseService();
 
   List<StoreModel> _stores = [];
   List<ProductModel> _products = [];
-  bool _isLoading = true;
+  List<StoreModel> _visibleStores = const [];
+  List<ProductModel> _visibleProducts = const [];
+  Map<String, StoreModel> _storeById = const {};
+  Map<String, ProductModel> _productById = const {};
+  bool _storesLoaded = false;
+  bool _productsLoaded = false;
+  Future<void>? _refreshRequest;
+  RealtimeChannel? _catalogChannel;
+  Timer? _catalogRefresh;
+  Timer? _offerBoundary;
+  bool _disposed = false;
+  bool _refreshQueued = false;
+  String? _errorMessage;
   String? _selectedCategory;
   String _searchQuery = '';
-
-  // تصفية المتاجر: فقط المتاجر المفتوحة والنشطة تظهر لعملاء التطبيق
-  List<StoreModel> get stores => _stores.where((s) => s.isOpen).toList();
-  List<StoreModel> get allStores => [..._stores];
-
-  // تصفية المنتجات: تظهر فقط المنتجات المتاحة غير المؤرشفة التابعة لمتاجر مفتوحة
-  List<ProductModel> get products {
-    final openStoreIds = _stores.where((s) => s.isOpen).map((s) => s.id).toSet();
-    return _products.where((p) {
-      if (p.archived || !p.inStock) return false;
-      if (p.storeId.isNotEmpty && !openStoreIds.contains(p.storeId)) return false;
-      return true;
-    }).toList();
+  CustomerCatalogVisibility _visibility = const CustomerCatalogVisibility();
+  void configureVisibility({
+    required List<String> categories,
+    required List<String> storeTypes,
+  }) {
+    if (listEquals(categories, _visibility.disabledCategories) &&
+        listEquals(storeTypes, _visibility.disabledStoreTypes)) {
+      return;
+    }
+    _visibility = CustomerCatalogVisibility(
+      disabledCategories: List.of(categories),
+      disabledStoreTypes: List.of(storeTypes),
+    );
+    _updateVisibleCatalog();
+    notifyListeners();
   }
 
-  bool get isLoading => _isLoading;
+  // The storefront lists open, busy and closed stores with their live status.
+  List<StoreModel> get stores => _visibleStores;
+  List<ProductModel> get products => List.of(_visibleProducts);
+
+  void _updateVisibleCatalog() {
+    final enabled = _stores.where(_visibility.store).toList();
+    final first = enabled.indexWhere(
+      (store) =>
+          store.id == 'a0000000-0000-0000-0000-000000000001' ||
+          store.name.contains('سنجوب'),
+    );
+    if (first > 0) enabled.insert(0, enabled.removeAt(first));
+    final storeById = <String, StoreModel>{};
+    for (final store in enabled) {
+      storeById.putIfAbsent(store.id, () => store);
+    }
+    _visibleStores = List.unmodifiable(enabled);
+    _storeById = storeById;
+
+    final productById = <String, ProductModel>{};
+    final available = <ProductModel>[];
+    for (final product in _products) {
+      if (!product.isAvailable || !_visibility.product(product)) continue;
+      final store = storeById[product.storeId];
+      if (product.storeId.isNotEmpty && store == null) continue;
+      final visible = product.storeName.isEmpty && store != null
+          ? product.withStoreName(store.name)
+          : product;
+      available.add(visible);
+      productById.putIfAbsent(visible.id, () => visible);
+    }
+    _visibleProducts = List.unmodifiable(available);
+    _productById = productById;
+  }
+
+  List<StoreModel> get allStores => stores;
+  List<String> get categories {
+    final values =
+        products
+            .map((product) => product.category.trim())
+            .where((category) => category.isNotEmpty && category != 'عام')
+            .toSet()
+            .toList()
+          ..sort();
+    return List.unmodifiable(values);
+  }
+
+  bool get isLoading => !_storesLoaded || !_productsLoaded;
+  String? get errorMessage => _errorMessage;
   String? get selectedCategory => _selectedCategory;
   String get searchQuery => _searchQuery;
 
   CatalogProvider() {
-    initCatalogStreams();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(refresh());
   }
 
-  void initCatalogStreams() {
-    _isLoading = true;
-    notifyListeners();
-
-    _storesSubscription = _firebaseService.streamStores().listen((storesList) {
-      _stores = storesList;
-      _isLoading = false;
-      notifyListeners();
-    }, onError: (e) {
-      debugPrint('Error streaming stores: $e');
-      _isLoading = false;
-      notifyListeners();
-    });
-
-    _productsSubscription = _firebaseService.streamProducts().listen((productsList) {
-      _products = productsList;
-      _isLoading = false;
-      notifyListeners();
-    }, onError: (e) {
-      debugPrint('Error streaming products: $e');
-      _isLoading = false;
-      notifyListeners();
+  RealtimeChannel _subscribeToCatalog() {
+    final channel = _supabase.client.channel('customer:catalog');
+    for (final table in ['products', 'stores']) {
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: table,
+        callback: (_) => _invalidateCatalog(),
+      );
+    }
+    return channel.subscribe((status, _) {
+      if (status == RealtimeSubscribeStatus.subscribed) _invalidateCatalog();
     });
   }
 
-  StoreModel? getStoreById(String storeId) {
-    try {
-      return _stores.firstWhere((s) => s.id == storeId);
-    } catch (_) {
-      return null;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _invalidateCatalog();
+  }
+
+  void _invalidateCatalog() {
+    if (_disposed || _catalogRefresh?.isActive == true) return;
+    _catalogRefresh = Timer(const Duration(milliseconds: 200), () {
+      if (_refreshRequest != null) {
+        _refreshQueued = true;
+      } else {
+        unawaited(refresh());
+      }
+    });
+  }
+
+  Future<void> refresh() => _refreshRequest ??= Future<void>(() async {
+    do {
+      _refreshQueued = false;
+      await _loadCatalog();
+    } while (_refreshQueued && !_disposed);
+  }).whenComplete(() => _refreshRequest = null);
+
+  void _scheduleOfferBoundary() {
+    _offerBoundary?.cancel();
+    final now = DateTime.now();
+    DateTime? next;
+    for (final product in _visibleProducts) {
+      for (final boundary in [product.offerStart, product.offerEnd]) {
+        if (boundary != null &&
+            boundary.isAfter(now) &&
+            (next == null || boundary.isBefore(next))) {
+          next = boundary;
+        }
+      }
+    }
+    if (next != null) {
+      _offerBoundary = Timer(next.difference(now), () {
+        _scheduleOfferBoundary();
+        notifyListeners();
+      });
     }
   }
+
+  Future<void> _loadCatalog() async {
+    if (_disposed) return;
+    if (_errorMessage != null && _stores.isEmpty && _products.isEmpty) {
+      _storesLoaded = false;
+      _productsLoaded = false;
+      notifyListeners();
+    }
+    try {
+      _catalogChannel ??= _subscribeToCatalog();
+      final results = await Future.wait([
+        _supabase.client
+            .from('stores')
+            .select()
+            .order('rating', ascending: false),
+        _supabase.client.from('products').select(),
+      ]).timeout(const Duration(seconds: 15));
+      if (_disposed) return;
+
+      final stores = (results[0] as List)
+          .whereType<Map>()
+          .map((row) => StoreModel.fromMap(Map<String, dynamic>.from(row)))
+          .where(_isCustomerVisibleStore)
+          .toList();
+      final products = (results[1] as List)
+          .whereType<Map>()
+          .map((row) => ProductModel.fromMap(Map<String, dynamic>.from(row)))
+          .where(_isCustomerVisibleProduct)
+          .toList();
+      _stores = stores;
+      _products = products;
+      _updateVisibleCatalog();
+      _scheduleOfferBoundary();
+      final openStoreIds = _stores
+          .where((store) => store.isOpen)
+          .map((store) => store.id)
+          .toSet();
+      debugPrint(
+        'Supabase catalog loaded: ${_stores.length} stores '
+        '(${openStoreIds.length} open), ${_products.length} products '
+        '(${_products.where((product) => product.isAvailable).length} available, '
+        '${_products.where((product) => product.isAvailable && (product.storeId.isEmpty || _stores.any((store) => store.id == product.storeId))).length} visible across all store states).',
+      );
+      _storesLoaded = true;
+      _productsLoaded = true;
+      _errorMessage = null;
+    } catch (error) {
+      _errorMessage = 'تعذر تحميل المتاجر والمنتجات من قاعدة البيانات.';
+      debugPrint('Supabase catalog request failed: $error');
+      _storesLoaded = true;
+      _productsLoaded = true;
+    } finally {
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  bool _isTestContent(String value) {
+    final normalized = value.trim().toLowerCase();
+    return normalized.contains('اختبار') ||
+        normalized.contains('تجريب') ||
+        normalized.contains('dummy') ||
+        normalized.contains('test');
+  }
+
+  bool _isCustomerVisibleStore(StoreModel store) =>
+      store.id.isNotEmpty &&
+      store.name.trim().isNotEmpty &&
+      !_isTestContent(store.name);
+
+  bool _isCustomerVisibleProduct(ProductModel product) =>
+      product.id.isNotEmpty &&
+      product.name.trim().isNotEmpty &&
+      !product.id.startsWith('00000000-') &&
+      !_isTestContent(product.name);
+
+  StoreModel? getStoreById(String storeId) =>
+      _storeById[storeId] ??
+      stores.where((store) => store.id == storeId).firstOrNull;
 
   ProductModel? getProductById(String productId) {
-    try {
-      return _products.firstWhere((p) => p.id == productId);
-    } catch (_) {
-      return null;
-    }
+    final product =
+        _productById[productId] ??
+        products.where((entry) => entry.id == productId).firstOrNull;
+    return product == null ? null : _withStoreName(product);
   }
 
   List<ProductModel> getProductsForStore(String storeId) {
     final store = getStoreById(storeId);
-    if (store == null || !store.isOpen) return [];
-    return _products.where((p) => p.storeId == storeId && p.isAvailable && !p.archived).toList();
+    if (store == null) return [];
+    return products
+        .where((product) => product.storeId == storeId && product.isAvailable)
+        .map(_withStoreName)
+        .toList();
   }
 
   List<ProductModel> get filteredProducts {
-    final openStoreIds = _stores.where((s) => s.isOpen).map((s) => s.id).toSet();
-    return _products.where((p) {
-      if (!p.isAvailable || p.archived) return false;
-      if (p.storeId.isNotEmpty && !openStoreIds.contains(p.storeId)) return false;
-      if (_selectedCategory != null &&
+    final availableProducts = products;
+    return availableProducts.where((product) {
+      if (_searchQuery.isEmpty &&
+          _selectedCategory != null &&
           _selectedCategory!.isNotEmpty &&
           _selectedCategory != 'الكل' &&
-          p.category != _selectedCategory) {
+          product.category != _selectedCategory) {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
-        final matchName = p.name.toLowerCase().contains(query);
-        final matchDesc = p.description.toLowerCase().contains(query);
-        final matchStore = p.storeName.toLowerCase().contains(query);
-        if (!matchName && !matchDesc && !matchStore) return false;
+        final storeName =
+            getStoreById(product.storeId)?.name ?? product.storeName;
+        if (!CustomerProductFilter.search(
+          product,
+          query,
+          storeName: storeName,
+        )) {
+          return false;
+        }
       }
       return true;
     }).toList();
+  }
+
+  ProductModel _withStoreName(ProductModel product) {
+    final storeName = getStoreById(product.storeId)?.name;
+    if (product.storeName.isNotEmpty || storeName == null) return product;
+    return product.withStoreName(storeName);
+  }
+
+  bool canOrderFromStore(String storeId) =>
+      getStoreById(storeId)?.isOpen == true;
+
+  List<ProductModel> availableOffers({String? storeId}) {
+    final openStoreIds = {
+      for (final store in stores)
+        if (store.isOpen && (storeId == null || store.id == storeId)) store.id,
+    };
+    if (openStoreIds.isEmpty) return const [];
+
+    return products.where((product) {
+      return openStoreIds.contains(product.storeId) &&
+          product.hasDiscount &&
+          product.price.isFinite &&
+          product.price >= 0 &&
+          product.originalPrice!.isFinite &&
+          CustomerProductFilter.offer(product, storeClosed: false);
+    }).toList()..sort(
+      (a, b) =>
+          CustomerProductFilter.compareOffers(a, b, forStore: storeId != null),
+    );
   }
 
   void setCategory(String? category) {
@@ -113,14 +317,20 @@ class CatalogProvider with ChangeNotifier {
   }
 
   void setSearchQuery(String query) {
-    _searchQuery = query.trim();
+    final normalized = query.trim();
+    if (normalized == _searchQuery) return;
+    _searchQuery = normalized;
     notifyListeners();
   }
 
   @override
   void dispose() {
-    _storesSubscription?.cancel();
-    _productsSubscription?.cancel();
+    _disposed = true;
+    _catalogRefresh?.cancel();
+    _offerBoundary?.cancel();
+    final channel = _catalogChannel;
+    if (channel != null) unawaited(_supabase.client.removeChannel(channel));
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 }

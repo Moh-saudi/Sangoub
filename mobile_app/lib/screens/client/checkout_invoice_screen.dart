@@ -1,127 +1,455 @@
+import '../profile/customer_legal_screen.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/colors.dart';
 import '../../core/services/api_service.dart';
-import '../../models/ministry_model.dart';
+import '../../core/services/geidea_checkout_launcher.dart';
+import '../../core/services/supabase_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
+import '../../providers/catalog_provider.dart';
+import '../../models/checkout_pricing.dart';
+import '../../models/order_model.dart';
+import '../../models/store_model.dart';
+import '../../models/user_model.dart';
+import '../../widgets/app_image.dart';
+import '../../widgets/checkout_totals.dart';
+import '../../widgets/checkout_payment_methods.dart';
+import '../../widgets/delivery_location_dialog.dart';
+import '../auth/login_screen.dart';
+import '../profile/account_info_screen.dart';
 import 'order_tracking_screen.dart';
+import '../../widgets/customer_skeleton.dart';
+
+typedef _DisplayedPricing = ({CheckoutPricing pricing, bool deliveryFeeKnown});
 
 class CheckoutInvoiceScreen extends StatefulWidget {
-  const CheckoutInvoiceScreen({super.key});
+  const CheckoutInvoiceScreen({super.key, this.onContinueShopping});
+
+  final VoidCallback? onContinueShopping;
 
   @override
   State<CheckoutInvoiceScreen> createState() => _CheckoutInvoiceScreenState();
 }
 
+Future<void> showCheckoutModal(
+  BuildContext context, {
+  VoidCallback? onContinueShopping,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    barrierColor: Colors.black.withValues(alpha: .60),
+    backgroundColor: Colors.transparent,
+    builder: (context) => Align(
+      alignment: Alignment.bottomCenter,
+      child: FractionallySizedBox(
+        heightFactor: .92,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 672),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            child: CheckoutInvoiceScreen(
+              onContinueShopping: onContinueShopping,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
   String _selectedPaymentMethod = 'cash';
-  bool _geideaAvailable = false;
   String? _pendingOrderId;
   String? _attemptDraft;
   final TextEditingController _couponController = TextEditingController();
-  final TextEditingController _floorController = TextEditingController();
-  final TextEditingController _officeController = TextEditingController();
-  final TextEditingController _notesController = TextEditingController();
+  List<Map<String, dynamic>> _savedAddresses = [];
+  String? _selectedAddressId;
+  int _addressLoadRequest = 0;
+
+  Map<String, dynamic>? get _selectedSavedAddress {
+    for (final address in _savedAddresses) {
+      if (address['id'] == _selectedAddressId) return address;
+    }
+    return null;
+  }
 
   bool _isProcessing = false;
+  bool _openingPayment = false;
+  String? _checkoutError;
+  ({String key, CheckoutPricing pricing})? _reviewedQuote;
+  bool _applyingCoupon = false;
+
+  String get _deliveryNotes =>
+      (_selectedSavedAddress?['notes'] as String?)?.trim() ?? '';
+
+  ({String floor, String room}) _profileDeliveryDetails(
+    CartProvider cart,
+    UserModel? customer,
+  ) {
+    final usesProfile =
+        cart.selectedAddressLine.isEmpty ||
+        cart.selectedAddressLine == customer?.ministry;
+    final floor = usesProfile ? (customer?.floorNumber.trim() ?? '') : '';
+    final room = usesProfile ? (customer?.roomNumber.trim() ?? '') : '';
+    return (
+      floor: floor.isEmpty ? 'غير محدد' : floor,
+      room: room.isEmpty ? 'غير محدد' : room,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    ApiService().geideaAvailable().then((available) { if (mounted) setState(() => _geideaAvailable = available); }).catchError((_) {});
+    _couponController.text = context.read<CartProvider>().couponCode ?? '';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && context.read<AuthProvider>().isAuthenticated) {
+        _loadSavedAddresses();
+      }
+    });
   }
 
   @override
   void dispose() {
     _couponController.dispose();
-    _floorController.dispose();
-    _officeController.dispose();
-    _notesController.dispose();
     super.dispose();
   }
 
-  void _showMinistryPicker(BuildContext context, CartProvider cart) {
-    showModalBottomSheet(
+  Future<void> _showMinistryPicker(
+    BuildContext context,
+    CartProvider cart,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    final result = await showDeliveryLocationDialog(
+      context,
+      address: cart.selectedAddressLine.isNotEmpty
+          ? cart.selectedAddressLine
+          : auth.currentUser?.ministry ?? '',
+      details: cart.selectedBuildingDetails,
+      lat: cart.selectedLatitude,
+      lng: cart.selectedLongitude,
+      saveAccountAddress: (location) =>
+          auth.saveDeliveryLocation(location.formattedAddress),
+    );
+    if (result == null || !context.mounted) return;
+    cart.setDeliveryLocation(
+      address: result.address,
+      details: result.details,
+      latitude: result.lat,
+      longitude: result.lng,
+    );
+    setState(() => _selectedAddressId = null);
+  }
+
+  Future<void> _loadSavedAddresses() async {
+    if (!mounted) return;
+    final request = ++_addressLoadRequest;
+    final client = SupabaseService().client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) {
+      if (mounted) {
+        setState(() {
+          _savedAddresses = [];
+          _selectedAddressId = null;
+        });
+      }
+      return;
+    }
+
+    try {
+      final rows = await client
+          .from('customer_addresses')
+          .select(
+            'id,title,city,district,street,full_address,details,notes,coordinates,is_default,created_at',
+          )
+          .eq('customer_id', userId)
+          .order('is_default', ascending: false)
+          .order('created_at', ascending: false);
+      if (!mounted ||
+          request != _addressLoadRequest ||
+          client.auth.currentUser?.id != userId) {
+        return;
+      }
+      final addresses = rows.map(_mapSavedAddress).toList();
+      final cart = context.read<CartProvider>();
+      Map<String, dynamic>? selected;
+      if (_selectedAddressId != null) {
+        for (final address in addresses) {
+          if (address['id'] == _selectedAddressId &&
+              _matchesDeliveryLocation(address, cart)) {
+            selected = address;
+            break;
+          }
+        }
+      }
+      if (selected == null && cart.selectedMinistry.isNotEmpty) {
+        for (final address in addresses) {
+          if (_matchesDeliveryLocation(address, cart)) {
+            selected = address;
+            break;
+          }
+        }
+      }
+      if (selected == null && cart.selectedMinistry.isEmpty) {
+        for (final address in addresses) {
+          if (address['isDefault'] == true &&
+              (address['fullAddress'] as String).isNotEmpty) {
+            selected = address;
+            break;
+          }
+        }
+      }
+
+      setState(() {
+        _savedAddresses = addresses;
+        _selectedAddressId = selected?['id']?.toString();
+      });
+
+      if (cart.selectedMinistry.isEmpty && selected != null) {
+        _useSavedAddress(cart, selected);
+      }
+    } catch (error) {
+      debugPrint('Supabase checkout address read failed: ${error.runtimeType}');
+      if (mounted &&
+          request == _addressLoadRequest &&
+          client.auth.currentUser?.id == userId) {
+        setState(() => _savedAddresses = []);
+      }
+    }
+  }
+
+  bool _matchesDeliveryLocation(
+    Map<String, dynamic> address,
+    CartProvider cart,
+  ) =>
+      address['fullAddress'] == cart.selectedAddressLine &&
+      (address['details'] as String).trim() == cart.selectedBuildingDetails &&
+      address['lat'] == cart.selectedLatitude &&
+      address['lng'] == cart.selectedLongitude;
+
+  void _useSavedAddress(CartProvider cart, Map<String, dynamic> address) {
+    cart.setDeliveryLocation(
+      address: address['fullAddress'] as String,
+      details: (address['details'] as String).trim(),
+      latitude: address['lat'] as double?,
+      longitude: address['lng'] as double?,
+    );
+  }
+
+  Map<String, dynamic> _mapSavedAddress(Map<String, dynamic> row) {
+    final rawCoordinates = row['coordinates'];
+    final coordinates = rawCoordinates is Map
+        ? Map<String, dynamic>.from(rawCoordinates)
+        : const <String, dynamic>{};
+    final latitude = double.tryParse(
+      (coordinates['latitude'] ?? coordinates['lat'] ?? '').toString(),
+    );
+    final longitude = double.tryParse(
+      (coordinates['longitude'] ?? coordinates['lng'] ?? '').toString(),
+    );
+    final hasPoint =
+        latitude != null &&
+        longitude != null &&
+        latitude.isFinite &&
+        longitude.isFinite &&
+        latitude.abs() <= 90 &&
+        longitude.abs() <= 180;
+    final fullAddress = (row['full_address'] ?? '').toString().trim();
+    final address = fullAddress.isNotEmpty
+        ? fullAddress
+        : [row['street'], row['district'], row['city']]
+              .where(
+                (part) => part != null && part.toString().trim().isNotEmpty,
+              )
+              .join('، ');
+    return {
+      'id': row['id']?.toString() ?? '',
+      'title': (row['title'] ?? '').toString(),
+      'city': (row['city'] ?? '').toString(),
+      'district': (row['district'] ?? '').toString(),
+      'street': (row['street'] ?? '').toString(),
+      'fullAddress': address,
+      'details': (row['details'] ?? '').toString(),
+      'notes': (row['notes'] ?? '').toString(),
+      'lat': hasPoint ? latitude : null,
+      'lng': hasPoint ? longitude : null,
+      'isDefault': row['is_default'] == true,
+    };
+  }
+
+  Future<void> _editCheckoutAddress(CartProvider cart) async {
+    if (_savedAddresses.isEmpty ||
+        !context.read<AuthProvider>().isAuthenticated) {
+      await _showMinistryPicker(context, cart);
+      return;
+    }
+    final selected = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: 0.72,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 48,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'اختر مقر الوزارة للتوصيل',
-                style: GoogleFonts.cairo(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.navy,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: MinistryModel.allMinistries.length,
-                  itemBuilder: (context, index) {
-                    final ministry = MinistryModel.allMinistries[index];
-                    final isSelected = cart.selectedMinistry == ministry.name;
-                    return Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        dense: true,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        tileColor: isSelected ? AppColors.primaryContainer.withValues(alpha: 0.3) : null,
-                        leading: Icon(
-                          Icons.account_balance_rounded,
-                          color: isSelected ? AppColors.primary : AppColors.navy,
-                          size: 20,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'اختر عنوان التوصيل',
+                        style: GoogleFonts.cairo(
+                          color: AppColors.navy,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
                         ),
-                        title: Text(
-                          ministry.name,
-                          style: GoogleFonts.cairo(
-                            fontSize: 13,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                            color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                  itemCount: _savedAddresses.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final address = _savedAddresses[index];
+                    final title = (address['title'] as String).trim();
+                    final fullAddress = (address['fullAddress'] as String)
+                        .trim();
+                    final details = (address['details'] as String).trim();
+                    final isSelected = address['id'] == _selectedAddressId;
+                    return Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => Navigator.pop(sheetContext, address),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isSelected
+                                    ? Icons.radio_button_checked_rounded
+                                    : Icons.radio_button_off_rounded,
+                                color: isSelected
+                                    ? AppColors.primary
+                                    : AppColors.textMuted,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            title.isEmpty
+                                                ? 'عنوان التوصيل'
+                                                : title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.cairo(
+                                              color: AppColors.navy,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        if (address['isDefault'] == true) ...[
+                                          const SizedBox(width: 8),
+                                          const Icon(
+                                            Icons.check_circle_rounded,
+                                            color: Color(0xFF059669),
+                                            size: 17,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      fullAddress,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.cairo(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    if (details.isNotEmpty) ...[
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        details,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.cairo(
+                                          color: AppColors.textMuted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        trailing: isSelected ? const Icon(Icons.check_circle, color: AppColors.primary, size: 18) : null,
-                        onTap: () {
-                          cart.setMinistry(ministry.name);
-                          Navigator.pop(ctx);
-                        },
                       ),
                     );
                   },
                 ),
               ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        Navigator.pop(sheetContext, {'openMap': true}),
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('تحديد عنوان على الخريطة'),
+                  ),
+                ),
+              ),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
+    if (selected == null || !mounted) return;
+    if (selected['openMap'] == true) {
+      await _showMinistryPicker(context, cart);
+      return;
+    }
+    _applySavedAddress(selected);
+  }
+
+  void _applySavedAddress(Map<String, dynamic> address) {
+    final fullAddress = (address['fullAddress'] ?? '').toString().trim();
+    if (fullAddress.isEmpty) return;
+    _useSavedAddress(context.read<CartProvider>(), address);
+    setState(() => _selectedAddressId = address['id']?.toString());
   }
 
   Future<void> _processCheckout() async {
+    if (_isProcessing) return;
     final cart = Provider.of<CartProvider>(context, listen: false);
     final auth = Provider.of<AuthProvider>(context, listen: false);
 
@@ -139,52 +467,133 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     }
 
     if (!auth.isAuthenticated) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'يرجى تسجيل الدخول أولاً لإتمام الطلب',
-            style: GoogleFonts.cairo(),
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => LoginScreen(
+            checkoutRequired: true,
+            onAuthenticated: () async {
+              if (!mounted) return;
+              Navigator.of(context).pop();
+              await Future<void>.delayed(Duration.zero);
+              if (mounted) await _processCheckout();
+            },
           ),
-          backgroundColor: Colors.redAccent,
         ),
       );
       return;
     }
 
-    setState(() => _isProcessing = true);
+    final catalog = context.read<CatalogProvider>();
+    final displayed = _displayPricing(
+      cart,
+      catalog.getStoreById(cart.storeId ?? ''),
+    );
+    final customerId = auth.currentUser?.id;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _isProcessing = true;
+      _checkoutError = null;
+    });
 
     try {
-
-      final profileName = (auth.currentUser?.name.isNotEmpty == true)
-          ? auth.currentUser!.name
-          : '';
-
-      final phone = (auth.currentUser?.phone.isNotEmpty == true)
-          ? auth.currentUser!.phone
-          : '';
+      await _loadSavedAddresses();
+      if (!mounted) return;
+      final customer = auth.currentUser;
+      if (customer?.id != customerId) {
+        throw const ApiRequestException('تغيّر الحساب. أعد مراجعة الطلب.');
+      }
+      final profileName = customer?.name ?? '';
+      final phone = customer?.phone ?? '';
 
       final ministry = cart.selectedMinistry.isNotEmpty
           ? cart.selectedMinistry
-          : (auth.currentUser?.ministry.isNotEmpty == true
-              ? auth.currentUser!.ministry
-              : '');
+          : customer?.ministry ?? '';
 
-      final floor = _floorController.text.trim().isNotEmpty
-          ? _floorController.text.trim()
-          : (auth.currentUser?.floorNumber.isNotEmpty == true
-              ? auth.currentUser!.floorNumber
-              : '');
+      final (:floor, :room) = _profileDeliveryDetails(cart, customer);
+      final notes = _deliveryNotes;
+      if (profileName.trim().isEmpty ||
+          phone.trim().isEmpty ||
+          ministry.trim().isEmpty) {
+        throw const ApiRequestException(
+          'أكمل الاسم والهاتف وعنوان التوصيل قبل التأكيد.',
+        );
+      }
+      final quoteKey = _quoteKey(
+        cart,
+        catalog.getStoreById(cart.storeId ?? ''),
+      );
+      final items = cart.toApiItems();
+      final paymentMethod = _selectedPaymentMethod;
+      final couponCode = cart.couponCode;
+      final latitude = cart.selectedLatitude;
+      final longitude = cart.selectedLongitude;
+      final quoteResponse = await ApiService().quoteOrder(
+        profileName: profileName,
+        phone: phone,
+        ministry: ministry,
+        floorNumber: floor,
+        roomNumber: room,
+        items: items,
+        paymentMethod: paymentMethod,
+        couponCode: couponCode,
+        notes: notes.isNotEmpty ? notes : null,
+        latitude: latitude,
+        longitude: longitude,
+      );
+      if (!mounted) return;
+      if (auth.currentUser?.id != customerId ||
+          quoteKey !=
+              _quoteKey(cart, catalog.getStoreById(cart.storeId ?? ''))) {
+        throw const ApiRequestException(
+          'تغيّرت بيانات الطلب. راجع السلة وحاول مجددًا.',
+        );
+      }
+      final rawQuote = quoteResponse['quote'];
+      if (rawQuote is! Map ||
+          CheckoutPricing.number(rawQuote['total']) == null) {
+        throw const ApiRequestException('تعذر تحميل تفاصيل السعر النهائي.');
+      }
+      final quotedPricing = CheckoutPricing.fromMap(
+        Map<String, dynamic>.from(rawQuote),
+      );
+      final quoteHash = quoteResponse['quoteHash']?.toString();
+      if (quoteHash == null || quoteHash.isEmpty) {
+        throw const ApiRequestException(
+          'تعذر اعتماد السعر النهائي. حاول مرة أخرى.',
+        );
+      }
 
-      final office = _officeController.text.trim().isNotEmpty
-          ? _officeController.text.trim()
-          : (auth.currentUser?.roomNumber.isNotEmpty == true
-              ? auth.currentUser!.roomNumber
-              : '');
+      if (!displayed.deliveryFeeKnown ||
+          roundMoney(quotedPricing.total) !=
+              roundMoney(displayed.pricing.total)) {
+        setState(() {
+          _reviewedQuote = (key: quoteKey, pricing: quotedPricing);
+          _checkoutError = 'تم تحديث الإجمالي. راجعه قبل المتابعة.';
+          _isProcessing = false;
+        });
+        return;
+      }
+      if (_selectedPaymentMethod == 'geidea') {
+        setState(() => _openingPayment = true);
+      }
 
-      final notes = _notesController.text.trim();
-      if (profileName.trim().isEmpty || phone.trim().isEmpty || ministry.trim().isEmpty || floor.isEmpty || office.isEmpty) throw Exception('أكمل الاسم والهاتف والعنوان والدور ورقم المكتب قبل التأكيد.');
-      final draft = jsonEncode([cart.toApiItems(), _selectedPaymentMethod, profileName, phone, ministry, floor, office, notes, cart.couponCode]);
-      if (_attemptDraft != draft) { _attemptDraft = draft; _pendingOrderId = 'ord-${const Uuid().v4()}'; }
+      final draft = jsonEncode([
+        items,
+        paymentMethod,
+        profileName,
+        phone,
+        ministry,
+        floor,
+        room,
+        notes,
+        couponCode,
+        latitude,
+        longitude,
+      ]);
+      if (_attemptDraft != draft) {
+        _attemptDraft = draft;
+        _pendingOrderId = 'ord-${const Uuid().v4()}';
+      }
       final orderId = _pendingOrderId!;
 
       // إنشاء الطلب رسمياً عبر الـ Backend API POST /api/orders
@@ -194,36 +603,47 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         phone: phone,
         ministry: ministry,
         floorNumber: floor,
-        roomNumber: office,
-        items: cart.toApiItems(),
-        paymentMethod: _selectedPaymentMethod,
-        couponCode: cart.couponCode,
+        roomNumber: room,
+        items: items,
+        paymentMethod: paymentMethod,
+        couponCode: couponCode,
         notes: notes.isNotEmpty ? notes : null,
-        latitude: cart.selectedLatitude,
-        longitude: cart.selectedLongitude,
+        latitude: latitude,
+        longitude: longitude,
+        quoteHash: quoteHash,
       );
 
-      final createdDocId = (res['order']?['id'] as String?) ?? orderId;
-      final redirectUrl = (res['redirectUrl'] as String?) ?? (res['sessionId'] != null ? '${ApiService.baseUrl}/checkout/success?orderId=${Uri.encodeComponent(createdDocId)}&startPayment=1' : null);
+      final savedOrder = res['order'] as Map;
+      final createdDocId = savedOrder['id'] as String;
+      final checkoutUri = ApiService.geideaCheckoutUri(
+        redirectUrl: res['redirectUrl'] as String?,
+        sessionId: res['sessionId'] as String?,
+      );
 
-      cart.clearCart();
-
-      // فتح بوابة جيديا إذا كان الدفع إلكترونياً
-      if (_selectedPaymentMethod == 'geidea' && redirectUrl != null && redirectUrl.isNotEmpty) {
+      String? paymentNotice;
+      if (paymentMethod == 'geidea' &&
+          !const {'paid', 'completed'}.contains(savedOrder['paymentStatus'])) {
         try {
-          final uri = Uri.parse(redirectUrl);
-          if (await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          if (res['paymentError'] != null ||
+              checkoutUri == null ||
+              !await launchGeideaCheckout(checkoutUri)) {
+            paymentNotice = 'طلبك محفوظ. يمكنك استكمال الدفع من «طلباتي».';
           }
-        } catch (launchErr) {
-          debugPrint('Error launching Geidea gateway: $launchErr');
+        } catch (_) {
+          paymentNotice = 'طلبك محفوظ. يمكنك استكمال الدفع من «طلباتي».';
         }
       }
 
       if (!mounted) return;
-      setState(() => _isProcessing = false);
-      if (_selectedPaymentMethod == 'geidea') {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['paymentError'] as String? ?? 'طلبك محفوظ وبانتظار تأكيد السداد. عند فتح المتصفح سجل بنفس الحساب لمتابعة الدفع.')));
+      cart.clearCart();
+      setState(() {
+        _isProcessing = false;
+        _openingPayment = false;
+      });
+      if (paymentNotice != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(paymentNotice)));
       }
 
       // الانتقال فوراً لشاشة التتبع الحي للطلب
@@ -234,585 +654,1004 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isProcessing = false);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e.toString().replaceAll('Exception: ', ''),
-            style: GoogleFonts.cairo(),
-          ),
-          backgroundColor: Colors.redAccent,
-          duration: const Duration(seconds: 4),
-        ),
-      );
+      setState(() {
+        _isProcessing = false;
+        _openingPayment = false;
+        _checkoutError = e is ApiRequestException
+            ? e.message
+            : 'تعذّر تأكيد الطلب. حاول مرة أخرى.';
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final cart = Provider.of<CartProvider>(context);
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.navy, size: 20),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'إتمام الطلب والدفع الإلكتروني',
-          style: GoogleFonts.cairo(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: AppColors.navy,
-          ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final cart = context.watch<CartProvider>();
+    if (cart.items.isEmpty) return _buildEmptyCart(context);
+    final auth = context.watch<AuthProvider>();
+    if (auth.isLoading && auth.currentUser == null) {
+      final store = context.watch<CatalogProvider>().getStoreById(
+        cart.storeId ?? '',
+      );
+      return Scaffold(
+        body: Column(
           children: [
-            // ─── Ministry Delivery Location ──────────────────────────
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.location_on_rounded, color: AppColors.primary, size: 22),
-                      const SizedBox(width: 8),
-                      Text(
-                        'مقر التسليم بالحي الحكومي',
-                        style: GoogleFonts.cairo(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: () => _showMinistryPicker(context, cart),
-                        child: Text(
-                          'تغيير الوزارة',
-                          style: GoogleFonts.cairo(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    cart.selectedMinistry,
-                    style: GoogleFonts.cairo(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _floorController,
-                          style: GoogleFonts.cairo(fontSize: 12),
-                          decoration: InputDecoration(
-                            labelText: 'الدور / الطابق',
-                            labelStyle: GoogleFonts.cairo(fontSize: 11),
-                            isDense: true,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _officeController,
-                          style: GoogleFonts.cairo(fontSize: 12),
-                          decoration: InputDecoration(
-                            labelText: 'رقم المكتب / الجناح',
-                            labelStyle: GoogleFonts.cairo(fontSize: 11),
-                            isDense: true,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+            _cartHeader(context, store?.name ?? 'المتجر', cart.items.length),
+            const Expanded(
+              child: CustomerSkeleton(
+                layout: CustomerSkeletonLayout.checkout,
+                label: 'جارٍ تحميل بيانات إتمام الطلب…',
               ),
             ),
-
-            const SizedBox(height: 16),
-
-            // ─── Cart Items Summary ──────────────────────────────────
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.shopping_bag_outlined, color: AppColors.navy, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'ملخص الأصناف (${cart.itemCount})',
-                        style: GoogleFonts.cairo(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (cart.items.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        'لا توجد وجبات في السلة',
-                        style: GoogleFonts.cairo(color: AppColors.textMuted),
-                      ),
-                    )
-                  else
-                    ...cart.items.values.map((item) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${item.quantity}×',
-                                style: GoogleFonts.cairo(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.primary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                item.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.cairo(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.navy,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${(item.price * item.quantity).toStringAsFixed(0)} ج.م',
-                              style: GoogleFonts.cairo(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.navy,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ─── Promo Code ──────────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.local_offer_outlined, color: AppColors.primary, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _couponController,
-                      style: GoogleFonts.cairo(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.navy,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'أدخل كود الخصم',
-                        hintStyle: GoogleFonts.cairo(fontSize: 12, color: AppColors.textMuted),
-                        border: InputBorder.none,
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      final code = _couponController.text.trim();
-                      if (code.isEmpty) return;
-                      final success = await cart.applyCoupon(code);
-                      if (!context.mounted) return;
-                      if (success) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'تم تطبيق كود الخصم ($code) بنجاح! 🎁',
-                              style: GoogleFonts.cairo(),
-                            ),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'كود الخصم غير صالح أو لم يصل للحد الأدنى للطلب',
-                              style: GoogleFonts.cairo(),
-                            ),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
-                      }
-                    },
-                    child: Text(
-                      'تطبيق',
-                      style: GoogleFonts.cairo(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ─── Electronic Payment Methods ──────────────────────────
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'طريقة الدفع الإلكتروني',
-                    style: GoogleFonts.cairo(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_geideaAvailable)
-                    _buildPaymentOption(
-                      id: 'geidea',
-                      title: 'بطاقة أو محفظة محمول عبر جيديا',
-                      assetIcon: 'assets/icons/payment/visa--logo.png',
-                      subtitle: 'الوسائل المتاحة حسب حساب جيديا. لا يُؤكد السداد إلا من الخادم.',
-                      badge: 'جيديا',
-                    ),
-                  _buildPaymentOption(
-                    id: 'cash',
-                    title: 'الدفع نقداً عند الاستلام بمكتبك',
-                    icon: Icons.payments_rounded,
-                    subtitle: 'الدفع المباشر لمندوب التوصيل بعد استلام الوجبة',
-                    badge: 'كاش 💵',
-                  ),
-                  if (_selectedPaymentMethod == 'geidea')
-                    Container(
-                      margin: const EdgeInsets.only(top: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDF4),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFBBF7D0)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.verified_user_rounded, color: Color(0xFF16A34A), size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'بوابة الدفع الإلكتروني جاهزة ومؤمنة، سيتم تسجيل العملية رسميًا في الفاتورة الضريبية.',
-                              style: GoogleFonts.cairo(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF166534),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ─── Formal Electronic Invoice Breakdown ─────────────────
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'الفاتورة الإلكترونية الرسمية',
-                        style: GoogleFonts.cairo(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.green.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'معتمدة ضريبياً',
-                          style: GoogleFonts.cairo(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildInvoiceRow('المجموع الفرعي للوجبات', '${cart.subtotal.toStringAsFixed(0)} ج.م'),
-                  _buildInvoiceRow(
-                    'خدمة التوصيل (${cart.deliveryZoneName} - ${cart.deliveryDistanceLabel})',
-                    '${cart.deliveryFee.toStringAsFixed(0)} ج.م',
-                  ),
-                  if (cart.discount > 0)
-                    _buildInvoiceRow(
-                      'خصم قسيمة الموظف (CAPITAL100)',
-                      '-${cart.discount.toStringAsFixed(0)} ج.م',
-                      color: Colors.green,
-                    ),
-                  const Divider(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'المبلغ الإجمالي للدفع',
-                        style: GoogleFonts.cairo(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      Text(
-                        '${cart.total.toStringAsFixed(0)} ج.م',
-                        style: GoogleFonts.cairo(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ─── Confirm & Pay Button ────────────────────────────────
-            ElevatedButton(
-              onPressed: _isProcessing ? null : _processCheckout,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                minimumSize: const Size.fromHeight(54),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                elevation: 3,
-              ),
-              child: _isProcessing
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'تأكيد الطلب والدفع الإلكتروني (${cart.total.toStringAsFixed(0)} ج.م)',
-                          style: GoogleFonts.cairo(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.arrow_forward_rounded, size: 18),
-                      ],
-                    ),
-            ),
-
-            const SizedBox(height: 20),
           ],
+        ),
+      );
+    }
+    if (!auth.isAuthenticated) return _buildCartBody(context, cart, auth);
+    if (auth.currentUser == null) return _buildProfileLoadError(context, auth);
+    return _buildCartBody(context, cart, auth);
+  }
+
+  Widget _buildEmptyCart(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
+        children: [
+          _cartHeader(context, '', 0),
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.shopping_bag_outlined,
+                      color: AppColors.primary,
+                      size: 32,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'السلة فارغة حالياً',
+                      style: _cartText(15, weight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'تصفح المتاجر وأضف المنتجات التي تريدها.',
+                      textAlign: TextAlign.center,
+                      style: _cartText(11, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 10),
+                    _compactButton(
+                      'تصفح المنتجات الآن',
+                      widget.onContinueShopping ??
+                          () => Navigator.of(context).maybePop(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfileLoadError(BuildContext context, AuthProvider auth) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('إتمام الشراء')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.cloud_off_outlined,
+                color: AppColors.textSecondary,
+                size: 42,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                auth.errorMessage ?? 'تعذر تحميل ملف العميل من Supabase.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.cairo(color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: auth.isLoading ? null : auth.reloadUserSession,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('إعادة المحاولة'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPaymentOption({
-    required String id,
-    required String title,
-    IconData? icon,
-    String? assetIcon,
-    required String subtitle,
-    String? badge,
-  }) {
-    final isSelected = _selectedPaymentMethod == id;
-    return InkWell(
-      onTap: () => setState(() => _selectedPaymentMethod = id),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryContainer.withValues(alpha: 0.35) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
-            width: isSelected ? 1.5 : 1,
+  static const _cartEdge = Color(0xFFE2E8F0);
+  static const _cartPaper = Color(0xFFF8FAFC);
+  TextStyle _cartText(
+    double size, {
+    FontWeight weight = FontWeight.w400,
+    Color color = AppColors.navy,
+  }) => GoogleFonts.cairo(
+    fontSize: size,
+    height: 1.4,
+    color: color,
+    fontWeight: weight,
+  );
+
+  Widget _surface({
+    required Widget child,
+    Color color = Colors.white,
+    Color border = _cartEdge,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(11),
+  }) => Container(
+    padding: padding,
+    decoration: BoxDecoration(
+      color: color,
+      border: Border.all(color: border),
+      borderRadius: BorderRadius.circular(15),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+
+  Widget _squareAction(
+    String label,
+    IconData icon,
+    VoidCallback? tap, {
+    double size = 28,
+    Color iconColor = const Color(0xFF475569),
+    Color fill = Colors.white,
+    bool outlined = true,
+  }) => Tooltip(
+    message: label,
+    child: Semantics(
+      button: true,
+      enabled: tap != null,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: tap,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox.square(
+            dimension: 44,
+            child: Center(
+              child: Ink(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(size >= 32 ? 12 : 8),
+                  border: outlined ? Border.all(color: _cartEdge) : null,
+                ),
+                child: Icon(
+                  icon,
+                  size: size >= 32 ? 17 : 14,
+                  color: tap == null
+                      ? AppColors.textMuted.withValues(alpha: .5)
+                      : iconColor,
+                ),
+              ),
+            ),
           ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _cartHeader(BuildContext context, String storeName, int count) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        decoration: const BoxDecoration(
+          color: Color(0xFFFFFBF6),
+          border: Border(bottom: BorderSide(color: _cartEdge)),
         ),
         child: Row(
           children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-              color: isSelected ? AppColors.primary : AppColors.textMuted,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
             Container(
-              width: 44,
-              height: 44,
-              padding: const EdgeInsets.all(6),
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(13),
               ),
-              child: assetIcon != null
-                  ? Image.asset(
-                      assetIcon,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.credit_card_rounded,
-                        color: isSelected ? AppColors.primary : AppColors.navy,
-                        size: 20,
-                      ),
-                    )
-                  : Icon(icon ?? Icons.payment, color: isSelected ? AppColors.primary : AppColors.navy, size: 20),
+              child: const Icon(
+                Icons.shopping_bag_outlined,
+                size: 17,
+                color: Colors.white,
+              ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 9),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Text(
+                    'سلة المشتريات',
+                    style: _cartText(16, weight: FontWeight.w900),
+                  ),
+                  if (count > 0)
+                    Text(
+                      '$count ${count == 1 ? 'صنف' : 'أصناف'} • $storeName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _cartText(10, color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            _squareAction(
+              'إغلاق السلة',
+              Icons.close_rounded,
+              () => Navigator.of(context).maybePop(),
+              size: 34,
+              fill: const Color(0xFFF1F5F9),
+              outlined: false,
+            ),
+          ],
+        ),
+      );
+
+  Widget _cartPhoto(
+    String? url,
+    double size,
+    IconData fallback, {
+    BoxFit fit = BoxFit.cover,
+  }) => Container(
+    width: size,
+    height: size,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: _cartEdge),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: AppImage(
+      urlOrPath: url,
+      width: size,
+      height: size,
+      fit: fit,
+      fallbackIcon: fallback,
+    ),
+  );
+
+  Widget _storeItems(
+    CartProvider cart,
+    CatalogProvider catalog,
+    String storeName,
+  ) {
+    final store = catalog.getStoreById(cart.storeId ?? '');
+    final items = cart.items.entries.toList();
+    final eta = store?.deliveryTime.trim() ?? '';
+    return _surface(
+      border: const Color(0xFFFED7AA),
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          Container(
+            color: const Color(0xFFFFF8EF),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            child: Row(
+              children: [
+                _cartPhoto(
+                  store?.effectiveLogo,
+                  28,
+                  Icons.storefront_outlined,
+                  fit: BoxFit.contain,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: GoogleFonts.cairo(
-                            fontSize: 13,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            color: AppColors.navy,
-                          ),
+                      Text(
+                        storeName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _cartText(12, weight: FontWeight.w800),
+                      ),
+                      Text(
+                        '${items.length} ${items.length == 1 ? 'صنف' : 'أصناف'}',
+                        style: _cartText(10, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                if (eta.isNotEmpty)
+                  Flexible(
+                    child: _surface(
+                      border: const Color(0xFFFED7AA),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        'توصيل: $eta',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _cartText(
+                          9,
+                          weight: FontWeight.w800,
+                          color: const Color(0xFF7C2D12),
                         ),
                       ),
-                      if (badge != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: isSelected ? AppColors.primary.withValues(alpha: 0.15) : const Color(0xFFE2E8F0),
-                            borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          for (final entry in items) ...[
+            const Divider(height: 1, thickness: 1, color: Color(0xFFFFEDD5)),
+            _cartItem(cart, catalog, entry.key, entry.value),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _cartItem(
+    CartProvider cart,
+    CatalogProvider catalog,
+    String key,
+    OrderItem item,
+  ) {
+    final details = Row(
+      children: [
+        _cartPhoto(
+          catalog.getProductById(item.productId)?.effectiveImageUrl,
+          34,
+          Icons.shopping_bag_outlined,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: _cartText(11, weight: FontWeight.w800),
+              ),
+              if (item.selectedOptions.isNotEmpty)
+                Text(
+                  item.selectedOptions.entries
+                      .map((choice) => '${choice.key}: ${choice.value}')
+                      .join('، '),
+                  style: _cartText(10, color: AppColors.textSecondary),
+                ),
+              if (item.notes?.trim().isNotEmpty ?? false)
+                Text(
+                  item.notes!,
+                  style: _cartText(10, color: AppColors.textSecondary),
+                ),
+              Text(
+                formatCheckoutMoney(
+                  (item.price + item.extraPrice) * item.quantity,
+                ),
+                style: _cartText(
+                  11,
+                  weight: FontWeight.w900,
+                  color: const Color(0xFFC2410C),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final controls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _squareAction(
+          'تقليل كمية ${item.name}',
+          Icons.remove,
+          () => cart.setItemQuantity(key, item.quantity - 1),
+          size: 26,
+        ),
+        Container(
+          constraints: const BoxConstraints(minWidth: 20),
+          alignment: Alignment.center,
+          child: Text(
+            '${item.quantity}',
+            style: _cartText(11, weight: FontWeight.w800),
+          ),
+        ),
+        _squareAction(
+          'زيادة كمية ${item.name}',
+          Icons.add,
+          item.quantity >= 50
+              ? null
+              : () => cart.setItemQuantity(key, item.quantity + 1),
+          size: 26,
+        ),
+        _squareAction(
+          'حذف ${item.name}',
+          Icons.delete_outline,
+          () => cart.removeItem(key),
+          size: 26,
+          outlined: false,
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textSize = MediaQuery.textScalerOf(context).scale(11);
+          if (constraints.maxWidth < 200 + textSize * 8) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [details, controls],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: details),
+              controls,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _loginForCart(BuildContext context) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => LoginScreen(
+          checkoutRequired: true,
+          onAuthenticated: () async {
+            if (context.mounted) Navigator.of(context).pop();
+          },
+        ),
+      ),
+    );
+    if (context.mounted && context.read<AuthProvider>().isAuthenticated) {
+      await _loadSavedAddresses();
+    }
+  }
+
+  Future<void> _editCustomer(BuildContext context) => Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => const AccountInfoScreen()));
+
+  Widget _customerCard(BuildContext context, UserModel customer) {
+    final hasPhone = customer.phone.trim().isNotEmpty;
+    return _surface(
+      color: hasPhone ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+      border: hasPhone ? const Color(0xFFA7F3D0) : const Color(0xFFFCD34D),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      child: Row(
+        children: [
+          Icon(
+            hasPhone ? Icons.check_circle_rounded : Icons.phone_outlined,
+            color: hasPhone ? const Color(0xFF059669) : const Color(0xFFB45309),
+            size: 23,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  customer.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _cartText(11, weight: FontWeight.w800),
+                ),
+                Text(
+                  hasPhone ? customer.phone : 'أضف رقم هاتف لتأكيد الطلب',
+                  style: _cartText(10, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          _squareAction(
+            'تعديل بيانات العميل',
+            Icons.edit_outlined,
+            () => _editCustomer(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _addressCard(
+    BuildContext context,
+    CartProvider cart,
+    AuthProvider auth,
+  ) {
+    final customer = auth.currentUser;
+    final stored = _selectedSavedAddress;
+    final address = cart.selectedAddressLine.isNotEmpty
+        ? cart.selectedAddressLine
+        : customer?.ministry ?? '';
+    return _surface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.location_on_outlined,
+                size: 16,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'عنوان التوصيل',
+                style: _cartText(12, weight: FontWeight.w800),
+              ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Material(
+            color: _cartPaper,
+            borderRadius: BorderRadius.circular(9),
+            clipBehavior: Clip.antiAlias,
+            child: Tooltip(
+              message: address.isEmpty
+                  ? 'تحديد الموقع على الخريطة'
+                  : 'تعديل عنوان التوصيل',
+              child: InkWell(
+                onTap: () => _editCheckoutAddress(cart),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        if (address.isNotEmpty) ...[
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: Color(0xFF059669),
+                            size: 16,
                           ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (stored != null &&
+                                  (stored['title'] as String).trim().isNotEmpty)
+                                Text(
+                                  stored['title'] as String,
+                                  style: _cartText(
+                                    10,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              Text(
+                                address.isEmpty
+                                    ? 'حدد موقع التوصيل على الخريطة'
+                                    : address,
+                                style: _cartText(11, weight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          address.isEmpty
+                              ? Icons.near_me_outlined
+                              : Icons.edit_outlined,
+                          size: 16,
+                          color: AppColors.primaryDark,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactField(
+    TextEditingController controller,
+    String hint, {
+    ValueChanged<String>? onChanged,
+    ValueChanged<String>? onSubmitted,
+    TextCapitalization textCapitalization = TextCapitalization.none,
+    double verticalPadding = 7,
+    double minHeight = 38,
+  }) => TextField(
+    controller: controller,
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+    textCapitalization: textCapitalization,
+    style: _cartText(11, weight: FontWeight.w600),
+    decoration: InputDecoration(
+      hintText: hint,
+      hintStyle: _cartText(10, color: AppColors.textSecondary),
+      isDense: true,
+      filled: true,
+      fillColor: Colors.white,
+      constraints: BoxConstraints(minHeight: minHeight),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 8,
+        vertical: verticalPadding,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(9),
+        borderSide: const BorderSide(color: _cartEdge),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(9),
+        borderSide: const BorderSide(color: AppColors.primary),
+      ),
+    ),
+  );
+
+  Widget _compactButton(
+    String label,
+    VoidCallback? onPressed, {
+    double minHeight = 38,
+  }) => FilledButton(
+    onPressed: onPressed,
+    style: FilledButton.styleFrom(
+      minimumSize: Size(0, minHeight),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      backgroundColor: AppColors.primary,
+      foregroundColor: Colors.white,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    ),
+    child: Text(
+      label,
+      style: GoogleFonts.cairo(fontSize: 10, fontWeight: FontWeight.w800),
+    ),
+  );
+
+  Widget _paymentCard() => _surface(
+    child: CheckoutPaymentMethods(
+      selectedMethod: _selectedPaymentMethod,
+      onChanged: _isProcessing
+          ? null
+          : (method) => setState(() {
+              if (_selectedPaymentMethod != method) _checkoutError = null;
+              _selectedPaymentMethod = method;
+            }),
+    ),
+  );
+
+  Future<void> _applyCartCoupon(
+    BuildContext context,
+    CartProvider cart,
+    AuthProvider auth,
+  ) async {
+    final code = _couponController.text.trim();
+    if (code.isEmpty || _applyingCoupon) return;
+    final customer = auth.currentUser;
+    if (customer == null) {
+      await _loginForCart(context);
+      return;
+    }
+    setState(() => _applyingCoupon = true);
+    try {
+      final (:floor, :room) = _profileDeliveryDetails(cart, customer);
+      await cart.applyCoupon(
+        code,
+        profileName: customer.name,
+        phone: customer.phone,
+        ministry: cart.selectedMinistry.isEmpty
+            ? customer.ministry
+            : cart.selectedMinistry,
+        floorNumber: floor,
+        roomNumber: room,
+        paymentMethod: _selectedPaymentMethod,
+        notes: _deliveryNotes,
+      );
+    } finally {
+      if (mounted) setState(() => _applyingCoupon = false);
+    }
+  }
+
+  Widget _coupon(BuildContext context, CartProvider cart, AuthProvider auth) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _compactField(
+                    _couponController,
+                    'كود الخصم',
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _applyCartCoupon(context, cart, auth),
+                    textCapitalization: TextCapitalization.characters,
+                    verticalPadding: 17,
+                    minHeight: 48,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                _compactButton(
+                  _applyingCoupon ? 'جارٍ التحقق…' : 'تطبيق',
+                  _applyingCoupon || _couponController.text.trim().isEmpty
+                      ? null
+                      : () => _applyCartCoupon(context, cart, auth),
+                  minHeight: 48,
+                ),
+              ],
+            ),
+          ),
+          if (cart.couponError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(
+                cart.couponError!,
+                style: _cartText(10, color: Colors.redAccent),
+              ),
+            ),
+          if (cart.couponCode != null)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'تم تطبيق ${cart.couponCode}',
+                    style: _cartText(10, color: const Color(0xFF047857)),
+                  ),
+                ),
+                _squareAction(
+                  'إزالة كود الخصم',
+                  Icons.close,
+                  () {
+                    _couponController.clear();
+                    cart.removeCoupon();
+                  },
+                  size: 24,
+                  outlined: false,
+                ),
+              ],
+            ),
+        ],
+      );
+
+  String _quoteKey(CartProvider cart, StoreModel? store) => jsonEncode([
+    cart.storeId,
+    cart.toApiItems(),
+    cart.subtotal,
+    cart.discount,
+    cart.couponCode,
+    cart.selectedMinistry,
+    cart.selectedLatitude,
+    cart.selectedLongitude,
+    store?.deliveryFee,
+    _selectedPaymentMethod,
+  ]);
+
+  _DisplayedPricing _displayPricing(CartProvider cart, StoreModel? store) {
+    final reviewed = _reviewedQuote;
+    if (reviewed != null && reviewed.key == _quoteKey(cart, store)) {
+      return (pricing: reviewed.pricing, deliveryFeeKnown: true);
+    }
+    return (
+      pricing: CheckoutPricing.estimate(
+        subtotal: cart.subtotal,
+        deliveryFee: store?.deliveryFee ?? 0,
+        discount: cart.discount,
+      ),
+      deliveryFeeKnown: store?.deliveryFee != null,
+    );
+  }
+
+  Widget _summary(
+    BuildContext context,
+    CartProvider cart,
+    AuthProvider auth,
+    StoreModel? store,
+    _DisplayedPricing displayed,
+  ) => _surface(
+    color: _cartPaper,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('ملخص الطلب', style: _cartText(12, weight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        _coupon(context, cart, auth),
+        const Divider(height: 16, color: _cartEdge),
+        CheckoutTotals(
+          pricing: displayed.pricing,
+          showHints: true,
+          deliveryFeeKnown: displayed.deliveryFeeKnown,
+          deliveryTime: store?.deliveryTime.trim() ?? '',
+          couponCode: cart.couponCode,
+        ),
+      ],
+    ),
+  );
+
+  Widget _footer(
+    BuildContext context,
+    AuthProvider auth,
+    _DisplayedPricing displayed,
+  ) {
+    final pricing = displayed.pricing;
+    final customer = auth.currentUser;
+    final guest = customer == null;
+    final needsPhone = !guest && customer.phone.trim().isEmpty;
+    final isCard = _selectedPaymentMethod == 'geidea';
+    final actionLabel = _isProcessing
+        ? (_openingPayment ? 'جارٍ فتح الدفع…' : 'جارٍ مراجعة السعر…')
+        : guest
+        ? 'تسجيل الدخول للمتابعة'
+        : needsPhone
+        ? 'أدخل رقم الهاتف لتأكيد الطلب'
+        : isCard
+        ? 'متابعة الدفع'
+        : 'تأكيد وإرسال الطلب';
+    final onTap = guest
+        ? () => _loginForCart(context)
+        : needsPhone
+        ? () => _editCustomer(context)
+        : _processCheckout;
+    Widget legal(String label, String path) => InkWell(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CustomerLegalScreen(
+            initialTab: path == '/privacy' ? 'privacy' : 'terms',
+          ),
+        ),
+      ),
+      child: Text(
+        label,
+        style: _cartText(9, weight: FontWeight.w800, color: AppColors.primary),
+      ),
+    );
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: _cartEdge)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_checkoutError case final message?)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        color: AppColors.primaryDark,
+                        size: 15,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          message,
+                          style: _cartText(11, weight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Material(
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: Ink(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerRight,
+                    end: Alignment.centerLeft,
+                    colors: [Color(0xFFF04400), Color(0xFFDE7700)],
+                  ),
+                ),
+                child: InkWell(
+                  onTap: _isProcessing || _applyingCoupon ? null : onTap,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          guest
+                              ? Icons.person_outline
+                              : needsPhone
+                              ? Icons.phone_outlined
+                              : isCard
+                              ? Icons.lock_outline_rounded
+                              : Icons.arrow_forward,
+                          color: Colors.white,
+                          size: 15,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
                           child: Text(
-                            badge,
-                            style: GoogleFonts.cairo(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: isSelected ? AppColors.primaryDark : AppColors.textSecondary,
+                            actionLabel,
+                            style: _cartText(
+                              13,
+                              weight: FontWeight.w800,
+                              color: Colors.white,
                             ),
                           ),
                         ),
-                    ],
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 112),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black26,
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  formatCheckoutMoney(pricing.total),
+                                  textAlign: TextAlign.end,
+                                  style: _cartText(
+                                    11,
+                                    weight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                if (!displayed.deliveryFeeKnown)
+                                  Text(
+                                    'قبل التوصيل',
+                                    textAlign: TextAlign.end,
+                                    style: _cartText(9, color: Colors.white),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.cairo(fontSize: 10, color: AppColors.textMuted),
-                  ),
-                ],
+                ),
               ),
+            ),
+            const SizedBox(height: 5),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 3,
+              children: [
+                Text(
+                  'بتأكيد الطلب، أنت توافق على',
+                  style: _cartText(9, color: AppColors.textSecondary),
+                ),
+                legal('الشروط والأحكام', '/terms'),
+                Text('و', style: _cartText(9, color: AppColors.textSecondary)),
+                legal('سياسة الخصوصية', '/privacy'),
+              ],
             ),
           ],
         ),
@@ -820,21 +1659,45 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     );
   }
 
-  Widget _buildInvoiceRow(String label, String value, {Color? color}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildCartBody(
+    BuildContext context,
+    CartProvider cart,
+    AuthProvider auth,
+  ) {
+    final catalog = context.watch<CatalogProvider>();
+    final store = catalog.getStoreById(cart.storeId ?? '');
+    final storeName = store?.name ?? 'المتجر';
+    final displayed = _displayPricing(cart, store);
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
         children: [
-          Text(label, style: GoogleFonts.cairo(fontSize: 12, color: AppColors.textSecondary)),
-          Text(
-            value,
-            style: GoogleFonts.cairo(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: color ?? AppColors.navy,
+          _cartHeader(context, storeName, cart.items.length),
+          Expanded(
+            child: AbsorbPointer(
+              absorbing: _isProcessing,
+              child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.all(12),
+                children: [
+                  _storeItems(cart, catalog, storeName),
+                  const SizedBox(height: 10),
+                  if (auth.currentUser case final customer?) ...[
+                    _customerCard(context, customer),
+                    const SizedBox(height: 10),
+                  ],
+                  _addressCard(context, cart, auth),
+                  const SizedBox(height: 10),
+                  _paymentCard(),
+                  const SizedBox(height: 10),
+                  _summary(context, cart, auth, store, displayed),
+                ],
+              ),
             ),
           ),
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+            _footer(context, auth, displayed),
         ],
       ),
     );

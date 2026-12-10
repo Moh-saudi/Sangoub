@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/constants/colors.dart';
-import '../onboarding/onboarding_screen.dart';
+import '../client/client_home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -26,15 +26,14 @@ class _SplashScreenState extends State<SplashScreen>
       duration: const Duration(seconds: 4),
     )..repeat();
 
-    // Navigate to Onboarding
+    // Customers can browse as guests; authentication is requested at checkout.
     Timer(const Duration(milliseconds: 2600), () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) =>
-              const OnboardingScreen(),
-          transitionsBuilder:
-              (context, animation, secondaryAnimation, child) {
+              const ClientHomeScreen(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(opacity: animation, child: child);
           },
           transitionDuration: const Duration(milliseconds: 500),
@@ -101,38 +100,37 @@ class _SplashScreenState extends State<SplashScreen>
 
                     // Layer 2: White rounded card with soft shadow
                     Container(
-                      width: 145,
-                      height: 145,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(32),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
+                          width: 145,
+                          height: 145,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(32),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.08),
+                                blurRadius: 20,
+                                offset: const Offset(0, 8),
+                              ),
+                              BoxShadow(
+                                color: AppColors.primary.withValues(
+                                  alpha: 0.15,
+                                ),
+                                blurRadius: 30,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
                           ),
-                          BoxShadow(
-                            color: AppColors.primary.withValues(alpha: 0.15),
-                            blurRadius: 30,
-                            offset: const Offset(0, 10),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(24),
+                            child: Image.asset(
+                              'assets/images/app_icon.png',
+                              fit: BoxFit.contain,
+                            ),
                           ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(24),
-                        child: Image.asset(
-                          'assets/images/app_icon.png',
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    )
-                        .animate()
-                        .scale(
-                          duration: 800.ms,
-                          curve: Curves.easeOutBack,
                         )
+                        .animate()
+                        .scale(duration: 800.ms, curve: Curves.easeOutBack)
                         .fadeIn(duration: 600.ms),
                   ],
                 ),
@@ -145,7 +143,7 @@ class _SplashScreenState extends State<SplashScreen>
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'طلبات ',
+                    'سنجوب ',
                     style: GoogleFonts.cairo(
                       fontSize: 26,
                       fontWeight: FontWeight.w900,
@@ -153,7 +151,7 @@ class _SplashScreenState extends State<SplashScreen>
                     ),
                   ),
                   Text(
-                    'العاصمة',
+                    'Sangoub',
                     style: GoogleFonts.cairo(
                       fontSize: 26,
                       fontWeight: FontWeight.w900,

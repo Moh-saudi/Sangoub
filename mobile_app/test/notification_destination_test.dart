@@ -1,0 +1,76 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sangoub_customer_app/models/notification_destination.dart';
+
+void main() {
+  test(
+    'store and product notification IDs are never interpreted as orders',
+    () {
+      expect(
+        NotificationDestination.resolve(
+          'store',
+          'store-1',
+          legacyOrder: true,
+        ).kind,
+        NotificationDestinationKind.store,
+      );
+      expect(
+        NotificationDestination.resolve(
+          'product',
+          'product-1',
+          legacyOrder: true,
+        ).kind,
+        NotificationDestinationKind.product,
+      );
+      expect(
+        NotificationDestination.resolve('track', 'order-1').kind,
+        NotificationDestinationKind.order,
+      );
+      expect(
+        NotificationDestination.resolve('orders', 'order-1').id,
+        'order-1',
+      );
+    },
+  );
+
+  test(
+    'offers open without an entity ID but incomplete or unknown targets do not navigate',
+    () {
+      expect(
+        NotificationDestination.resolve('offers', null).kind,
+        NotificationDestinationKind.offers,
+      );
+      for (final screen in [
+        'store',
+        'product',
+        'orders',
+        'track',
+        'home',
+        'https://untrusted.invalid',
+      ]) {
+        expect(
+          NotificationDestination.resolve(screen, '').kind,
+          NotificationDestinationKind.none,
+        );
+      }
+      expect(
+        NotificationDestination.resolve(
+          'unknown',
+          'store-1',
+          legacyOrder: true,
+        ).kind,
+        NotificationDestinationKind.none,
+      );
+    },
+  );
+
+  test('legacy order-only local payloads require explicit legacy handling', () {
+    expect(
+      NotificationDestination.resolve('', 'order-1').kind,
+      NotificationDestinationKind.none,
+    );
+    expect(
+      NotificationDestination.resolve('', 'order-1', legacyOrder: true).kind,
+      NotificationDestinationKind.order,
+    );
+  });
+}

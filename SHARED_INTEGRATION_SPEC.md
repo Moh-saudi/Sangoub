@@ -47,8 +47,8 @@ capital-talabat/
 - **Auth Domain:** `capital-talabat.firebaseapp.com`
 - **Storage Bucket:** `capital-talabat.firebasestorage.app`
 - **Web App ID:** `1:462331103510:web:b48e42c27667fcdee9e837`
-- **Android App ID:** `1:462331103510:android:bbcec7992b9a9b08e9e837`
-- **Android Package Name:** `eg.gov.capital.capital_talabat_app`
+- **Android App ID:** `1:462331103510:android:82b617c30e7f8276e9e837`
+- **Android Package Name:** `com.el7lm.sangoub`
 
 ---
 

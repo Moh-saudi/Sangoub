@@ -3,6 +3,34 @@ import 'package:google_fonts/google_fonts.dart';
 import '../constants/colors.dart';
 
 class AppTheme {
+  static const catalogMetadataSize = 10.0;
+  static const catalogTitleSize = 12.0;
+  static const catalogPriceSize = 14.0;
+  static const filterLabelSize = 11.0;
+  static const categoryLogoSize = 56.0;
+  static const storeLogoSize = 70.0;
+  static const storeLogoRadius = 14.0;
+  static const storeLogoLabelGap = 6.0;
+  static const storeTileWidth = 84.0;
+  static const storeTileSpacing = 8.0;
+
+  static double logoTileHeight(
+    TextScaler scaler, {
+    double size = storeLogoSize,
+  }) =>
+      size +
+      storeLogoLabelGap +
+      (scaler.scale(catalogTitleSize) * 2.6).ceilToDouble() +
+      4;
+
+  static Widget compactTypography(BuildContext context, Widget child) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(textScaler: _CompactTextScaler(media.textScaler)),
+      child: child,
+    );
+  }
+
   static ThemeData get lightTheme {
     final baseTextTheme = GoogleFonts.cairoTextTheme();
 
@@ -69,7 +97,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.border),
@@ -82,11 +113,33 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.primary, width: 2),
         ),
-        hintStyle: GoogleFonts.cairo(
-          color: AppColors.textMuted,
-          fontSize: 14,
-        ),
+        hintStyle: GoogleFonts.cairo(color: AppColors.textMuted, fontSize: 14),
       ),
     );
   }
+}
+
+class _CompactTextScaler extends TextScaler {
+  const _CompactTextScaler(this.platform);
+
+  final TextScaler platform;
+
+  @override
+  double scale(double fontSize) {
+    // Keep small labels legible and compress the scale progressively up to headlines.
+    final size = fontSize <= 10
+        ? fontSize
+        : (fontSize <= 20 ? 10 + (fontSize - 10) * 0.6 : fontSize * 0.8);
+    return platform.scale(size);
+  }
+
+  @override
+  double get textScaleFactor => scale(14) / 14;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CompactTextScaler && other.platform == platform;
+
+  @override
+  int get hashCode => platform.hashCode;
 }

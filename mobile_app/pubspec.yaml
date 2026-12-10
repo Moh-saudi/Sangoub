@@ -1,7 +1,7 @@
-name: capital_talabat_app
+name: sangoub_customer_app
 description: "تطبيق سنجوب - Sangoub"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.2
@@ -9,14 +9,15 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   supabase_flutter: ^2.8.0
+  app_links: ^7.2.2
   cupertino_icons: ^1.0.8
 
   # ── Firebase Core & Push Notifications only ──────────
   firebase_core: ^3.13.1
-  cloud_firestore: ^5.6.6
   firebase_messaging: ^15.2.5
-  google_sign_in: ^6.3.0
 
   # ── State Management ──────────────────────────────────
   provider: ^6.1.4
@@ -33,12 +34,14 @@ dependencies:
   flutter_animate: ^4.5.2
   smooth_page_indicator: ^1.2.0
   flutter_local_notifications: ^18.0.1
+  audioplayers: 6.8.1
 
   # ── Networking ────────────────────────────────────────
   http: ^1.4.0
 
   # ── Utilities ─────────────────────────────────────────
   intl: ^0.20.2
+  timezone: ^0.10.1
   uuid: ^4.5.1
   url_launcher: ^6.3.1
   permission_handler: ^12.0.0+1
@@ -51,6 +54,9 @@ dependencies:
   # ── خرائط حقيقية مجانية (OpenStreetMap - بلا مفاتيح API) ────────
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
+  flutter_svg: 2.4.1
+  flutter_avif: 3.1.0
+  image: 4.8.0
 
 
 dev_dependencies:
@@ -65,4 +71,7 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/icons/payment/
-    - assets/animations/
+    - assets/fonts/
+    - assets/sounds/
+    - assets/licenses/
+    - assets/content/
