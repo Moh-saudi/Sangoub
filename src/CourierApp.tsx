@@ -4,6 +4,7 @@ import { OrderMap } from './components/OrderMap';
 import { cleanCustomerName } from './utils/sanitizeName';
 import { useEffect, useRef, useState } from 'react';
 import { operationsApi } from './lib/operationsApi';
+import { authenticatedApi } from './lib/authenticatedApi';
 import { serverOrderWorkflow } from './lib/apiUrl';
 import { orderDelivery } from './lib/orderDelivery';
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
@@ -176,13 +177,21 @@ export default function CourierApp() {
     reason?: string;
   }
   const [pauseLogs, setPauseLogs] = useState<PauseLogEntry[]>([]);
+  const [isOnBreak, setIsOnBreak] = useState(false);
 
-  // Load pause logs when uid changes
+  // Load pause logs and shift break state when uid changes
   useEffect(() => {
     if (!uid) return;
     try {
       const saved = localStorage.getItem(`sangoub_courier_pause_logs_${uid}`);
-      if (saved) setPauseLogs(JSON.parse(saved));
+      const parsedLogs: PauseLogEntry[] = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsedLogs)) {
+        setPauseLogs(parsedLogs);
+        const flag = localStorage.getItem(`sangoub_courier_on_break_${uid}`);
+        setIsOnBreak(flag === 'true' || parsedLogs.some(l => !l.endTime));
+      } else {
+        setIsOnBreak(localStorage.getItem(`sangoub_courier_on_break_${uid}`) === 'true');
+      }
     } catch { }
   }, [uid]);
 
@@ -698,8 +707,7 @@ export default function CourierApp() {
         vehicleModel: profileData.vehicleModel.trim(),
         vehicleYear: profileData.vehicleYear.trim(),
         hasThermalBox: profileData.hasThermalBox,
-        hasThermalBackpack: profileData.hasThermalBackpack,
-        courierStatus: profileData.courierStatus
+        hasThermalBackpack: profileData.hasThermalBackpack
       });
       setName(profileData.fullName.trim() || 'كابتن التوصيل');
       setProfileSaved(true);
@@ -712,13 +720,17 @@ export default function CourierApp() {
   }
 
   // Toggle Working Shift (Online / Pause Break) with automated duration logging
-  async function toggleDutyStatus() {
-    const isCurrentlyActive = profileData.courierStatus === 'active';
-    const nextStatus = isCurrentlyActive ? 'suspended' : 'active';
-    setProfileData(prev => ({ ...prev, courierStatus: nextStatus }));
+  function setDutyBreak(onBreak: boolean) {
+    if (onBreak === isOnBreak) return;
+    setIsOnBreak(onBreak);
+    if (uid) {
+      try {
+        localStorage.setItem(`sangoub_courier_on_break_${uid}`, onBreak ? 'true' : 'false');
+      } catch { }
+    }
 
     const nowIso = new Date().toISOString();
-    if (isCurrentlyActive) {
+    if (onBreak) {
       // Starting a new pause/break
       const newLog: PauseLogEntry = {
         id: `pause-${Date.now()}`,
@@ -726,6 +738,7 @@ export default function CourierApp() {
         reason: 'استراحة مؤقتة'
       };
       savePauseLogs([newLog, ...pauseLogs]);
+      authenticatedApi('/api/operations', { action: 'courier-availability', available: false }).catch(() => undefined);
     } else {
       // Ending the active pause/break
       const updated = pauseLogs.map(log => {
@@ -739,14 +752,9 @@ export default function CourierApp() {
       });
       savePauseLogs(updated);
     }
-
-    try {
-      await operationsApi('operations', {
-        action: 'update-profile',
-        courierStatus: nextStatus
-      });
-    } catch { }
   }
+
+  const toggleDutyStatus = () => setDutyBreak(!isOnBreak);
 
   // Checking state
   if (access === 'checking') {
@@ -2108,20 +2116,20 @@ export default function CourierApp() {
                       <button
                         type="button"
                         onClick={toggleDutyStatus}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${profileData.courierStatus === 'active'
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${!isOnBreak
                             ? 'bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900'
                             : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           }`}
                       >
-                        {profileData.courierStatus === 'active' ? (
+                        {!isOnBreak ? (
                           <>
                             <Pause className="w-3.5 h-3.5 text-amber-700" />
-                            <span>أخذ استراحة مؤقتة ☕</span>
+                            <span>أخذ استراحة مؤقتة</span>
                           </>
                         ) : (
                           <>
                             <Play className="w-3.5 h-3.5 text-white" />
-                            <span>إنهاء الاستراحة واستئناف العمل 🚴</span>
+                            <span>إنهاء الاستراحة واستئناف العمل</span>
                           </>
                         )}
                       </button>
@@ -2283,24 +2291,24 @@ export default function CourierApp() {
                 <span className="text-xs font-bold text-slate-700 px-2">حالة العمل:</span>
                 <button
                   type="button"
-                  onClick={toggleDutyStatus}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${profileData.courierStatus === 'active'
+                  onClick={() => setDutyBreak(false)}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${!isOnBreak
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'bg-white text-slate-600'
                     }`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${profileData.courierStatus === 'active' ? 'bg-white' : 'bg-slate-400'}`} />
+                  <span className={`w-2 h-2 rounded-full ${!isOnBreak ? 'bg-white' : 'bg-slate-400'}`} />
                   <span>متاح للطلبات</span>
                 </button>
                 <button
                   type="button"
-                  onClick={toggleDutyStatus}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${profileData.courierStatus !== 'active'
+                  onClick={() => setDutyBreak(true)}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${isOnBreak
                       ? 'bg-amber-600 text-white shadow-xs'
                       : 'bg-white text-slate-600'
                     }`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${profileData.courierStatus !== 'active' ? 'bg-white' : 'bg-slate-400'}`} />
+                  <span className={`w-2 h-2 rounded-full ${isOnBreak ? 'bg-white' : 'bg-slate-400'}`} />
                   <span>في استراحة</span>
                 </button>
               </div>

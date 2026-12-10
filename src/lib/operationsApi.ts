@@ -838,14 +838,11 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
     }
 
     if (body.action === 'update-profile') {
-      // 1. Base updates strictly aligned with current Supabase profiles schema
-      const baseUpdates: any = {
-        updated_at: new Date().toISOString()
-      };
+      // Base updates strictly limited to columns allowed by sangoub_private.guard_profile_update()
+      const baseUpdates: Record<string, any> = {};
       if (body.fullName !== undefined) baseUpdates.full_name = body.fullName;
       if (body.phone !== undefined) baseUpdates.phone = body.phone;
       if (body.avatarUrl !== undefined) baseUpdates.avatar_url = body.avatarUrl;
-      if (body.courierStatus !== undefined) baseUpdates.courier_status = body.courierStatus;
 
       // vehicle_type check constraint: ('motorcycle', 'bicycle', 'car', 'auto')
       if (body.vehicleType !== undefined) {
@@ -860,23 +857,18 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       if (body.hasThermalBox !== undefined) baseUpdates.has_thermal_box = Boolean(body.hasThermalBox);
       if (body.hasThermalBackpack !== undefined) baseUpdates.has_thermal_backpack = Boolean(body.hasThermalBackpack);
 
-      // Perform update with guaranteed columns
+      if (Object.keys(baseUpdates).length === 0) {
+        return { ok: true };
+      }
+      baseUpdates.updated_at = new Date().toISOString();
+
       const { error: baseErr } = await supabase
         .from('profiles')
         .update(baseUpdates)
         .eq('id', user.id);
 
       if (baseErr) {
-        console.warn('[update-profile] Base update error, attempting minimal profile save:', baseErr.message);
-        // Fallback to essential updates only
-        await supabase
-          .from('profiles')
-          .update({
-            full_name: baseUpdates.full_name || 'كابتن التوصيل',
-            avatar_url: baseUpdates.avatar_url || null,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', user.id);
+        throw new Error(baseErr.message || 'تعذر حفظ تعديلات الملف الشخصي.');
       }
       return { ok: true };
     }
