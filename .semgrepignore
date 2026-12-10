@@ -1,0 +1,16 @@
+# Generated, vendored or binary content that Semgrep should not scan.
+node_modules/
+dist/
+dist-mobile/
+build/
+coverage/
+public/
+android/
+ios/
+mobile_app/build/
+mobile_app/.dart_tool/
+mobile_app/android/
+mobile_app/ios/
+*.min.js
+*.lock
+package-lock.json

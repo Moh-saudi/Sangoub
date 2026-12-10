@@ -1,0 +1,74 @@
+name: Security scan (Semgrep)
+
+# Static analysis of the web app, server, Workers and Flutter app. Report
+# only for now: findings appear in the job summary and as a SARIF artifact
+# without failing the build. Once the first report is triaged, add --error
+# to the scan step so new findings block pull requests.
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan
+        run: |
+          semgrep scan \
+            --config p/default \
+            --config p/secrets \
+            --config p/typescript \
+            --config p/nodejs \
+            --config p/github-actions \
+            --metrics off \
+            --sarif --output semgrep.sarif \
+            --json-output semgrep.json \
+            --text-output semgrep.txt
+
+      - name: Summarize findings
+        if: always()
+        run: |
+          if [ ! -f semgrep.json ]; then
+            echo "Semgrep produced no report." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          results = json.load(open("semgrep.json")).get("results", [])
+          print(f"## Semgrep: {len(results)} findings\n")
+          if results:
+              print("| Severity | Rule | Location |")
+              print("|---|---|---|")
+              order = {"ERROR": 0, "WARNING": 1, "INFO": 2}
+              for r in sorted(results, key=lambda r: order.get(r["extra"].get("severity"), 3))[:100]:
+                  rule = r["check_id"].split(".")[-1]
+                  print(f'| {r["extra"].get("severity", "")} | {rule} | `{r["path"]}:{r["start"]["line"]}` |')
+          PY
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: |
+            semgrep.sarif
+            semgrep.json
+            semgrep.txt
+          retention-days: 30
+          if-no-files-found: ignore
