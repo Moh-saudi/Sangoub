@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
+import '../core/services/accurate_location.dart';
 import '../core/constants/colors.dart';
 import '../core/services/api_service.dart';
 
@@ -28,6 +29,13 @@ class MapAddressPickerScreen extends StatefulWidget {
   final String? initialDetails;
   final bool? initialIsDefault;
 
+  /// Overrides the app-bar title, e.g. for Volt pickup and drop-off points.
+  final String? heading;
+
+  /// Hides the address-book fields (label, notes, default) when the caller
+  /// only needs a point and its address.
+  final bool compact;
+
   const MapAddressPickerScreen({
     super.key,
     this.initialLat,
@@ -35,6 +43,8 @@ class MapAddressPickerScreen extends StatefulWidget {
     this.initialTitle,
     this.initialDetails,
     this.initialIsDefault,
+    this.heading,
+    this.compact = false,
   });
 
   @override
@@ -198,22 +208,24 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
         return;
       }
 
-      Position? position;
-      // 1. فحص فوري لآخر موقع مسجل بالجهاز بدون تعليق
-      try {
-        position = await Geolocator.getLastKnownPosition();
-      } catch (_) {}
+      // Several GPS samples, keeping the most accurate one (web parity with
+      // browserGeolocation.ts). The cached last-known position is skipped
+      // because it is often stale and far from the customer.
+      final fix = await currentAccurateLocation();
+      if (mounted && fix.isApproximate) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              fix.isVeryApproximate
+                  ? 'الجهاز يحدد موقعًا تقريبيًا فقط (${fix.accuracyLabel}). حرّك الخريطة إلى موقعك الصحيح أو ابحث باسم المكان.'
+                  : 'تم تحديد موقعك بدقة تقريبية (${fix.accuracyLabel}). حرّك الخريطة لتعديل النقطة بدقة.',
+              style: GoogleFonts.cairo(),
+            ),
+          ),
+        );
+      }
 
-      // 2. إذا لم يتوفر، طلب الموقع الحالي بمهلة 5 ثوانٍ
-      position ??= await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 5),
-        ),
-      );
-
-      // نعتمد الإحداثيات الحقيقية المباشرة من نظام تحديد المواقع بدقة 100%
-      final newLocation = LatLng(position.latitude, position.longitude);
+      final newLocation = LatLng(fix.latitude, fix.longitude);
 
       if (mounted) {
         _clearResolvedAddress();
@@ -224,7 +236,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
         });
 
         if (animate) {
-          _mapController.move(newLocation, 16.0);
+          _mapController.move(newLocation, fix.isVeryApproximate ? 14.0 : 16.0);
         }
 
         _reverseGeocode(newLocation.latitude, newLocation.longitude);
@@ -233,6 +245,11 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
       debugPrint('Geolocator error or timeout: $e');
       if (mounted) {
         setState(() => _isLocating = false);
+        if (e is LocationUnavailable) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.message, style: GoogleFonts.cairo())),
+          );
+        }
       }
     }
   }
@@ -381,7 +398,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'تحديد موقع التوصيل على الخريطة',
+          widget.heading ?? 'تحديد موقع التوصيل على الخريطة',
           style: GoogleFonts.cairo(
             fontSize: 16,
             fontWeight: FontWeight.bold,
@@ -800,6 +817,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                     const SizedBox(height: 12),
 
                     // اختيار تسمية العنوان
+                    if (!widget.compact) ...[
                     Text(
                       'تسمية العنوان',
                       style: GoogleFonts.cairo(
@@ -838,6 +856,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    ],
 
                     // حقل العنوان بالتفصيل (اسم الشارع، المبنى، الدور، الشقة/المكتب)
                     Row(
@@ -919,6 +938,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                     const SizedBox(height: 10),
 
                     // ملاحظات إضافية للمندوب
+                    if (!widget.compact) ...[
                     Text(
                       'ملاحظات إضافية لمندوب التوصيل (اختياري)',
                       style: GoogleFonts.cairo(
@@ -990,6 +1010,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    ],
 
                     // زر حفظ وتأكيد العنوان
                     SizedBox(

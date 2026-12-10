@@ -33,7 +33,13 @@ void main() async {
   for (final weight in FontWeight.values.skip(1)) {
     GoogleFonts.cairo(fontWeight: weight);
   }
-  await GoogleFonts.pendingFonts();
+  // Bundled fonts load from assets; a timeout keeps a font problem from
+  // holding the launch screen forever.
+  try {
+    await GoogleFonts.pendingFonts().timeout(const Duration(seconds: 5));
+  } catch (e) {
+    debugPrint('Font preload notice: $e');
+  }
   await initializeDateFormatting('ar_EG');
   LicenseRegistry.addLicense(() async* {
     final license = await rootBundle.loadString('assets/fonts/OFL.txt');
@@ -51,11 +57,12 @@ void main() async {
     // The current session can still use the cart when storage is unavailable.
   }
   try {
-    await Firebase.initializeApp(
+    // تهيئة نظام الإشعارات ودفع التنبيهات FCM. Notifications must never block
+    // the first frame; on a slow device the chain finishes in the background.
+    final notificationsReady = Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
-    );
-    // تهيئة نظام الإشعارات ودفع التنبيهات FCM
-    await NotificationService.instance.initialize();
+    ).then((_) => NotificationService.instance.initialize());
+    await notificationsReady.timeout(const Duration(seconds: 8));
   } catch (e) {
     debugPrint('Firebase/Notification initialization notice: $e');
   }

@@ -216,7 +216,8 @@ export async function voltDelivery(input: any, context: OperationIdentity, geide
     throw new AdminError(status, message);
   }
   if (action === 'volt-pay') {
-    const payment = await ensureOrderPayment(data.orderId, actor.email || '', actor.uid);
+    // The Flutter app asks Geidea to return through the app deep link.
+    const payment = await ensureOrderPayment(data.orderId, actor.email || '', actor.uid, input.returnToApp === true);
     return { orderId: data.orderId, ...payment };
   }
   return { ok: true };
