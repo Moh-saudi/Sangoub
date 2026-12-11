@@ -1,0 +1,56 @@
+name: Flutter iOS build check
+
+# Builds the customer app for iOS without signing, so build problems surface
+# before the App Store release. macOS runners cost more minutes, so this runs
+# only on demand and when the iOS project itself changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mobile_app/ios/**'
+      - 'mobile_app/pubspec.yaml'
+      - 'mobile_app/pubspec.lock'
+      - '.github/workflows/flutter-ios-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-ios-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - name: Resolve packages from the lockfile
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build iOS app without signing
+        run: flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/ios-symbols
+
+      - name: Report the build
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          plist=$app/Info.plist
+          {
+            echo "### iOS build"
+            echo "- Bundle id: $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")"
+            echo "- Version: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist"))"
+            echo "- Minimum iOS: $(/usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' "$plist")"
+            echo "- Size: $(du -sh "$app" | cut -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"

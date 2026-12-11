@@ -41,6 +41,8 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>يستخدم سنجوب موقعك عند الضغط على «موقعي الحالي» لتحديد عنوان التوصيل. يمكنك اختيار العنوان يدويًا.</string>
 	<key>NSCameraUsageDescription</key>
