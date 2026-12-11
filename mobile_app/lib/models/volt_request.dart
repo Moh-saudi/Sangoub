@@ -1,4 +1,4 @@
-import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:latlong2/latlong.dart' show Distance, LatLng, LengthUnit;
 
 /// A pickup or drop-off point for a Sangoub Volt courier trip.
 class VoltPoint {
@@ -109,18 +109,10 @@ class VoltRequest {
   bool get canAccept => state == 'quoted';
   bool get needsPayment => state == 'cart' || state == 'awaiting_payment';
   bool get canRetry => state == 'declined' || state == 'expired';
-  bool get canCancel => const {
-    'requested',
-    'quoted',
-    'cart',
-    'awaiting_payment',
-  }.contains(state);
-  bool get isFinished => const {
-    'declined',
-    'expired',
-    'delivered',
-    'cancelled',
-  }.contains(state);
+  bool get canCancel =>
+      const {'requested', 'quoted', 'cart', 'awaiting_payment'}.contains(state);
+  bool get isFinished =>
+      const {'declined', 'expired', 'delivered', 'cancelled'}.contains(state);
   bool get isTracking =>
       (state == 'ready' || state == 'with_courier') && courierId != null;
 
@@ -220,11 +212,30 @@ class VoltRouteMetrics {
     required this.distanceMeters,
     required this.durationMinutes,
     required this.polyline,
+    this.estimated = false,
   });
 
   final int distanceMeters;
   final int durationMinutes;
   final List<LatLng> polyline;
+
+  /// True when the road route was unavailable and this is a straight-line
+  /// estimate (drawn dashed), as the web's estimateFallbackRoute.
+  final bool estimated;
+
+  /// Straight line plus 30% for city roads at 35 km/h, like the web fallback.
+  factory VoltRouteMetrics.estimate(LatLng from, LatLng to) {
+    final straight = const Distance().as(LengthUnit.Meter, from, to);
+    final road = (straight * 1.3).round();
+    final seconds = road / (35000 / 3600);
+    final minutes = (seconds / 60).ceil();
+    return VoltRouteMetrics(
+      distanceMeters: road,
+      durationMinutes: minutes < 2 ? 2 : minutes,
+      polyline: [from, to],
+      estimated: true,
+    );
+  }
 
   String get distanceLabel => distanceMeters < 1000
       ? '$distanceMeters م'

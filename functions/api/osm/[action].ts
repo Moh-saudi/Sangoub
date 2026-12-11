@@ -76,7 +76,10 @@ export async function onRequest({ request, params, env }: PagesContext) {
   }
 
   let identity: { id?: string; error?: string; status?: number };
-  if (action === 'search') {
+  // Search, and a route for a signed-out visitor, run under a hashed-IP key
+  // with the same per-caller budget; a signed-in route uses the account.
+  const hasToken = /^Bearer .+$/.test(request.headers.get('authorization') || '');
+  if (action === 'search' || !hasToken) {
     identity = { id: await guestKey(request) };
   } else {
     identity = await identify(request, env);

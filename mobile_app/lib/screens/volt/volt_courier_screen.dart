@@ -185,7 +185,7 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
         : '${from.latitude},${from.longitude}>${to.latitude},${to.longitude}';
     if (key == _routeKey) return;
     _routeKey = key;
-    if (key.isEmpty || _ownerId == null) {
+    if (key.isEmpty) {
       if (mounted) setState(() => _route = null);
       return;
     }
@@ -549,6 +549,9 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
                 points: _route!.polyline,
                 color: _routeColor,
                 strokeWidth: 5,
+                pattern: _route!.estimated
+                    ? const StrokePattern.dotted()
+                    : const StrokePattern.solid(),
                 borderColor: Colors.white,
                 borderStrokeWidth: 2,
               ),
@@ -1366,6 +1369,13 @@ class _RouteSummary extends StatelessWidget {
         const Icon(Icons.schedule_rounded, size: 16, color: _routeColor),
         const SizedBox(width: 4),
         Text('حوالي ${route.durationLabel}', style: style),
+        if (route.estimated) ...[
+          const SizedBox(width: 8),
+          Text(
+            '(تقديري)',
+            style: style.copyWith(color: _muted, fontWeight: FontWeight.w600),
+          ),
+        ],
       ],
     );
   }

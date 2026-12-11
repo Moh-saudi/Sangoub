@@ -53,7 +53,7 @@ export function createOsmHandler(deps:{identify:(token:string)=>Promise<string>;
   const kind = req.query?.action || req.params?.action;
   const token=req.headers?.authorization?.match(/^Bearer (.+)$/)?.[1];
   let uid:string;
-  if (kind === 'search' && deps.guestSearchKey) {
+  if (deps.guestSearchKey && (kind === 'search' || (kind === 'route' && !token))) {
     uid = deps.guestSearchKey(req);
   } else {
     if(!token)return res.status(401).json({error:'سجل الدخول لاستخدام المسار.'});

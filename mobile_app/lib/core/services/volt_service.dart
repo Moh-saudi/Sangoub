@@ -178,13 +178,18 @@ class VoltService {
     if (!from.hasCoordinates || !to.hasCoordinates || from.samePlaceAs(to)) {
       return null;
     }
-    final result = await ApiService().getOsmRoute(
-      fromLatitude: from.latitude!,
-      fromLongitude: from.longitude!,
-      toLatitude: to.latitude!,
-      toLongitude: to.longitude!,
-    );
-    return VoltRouteMetrics.tryParse(result);
+    final estimate = VoltRouteMetrics.estimate(from.latLng!, to.latLng!);
+    try {
+      final result = await ApiService().getOsmRoute(
+        fromLatitude: from.latitude!,
+        fromLongitude: from.longitude!,
+        toLatitude: to.latitude!,
+        toLongitude: to.longitude!,
+      );
+      return VoltRouteMetrics.tryParse(result) ?? estimate;
+    } on Exception {
+      return estimate;
+    }
   }
 
   /// Live position of the assigned courier, or null when it is stale,

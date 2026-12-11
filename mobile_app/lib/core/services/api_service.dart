@@ -101,14 +101,14 @@ class ApiService {
       return cached.value;
     }
 
+    // Guests get the route too, under the server's per-caller limit.
     final token = await _getIdToken();
-    if (token == null) throw Exception('سجل الدخول لعرض مسار التوصيل.');
     final response = await http
         .post(
           Uri.parse('$baseUrl/api/osm/route'),
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
+            'Authorization': ?(token == null ? null : 'Bearer $token'),
           },
           body: jsonEncode({
             'from': {'latitude': fromLatitude, 'longitude': fromLongitude},
