@@ -654,7 +654,7 @@ void main() {
 
     final accountOrders = find.descendant(
       of: find.byType(CustomerAccountView),
-      matching: find.text('طلباتي'),
+      matching: find.text('طلباتك'),
     );
     for (final systemBack in [false, true]) {
       await tester.tap(accountOrders);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/customer_account_service.dart';
@@ -95,27 +96,99 @@ class UserProfileScreen extends StatelessWidget {
     final unread = context.select<NotificationInboxProvider, int>(
       (inbox) => inbox.unreadCount,
     );
-    return CustomerAccountView(
-      user: user,
-      unread: unread,
-      onLogin: () => ensureCustomerSignIn(context),
-      onSettings: () => _open(context, const SettingsScreen()),
-      onAccountInfo: () =>
-          _open(context, const AccountInfoScreen(), private: true),
-      onOrders: onOpenOrders ?? () {},
-      onFavorites: () => _open(context, const FavoritesScreen()),
-      onNotifications:
-          onOpenNotifications ??
-          () => _open(context, const NotificationInboxScreen()),
-      onAddresses: () =>
-          _open(context, const SavedAddressesScreen(), private: true),
-      onCards: () => _cardsPage(context),
-      onCoupons: () =>
-          showCustomerCoupons(context, CustomerAccountService().coupons),
-      onPartner: () => showCustomerPartner(context),
-      onLogout: () => _logout(context),
-      onSupport: () => _support(context),
-      onAdmin: () => _launch(context, Uri.https('sangoub.el7lm.com', '/admin')),
+    return _AccountExtras(
+      ownerId: user == null ? null : auth.authenticatedUserId,
+      builder: (cards, coupon, version) => CustomerAccountView(
+        user: user,
+        unread: unread,
+        cardCount: cards,
+        couponSummary: coupon,
+        appVersion: version,
+        onLogin: () => ensureCustomerSignIn(context),
+        onSettings: () => _open(context, const SettingsScreen()),
+        onAccountInfo: () =>
+            _open(context, const AccountInfoScreen(), private: true),
+        onOrders: onOpenOrders ?? () {},
+        onFavorites: () => _open(context, const FavoritesScreen()),
+        onNotifications:
+            onOpenNotifications ??
+            () => _open(context, const NotificationInboxScreen()),
+        onAddresses: () =>
+            _open(context, const SavedAddressesScreen(), private: true),
+        onCards: () => _cardsPage(context),
+        onCoupons: () =>
+            showCustomerCoupons(context, CustomerAccountService().coupons),
+        onPartner: () => showCustomerPartner(context),
+        onLogout: () => _logout(context),
+        onSupport: () => _support(context),
+        onAdmin: () =>
+            _launch(context, Uri.https('sangoub.el7lm.com', '/admin')),
+      ),
     );
   }
+}
+
+/// Loads the live details the website shows on its account page: saved card
+/// count, the first active coupon and the installed version. Failures keep
+/// the neutral defaults so the page never blocks on them.
+class _AccountExtras extends StatefulWidget {
+  const _AccountExtras({required this.ownerId, required this.builder});
+  final String? ownerId;
+  final Widget Function(int cards, String? coupon, String? version) builder;
+
+  @override
+  State<_AccountExtras> createState() => _AccountExtrasState();
+}
+
+class _AccountExtrasState extends State<_AccountExtras> {
+  int _cards = 0;
+  String? _coupon, _version;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+    _loadCoupon();
+    _loadCards();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AccountExtras old) {
+    super.didUpdateWidget(old);
+    if (old.ownerId != widget.ownerId) {
+      _cards = 0;
+      _loadCards();
+    }
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) setState(() => _version = info.version);
+    } catch (_) {}
+  }
+
+  Future<void> _loadCoupon() async {
+    try {
+      final list = await CustomerAccountService().coupons();
+      if (mounted && list.isNotEmpty) {
+        setState(() => _coupon = list.first.summary);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadCards() async {
+    final owner = widget.ownerId;
+    if (owner == null) return;
+    try {
+      final list = await CustomerAccountService().cards();
+      if (mounted && widget.ownerId == owner) {
+        setState(() => _cards = list.length);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_cards, _coupon, _version);
 }

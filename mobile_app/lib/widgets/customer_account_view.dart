@@ -6,13 +6,20 @@ import '../models/user_model.dart';
 import 'app_image.dart';
 import 'storefront_icon.dart';
 
+/// Mirrors the customer website's account page (src/storefront/pages/AccountPage.tsx).
 class CustomerAccountView extends StatelessWidget {
-  static const _accentInk = Color(0xFF9A3412);
+  static const _orange = Color(0xFFFF5900);
+  static const _subtle = Color(0xFF9CA3AF);
+  static const _red = Color(0xFFDC2626);
+  static const _purple = Color(0xFF6D28D9);
 
   const CustomerAccountView({
     super.key,
     this.user,
     this.unread = 0,
+    this.cardCount = 0,
+    this.couponSummary,
+    this.appVersion,
     required this.onLogin,
     required this.onSettings,
     required this.onAccountInfo,
@@ -29,7 +36,8 @@ class CustomerAccountView extends StatelessWidget {
   });
 
   final UserModel? user;
-  final int unread;
+  final int unread, cardCount;
+  final String? couponSummary, appVersion;
   final VoidCallback? onFavorites;
   final VoidCallback onLogin,
       onSettings,
@@ -44,201 +52,526 @@ class CustomerAccountView extends StatelessWidget {
       onLogout,
       onAdmin;
 
-  TextStyle _style(double size, {Color color = AppColors.accountInk}) =>
-      GoogleFonts.cairo(
-        fontSize: size,
-        color: color,
-        fontWeight: FontWeight.w700,
-        height: 1.35,
-      );
+  TextStyle _style(
+    double size, {
+    Color color = AppColors.accountInk,
+    FontWeight weight = FontWeight.w700,
+  }) => GoogleFonts.cairo(
+    fontSize: size,
+    color: color,
+    fontWeight: weight,
+    height: 1.35,
+  );
 
-  Widget _row(
-    String title,
-    Widget icon,
-    VoidCallback onTap, {
-    Widget? badge,
+  Widget _chip(
+    String text, {
+    required Color background,
+    required Color foreground,
+    Color? border,
+    double radius = 6,
+    double size = 11,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(radius),
+      border: border == null ? null : Border.all(color: border),
+    ),
+    child: Text(text, style: _style(size, color: foreground)),
+  );
+
+  Widget _soon({bool purple = false}) => _chip(
+    'قريباً',
+    background: purple ? const Color(0xFFFAF5FF) : const Color(0xFFF1F5F9),
+    foreground: purple ? const Color(0xFF7E22CE) : const Color(0xFF64748B),
+  );
+
+  Widget _row({
+    required String title,
+    required Widget icon,
+    String? subtitle,
+    VoidCallback? onTap,
+    Widget? trailing,
     bool destructive = false,
   }) {
-    final color = destructive ? const Color(0xFFB91C1C) : AppColors.accountInk;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            ExcludeSemantics(
-              child: SizedBox(width: 22, child: Center(child: icon)),
+    final content = Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          ExcludeSemantics(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 22),
+              child: Center(child: icon),
             ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Text(title, style: _style(13, color: color)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: _style(
+                    14,
+                    color: destructive ? _red : AppColors.accountInk,
+                    weight: destructive ? FontWeight.w900 : FontWeight.w700,
+                  ),
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle,
+                    style: _style(
+                      11,
+                      color: AppColors.accountMuted,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+              ],
             ),
-            if (badge != null) ...[const SizedBox(width: 8), badge],
-            const SizedBox(width: 8),
-            const StorefrontIcon(
-              'chevron-left',
-              size: 15,
-              color: AppColors.accountMuted,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          trailing ??
+              StorefrontIcon(
+                'chevron-left',
+                size: 18,
+                color: destructive ? const Color(0xFFF87171) : _subtle,
+              ),
+        ],
       ),
     );
+    if (onTap == null) return content;
+    return InkWell(onTap: onTap, child: content);
   }
 
-  Widget _notificationCount() => Semantics(
-    label: '$unread إشعار غير مقروء',
-    excludeSemantics: true,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: const ShapeDecoration(
-        color: AppColors.primaryContainer,
-        shape: StadiumBorder(),
-      ),
-      child: Text(
-        unread > 99 ? '99+' : '$unread',
-        textDirection: TextDirection.ltr,
-        style: _style(10, color: _accentInk),
+  Widget _avatar(String name, String avatar, bool signedIn) => Semantics(
+    button: true,
+    label: 'تعديل الصورة والبيانات',
+    child: InkWell(
+      onTap: signedIn ? onAccountInfo : onLogin,
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xFFF3F4F6),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        alignment: Alignment.center,
+        child: avatar.isNotEmpty
+            ? AppImage(
+                urlOrPath: avatar,
+                width: 48,
+                height: 48,
+                fit: BoxFit.cover,
+                fallbackIcon: Icons.person_outline,
+              )
+            : signedIn && name.isNotEmpty
+            ? Text(
+                name.characters.first.toUpperCase(),
+                style: _style(16, color: _orange, weight: FontWeight.w900),
+              )
+            : const StorefrontIcon('user', size: 20, color: _subtle),
       ),
     ),
   );
 
-  Widget _profileHeader() {
+  Widget _header() {
     final customer = user;
+    final signedIn = customer != null;
+    final admin = customer?.role == UserRole.admin;
     final name = customer?.name.trim() ?? '';
-    final avatar = customer?.avatarUrl?.trim() ?? '';
-    final label = customer == null
-        ? 'تسجيل الدخول'
+    final title = !signedIn
+        ? 'زائر سنجوب الكريم'
         : name.isEmpty
         ? 'بيانات الحساب'
         : name;
-    return Row(
+    final Widget detail;
+    if (admin) {
+      detail = Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          Text(
+            'حساب الإدارة المعتمد',
+            style: _style(11, color: AppColors.accountMuted),
+          ),
+          Text('•', style: _style(11, color: const Color(0xFFD1D5DB))),
+          InkWell(
+            onTap: onAdmin,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'لوحة الإدارة',
+                  style: _style(11, color: _orange).copyWith(
+                    decoration: TextDecoration.underline,
+                    decorationColor: _orange,
+                  ),
+                ),
+                const SizedBox(width: 3),
+                const StorefrontIcon('external-link', size: 10, color: _orange),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else if (signedIn) {
+      detail = Row(
+        children: [
+          const StorefrontIcon(
+            'map-pin',
+            size: 11,
+            color: AppColors.accountMuted,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              'مصر - العاصمة الإدارية',
+              style: _style(
+                11,
+                color: AppColors.accountMuted,
+                weight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      detail = InkWell(
+        onTap: onLogin,
+        child: Text(
+          'تسجيل الدخول / إنشاء حساب',
+          style: _style(11, color: _orange).copyWith(
+            decoration: TextDecoration.underline,
+            decorationColor: _orange,
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
+      child: Row(
+        children: [
+          _avatar(name, customer?.avatarUrl?.trim() ?? '', signedIn),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    InkWell(
+                      onTap: signedIn ? onAccountInfo : onLogin,
+                      child: Text(
+                        title,
+                        style: _style(14, weight: FontWeight.w800),
+                      ),
+                    ),
+                    if (admin)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: ShapeDecoration(
+                          color: const Color(0xFFF3E8FF),
+                          shape: StadiumBorder(
+                            side: const BorderSide(color: Color(0xFFE9D5FF)),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const StorefrontIcon(
+                              'shield-check',
+                              size: 11,
+                              color: Color(0xFF7E22CE),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'مدير النظام',
+                              style: _style(
+                                9.5,
+                                color: const Color(0xFF7E22CE),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                detail,
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onSettings,
+            tooltip: 'الإعدادات',
+            icon: const StorefrontIcon('settings', size: 22),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _perksBanner() => Container(
+    margin: const EdgeInsets.symmetric(vertical: 12),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(16),
+      gradient: const LinearGradient(
+        begin: AlignmentDirectional.centerStart,
+        end: AlignmentDirectional.centerEnd,
+        colors: [Color(0xFF7C3AED), Color(0xFF6D28D9), Color(0xFF5B21B6)],
+      ),
+    ),
+    child: Row(
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                button: true,
-                hint: customer == null ? null : 'فتح بيانات الحساب',
-                child: InkWell(
-                  onTap: customer == null ? onLogin : onAccountInfo,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        ClipOval(
-                          child: avatar.isNotEmpty
-                              ? AppImage(
-                                  urlOrPath: avatar,
-                                  width: 44,
-                                  height: 44,
-                                  fit: BoxFit.cover,
-                                  fallbackIcon: Icons.person_outline,
-                                )
-                              : Container(
-                                  width: 44,
-                                  height: 44,
-                                  color: Colors.white,
-                                  alignment: Alignment.center,
-                                  child: ExcludeSemantics(
-                                    child: name.isNotEmpty
-                                        ? Text(
-                                            name.characters.first.toUpperCase(),
-                                            style: _style(
-                                              16,
-                                              color: _accentInk,
-                                            ),
-                                          )
-                                        : const StorefrontIcon(
-                                            'user',
-                                            size: 19,
-                                            color: AppColors.accountMuted,
-                                          ),
-                                  ),
-                                ),
-                        ),
-                        const SizedBox(width: 11),
-                        Expanded(
-                          child: Text(
-                            label,
-                            style: _style(
-                              15,
-                              color: customer == null
-                                  ? _accentInk
-                                  : AppColors.accountInk,
-                            ),
-                          ),
-                        ),
-                        if (customer != null)
-                          const Icon(
-                            Icons.edit_outlined,
-                            size: 15,
-                            color: AppColors.accountMuted,
-                          ),
-                      ],
-                    ),
-                  ),
+              Text(
+                'مزايا حصرية لجميع أفراد العائلة',
+                style: _style(14, color: Colors.white, weight: FontWeight.w900),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'توصيل سريع وخصومات حصرية على كافة طلباتك ومشترياتك اليومية.',
+                style: _style(
+                  11,
+                  color: const Color(0xFFF3E8FF),
+                  weight: FontWeight.w500,
                 ),
               ),
-              if (customer?.role == UserRole.admin)
-                TextButton(
-                  onPressed: onAdmin,
-                  child: Text(
-                    'لوحة الإدارة',
-                    style: _style(12, color: _accentInk),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                decoration: ShapeDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  shape: const StadiumBorder(),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const StorefrontIcon(
+                      'sparkles',
+                      size: 13,
+                      color: Color(0xFFFCD34D),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'مفعل تلقائياً لجميع عملاء سنجوب',
+                        style: _style(11, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Opacity(
+            opacity: 0.9,
+            child: Image.asset(
+              'assets/images/sangoub_market_logo.jpg',
+              width: 80,
+              height: 80,
+              fit: BoxFit.cover,
+              semanticLabel: 'سنجوب',
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _whatsAppCircle() => Container(
+    width: 36,
+    height: 36,
+    decoration: const BoxDecoration(
+      color: Color(0xFF25D366),
+      shape: BoxShape.circle,
+    ),
+    alignment: Alignment.center,
+    child: const StorefrontIcon('whatsapp', size: 20, color: Colors.white),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = user != null;
+    final coupon = couponSummary;
+    final entries = <Widget>[
+      _row(
+        title: 'المكافآت',
+        icon: const StorefrontIcon('gift'),
+        trailing: Text(
+          '0 نقطة',
+          style: _style(12, color: AppColors.accountMuted),
+        ),
+      ),
+      _row(
+        title: 'طلباتك',
+        icon: const StorefrontIcon('file-text'),
+        onTap: onOrders,
+      ),
+      if (onFavorites != null)
+        _row(
+          title: 'المفضلة',
+          icon: const Icon(
+            Icons.favorite_border_rounded,
+            size: 20,
+            color: AppColors.accountInk,
+          ),
+          onTap: onFavorites,
+        ),
+      if (signedIn)
+        _row(
+          title: 'التنبيهات والإشعارات',
+          subtitle: 'تحديثات الطلبات والعروض الفورية',
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const StorefrontIcon('bell', color: _orange),
+              if (unread > 0)
+                Positioned(
+                  top: -2,
+                  right: -2,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
                   ),
                 ),
             ],
           ),
-        ),
-        const SizedBox(width: 8),
-        IconButton(
-          onPressed: onSettings,
-          tooltip: 'الإعدادات',
-          icon: const StorefrontIcon('settings', size: 21),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = <Widget>[
-      _row('طلباتي', const StorefrontIcon('file-text', size: 19), onOrders),
-      if (onFavorites != null)
-        _row(
-          'المفضلة',
-          const Icon(Icons.favorite_border_rounded, size: 19),
-          onFavorites!,
-        ),
-      if (user != null)
-        _row(
-          'الإشعارات',
-          const StorefrontIcon('bell', size: 19),
-          onNotifications,
-          badge: unread > 0 ? _notificationCount() : null,
+          onTap: onNotifications,
+          trailing: unread > 0
+              ? Semantics(
+                  label: '$unread إشعار غير مقروء',
+                  excludeSemantics: true,
+                  child: _chip(
+                    '${unread > 99 ? '99+' : unread} جديد',
+                    background: _orange,
+                    foreground: Colors.white,
+                    radius: 99,
+                  ),
+                )
+              : null,
         ),
       _row(
-        'عناوين التوصيل',
-        const StorefrontIcon('map-pin', size: 19),
-        onAddresses,
+        title: 'عناوين التوصيل',
+        icon: const StorefrontIcon('map-pin'),
+        onTap: onAddresses,
       ),
-      _row('طرق الدفع', const StorefrontIcon('credit-card', size: 19), onCards),
-      _row('الكوبونات', const StorefrontIcon('tag', size: 19), onCoupons),
       _row(
-        'الدعم',
-        const StorefrontIcon('whatsapp', size: 19, color: Color(0xFF15803D)),
-        onSupport,
+        title: 'البطاقات وطرق الدفع',
+        subtitle: 'إدارة وتعيين البطاقات البنكية المعتمدة',
+        icon: const StorefrontIcon('credit-card'),
+        onTap: onCards,
+        trailing: cardCount > 0
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _chip(
+                    '$cardCount بطاقة',
+                    background: const Color(0xFFFFF7ED),
+                    foreground: const Color(0xFFC2410C),
+                    border: const Color(0xFFFED7AA),
+                    radius: 99,
+                    size: 12,
+                  ),
+                  const SizedBox(width: 6),
+                  const StorefrontIcon(
+                    'chevron-left',
+                    size: 18,
+                    color: _subtle,
+                  ),
+                ],
+              )
+            : null,
       ),
-      _row('كن شريكًا', const StorefrontIcon('briefcase', size: 19), onPartner),
-      if (user != null)
+      _row(
+        title: 'التحديات',
+        icon: const StorefrontIcon('trophy'),
+        trailing: _soon(),
+      ),
+      _row(
+        title: 'الهدايا والكوبونات',
+        icon: const StorefrontIcon('tag'),
+        onTap: onCoupons,
+        trailing: coupon != null
+            ? Flexible(
+                child: _chip(
+                  coupon,
+                  background: const Color(0xFFECFDF5),
+                  foreground: const Color(0xFF047857),
+                  border: const Color(0xFFA7F3D0),
+                ),
+              )
+            : _soon(),
+      ),
+      _row(
+        title: 'سنجوب بلس',
+        icon: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            color: _purple,
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: Text(
+            'بلس',
+            maxLines: 1,
+            softWrap: false,
+            style: _style(9, color: Colors.white, weight: FontWeight.w900),
+          ),
+        ),
+        trailing: _soon(purple: true),
+      ),
+      _row(
+        title: 'المساعدة وخدمة العملاء',
+        subtitle: 'تواصل فوري عبر الواتساب',
+        icon: const StorefrontIcon('circle-help', color: Color(0xFF15803D)),
+        onTap: onSupport,
+        trailing: _whatsAppCircle(),
+      ),
+      _row(
+        title: 'عن التطبيق',
+        icon: const StorefrontIcon('info'),
+        trailing: Text(
+          appVersion == null ? 'الإصدار' : 'الإصدار $appVersion',
+          textDirection: TextDirection.rtl,
+          style: _style(12, color: AppColors.accountMuted),
+        ),
+      ),
+      _row(
+        title: 'سجل كتاجر أو شريك',
+        icon: const StorefrontIcon('briefcase', color: _orange),
+        onTap: onPartner,
+      ),
+      if (signedIn)
         _row(
-          'تسجيل الخروج',
-          const StorefrontIcon('log-out', size: 19, color: Color(0xFFB91C1C)),
-          onLogout,
+          title: 'تسجيل الخروج من الحساب',
+          icon: const StorefrontIcon('log-out', color: Color(0xFFEF4444)),
+          onTap: onLogout,
           destructive: true,
         ),
     ];
@@ -252,12 +585,12 @@ class CustomerAccountView extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 576),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _profileHeader(),
-                  const SizedBox(height: 12),
+                  _header(),
+                  _perksBanner(),
                   Material(
                     color: Colors.white,
                     clipBehavior: Clip.antiAlias,

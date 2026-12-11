@@ -63,31 +63,29 @@ void main() {
     role: UserRole.employee,
   );
   testWidgets(
-    'guest sees a short list with active destinations and a login action',
+    'guest sees the website account list in the same order with a login action',
     (tester) async {
       var logins = 0;
       await tester.pumpWidget(account(login: () => logins++));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('تسجيل الدخول'));
+      expect(find.text('زائر سنجوب الكريم'), findsOneWidget);
+      expect(find.text('مزايا حصرية لجميع أفراد العائلة'), findsOneWidget);
+      expect(find.text('مفعل تلقائياً لجميع عملاء سنجوب'), findsOneWidget);
+      await tester.tap(find.text('تسجيل الدخول / إنشاء حساب'));
       expect(logins, 1);
-      expect(find.text('الإشعارات'), findsNothing);
-      expect(find.text('تسجيل الخروج'), findsNothing);
-      for (final removed in [
-        'المكافآت',
-        'التحديات',
-        'سنجوب بلس',
-        'قريباً',
-        'عن التطبيق',
-      ]) {
-        expect(find.text(removed), findsNothing);
-      }
+      expect(find.text('التنبيهات والإشعارات'), findsNothing);
+      expect(find.text('تسجيل الخروج من الحساب'), findsNothing);
       final titles = [
-        'طلباتي',
+        'المكافآت',
+        'طلباتك',
         'عناوين التوصيل',
-        'طرق الدفع',
-        'الكوبونات',
-        'الدعم',
-        'كن شريكًا',
+        'البطاقات وطرق الدفع',
+        'التحديات',
+        'الهدايا والكوبونات',
+        'سنجوب بلس',
+        'المساعدة وخدمة العملاء',
+        'عن التطبيق',
+        'سجل كتاجر أو شريك',
       ];
       double previous = -1;
       for (final title in titles) {
@@ -95,10 +93,18 @@ void main() {
           of: find.byType(CustomerAccountView),
           matching: find.text(title),
         );
-        final position = tester.getTopLeft(row).dy;
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        final scroll = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .pixels;
+        final position = tester.getTopLeft(row).dy + scroll;
         expect(position, greaterThan(previous));
         previous = position;
       }
+      expect(find.text('0 نقطة'), findsOneWidget);
+      expect(find.text('قريباً'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
     },
   );
@@ -118,25 +124,23 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('3'), findsOneWidget);
-      for (final removed in [
+      expect(find.text('3 جديد'), findsOneWidget);
+      expect(find.text('مصر - العاصمة الإدارية'), findsOneWidget);
+      for (final subtitle in [
         'تحديثات الطلبات والعروض الفورية',
         'إدارة وتعيين البطاقات البنكية المعتمدة',
         'تواصل فوري عبر الواتساب',
       ]) {
-        expect(find.text(removed), findsNothing);
+        expect(find.text(subtitle), findsOneWidget);
       }
       await tester.tap(find.text(registered.name));
-      final order = find.descendant(
-        of: find.byType(CustomerAccountView),
-        matching: find.text('طلباتي'),
-      );
-      await tester.tap(order);
+      await tester.tap(find.text('طلباتك'));
       await tester.ensureVisible(find.text('المفضلة'));
       await tester.tap(find.text('المفضلة'));
-      await tester.tap(find.text('الإشعارات'));
-      await tester.ensureVisible(find.text('الدعم'));
-      await tester.tap(find.text('الدعم'));
+      await tester.tap(find.text('التنبيهات والإشعارات'));
+      await tester.ensureVisible(find.text('المساعدة وخدمة العملاء'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('المساعدة وخدمة العملاء'));
       expect(orders, 1);
       expect(favorites, 1);
       expect(inbox, 1);
@@ -145,6 +149,43 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('live card count, active coupon and version replace defaults', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: CustomerAccountView(
+              user: registered,
+              cardCount: 2,
+              couponSummary: 'كود SAVE10 متاح (10%)',
+              appVersion: '1.0.3',
+              onLogin: () {},
+              onSettings: () {},
+              onAccountInfo: () {},
+              onOrders: () {},
+              onNotifications: () {},
+              onAddresses: () {},
+              onCards: () {},
+              onCoupons: () {},
+              onSupport: () {},
+              onPartner: () {},
+              onLogout: () {},
+              onAdmin: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 بطاقة'), findsOneWidget);
+    expect(find.text('كود SAVE10 متاح (10%)'), findsOneWidget);
+    expect(find.text('الإصدار 1.0.3'), findsOneWidget);
+    expect(find.text('قريباً'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'the admin display is role based and changes immediately back to guest',
     (tester) async {
@@ -153,9 +194,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('لوحة الإدارة'), findsOneWidget);
+      expect(find.text('مدير النظام'), findsOneWidget);
+      expect(find.text('حساب الإدارة المعتمد'), findsOneWidget);
       await tester.pumpWidget(account());
       await tester.pumpAndSettle();
       expect(find.text('لوحة الإدارة'), findsNothing);
+      expect(find.text('مدير النظام'), findsNothing);
       expect(find.text(registered.name), findsNothing);
     },
   );
@@ -171,7 +215,7 @@ void main() {
           account(user: registered, unread: 12, scale: 2),
         );
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('تسجيل الخروج'));
+        await tester.ensureVisible(find.text('تسجيل الخروج من الحساب'));
         await tester.pumpAndSettle();
         final bar = tester.getRect(
           find.byKey(const ValueKey('storefront-bottom-dock')),
