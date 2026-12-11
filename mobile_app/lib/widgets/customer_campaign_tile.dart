@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/constants/colors.dart';
@@ -50,7 +52,20 @@ class CustomerCampaignTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (image.isNotEmpty) AppImage(urlOrPath: image, fit: BoxFit.cover),
+            // A blurred, tiny copy fills any gap so the full design is shown
+            // with BoxFit.contain, whatever shape the banner was uploaded in.
+            if (image.isNotEmpty)
+              ImageFiltered(
+                key: const Key('campaign-backdrop'),
+                imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: AppImage(urlOrPath: image, width: 48, fit: BoxFit.cover),
+              ),
+            if (image.isNotEmpty)
+              AppImage(
+                key: const Key('campaign-image'),
+                urlOrPath: image,
+                fit: BoxFit.contain,
+              ),
             if (overlay)
               Align(
                 alignment: Alignment.centerRight,

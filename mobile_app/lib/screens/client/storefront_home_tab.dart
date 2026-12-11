@@ -72,15 +72,14 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     viewportFraction: .92,
   );
 
-  /// Width / height of the first banner image, so designs with text baked in
-  /// are shown whole instead of cropped. Clamped to usual banner shapes.
-  double? _bannerAspect;
-  String? _bannerAspectUrl;
+  /// Width / height of each banner image. The slider is sized to the tallest
+  /// banner so every design, text and all, is shown whole instead of cropped.
+  final Map<String, double> _bannerAspects = {};
 
   void _measureBanner(String url) {
-    if (url == _bannerAspectUrl || !url.startsWith('http')) return;
-    _bannerAspectUrl = url;
+    if (_bannerAspects.containsKey(url) || !url.startsWith('http')) return;
     if (url.toLowerCase().endsWith('.avif')) return;
+    _bannerAspects[url] = double.nan;
     final stream = CachedNetworkImageProvider(
       url,
     ).resolve(ImageConfiguration.empty);
@@ -88,11 +87,24 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     listener = ImageStreamListener((info, _) {
       stream.removeListener(listener);
       final ratio = info.image.width / info.image.height;
-      if (mounted && ratio.isFinite && _bannerAspectUrl == url) {
-        setState(() => _bannerAspect = ratio.clamp(1.8, 3.2));
+      if (mounted && ratio.isFinite && ratio > 0) {
+        setState(() => _bannerAspects[url] = ratio);
       }
     }, onError: (_, _) => stream.removeListener(listener));
     stream.addListener(listener);
+  }
+
+  /// The narrowest (tallest) measured banner shape, kept to usual shapes.
+  double? _sliderAspect(List<Map<String, dynamic>> banners) {
+    double? tallest;
+    for (final banner in banners) {
+      final url = '${banner['imageUrl'] ?? banner['image'] ?? ''}';
+      _measureBanner(url);
+      final ratio = _bannerAspects[url];
+      if (ratio == null || ratio.isNaN) continue;
+      if (tallest == null || ratio < tallest) tallest = ratio;
+    }
+    return tallest?.clamp(1.5, 3.2);
   }
 
   int _currentOfferIndex = 0;
@@ -759,18 +771,15 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
             const SizedBox(height: 10),
             Builder(
               builder: (context) {
-                _measureBanner(
-                  '${banners.first['imageUrl'] ?? banners.first['image'] ?? ''}',
-                );
                 final width = MediaQuery.sizeOf(context).width;
-                final aspect = _bannerAspect;
+                final aspect = _sliderAspect(banners);
                 final height = aspect == null
                     ? CustomerCampaignTile.heightFor(
                         MediaQuery.textScalerOf(context),
                       )
                     : (width * .92 - 8) / aspect;
                 return SizedBox(
-                  height: height.clamp(110.0, 260.0),
+                  height: height.clamp(110.0, 300.0),
                   child: PageView.builder(
                     controller: _offersPageController,
                     itemCount: banners.length,
