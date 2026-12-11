@@ -110,8 +110,10 @@ void main() {
       );
       await tester.tap(find.text('السلة الأصلية'));
       await tester.pumpAndSettle();
-      expect(find.text('المتابعة باستخدام حساب Google'), findsOneWidget);
-      expect(find.text('المتابعة باستخدام Apple'), findsOneWidget);
+      final google = tester.getRect(find.text('Google'));
+      final apple = tester.getRect(find.text('Apple'));
+      expect((google.center.dy - apple.center.dy).abs(), lessThan(2));
+      expect(find.textContaining('بالمتابعة فأنت توافق على'), findsOneWidget);
       await tester.tap(find.text('إنشاء حساب جديد').first);
       await tester.pumpAndSettle();
 

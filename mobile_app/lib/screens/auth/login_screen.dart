@@ -48,6 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _acceptedTerms = false;
   String? _notice;
   _NoticeKind _noticeKind = _NoticeKind.success;
+  String? _noticeCode;
   final _termsTap = TapGestureRecognizer();
   final _privacyTap = TapGestureRecognizer();
 
@@ -143,11 +144,13 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (error) {
       if (!mounted) return;
       final message = auth.errorMessage ?? _plain(error);
+      final code = auth.lastLaunchDiagnostic;
       _showNotice(
         message,
         kind: message == AuthProvider.appleUnavailable
             ? _NoticeKind.info
             : _NoticeKind.error,
+        code: code,
       );
     }
   }
@@ -290,9 +293,14 @@ class _LoginScreenState extends State<LoginScreen> {
       ? error.message
       : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 
-  void _showNotice(String text, {_NoticeKind kind = _NoticeKind.success}) {
+  void _showNotice(
+    String text, {
+    _NoticeKind kind = _NoticeKind.success,
+    String? code,
+  }) {
     if (!mounted) return;
     setState(() {
+      _noticeCode = code;
       _notice = text.replaceFirst('Exception: ', '');
       _noticeKind = kind;
     });
@@ -528,7 +536,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _noticeBox(String text, _NoticeKind kind) {
+  Widget _noticeBox(String text, _NoticeKind kind, {String? code}) {
     final (background, border, foreground, icon) = switch (kind) {
       _NoticeKind.error => (
         const Color(0xFFFEF2F2),
@@ -563,7 +571,22 @@ class _LoginScreenState extends State<LoginScreen> {
             StorefrontIcon(icon, size: 16, color: foreground),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(text, style: _text(12, color: foreground)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(text, style: _text(12, color: foreground)),
+                  if (code != null)
+                    Text(
+                      'رمز المشكلة: \u2066$code\u2069',
+                      textDirection: TextDirection.rtl,
+                      style: _text(
+                        10,
+                        color: foreground.withValues(alpha: 0.65),
+                        weight: FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -573,35 +596,45 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _socialButton({
     required String label,
+    required String semantics,
     required Widget icon,
     required VoidCallback? onPressed,
     bool dark = false,
-  }) => SizedBox(
-    height: 48,
-    child: OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        backgroundColor: dark ? Colors.black : Colors.white,
-        foregroundColor: dark ? Colors.white : _label,
-        side: BorderSide(color: dark ? Colors.black : const Color(0xFFD1D5DB)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          icon,
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              label,
-              style: _text(
-                13,
-                color: dark ? Colors.white : _label,
-                weight: FontWeight.w900,
+  }) => Semantics(
+    label: semantics,
+    button: true,
+    excludeSemantics: true,
+    child: SizedBox(
+      height: 48,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          backgroundColor: dark ? Colors.black : Colors.white,
+          foregroundColor: dark ? Colors.white : _label,
+          side: BorderSide(
+            color: dark ? Colors.black : const Color(0xFFD1D5DB),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            icon,
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                label,
+                style: _text(
+                  14,
+                  color: dark ? Colors.white : _label,
+                  weight: FontWeight.w900,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -692,8 +725,22 @@ class _LoginScreenState extends State<LoginScreen> {
               icon: const Icon(Icons.arrow_back_rounded),
             ),
           ),
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 6, 24, 10),
+              child: Text.rich(
+                TextSpan(
+                  text: 'بالمتابعة فأنت توافق على ',
+                  children: _legalLinks(footnoteLink),
+                ),
+                textAlign: TextAlign.center,
+                style: _text(11, color: _muted, weight: FontWeight.w500),
+              ),
+            ),
+          ),
           body: SafeArea(
             top: false,
+            bottom: false,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 448),
@@ -709,46 +756,48 @@ class _LoginScreenState extends State<LoginScreen> {
                         _tabs(auth),
                         if (notice != null) ...[
                           const SizedBox(height: 14),
-                          _noticeBox(notice, kind),
+                          _noticeBox(
+                            notice,
+                            kind,
+                            code: kind == _NoticeKind.error
+                                ? _noticeCode
+                                : null,
+                          ),
                         ],
                         const SizedBox(height: 14),
-                        _socialButton(
-                          label: 'المتابعة باستخدام حساب Google',
-                          icon: Image.asset(
-                            'assets/images/google_logo.png',
-                            width: 18,
-                            height: 18,
-                          ),
-                          onPressed: busy
-                              ? null
-                              : () => _signInWithProvider(false),
-                        ),
-                        const SizedBox(height: 10),
-                        _socialButton(
-                          label: 'المتابعة باستخدام Apple',
-                          icon: const Icon(
-                            Icons.apple,
-                            size: 21,
-                            color: Colors.white,
-                          ),
-                          dark: true,
-                          onPressed: busy
-                              ? null
-                              : () => _signInWithProvider(true),
-                        ),
-                        const SizedBox(height: 8),
-                        Text.rich(
-                          TextSpan(
-                            text:
-                                'بالمتابعة باستخدام Google أو Apple فأنت توافق على ',
-                            children: _legalLinks(footnoteLink),
-                          ),
-                          textAlign: TextAlign.center,
-                          style: _text(
-                            11,
-                            color: _muted,
-                            weight: FontWeight.w500,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _socialButton(
+                                label: 'Google',
+                                semantics: 'المتابعة باستخدام حساب Google',
+                                icon: Image.asset(
+                                  'assets/images/google_logo.png',
+                                  width: 18,
+                                  height: 18,
+                                ),
+                                onPressed: busy
+                                    ? null
+                                    : () => _signInWithProvider(false),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _socialButton(
+                                label: 'Apple',
+                                semantics: 'المتابعة باستخدام Apple',
+                                icon: const Icon(
+                                  Icons.apple,
+                                  size: 21,
+                                  color: Colors.white,
+                                ),
+                                dark: true,
+                                onPressed: busy
+                                    ? null
+                                    : () => _signInWithProvider(true),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 14),
                         Row(

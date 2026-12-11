@@ -193,6 +193,10 @@ class AuthProvider with ChangeNotifier {
   static const appleUnavailable =
       'الدخول بحساب Apple سيتوفر قريبًا. يمكنك الآن الدخول بحساب Google أو بالبريد الإلكتروني.';
 
+  /// Short technical code of the last failed Google or Apple launch, shown
+  /// small under the error so a failing device can be diagnosed.
+  String? lastLaunchDiagnostic;
+
   Future<void> signInWithGoogle() =>
       _signInWithProvider(OAuthProvider.google, 'Google');
 
@@ -227,22 +231,38 @@ class AuthProvider with ChangeNotifier {
   /// browser (some emulators), so the URL is launched here with a fallback to
   /// the in-app browser tab.
   Future<void> _signInWithProvider(OAuthProvider provider, String name) async {
+    lastLaunchDiagnostic = null;
+    final steps = <String>[];
     await _runAuth<void>(() async {
-      final response = await _supabase.client.auth.getOAuthSignInUrl(
-        provider: provider,
-        redirectTo: authRedirectUrl,
-      );
-      final uri = Uri.parse(response.url);
-      for (final mode in const [
-        LaunchMode.externalApplication,
-        LaunchMode.inAppBrowserView,
+      final Uri uri;
+      try {
+        final response = await _supabase.client.auth.getOAuthSignInUrl(
+          provider: provider,
+          redirectTo: authRedirectUrl,
+        );
+        uri = Uri.parse(response.url);
+      } catch (error) {
+        lastLaunchDiagnostic = '${name[0]}-URL-${error.runtimeType}';
+        rethrow;
+      }
+      for (final (mode, tag) in const [
+        (LaunchMode.externalApplication, 'EXT'),
+        (LaunchMode.inAppBrowserView, 'TAB'),
+        (LaunchMode.inAppWebView, 'WEB'),
       ]) {
         try {
           if (await launchUrl(uri, mode: mode)) return;
+          steps.add('$tag-FALSE');
         } on PlatformException catch (error) {
-          debugPrint('$name sign-in launch ($mode) failed: ${error.code}');
+          steps.add(
+            '$tag-${error.code == 'ACTIVITY_NOT_FOUND' ? 'ANF' : error.code}',
+          );
+        } catch (error) {
+          steps.add('$tag-${error.runtimeType}');
         }
       }
+      lastLaunchDiagnostic = '${name[0]} ${steps.join(' ')}';
+      debugPrint('$name sign-in launch failed: $lastLaunchDiagnostic');
       throw const AuthException(_openFailed);
     }, fallbackMessage: _openFailed);
   }
