@@ -921,9 +921,6 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             <h2 className="text-xs font-black text-[#111827]">
               {selectedCategory ? `قسم: ${selectedCategory}` : 'قائمة الوجبات والأصناف'}
             </h2>
-            <span className="text-[10px] text-[#6B7280]">
-              {filteredProducts.length} صنف متاح
-            </span>
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2">
