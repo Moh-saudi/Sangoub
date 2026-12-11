@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Store } from '../../types';
 import { useStore } from '../context/StoreContext';
+import { useStoreDeliveryText } from './StoreDeliveryFee';
 import { getStoreLogo, getStoreSlug } from '../../utils/storeAssets';
 import { ArrowLeft, Bike, Clock3, Star } from 'lucide-react';
 import { formatEGP } from '../../utils/orderCalculations';
@@ -21,6 +22,7 @@ export const MerchantLogoCard: React.FC<MerchantLogoCardProps> = ({ store, class
     .replace('متجر ', '');
 
   const storeSlug = getStoreSlug(store);
+  const deliveryText = useStoreDeliveryText(store, false);
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -93,7 +95,7 @@ export const MerchantLogoCard: React.FC<MerchantLogoCardProps> = ({ store, class
           <span>{deliveryTimeClean}</span>
           <span className="text-[#D1D5DB]">·</span>
           <Bike size={11} className="text-[#FF5900] shrink-0" />
-          <span>{store.deliveryFee === 0 ? 'توصيل مجاني' : formatEGP(store.deliveryFee)}</span>
+          <span>{deliveryText ?? ''}</span>
         </span>
         <span className="flex shrink-0 items-center gap-0.5 text-[#FF5900] font-bold text-[10px]">
           <span>تصفح المتجر</span>

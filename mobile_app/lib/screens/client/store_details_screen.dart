@@ -12,6 +12,7 @@ import '../../providers/catalog_provider.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/catalog_product_card.dart';
 import '../../widgets/checkout_totals.dart';
+import '../../widgets/store_delivery_label.dart';
 import '../../widgets/compact_search_field.dart';
 import '../../widgets/customer_offers_entry.dart';
 import 'offers_screen.dart';
@@ -327,7 +328,7 @@ class _StoreHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final deliveryFee = store.deliveryFee;
+    final deliveryLabel = watchStoreDeliveryLabel(context, store);
     final statusColor = store.isOpen
         ? const Color(0xFF047857)
         : store.isBusy
@@ -487,12 +488,10 @@ class _StoreHeader extends StatelessWidget {
                                   label: store.deliveryTime,
                                   color: AppColors.navy,
                                 ),
-                              if (deliveryFee != null)
+                              if (deliveryLabel != null)
                                 _InfoChip(
-                                  icon: Icons.delivery_dining_rounded,
-                                  label: deliveryFee == 0
-                                      ? 'توصيل مجاني'
-                                      : '${formatCheckoutMoney(deliveryFee)} توصيل',
+                              icon: Icons.delivery_dining_rounded,
+                              label: deliveryLabel,
                                   color: const Color(0xFF047857),
                                 ),
                               _InfoChip(

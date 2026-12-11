@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/services/delivery_service_coverage.dart';
 import '../core/services/supabase_service.dart';
 import '../models/product_model.dart';
 import '../models/store_model.dart';
@@ -27,6 +28,10 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _disposed = false;
   bool _refreshQueued = false;
   String? _errorMessage;
+  DeliveryServiceCoverage? _coverage;
+
+  /// Delivery zones with their prices; null until loaded or when unavailable.
+  DeliveryServiceCoverage? get deliveryCoverage => _coverage;
   String? _selectedCategory;
   String _searchQuery = '';
   CustomerCatalogVisibility _visibility = const CustomerCatalogVisibility();
@@ -169,6 +174,17 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
       _productsLoaded = false;
       notifyListeners();
     }
+    // Zone prices only refine the store cards; the catalog never waits on them.
+    unawaited(
+      DeliveryServiceCoverage.load()
+          .timeout(const Duration(seconds: 15))
+          .then((coverage) {
+            if (_disposed) return;
+            _coverage = coverage;
+            notifyListeners();
+          })
+          .catchError((Object _) {}),
+    );
     try {
       _catalogChannel ??= _subscribeToCatalog();
       final results = await Future.wait([

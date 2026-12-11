@@ -7,6 +7,10 @@ class StoreModel {
   final String status;
   final double minOrder;
   final double? deliveryFee;
+
+  /// Saved store location; zone delivery pricing measures from here.
+  final double? latitude;
+  final double? longitude;
   final String locationInDistrict;
   final String deliveryTime;
   final String? imageUrl;
@@ -25,6 +29,8 @@ class StoreModel {
     this.status = 'closed',
     this.minOrder = 0,
     this.deliveryFee,
+    this.latitude,
+    this.longitude,
     this.locationInDistrict = '',
     this.deliveryTime = '',
     this.imageUrl,
@@ -81,6 +87,12 @@ class StoreModel {
       minOrder: number(data['min_order'] ?? data['minOrder']),
       deliveryFee: (data['delivery_fee'] ?? data['deliveryFee']) is num
           ? number(data['delivery_fee'] ?? data['deliveryFee'])
+          : null,
+      latitude: data['latitude'] is num && (data['latitude'] as num).isFinite
+          ? (data['latitude'] as num).toDouble()
+          : null,
+      longitude: data['longitude'] is num && (data['longitude'] as num).isFinite
+          ? (data['longitude'] as num).toDouble()
           : null,
       locationInDistrict:
           text(data['location_in_district'] ?? data['locationInDistrict']) ??

@@ -16,6 +16,9 @@ class CheckoutPricing {
   final double total;
   final double? recordedServiceFee;
 
+  /// The zone that priced delivery, when the server priced it by zone.
+  final String? deliveryZoneName;
+
   const CheckoutPricing({
     required this.subtotal,
     required this.deliveryFee,
@@ -25,12 +28,14 @@ class CheckoutPricing {
     this.additionalTax = 0,
     this.includedTax = 0,
     this.recordedServiceFee,
+    this.deliveryZoneName,
   });
 
   factory CheckoutPricing.estimate({
     required double subtotal,
     required double deliveryFee,
     double discount = 0,
+    String? deliveryZoneName,
   }) {
     final serviceFee = calculateServiceFee(subtotal);
     return CheckoutPricing(
@@ -38,6 +43,7 @@ class CheckoutPricing {
       deliveryFee: deliveryFee,
       discount: discount,
       recordedServiceFee: serviceFee,
+      deliveryZoneName: deliveryZoneName,
       total: roundMoney(
         (subtotal - discount).clamp(0, double.infinity) +
             deliveryFee +
@@ -62,7 +68,13 @@ class CheckoutPricing {
     includedTax: number(data['includedTax'] ?? data['included_tax']) ?? 0,
     recordedServiceFee: number(data['serviceFee'] ?? data['service_fee']),
     total: number(data['total'] ?? data['total_amount']) ?? 0,
+    deliveryZoneName: _zoneName(data['deliveryZone']),
   );
+
+  static String? _zoneName(Object? zone) {
+    final name = zone is Map ? zone['name'] : null;
+    return name is String && name.trim().isNotEmpty ? name.trim() : null;
+  }
 
   double get _remainingCharges => roundMoney(
     total -

@@ -4,16 +4,55 @@ import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'supabase_service.dart';
 
+typedef _Area = ({
+  String name,
+  LatLng center,
+  double radius,
+  List<LatLng>? polygon,
+  ({double min, double max})? fee,
+});
+
+/// The delivery price for one trip, computed exactly as the order API does
+/// (src/utils/deliveryPricing.ts), so a store card shows what checkout charges.
+class DeliveryFareQuote {
+  const DeliveryFareQuote({
+    required this.zoneName,
+    required this.min,
+    required this.max,
+    required this.fee,
+    required this.routeMeters,
+  });
+
+  final String zoneName;
+  final double min;
+  final double max;
+  final double fee;
+
+  /// Estimated road distance, or null when the store has no saved location.
+  final double? routeMeters;
+}
+
 class DeliveryServiceCoverage {
   const DeliveryServiceCoverage._(
     this.strictMode,
     this.outsideMessage,
-    this._areas,
-  );
+    this._areas, {
+    this.nearMeters = 1500,
+    this.farMeters = 10000,
+    this.extraStopRatio = 0.4,
+  });
 
   final bool strictMode;
   final String outsideMessage;
-  final List<({LatLng center, double radius, List<LatLng>? polygon})> _areas;
+  final List<_Area> _areas;
+  final double nearMeters;
+  final double farMeters;
+  final double extraStopRatio;
+
+  /// True when at least one active zone has a delivery price range.
+  bool get hasZonePricing => _areas.any((area) => area.fee != null);
+
+  static const _roadFactor = 1.3;
 
   static Future<DeliveryServiceCoverage> load() async {
     final row = await SupabaseService().client
@@ -31,7 +70,7 @@ class DeliveryServiceCoverage {
         config['outsideMessage'] is! String) {
       throw const FormatException('Invalid delivery coverage');
     }
-    final areas = <({LatLng center, double radius, List<LatLng>? polygon})>[];
+    final areas = <_Area>[];
     for (final zone in config['zones'] as List) {
       if (zone is! Map || zone['active'] is! bool) {
         throw const FormatException('Invalid delivery zone');
@@ -54,22 +93,115 @@ class DeliveryServiceCoverage {
         }
         polygon = vertices.map(_point).toList(growable: false);
       }
-      areas.add((center: center, radius: radius.toDouble(), polygon: polygon));
+      areas.add((
+        name: zone['name'] is String ? (zone['name'] as String).trim() : '',
+        center: center,
+        radius: radius.toDouble(),
+        polygon: polygon,
+        fee: _fee(zone['deliveryFee']),
+      ));
     }
     final label = (config['outsideMessage'] as String).trim();
+    final pricing = config['pricing'];
+    double? setting(String key) {
+      final value = pricing is Map ? pricing[key] : null;
+      return value is num && value.isFinite ? value.toDouble() : null;
+    }
+
+    final near = setting('nearMeters');
+    final far = setting('farMeters');
+    final ratio = setting('extraStopRatio');
+    final validPricing =
+        near != null &&
+        far != null &&
+        ratio != null &&
+        near >= 0 &&
+        far > near &&
+        ratio >= 0 &&
+        ratio <= 2;
     return DeliveryServiceCoverage._(
       config['strictMode'] as bool,
       label.isEmpty ? 'خارج النطاق' : label,
       areas,
+      nearMeters: validPricing ? near : 1500,
+      farMeters: validPricing ? far : 10000,
+      extraStopRatio: validPricing ? ratio : 0.4,
     );
   }
 
-  bool covers(LatLng point) => _areas.any((area) {
-    final polygon = area.polygon;
-    return polygon == null
-        ? _distance(point, area.center) <= area.radius
-        : _insidePolygon(point, polygon);
-  });
+  static ({double min, double max})? _fee(Object? raw) {
+    if (raw is! Map || raw['min'] is! num || raw['max'] is! num) return null;
+    final min = (raw['min'] as num).toDouble();
+    final max = (raw['max'] as num).toDouble();
+    if (!min.isFinite || !max.isFinite || min < 0 || max < min || max > 1000) {
+      return null;
+    }
+    return (min: min, max: max);
+  }
+
+  _Area? _areaAt(LatLng point) {
+    for (final area in _areas) {
+      final polygon = area.polygon;
+      final inside = polygon == null
+          ? _distance(point, area.center) <= area.radius
+          : _insidePolygon(point, polygon);
+      if (inside) return area;
+    }
+    return null;
+  }
+
+  /// The delivery fee from [pickups] to [destination], or null when the
+  /// destination is outside every priced zone (the store's own fee applies).
+  DeliveryFareQuote? quote(List<LatLng?> pickups, LatLng destination) {
+    if (pickups.isEmpty || pickups.length > 4) return null;
+    final area = _areaAt(destination);
+    final range = area?.fee;
+    if (area == null || range == null) return null;
+
+    double? route;
+    if (pickups.every((point) => point != null)) {
+      route = _shortestRoute(pickups.cast<LatLng>(), destination) * _roadFactor;
+    }
+    final share = route == null
+        ? 0.5
+        : ((route - nearMeters) / (farMeters - nearMeters)).clamp(0.0, 1.0);
+    final base = (range.min + (range.max - range.min) * share).ceilToDouble();
+    final extra =
+        (range.min * extraStopRatio).ceilToDouble() * (pickups.length - 1);
+    return DeliveryFareQuote(
+      zoneName: area.name,
+      min: range.min,
+      max: range.max,
+      fee: base + extra,
+      routeMeters: route?.roundToDouble(),
+    );
+  }
+
+  static double _shortestRoute(List<LatLng> pickups, LatLng destination) {
+    if (pickups.length == 1) return _distance(pickups.first, destination);
+    var best = double.infinity;
+    void visit(LatLng current, List<LatLng> left, double total) {
+      if (total >= best) return;
+      if (left.isEmpty) {
+        best = math.min(best, total + _distance(current, destination));
+        return;
+      }
+      for (var i = 0; i < left.length; i++) {
+        visit(
+          left[i],
+          [...left]..removeAt(i),
+          total + _distance(current, left[i]),
+        );
+      }
+    }
+
+    for (var i = 0; i < pickups.length; i++) {
+      visit(pickups[i], [...pickups]..removeAt(i), 0);
+    }
+    return best;
+  }
+
+  bool covers(LatLng point) => _areaAt(point) != null;
 
   static LatLng _point(Object? raw) {
     if (raw is! List || raw.length != 2 || raw[0] is! num || raw[1] is! num) {

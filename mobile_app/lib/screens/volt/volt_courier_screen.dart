@@ -16,6 +16,7 @@ import '../../core/services/volt_service.dart';
 import '../../models/volt_request.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/map_address_picker.dart';
+import '../../widgets/volt_fare_guide.dart';
 import '../auth/customer_auth_gate.dart';
 
 /// Route line colour shared with the web Volt redesign (green polyline).
@@ -359,7 +360,10 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
     );
   }
 
-  Future<void> _act(Future<void> Function() action, {bool clear = false}) async {
+  Future<void> _act(
+    Future<void> Function() action, {
+    bool clear = false,
+  }) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -395,9 +399,7 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           redirectUrl: payment.redirectUrl,
         );
         if (uri == null || !await launchGeideaCheckout(uri)) {
-          throw const ApiRequestException(
-            'تعذر فتح صفحة الدفع. حاول مجددًا.',
-          );
+          throw const ApiRequestException('تعذر فتح صفحة الدفع. حاول مجددًا.');
         }
       }
       await _reloadNow();
@@ -540,8 +542,26 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
     );
   }
 
+  /// The zone price for a trip, so the customer can judge a courier's offer.
+  DeliveryFareQuote? _fareFor(VoltPoint? pickup, VoltPoint? destination) {
+    final coverage = _coverage;
+    if (coverage == null ||
+        destination == null ||
+        !destination.hasCoordinates) {
+      return null;
+    }
+    return coverage.quote([
+      pickup != null && pickup.hasCoordinates
+          ? LatLng(pickup.latitude!, pickup.longitude!)
+          : null,
+    ], LatLng(destination.latitude!, destination.longitude!));
+  }
+
   Widget _buildComposer() {
     final signedIn = _ownerId != null;
+    final fare = _draft.pickup != null
+        ? _fareFor(_draft.pickup, _draft.destination)
+        : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -565,7 +585,8 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
         if (signedIn && !_dispatchEnabled) ...[
           const SizedBox(height: 8),
           const _Notice(
-            text: 'خدمة مناديب سنجوب متوقفة حاليًا. يمكنك تجهيز الطلب وإرساله لاحقًا.',
+            text:
+                'خدمة مناديب سنجوب متوقفة حاليًا. يمكنك تجهيز الطلب وإرساله لاحقًا.',
             tone: _NoticeTone.warning,
           ),
         ],
@@ -583,6 +604,10 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
         if (_route != null) ...[
           const SizedBox(height: 10),
           _RouteSummary(route: _route!),
+        ],
+        if (fare != null) ...[
+          const SizedBox(height: 12),
+          VoltFareGuide(fare: fare),
         ],
         const SizedBox(height: 12),
         TextField(
@@ -605,7 +630,10 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
             filled: true,
             fillColor: AppColors.background,
             labelStyle: GoogleFonts.cairo(fontSize: 13, color: _muted),
-            hintStyle: GoogleFonts.cairo(fontSize: 13, color: AppColors.textMuted),
+            hintStyle: GoogleFonts.cairo(
+              fontSize: 13,
+              color: AppColors.textMuted,
+            ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: _line),
@@ -616,7 +644,10 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+              borderSide: const BorderSide(
+                color: AppColors.primary,
+                width: 1.5,
+              ),
             ),
           ),
         ),
@@ -635,6 +666,9 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
   }
 
   Widget _buildTrip(VoltRequest request) {
+    final fare = request.state == 'requested' || request.canAccept
+        ? _fareFor(request.pickup, request.destination)
+        : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -672,6 +706,13 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           _stageHint(request),
           style: GoogleFonts.cairo(fontSize: 12.5, color: _muted, height: 1.6),
         ),
+        if (fare != null) ...[
+          const SizedBox(height: 12),
+          VoltFareGuide(
+            fare: fare,
+            offer: request.canAccept ? request.amount : null,
+          ),
+        ],
         if (request.progressIndex >= 0) ...[
           const SizedBox(height: 12),
           _ProgressSteps(current: request.progressIndex),
@@ -999,7 +1040,11 @@ class _RailPainter extends CustomPainter {
         );
       }
     }
-    canvas.drawCircle(Offset(x, top - 8), 7, Paint()..color = AppColors.primary);
+    canvas.drawCircle(
+      Offset(x, top - 8),
+      7,
+      Paint()..color = AppColors.primary,
+    );
     canvas.drawCircle(Offset(x, top - 8), 3, Paint()..color = Colors.white);
     canvas.drawRect(
       Rect.fromCenter(center: Offset(x, bottom + 8), width: 13, height: 13),
@@ -1323,7 +1368,11 @@ class _Pin extends StatelessWidget {
             shape: BoxShape.circle,
             border: Border.all(color: Colors.white, width: 3),
             boxShadow: const [
-              BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2)),
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
             ],
           ),
           child: Text(

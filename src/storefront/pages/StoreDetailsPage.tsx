@@ -1,6 +1,7 @@
 import { compareOfferPlacement } from '../../utils/productOffers';
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
+import { useStoreDeliveryText } from '../components/StoreDeliveryFee';
 import type { Product } from '../../types';
 import { formatEGP } from '../../utils/orderCalculations';
 import { getStoreImage, getStoreLogo, getStoreSlug, resolveStoreSlug } from '../../utils/storeAssets';
@@ -110,6 +111,8 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
     }).sort((a, b) => compareOfferPlacement(a, b, true));
   }, [storeProducts, selectedCategory, search]);
 
+  const deliveryText = useStoreDeliveryText(store);
+
   if (!store) {
     return (
       <div className="min-h-screen bg-[#F7F7F8] p-8 text-center font-cairo" dir="rtl">
@@ -214,7 +217,7 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
 
               <div className="bg-emerald-50 text-emerald-800 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 border border-emerald-200/60">
                 <Bike size={13} className="text-emerald-600" />
-                <span>{store.deliveryFee === 0 ? 'توصيل مجاني' : `${formatEGP(store.deliveryFee)} توصيل`}</span>
+                <span>{deliveryText ?? ''}</span>
               </div>
 
               <div className="bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold">

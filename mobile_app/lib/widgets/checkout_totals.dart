@@ -142,9 +142,13 @@ class _CheckoutTotalsState extends State<CheckoutTotals> {
               ? money(pricing.deliveryFee)
               : 'تُحدد عند التأكيد',
           hintLabel: 'رسوم التوصيل',
-          hint: widget.deliveryTime.isEmpty
-              ? 'يحدد المتجر رسوم التوصيل.'
-              : 'يحدد المتجر الرسوم. التوصيل المتوقع ${widget.deliveryTime}.',
+          hint: [
+            pricing.deliveryZoneName != null
+                ? 'محسوبة حسب منطقتك (${pricing.deliveryZoneName}) والمسافة من المتجر.'
+                : 'يحدد المتجر رسوم التوصيل.',
+            if (widget.deliveryTime.isNotEmpty)
+              'التوصيل المتوقع ${widget.deliveryTime}.',
+          ].join(' '),
         ),
         if (pricing.serviceFee > 0 || widget.showHints)
           _row(

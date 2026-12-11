@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
+import { StoreDeliveryText } from '../components/StoreDeliveryFee';
 import { formatEGP } from '../../utils/orderCalculations';
 import { getStoreImage, getStoreLogo, getStoreSlug } from '../../utils/storeAssets';
 import {
@@ -220,7 +221,7 @@ export const StoresPage: React.FC<StoresPageProps> = ({ onBackToHome, isMobile }
                     <div className="absolute top-3 left-3 bg-[#059669] text-white text-[11px] font-black px-2.5 py-1 rounded-xl shadow-xs flex items-center gap-1">
                       <Bike size={12} />
                       <span>
-                        {store.deliveryFee === 0 ? 'توصيل مجاني' : `${formatEGP(store.deliveryFee)} توصيل`}
+                        <StoreDeliveryText store={store} />
                       </span>
                     </div>
 

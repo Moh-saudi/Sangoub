@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quoteZoneDelivery } from './deliveryPricing.ts';
+import { quoteZoneDelivery, storeDeliveryEstimate } from './deliveryPricing.ts';
 import { readServiceZonesConfig, type ServiceZonesConfig } from './serviceZones.ts';
 
 const customer = { latitude: 30.1235, longitude: 31.732 };
@@ -81,4 +81,17 @@ test('ServiceZones: saved coverage keeps valid prices and rejects broken ones', 
   const reversed = { ...config, zones: [{ ...config.zones[0], deliveryFee: { min: 30, max: 20 } }] };
   assert.equal(readServiceZonesConfig(reversed), null);
   assert.equal(readServiceZonesConfig({ ...config, pricing: { nearMeters: 5000, farMeters: 100, extraStopRatio: 0.4 } }), null);
+});
+
+test('DeliveryPricing: store cards show the zone fee, ask for an area, or keep the store fee', () => {
+  const near = metersNorth(80);
+  assert.deepEqual(
+    storeDeliveryEstimate(config, { ...near, deliveryFee: 10 }, customer),
+    { kind: 'zone', fee: 15, zoneName: 'زهرة العاصمة - المرحلة الأولى' },
+  );
+  assert.deepEqual(storeDeliveryEstimate(config, { deliveryFee: 10 }, null), { kind: 'needs-area' });
+  assert.deepEqual(storeDeliveryEstimate(config, { deliveryFee: 10 }, { latitude: 30.2, longitude: 31.8 }), { kind: 'store', fee: 10 });
+  const unpriced = { ...config, zones: config.zones.map(({ deliveryFee: _fee, ...zone }) => zone) };
+  assert.deepEqual(storeDeliveryEstimate(unpriced, { deliveryFee: 0 }, null), { kind: 'store', fee: 0 });
+  assert.equal(storeDeliveryEstimate(unpriced, {}, null), null);
 });
