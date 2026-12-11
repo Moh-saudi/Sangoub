@@ -111,6 +111,22 @@ export interface GeideaCheckoutCallbacks {
   onCancel?: () => void;
 }
 
+/** Exact Geidea hosts only: `includes('geidea.net')` also matched
+ * look-alike domains such as geidea.net.example.com. */
+export function isTrustedPaymentOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  const host = url.hostname;
+  return host === 'merchant.geidea.net' || host.endsWith('.merchant.geidea.net') ||
+    host === 'geidea.net' || host.endsWith('.geidea.net');
+}
+
 export async function openGeideaPayment(
   sessionIdOrUrl: string,
   callbacksOrSuccess?: (() => void) | GeideaCheckoutCallbacks,
@@ -190,8 +206,7 @@ export async function openGeideaPayment(
     try {
       const data = event.data;
       if (!data) return;
-      const isGeideaOrigin = event.origin?.includes('geidea.net') || event.origin?.includes('el7lm.com');
-      if (!isGeideaOrigin && typeof data !== 'object') return;
+      if (!isTrustedPaymentOrigin(event.origin) || typeof data !== 'object') return;
 
       if (data.callback === 'onSuccess' || data.status === 'Success' || data.detailedStatus === 'Paid') {
         handleSuccess(data);

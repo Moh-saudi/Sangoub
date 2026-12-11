@@ -704,20 +704,8 @@ export function CartCheckoutModal({
                 } catch {}
               }
 
-              // Update status in Supabase
-              try {
-                await supabase
-                  .from('orders')
-                  .update({
-                    payment_status: 'paid',
-                    payment_method: 'card',
-                    status: 'received',
-                    payment_confirmed_at: new Date().toISOString(),
-                  })
-                  .eq('id', saved.id);
-              } catch (e) {
-                console.warn('Could not update order status in Supabase:', e);
-              }
+              // Payment is confirmed only by the server (Geidea callback);
+              // the browser never writes payment_status itself.
 
               trackable.paymentStatus = 'paid';
               trackable.paymentMethod = 'card';
