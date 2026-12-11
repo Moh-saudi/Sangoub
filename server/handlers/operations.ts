@@ -3,7 +3,8 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
 import { nearbyDispatch, nearbyDispatchActions } from '../nearbyDispatch.ts';
-import { voltActions, voltDelivery } from '../voltDelivery.ts';
+import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
+import { createHash } from 'node:crypto';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
 import { AdminError, adminError, validId } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
@@ -16,6 +17,13 @@ export default async function handler(req: any, res: any) {
  if (req.method !== 'POST') return res.status(405).json({error:'Method not allowed'});
  try {
   const input = req.body || {};
+  // Signed-out visitors may see how many couriers are near a point, never
+  // where they are; everything else below needs a signed-in account.
+  if (input.action === 'volt-nearby-summary') {
+   const address = String(req.headers?.['cf-connecting-ip'] || req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+   const caller = createHash('sha256').update(address).digest('hex');
+   return res.status(200).json(await voltNearbySummary(input, caller));
+  }
   const context = await operationIdentity(req);
   const {actor,role,staff} = context;
   if (voltActions.has(input.action)) {

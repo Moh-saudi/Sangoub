@@ -453,7 +453,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
         children: [
           // ─── الجزء العلوي: خريطة تفاعلية حية مع شريط البحث والمناطق السريعة ───
           Expanded(
-            flex: 6,
+            flex: widget.compact ? 7 : 6,
             child: Stack(
               children: [
                 FlutterMap(
@@ -586,12 +586,12 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                       Container(
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(12),
                           boxShadow: const [
                             BoxShadow(
                               color: Colors.black12,
-                              blurRadius: 10,
-                              offset: Offset(0, 3),
+                              blurRadius: 8,
+                              offset: Offset(0, 2),
                             ),
                           ],
                         ),
@@ -599,12 +599,12 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                           controller: _searchController,
                           onChanged: _onSearchChanged,
                           style: GoogleFonts.cairo(
-                            fontSize: 13,
+                            fontSize: 12.5,
                             color: AppColors.navy,
                           ),
                           decoration: InputDecoration(
-                            hintText:
-                                'ابحث عن مدينة، حي، شارع (مثال: مدينة الشروق)...',
+                            isDense: true,
+                            hintText: 'ابحث عن حي أو شارع أو مكان',
                             hintStyle: GoogleFonts.cairo(
                               fontSize: 12,
                               color: AppColors.textMuted,
@@ -612,7 +612,11 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                             prefixIcon: const Icon(
                               Icons.search_rounded,
                               color: AppColors.primary,
-                              size: 22,
+                              size: 19,
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 38,
+                              minHeight: 38,
                             ),
                             suffixIcon: _searchController.text.isNotEmpty
                                 ? IconButton(
@@ -647,8 +651,8 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                             focusedErrorBorder: InputBorder.none,
                             filled: false,
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
+                              horizontal: 10,
+                              vertical: 10,
                             ),
                           ),
                         ),
@@ -705,92 +709,100 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
 
                 // شارة توثيق الموقع الجغرافي دون إظهار أرقام X, Y التقنية
                 Positioned(
-                  bottom: 16,
+                  bottom: 12,
                   right: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.95),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black12,
-                          blurRadius: 6,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: Colors.green,
-                            shape: BoxShape.circle,
+                  left: 64,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.95),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black12,
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 14,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          _detectedDistrict.isNotEmpty
-                              ? '$_detectedDistrict${_detectedCity.isNotEmpty ? '، $_detectedCity' : ''}'
-                              : (_detectedCity.isNotEmpty
-                                    ? _detectedCity
-                                    : 'موقع جغرافي موثق بالخريطة'),
-                          style: GoogleFonts.cairo(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.navy,
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: Colors.green,
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 14,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              _detectedDistrict.isNotEmpty
+                                  ? '$_detectedDistrict${_detectedCity.isNotEmpty ? '، $_detectedCity' : ''}'
+                                  : (_detectedCity.isNotEmpty
+                                        ? _detectedCity
+                                        : 'حرّك الخريطة لتحديد النقطة'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.cairo(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.navy,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
 
-                // زر موقعي الحالي (Floating GPS Action Button)
+                // زر موقعي الحالي
                 Positioned(
-                  bottom: 16,
+                  bottom: 10,
                   left: 12,
-                  child: FloatingActionButton.extended(
-                    heroTag: 'gps_fab_btn',
-                    onPressed: _isLocating
-                        ? null
-                        : () => _getCurrentLocation(animate: true),
-                    backgroundColor: Colors.white,
-                    elevation: 4,
-                    icon: _isLocating
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.primary,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.my_location_rounded,
-                            color: AppColors.primary,
-                            size: 20,
-                          ),
-                    label: Text(
-                      'موقعي الحالي',
-                      style: GoogleFonts.cairo(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.navy,
+                  child: Material(
+                    color: Colors.white,
+                    shape: const CircleBorder(),
+                    elevation: 3,
+                    child: IconButton(
+                      tooltip: 'موقعي الحالي',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
                       ),
+                      padding: EdgeInsets.zero,
+                      onPressed: _isLocating
+                          ? null
+                          : () => _getCurrentLocation(animate: true),
+                      icon: _isLocating
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primary,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.my_location_rounded,
+                              color: AppColors.primary,
+                              size: 20,
+                            ),
                     ),
                   ),
                 ),
@@ -800,9 +812,9 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
 
           // ─── الجزء السفلي: تفاصيل العنوان واسمه وتأكيد الحفظ ───
           Expanded(
-            flex: 5,
+            flex: widget.compact ? 3 : 5,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -821,54 +833,55 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                   children: [
                     // Keep delivery fees and ETA server-owned; this screen only
                     // confirms the selected coordinates and address text.
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryContainer.withValues(
-                          alpha: 0.4,
+                    if (!widget.compact)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
                         ),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.2),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.location_searching_rounded,
-                            color: AppColors.primary,
-                            size: 22,
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryContainer.withValues(
+                            alpha: 0.4,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'حدد موقع التسليم بدقة على الخريطة',
-                                  style: GoogleFonts.cairo(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.navy,
-                                  ),
-                                ),
-                                Text(
-                                  'رسوم ووقت التوصيل يظهران في عرض السعر النهائي',
-                                  style: GoogleFonts.cairo(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.location_searching_rounded,
+                              color: AppColors.primary,
+                              size: 22,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'حدد موقع التسليم بدقة على الخريطة',
+                                    style: GoogleFonts.cairo(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.navy,
+                                    ),
+                                  ),
+                                  Text(
+                                    'رسوم ووقت التوصيل يظهران في عرض السعر النهائي',
+                                    style: GoogleFonts.cairo(
+                                      fontSize: 11,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                    if (!widget.compact) const SizedBox(height: 12),
 
                     // اختيار تسمية العنوان
                     if (!widget.compact) ...[
@@ -917,7 +930,9 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'العنوان بالتفصيل',
+                          widget.compact
+                              ? 'وصف المكان (اختياري)'
+                              : 'العنوان بالتفصيل',
                           style: GoogleFonts.cairo(
                             fontSize: 12.5,
                             fontWeight: FontWeight.bold,
@@ -950,6 +965,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                     const SizedBox(height: 6),
                     TextField(
                       controller: _detailsController,
+                      minLines: 1,
                       maxLines: 2,
                       decoration: InputDecoration(
                         hintText:
@@ -1069,7 +1085,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                     // زر حفظ وتأكيد العنوان
                     SizedBox(
                       width: double.infinity,
-                      height: 50,
+                      height: 46,
                       child: ElevatedButton(
                         onPressed: _onConfirmAddress,
                         style: ElevatedButton.styleFrom(
@@ -1089,9 +1105,11 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              'تأكيد وحفظ العنوان',
+                              widget.compact
+                                  ? 'تأكيد النقطة'
+                                  : 'تأكيد وحفظ العنوان',
                               style: GoogleFonts.cairo(
-                                fontSize: 14.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.white,
                               ),

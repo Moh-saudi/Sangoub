@@ -58,6 +58,7 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
   VoltRouteMetrics? _route;
   String _routeKey = '';
   List<VoltNearbyCourier> _couriers = const [];
+  ({int count, int? nearestEtaMinutes, bool dispatchEnabled})? _guestSummary;
   bool _dispatchEnabled = true;
   Timer? _nearbyTimer;
   LatLng? _courierPoint;
@@ -197,7 +198,7 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
   }
 
   void _scheduleNearby() {
-    final wanted = _ownerId != null && _active == null;
+    final wanted = _active == null;
     if (!wanted) {
       _nearbyTimer?.cancel();
       _nearbyTimer = null;
@@ -214,6 +215,18 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
 
   Future<void> _loadNearby() async {
     final center = _pickup?.latLng ?? _fallbackCenter;
+    if (_ownerId == null) {
+      final summary = await _service.nearbySummary(
+        center.latitude,
+        center.longitude,
+      );
+      if (!mounted) return;
+      setState(() {
+        _guestSummary = summary;
+        if (summary != null) _dispatchEnabled = summary.dispatchEnabled;
+      });
+      return;
+    }
     try {
       final result = await _service.nearbyCouriers(
         center.latitude,
@@ -684,6 +697,7 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
         _NearbyStrip(
           signedIn: signedIn,
           couriers: _couriers,
+          guestSummary: _guestSummary,
           dispatchEnabled: _dispatchEnabled,
         ),
         if (_route != null) ...[
@@ -1261,17 +1275,31 @@ class _NearbyStrip extends StatelessWidget {
   const _NearbyStrip({
     required this.signedIn,
     required this.couriers,
+    required this.guestSummary,
     required this.dispatchEnabled,
   });
 
   final bool signedIn;
   final List<VoltNearbyCourier> couriers;
+  final ({int count, int? nearestEtaMinutes, bool dispatchEnabled})?
+  guestSummary;
   final bool dispatchEnabled;
 
   @override
   Widget build(BuildContext context) {
+    final guest = guestSummary;
+    final nearbyCount = signedIn ? couriers.length : guest?.count ?? 0;
     final (String text, Color ink) = !signedIn
-        ? ('سجّل الدخول لترى المناديب القريبين على الخريطة', _muted)
+        ? guest == null
+              ? ('مناديب سنجوب يغطون المناطق الملوّنة على الخريطة', _muted)
+              : !guest.dispatchEnabled
+              ? ('الخدمة متوقفة الآن', _muted)
+              : guest.count == 0
+              ? ('لا يوجد مندوب قريب الآن، سنرسل طلبك لأقرب مندوب يتاح', _muted)
+              : (
+                  '${guest.count == 1 ? 'مندوب واحد قريب منك' : '${guest.count} مناديب قريبون منك'} · خلال ${guest.nearestEtaMinutes} د تقريبًا',
+                  const Color(0xFF047857),
+                )
         : !dispatchEnabled
         ? ('الخدمة متوقفة الآن', _muted)
         : couriers.isEmpty
@@ -1296,7 +1324,7 @@ class _NearbyStrip extends StatelessWidget {
             Icon(
               Icons.two_wheeler_rounded,
               size: 18,
-              color: couriers.isEmpty ? _muted : _routeColor,
+              color: nearbyCount == 0 ? _muted : _routeColor,
             ),
             const SizedBox(width: 8),
             Expanded(

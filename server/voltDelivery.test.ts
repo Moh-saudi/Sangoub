@@ -95,3 +95,12 @@ test('Volt reserves an eligible courier, preserves the agreed quote and requires
   const delivered = await db.query('select status, delivered_at is not null as completed from orders where id = $1', [booked.orderId]);
   assert.deepEqual(delivered.rows[0], { status: 'delivered', completed: true });
 });
+
+test('guest courier summary checks coordinates and throttles each caller before reading couriers', async () => {
+  const { voltNearbySummary } = await import('./voltDelivery.ts');
+  await assert.rejects(voltNearbySummary({ latitude: 'x', longitude: 31.7 }, 'guest-a'), (e: any) => e.status === 400);
+  // The first call goes on to the database (unconfigured here); the second
+  // call from the same caller is refused before reaching it.
+  await voltNearbySummary({ latitude: 30.12, longitude: 31.73 }, 'guest-b').catch(() => undefined);
+  await assert.rejects(voltNearbySummary({ latitude: 30.12, longitude: 31.73 }, 'guest-b'), (e: any) => e.status === 429);
+});

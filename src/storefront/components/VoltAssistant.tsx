@@ -26,6 +26,7 @@ import { OSM_CONFIG } from '../../services/osmRouting';
 import { subscribeCourierLocation } from '../../services/subscribeCourierLocation';
 import {
   useVoltNearbyCouriers,
+  useVoltNearbySummary,
   useVoltRoute,
   voltApi,
   voltMoney,
@@ -468,6 +469,14 @@ export function VoltAssistant({
     radarCenter,
     screen === 'courier' && signedIn && !active
   );
+  const guestSummary = useVoltNearbySummary(radarCenter, screen === 'courier' && !signedIn);
+  const guestCouriersLabel = !guestSummary
+    ? 'سجّل الدخول'
+    : !guestSummary.dispatchEnabled
+      ? 'متوقف'
+      : guestSummary.count > 0
+        ? `${guestSummary.count} (${guestSummary.nearestEtaMinutes} د)`
+        : 'لا يوجد قريب';
 
   // Subscribe to assigned courier live GPS when in transit
   useEffect(() => {
@@ -865,7 +874,9 @@ export function VoltAssistant({
               {active
                 ? voltStages[active.state] ?? active.state
                 : !signedIn
-                  ? 'خريطة حية'
+                  ? guestSummary && guestSummary.count > 0
+                    ? `${guestSummary.count} مندوب قريب`
+                    : 'خريطة حية'
                   : nearbyCouriers.length > 0
                     ? `${nearbyCouriers.length} مندوب قريب`
                     : 'رادار المناديب'}
@@ -965,7 +976,7 @@ export function VoltAssistant({
                         {active
                           ? active.courierName || 'معيّن'
                           : !signedIn
-                            ? 'سجّل الدخول'
+                            ? guestCouriersLabel
                             : !dispatchEnabled
                               ? 'متوقف'
                               : nearbyCouriers.length > 0

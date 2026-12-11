@@ -69,6 +69,97 @@ function project(row: any, role: string) {
   };
 }
 
+/** Available Sangoub couriers within [radiusMeters] of a point, nearest first. */
+async function findNearbyCouriers(latitude: number, longitude: number, radiusMeters: number) {
+  const nowIso = new Date().toISOString();
+  const client = supabaseAdminClient();
+
+  const [settingsRes, availRes, profilesRes, storeRolesRes, activeOrdersRes, activeVoltRes] = await Promise.all([
+    client.from('nearby_dispatch_settings').select('enabled, radius_meters').eq('id', true).maybeSingle(),
+    client.from('nearby_courier_availability').select('courier_id, latitude, longitude, expires_at').gt('expires_at', nowIso),
+    client.from('profiles').select('id, vehicle_type').eq('role', 'courier').eq('courier_status', 'active').is('store_id', null),
+    client.from('user_roles').select('user_id').not('store_id', 'is', null),
+    client.from('orders').select('courier_id').not('courier_id', 'is', null).not('status', 'in', '("delivered","cancelled")'),
+    client.from('volt_delivery_requests').select('courier_id, state, expires_at').not('courier_id', 'is', null),
+  ]);
+
+  const dispatchEnabled = settingsRes.data?.enabled !== false;
+  const dispatchRadiusMeters = Number(settingsRes.data?.radius_meters) || 500;
+  const eligibleProfiles = new Map<string, string>(
+    (profilesRes.data || []).map((p: any) => [String(p.id), String(p.vehicle_type || 'motorcycle')])
+  );
+  const blockedIds = new Set<string>();
+  for (const r of storeRolesRes.data || []) if (r.user_id) blockedIds.add(String(r.user_id));
+  for (const o of activeOrdersRes.data || []) if (o.courier_id) blockedIds.add(String(o.courier_id));
+  for (const v of activeVoltRes.data || []) {
+    if (!v.courier_id) continue;
+    const isReserved =
+      (['requested', 'quoted', 'cart'].includes(v.state) && v.expires_at > nowIso) ||
+      v.state === 'booked';
+    if (isReserved) blockedIds.add(String(v.courier_id));
+  }
+
+  const candidates: Array<{
+    latitude: number;
+    longitude: number;
+    vehicleType: 'motorcycle' | 'car' | 'bicycle';
+    distanceMeters: number;
+    etaMinutes: number;
+  }> = [];
+
+  for (const row of availRes.data || []) {
+    const cid = String(row.courier_id || '');
+    if (!cid || !eligibleProfiles.has(cid) || blockedIds.has(cid)) continue;
+    const lat = Number(row.latitude);
+    const lng = Number(row.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+    const distanceMeters = Math.round(haversineMeters(latitude, longitude, lat, lng));
+    if (distanceMeters > radiusMeters) continue;
+    const etaMinutes = Math.max(2, Math.ceil((distanceMeters * 1.3) / ((30 * 1000) / 3600) / 60));
+    candidates.push({
+      latitude: lat,
+      longitude: lng,
+      vehicleType: normalizeVehicleType(eligibleProfiles.get(cid)),
+      distanceMeters,
+      etaMinutes,
+    });
+  }
+
+  candidates.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  return { candidates, dispatchEnabled, dispatchRadiusMeters };
+}
+
+const guestSummaryCalls = new Map<string, number>();
+
+/**
+ * What a signed-out visitor may see before asking for a courier: how many
+ * couriers are near a point and roughly how soon the nearest arrives. No
+ * positions, the count is capped and the time is rounded up to 5 minutes,
+ * so a visitor cannot locate a courier by probing.
+ */
+export async function voltNearbySummary(input: any, callerKey: string) {
+  const latitude = Number(input?.latitude);
+  const longitude = Number(input?.longitude);
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    throw new AdminError(400, 'أدخل إحداثيات صالحة لعرض المناديب القريبين.');
+  }
+  const now = Date.now();
+  if (now - (guestSummaryCalls.get(callerKey) ?? 0) < 5000) {
+    throw new AdminError(429, 'انتظر قليلًا قبل التحديث.');
+  }
+  guestSummaryCalls.set(callerKey, now);
+  if (guestSummaryCalls.size > 5000) {
+    for (const [key, at] of guestSummaryCalls) if (now - at > 60000) guestSummaryCalls.delete(key);
+  }
+  const { candidates, dispatchEnabled } = await findNearbyCouriers(latitude, longitude, 5000);
+  const nearest = candidates[0];
+  return {
+    count: Math.min(candidates.length, 9),
+    nearestEtaMinutes: nearest ? Math.max(5, Math.ceil(nearest.etaMinutes / 5) * 5) : null,
+    dispatchEnabled,
+  };
+}
+
 export async function voltDelivery(input: any, context: OperationIdentity, geideaEnabled: boolean) {
   const { actor, profile, role, staff } = context;
   const action = input.action;
@@ -81,61 +172,7 @@ export async function voltDelivery(input: any, context: OperationIdentity, geide
     }
     const rawRadius = Number(input?.radiusMeters);
     const radiusMeters = Number.isFinite(rawRadius) ? Math.max(500, Math.min(10000, Math.round(rawRadius))) : 5000;
-    const nowIso = new Date().toISOString();
-    const client = supabaseAdminClient();
-
-    const [settingsRes, availRes, profilesRes, storeRolesRes, activeOrdersRes, activeVoltRes] = await Promise.all([
-      client.from('nearby_dispatch_settings').select('enabled, radius_meters').eq('id', true).maybeSingle(),
-      client.from('nearby_courier_availability').select('courier_id, latitude, longitude, expires_at').gt('expires_at', nowIso),
-      client.from('profiles').select('id, vehicle_type').eq('role', 'courier').eq('courier_status', 'active').is('store_id', null),
-      client.from('user_roles').select('user_id').not('store_id', 'is', null),
-      client.from('orders').select('courier_id').not('courier_id', 'is', null).not('status', 'in', '("delivered","cancelled")'),
-      client.from('volt_delivery_requests').select('courier_id, state, expires_at').not('courier_id', 'is', null),
-    ]);
-
-    const dispatchEnabled = settingsRes.data?.enabled !== false;
-    const dispatchRadiusMeters = Number(settingsRes.data?.radius_meters) || 500;
-    const eligibleProfiles = new Map<string, string>(
-      (profilesRes.data || []).map((p: any) => [String(p.id), String(p.vehicle_type || 'motorcycle')])
-    );
-    const blockedIds = new Set<string>();
-    for (const r of storeRolesRes.data || []) if (r.user_id) blockedIds.add(String(r.user_id));
-    for (const o of activeOrdersRes.data || []) if (o.courier_id) blockedIds.add(String(o.courier_id));
-    for (const v of activeVoltRes.data || []) {
-      if (!v.courier_id) continue;
-      const isReserved =
-        (['requested', 'quoted', 'cart'].includes(v.state) && v.expires_at > nowIso) ||
-        v.state === 'booked';
-      if (isReserved) blockedIds.add(String(v.courier_id));
-    }
-
-    const candidates: Array<{
-      latitude: number;
-      longitude: number;
-      vehicleType: 'motorcycle' | 'car' | 'bicycle';
-      distanceMeters: number;
-      etaMinutes: number;
-    }> = [];
-
-    for (const row of availRes.data || []) {
-      const cid = String(row.courier_id || '');
-      if (!cid || !eligibleProfiles.has(cid) || blockedIds.has(cid)) continue;
-      const lat = Number(row.latitude);
-      const lng = Number(row.longitude);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
-      const distanceMeters = Math.round(haversineMeters(latitude, longitude, lat, lng));
-      if (distanceMeters > radiusMeters) continue;
-      const etaMinutes = Math.max(2, Math.ceil((distanceMeters * 1.3) / ((30 * 1000) / 3600) / 60));
-      candidates.push({
-        latitude: lat,
-        longitude: lng,
-        vehicleType: normalizeVehicleType(eligibleProfiles.get(cid)),
-        distanceMeters,
-        etaMinutes,
-      });
-    }
-
-    candidates.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const { candidates, dispatchEnabled, dispatchRadiusMeters } = await findNearbyCouriers(latitude, longitude, radiusMeters);
     const couriers = candidates.slice(0, 15).map((item, idx) => ({
       id: `c-${idx + 1}`,
       ...item,

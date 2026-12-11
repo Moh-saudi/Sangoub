@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { authenticatedApi } from './authenticatedApi';
+import { apiUrl } from './apiUrl';
 import { supabase } from './supabase';
 import { calculateOsmRoute, type RouteResult } from '../services/osmRouting';
 
@@ -237,4 +238,61 @@ export function useVoltNearbyCouriers(
   }, [enabled, cLat, cLng]);
 
   return { couriers, dispatchEnabled, loading };
+}
+
+export interface VoltNearbySummary {
+  count: number;
+  nearestEtaMinutes: number | null;
+  dispatchEnabled: boolean;
+}
+
+/**
+ * For signed-out visitors: how many couriers are near a point and roughly how
+ * soon the nearest arrives, without their positions.
+ */
+export function useVoltNearbySummary(
+  center: { latitude: number; longitude: number } | null,
+  enabled: boolean
+) {
+  const [summary, setSummary] = useState<VoltNearbySummary | null>(null);
+  const cLat = center?.latitude;
+  const cLng = center?.longitude;
+
+  useEffect(() => {
+    if (!enabled || !Number.isFinite(cLat) || !Number.isFinite(cLng)) {
+      setSummary(null);
+      return;
+    }
+    let active = true;
+    const load = async () => {
+      if (!active || document.hidden) return;
+      try {
+        const response = await fetch(apiUrl('/api/operations'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'volt-nearby-summary', latitude: cLat, longitude: cLng }),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (active && typeof result?.count === 'number') {
+          setSummary({
+            count: result.count,
+            nearestEtaMinutes: typeof result.nearestEtaMinutes === 'number' ? result.nearestEtaMinutes : null,
+            dispatchEnabled: result.dispatchEnabled !== false,
+          });
+        }
+      } catch {
+        // Keep the last summary; the next tick retries.
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 20000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [enabled, cLat, cLng]);
+
+  return summary;
 }

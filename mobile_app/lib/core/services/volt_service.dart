@@ -34,8 +34,7 @@ class VoltService {
 
   final http.Client _http;
   final SupabaseClient? _supabaseOverride;
-  SupabaseClient get _supabase =>
-      _supabaseOverride ?? SupabaseService().client;
+  SupabaseClient get _supabase => _supabaseOverride ?? SupabaseService().client;
 
   static String newRequestId() => const Uuid().v4();
 
@@ -143,6 +142,36 @@ class VoltService {
           : const <VoltNearbyCourier>[],
       dispatchEnabled: data['dispatchEnabled'] != false,
     );
+  }
+
+  /// For signed-out visitors: how many couriers are near a point and roughly
+  /// how soon the nearest arrives. The server never sends their positions.
+  Future<({int count, int? nearestEtaMinutes, bool dispatchEnabled})?>
+  nearbySummary(double latitude, double longitude) async {
+    try {
+      final response = await _http
+          .post(
+            Uri.parse('${ApiService.baseUrl}/api/operations'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'volt-nearby-summary',
+              'latitude': latitude,
+              'longitude': longitude,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body);
+      if (data is! Map || data['count'] is! num) return null;
+      final eta = data['nearestEtaMinutes'];
+      return (
+        count: (data['count'] as num).toInt(),
+        nearestEtaMinutes: eta is num ? eta.toInt() : null,
+        dispatchEnabled: data['dispatchEnabled'] != false,
+      );
+    } on Exception {
+      return null;
+    }
   }
 
   Future<VoltRouteMetrics?> route(VoltPoint from, VoltPoint to) async {
