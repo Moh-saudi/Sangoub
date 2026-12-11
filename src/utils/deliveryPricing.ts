@@ -95,31 +95,13 @@ export function quoteZoneDelivery(
   };
 }
 
-export type StoreDeliveryEstimate =
-  | { kind: 'zone'; fee: number; zoneName: string }
-  | { kind: 'needs-area' }
-  | { kind: 'store'; fee: number };
-
 /**
- * What a store card and the cart should show for delivery before checkout:
- * the zone price for the customer's address, a prompt to choose an address
- * when zones are priced and none is set, or the store's own fee otherwise.
+ * What a store card and the cart show for delivery: the store's own fee.
+ * Zone prices are the courier's guide fare for the admin and the merchant,
+ * never what the customer pays.
  */
-export function storeDeliveryEstimate(
-  config: ServiceZonesConfig | null | undefined,
-  store: { latitude?: number; longitude?: number; deliveryFee?: number },
-  customer: Partial<FarePoint> | null | undefined,
-): StoreDeliveryEstimate | null {
-  const zonePricing = !!config?.zones.some((zone) => zone.active && zone.deliveryFee);
-  if (zonePricing) {
-    if (customer?.latitude == null || customer.longitude == null) return { kind: 'needs-area' };
-    const pickup = store.latitude != null && store.longitude != null
-      ? { latitude: store.latitude, longitude: store.longitude }
-      : null;
-    const quote = quoteZoneDelivery(config, [pickup], customer as FarePoint);
-    if (quote) return { kind: 'zone', fee: quote.fee, zoneName: quote.zoneName };
-  }
+export function storeDeliveryFee(store: { deliveryFee?: number }): number | null {
   return typeof store.deliveryFee === 'number' && Number.isFinite(store.deliveryFee)
-    ? { kind: 'store', fee: store.deliveryFee }
+    ? store.deliveryFee
     : null;
 }

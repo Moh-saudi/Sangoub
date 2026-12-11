@@ -163,39 +163,12 @@ test('real product IDs containing underscores take priority over legacy cart suf
 for (const method of ['wallet','card','vodafone_cash','instapay']) test('accepts payment method '+method,()=>{const o=build({...payload(),paymentMethod:method});assert.equal(o.paymentMethod,method);});
 
 const zahra = { latitude: 30.1235, longitude: 31.732 };
-const coverage = {
-  strictMode: true,
-  outsideMessage: "خارج النطاق",
-  zones: [{
-    id: "zahra-1", name: "زهرة العاصمة - المرحلة الأولى", city: "زهرة العاصمة", type: "circle" as const,
-    center: [zahra.latitude, zahra.longitude] as [number, number], radiusMeters: 2200, active: true,
-    deliveryFee: { min: 15, max: 20 },
-  }],
-};
 const nearbyStore = { ...store, latitude: zahra.latitude + 0.0007, longitude: zahra.longitude } as Store;
 
-test("delivery is priced by the customer's zone instead of the store fee", () => {
-  const order = buildOrder({ ...payload(), coordinates: zahra }, "real-uid", new Map([[product.id, product]]), new Map([[store.id, nearbyStore]]), undefined, coverage);
-  assert.equal(order.deliveryFee, 15);
-  assert.equal(order.total, 70 + 15 + 4.9 + 5);
-  assert.deepEqual(order.deliveryZone, { id: "zahra-1", name: "زهرة العاصمة - المرحلة الأولى", extraStops: 0, extraStopFee: 0 });
-  assert.equal(order.storeSnapshots?.[0].deliveryFee, 15);
-});
-
-test("a second store is one trip with an extra stop, not a second delivery fee", () => {
-  const secondProduct = { ...product, id: "p2", storeId: "s2", optionGroups: [] } as Product;
-  const secondStore = { ...nearbyStore, id: "s2", name: "متجر تاني", deliveryFee: 10 } as Store;
-  const input = { ...payload(), coordinates: zahra, items: [...payload().items, { product: { id: "p2" }, quantity: 1, selectedOptions: {}, extraPrice: 0 }] };
-  const order = buildOrder(input, "real-uid", new Map([[product.id, product], [secondProduct.id, secondProduct]]),
-    new Map([[store.id, nearbyStore], [secondStore.id, secondStore]]), undefined, coverage);
-  assert.equal(order.deliveryFee, 15 + 6);
-  assert.deepEqual(order.storeSnapshots?.map(snapshot => snapshot.deliveryFee), [21, 0]);
-});
-
-test("customers outside priced zones keep the store delivery fee", () => {
-  const order = buildOrder({ ...payload(), coordinates: { latitude: 30.0444, longitude: 31.2357 } }, "real-uid",
-    new Map([[product.id, product]]), new Map([[store.id, nearbyStore]]), undefined, coverage);
+test("zone prices are the courier's guide fare: the customer pays the store fee", () => {
+  const order = buildOrder({ ...payload(), coordinates: zahra }, "real-uid", new Map([[product.id, product]]), new Map([[store.id, nearbyStore]]));
   assert.equal(order.deliveryFee, 10);
-  assert.equal(order.deliveryZone, undefined);
-  assert.equal(build(payload()).deliveryFee, 10);
+  assert.equal(order.total, 70 + 10 + 4.9 + 5);
+  assert.equal((order as { deliveryZone?: unknown }).deliveryZone, undefined);
+  assert.equal(order.storeSnapshots?.[0].deliveryFee, 10);
 });

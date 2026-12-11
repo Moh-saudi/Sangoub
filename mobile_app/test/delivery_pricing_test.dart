@@ -107,41 +107,11 @@ void main() {
   });
 
   group('store card delivery label', () {
-    final near = metersNorth(80);
-
-    test('shows the exact zone fee for the saved address', () {
-      expect(
-        storeDeliveryLabel(
-          store: store(latitude: near.latitude, longitude: near.longitude),
-          coverage: coverage,
-          latitude: customer.latitude,
-          longitude: customer.longitude,
-        ),
-        contains('15'),
-      );
+    test('customers see the store fee, never the courier zone fare', () {
+      expect(storeDeliveryLabel(store: store()), contains('10'));
+      expect(storeDeliveryLabel(store: store(fee: 0)), 'توصيل مجاني');
+      expect(storeDeliveryLabel(store: store(fee: null)), isNull);
     });
-
-    test('asks for the area while no address is chosen', () {
-      expect(
-        storeDeliveryLabel(store: store(), coverage: coverage),
-        'التوصيل حسب منطقتك',
-      );
-    });
-
-    test(
-      'keeps the store fee outside priced zones and without zone prices',
-      () {
-        final outside = storeDeliveryLabel(
-          store: store(),
-          coverage: coverage,
-          latitude: 30.2,
-          longitude: 31.8,
-        );
-        expect(outside, contains('10'));
-        expect(storeDeliveryLabel(store: store(fee: 0)), 'توصيل مجاني');
-        expect(storeDeliveryLabel(store: store(fee: null)), isNull);
-      },
-    );
   });
 
   test('names the zone under a map pin and lists zones for drawing', () {

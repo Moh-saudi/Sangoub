@@ -38,7 +38,6 @@ interface ServerQuote {
   serviceFee: number;
   discount: number;
   total: number;
-  zoneName?: string;
 }
 
 interface Props {
@@ -360,14 +359,11 @@ export function CartCheckoutModal({
         serviceFee: Number(quote.quote.serviceFee) || 0,
         discount: Number(quote.quote.discount) || 0,
         total: Number(quote.quote.total) || 0,
-        zoneName: typeof quote.quote.deliveryZone?.name === 'string' ? quote.quote.deliveryZone.name : undefined,
       };
       if (Math.abs(quoted.total - total) >= 0.01 && serverQuote?.hash !== quoted.hash) {
         // Show the customer the server's price before charging it.
         setServerQuote(quoted);
-        setError(quoted.zoneName
-          ? `تم تحديث رسوم التوصيل حسب منطقتك (${quoted.zoneName}). راجع الإجمالي ثم اضغط تأكيد الطلب.`
-          : 'تم تحديث الإجمالي من الخادم. راجعه ثم اضغط تأكيد الطلب.');
+        setError('تم تحديث الإجمالي من الخادم. راجعه ثم اضغط تأكيد الطلب.');
         setIsSubmitting(false);
         return;
       }
@@ -1173,7 +1169,7 @@ export function CartCheckoutModal({
                 {/* Inline Delivery Hint */}
                 {activeFeeHint === 'delivery' && (
                   <div className="p-2.5 rounded-xl bg-orange-50/90 border border-orange-200/80 text-[11px] text-slate-700 leading-relaxed animate-in fade-in duration-150">
-                    {serverQuote?.zoneName ? `رسوم التوصيل محسوبة حسب منطقتك (${serverQuote.zoneName}) والمسافة من المتجر لحد بابك.` : `رسوم التوصيل محددة من قِبل المتجر (${currentStore?.deliveryTime || '15-25 دقيقة'}) لحد بابك.`}
+                    {`رسوم التوصيل محددة من قِبل المتجر (${currentStore?.deliveryTime || '15-25 دقيقة'}) لحد بابك.`}
                   </div>
                 )}
 

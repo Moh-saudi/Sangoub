@@ -2,7 +2,6 @@ import '../profile/customer_legal_screen.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/constants/colors.dart';
@@ -1442,31 +1441,14 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     if (reviewed != null && reviewed.key == _quoteKey(cart, store)) {
       return (pricing: reviewed.pricing, deliveryFeeKnown: true);
     }
-    // Estimate with the same zone price the server will charge, so the
-    // customer rarely meets a changed total at confirmation.
-    final coverage = context.read<CatalogProvider>().deliveryCoverage;
-    final latitude = cart.selectedLatitude;
-    final longitude = cart.selectedLongitude;
-    final zonePricing = coverage != null && coverage.hasZonePricing;
-    final zone =
-        zonePricing && store != null && latitude != null && longitude != null
-        ? coverage.quote([
-            store.latitude != null && store.longitude != null
-                ? LatLng(store.latitude!, store.longitude!)
-                : null,
-          ], LatLng(latitude, longitude))
-        : null;
-    final fee =
-        zone?.fee ??
-        (zonePricing && (latitude == null || longitude == null)
-            ? null
-            : store?.deliveryFee);
+    // The customer pays the store's delivery fee; zone prices are only the
+    // courier's guide fare.
+    final fee = store?.deliveryFee;
     return (
       pricing: CheckoutPricing.estimate(
         subtotal: cart.subtotal,
         deliveryFee: fee ?? 0,
         discount: cart.discount,
-        deliveryZoneName: zone?.zoneName,
       ),
       deliveryFeeKnown: fee != null,
     );

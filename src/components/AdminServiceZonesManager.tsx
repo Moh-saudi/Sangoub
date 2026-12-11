@@ -285,7 +285,7 @@ export const AdminServiceZonesManager: React.FC = () => {
   const handleSave = async () => {
     if (!updatedAt || isSaving) return;
     if (priceError) {
-      setStatusMessage({ type: 'err', text: `راجع سعر التوصيل في «${priceError.name}»: الحد الأقصى يجب أن يكون أكبر من أو يساوي الحد الأدنى.` });
+      setStatusMessage({ type: 'err', text: `راجع أجرة المندوب في «${priceError.name}»: الحد الأقصى يجب أن يكون أكبر من أو يساوي الحد الأدنى.` });
       return;
     }
     if (pricingError) {
@@ -433,7 +433,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                 {testResult.result.allowed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
                 <span>
                   {testResult.result.allowed
-                    ? `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) مسموحة — ضمن: ${testResult.result.matchedZone?.name || 'النطاق العام'}${testResult.result.matchedZone?.deliveryFee ? ` · التوصيل ${testResult.result.matchedZone.deliveryFee.min}–${testResult.result.matchedZone.deliveryFee.max} ج` : ''}`
+                    ? `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) مسموحة — ضمن: ${testResult.result.matchedZone?.name || 'النطاق العام'}${testResult.result.matchedZone?.deliveryFee ? ` · أجرة المندوب ${testResult.result.matchedZone.deliveryFee.min}–${testResult.result.matchedZone.deliveryFee.max} ج` : ''}`
                     : `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) محظورة (خارج النطاق) — أقرب منطقة: ${testResult.result.nearestZone?.name || '-'} (${(testResult.result.distanceToNearestMeters / 1000).toFixed(1)} كم)`}
                 </span>
               </div>
@@ -454,9 +454,9 @@ export const AdminServiceZonesManager: React.FC = () => {
           {/* Delivery pricing by distance */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <div>
-              <h4 className="text-xs font-black text-slate-900">تسعير التوصيل بالمسافة</h4>
+              <h4 className="text-xs font-black text-slate-900">أجرة المندوب الاسترشادية بالمسافة</h4>
               <p className="text-[11px] text-slate-500 mt-0.5 leading-5">
-                كل منطقة لها حد أدنى وأقصى. المشوار القصير يدفع الحد الأدنى، ويزيد السعر مع المسافة حتى الحد الأقصى. المتجر بدون موقع محفوظ يدفع منتصف المدى.
+                دليل للإدارة والتاجر والمندوب، ولا يدفعه العميل عند الشراء. المشوار القصير على الحد الأدنى، وتزيد الأجرة مع المسافة حتى الحد الأقصى. المتجر بدون موقع محفوظ يأخذ منتصف المدى.
               </p>
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -623,7 +623,7 @@ export const AdminServiceZonesManager: React.FC = () => {
 
               <div className="pt-2 border-t border-slate-100 space-y-2">
                 <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs font-black text-slate-900">سعر التوصيل لعملاء هذه المنطقة</span>
+                  <span className="text-xs font-black text-slate-900">أجرة المندوب الاسترشادية في هذه المنطقة</span>
                   <input
                     type="checkbox"
                     checked={!!selectedZone.deliveryFee}
@@ -656,7 +656,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                     )}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-slate-500">بدون تسعير: يُستخدم سعر التوصيل المسجل لكل متجر.</p>
+                  <p className="text-[11px] text-slate-500">بدون أجرة استرشادية لهذه المنطقة. العميل يدفع دائمًا رسم التوصيل المسجل في المتجر.</p>
                 )}
               </div>
             </div>
@@ -699,7 +699,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                       </div>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         {z.city} · {z.type === 'polygon' ? `مضلّع (${z.polygon?.length || 0} نقطة)` : `نطاق ${(z.radiusMeters / 1000).toFixed(1)} كم`}
-                        {z.deliveryFee && <span className="font-black text-[#08766b]"> · توصيل {z.deliveryFee.min}–{z.deliveryFee.max} ج</span>}
+                        {z.deliveryFee && <span className="font-black text-[#08766b]"> · أجرة المندوب {z.deliveryFee.min}–{z.deliveryFee.max} ج</span>}
                       </p>
                     </div>
 

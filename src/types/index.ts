@@ -247,7 +247,6 @@ export interface StoreOrderSnapshot { id:string;name:string;logoUrl:string;taxRa
 export interface Order {
   storeSnapshots?: StoreOrderSnapshot[];
   /** Present when delivery was priced by the customer's zone. */
-  deliveryZone?: { id: string; name: string; extraStops: number; extraStopFee: number };
   taxTotal?: number;
   includedTax?: number;
   additionalTax?: number;
