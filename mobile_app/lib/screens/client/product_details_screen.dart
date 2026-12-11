@@ -15,6 +15,7 @@ import '../../widgets/app_image.dart';
 import '../../widgets/cart_store_switch.dart';
 import '../../widgets/checkout_totals.dart';
 import '../../widgets/favorite_button.dart';
+import '../../widgets/product_social_proof_bar.dart';
 import 'store_details_screen.dart';
 
 class ProductDetailsScreen extends StatefulWidget {
@@ -973,6 +974,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       ),
                     const SizedBox(height: 4),
                     _price(product),
+                    ProductSocialProofBar(
+                      product: product,
+                      quantity: _quantity,
+                    ),
                     const SizedBox(height: 12),
                     _storeCard(store, storeName),
                     if (product.optionGroups.isNotEmpty) ...[
