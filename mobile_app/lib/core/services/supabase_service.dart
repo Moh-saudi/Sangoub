@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/user_model.dart';
+import 'secure_session_storage.dart';
 
 class SupabaseService {
   static final SupabaseService _instance = SupabaseService._internal();
@@ -19,9 +20,15 @@ class SupabaseService {
   SupabaseClient get client => Supabase.instance.client;
 
   static Future<void> initialize({String? url, String? publishableKey}) async {
+    final projectUrl = url ?? supabaseUrl;
     await Supabase.initialize(
-      url: url ?? supabaseUrl,
+      url: projectUrl,
       publishableKey: publishableKey ?? supabasePublishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureSessionStorage(
+          persistSessionKey: SecureSessionStorage.keyForUrl(projectUrl),
+        ),
+      ),
     );
   }
 
