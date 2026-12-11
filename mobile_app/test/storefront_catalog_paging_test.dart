@@ -108,4 +108,45 @@ void main() {
     expect(find.byType(CatalogProductCard), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('an empty filter result is centred on the screen', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppConfigProvider>(create: (_) => _Config()),
+          ChangeNotifierProvider<CatalogProvider>(create: (_) => _Catalog()),
+          ChangeNotifierProvider(create: (_) => CartProvider()),
+          ChangeNotifierProvider(create: (_) => FavoritesProvider()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (_, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: Scaffold(
+            body: StorefrontHomeTab(
+              isVisible: false,
+              onOpenStore: (_) {},
+              onSeeStores: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('الأكثر طلباً'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    const centre = 180.0;
+    final message = find.text('لا توجد أصناف مطابقة للتصفية');
+    expect(message, findsOneWidget);
+    expect(tester.getCenter(message).dx, closeTo(centre, 1));
+    expect(tester.getCenter(find.text('مسح التصفية')).dx, closeTo(centre, 1));
+    expect(tester.takeException(), isNull);
+  });
 }

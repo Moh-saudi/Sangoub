@@ -1389,10 +1389,12 @@ class _CatalogStatus extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
     child: Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Icon(icon, color: AppColors.textSecondary, size: 26),
         const SizedBox(height: 8),
