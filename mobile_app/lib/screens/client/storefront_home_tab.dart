@@ -22,6 +22,7 @@ import '../../widgets/cart_store_switch.dart';
 import '../../widgets/catalog_product_card.dart';
 import '../../widgets/checkout_totals.dart';
 import '../../widgets/customer_offers_entry.dart';
+import '../../widgets/customer_reorder_rail.dart';
 import '../../widgets/favorite_button.dart';
 import '../../providers/customer_shell_controller.dart';
 import '../profile/customer_legal_screen.dart';
@@ -35,8 +36,11 @@ class StorefrontHomeTab extends StatefulWidget {
     required this.onOpenStore,
     required this.onSeeStores,
     required this.isVisible,
+    this.reorderProducts = const [],
   });
 
+  /// Products for the "order again" rail, from the customer's past orders.
+  final List<ProductModel> reorderProducts;
   final ValueChanged<String> onOpenStore;
   final VoidCallback onSeeStores;
   final bool isVisible;
@@ -604,7 +608,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     final cart = context.watch<CartProvider>();
     final catalog = context.watch<CatalogProvider>();
     final appConfig = context.watch<AppConfigProvider>();
-    final stores = catalog.stores;
+    final stores = MerchantLogoCard.byAvailability(catalog.stores);
     final products = catalog.products;
     final searching = catalog.searchQuery.isNotEmpty;
     if (stores.isEmpty && products.isEmpty && catalog.isLoading) {
@@ -1328,9 +1332,21 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
               ],
             ),
     };
+    final reorderAfterSlider =
+        homeSections.contains('slider') &&
+        banners.isNotEmpty &&
+        appConfig.isSectionEnabled('slider');
+    final reorderEntry = SliverToBoxAdapter(
+      key: const ValueKey('reorder'),
+      child: CustomerReorderRail(
+        products: widget.reorderProducts,
+        onOpenProduct: _openProductDetails,
+      ),
+    );
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(400),
       slivers: [
+        if (!reorderAfterSlider) reorderEntry,
         if (offers.isNotEmpty && !showOffersAfterBanner) offersEntry,
         for (final type in homeSections)
           if (sectionBuilders.containsKey(type)) ...[
@@ -1338,6 +1354,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
               key: type == 'products' ? _catalogAnchor : ValueKey(type),
               child: sectionBuilders[type]!(),
             ),
+            if (type == 'slider' && reorderAfterSlider) reorderEntry,
             if (type == 'slider' && offers.isNotEmpty && showOffersAfterBanner)
               offersEntry,
             if (type == 'products' &&

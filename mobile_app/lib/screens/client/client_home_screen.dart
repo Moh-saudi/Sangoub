@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/customer_reorder_rail.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -300,6 +301,12 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   onOpenStore: _openStore,
                   onSeeStores: () => _selectTab(1),
                   isVisible: _currentBottomNavIndex == 0,
+                  reorderProducts: auth.isAuthenticated
+                      ? CustomerReorderRail.pick(
+                          context.watch<OrdersProvider>().orders,
+                          context.watch<CatalogProvider>().getProductById,
+                        )
+                      : const [],
                 ),
 
                 // Tab 1: Store discovery and search

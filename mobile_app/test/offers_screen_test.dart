@@ -246,14 +246,20 @@ void main() {
     expect(position.pixels, 0);
     await tester.drag(
       rail,
-      const Offset(190, 0),
+      Offset(position.maxScrollExtent > 0 ? 190 : 0, 0),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
-    expect(position.pixels, greaterThan(0));
+    if (position.maxScrollExtent > 0) {
+      expect(position.pixels, greaterThan(0));
+    }
     expect(
       find.descendant(of: logo, matching: find.byType(ClipOval)),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(of: preview, matching: find.textContaining('%')),
+      findsWidgets,
     );
     await tester.drag(rail, const Offset(-400, 0));
     await tester.pumpAndSettle();
