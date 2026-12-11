@@ -31,3 +31,4 @@ client_secret*.json
 migration-artifacts/
 *.ndjson
 *private-import.sql
+scripts/output/
