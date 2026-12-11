@@ -1,3 +1,4 @@
+import { responsiveImage } from '../../lib/responsiveImage';
 import { hasProductOffer } from '../../utils/productOffers';
 import React from 'react';
 import type { Product } from '../../types';
@@ -92,7 +93,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
       {/* Product Image Box (1:1 Ratio) */}
       <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#F9FAFB] mb-2">
         <img
-          src={product.imageUrl || '/brand/sangoub-market-logo.jpg'}
+          {...responsiveImage(product.imageUrl || '/brand/sangoub-market-logo.jpg', '(max-width: 640px) 46vw, 220px')}
           alt={product.name}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           loading={priority ? 'eager' : 'lazy'}
@@ -101,6 +102,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
           onError={(e) => {
             const target = e.currentTarget as HTMLImageElement;
             if (!target.src.includes('sangoub-market-logo.jpg')) {
+              target.srcset = '';
               target.src = '/brand/sangoub-market-logo.jpg';
             }
           }}

@@ -1,3 +1,4 @@
+import { responsiveImage } from '../../lib/responsiveImage';
 import React from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../context/StoreContext';
@@ -57,7 +58,7 @@ export const SangoubOfferCard: React.FC<SangoubOfferCardProps> = ({ product }) =
       <div className="w-full aspect-[4/3] bg-white rounded-xl overflow-hidden mb-3 p-3 flex items-center justify-center border border-[#E7E9EE] relative">
         {product.imageUrl ? (
           <img
-            src={product.imageUrl}
+            {...responsiveImage(product.imageUrl, '(max-width: 640px) 60vw, 240px')}
             alt={product.name}
             className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
             loading="lazy"

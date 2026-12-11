@@ -1,3 +1,4 @@
+import { responsiveImage } from '../../lib/responsiveImage';
 import { compareOfferDiscount, compareOfferPlacement, hasOfferLabel, hasProductOffer } from '../../utils/productOffers';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
@@ -311,7 +312,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
                 <div>
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#F9FAFB] mb-2">
                     <img
-                      src={product.imageUrl || '/brand/sangoub-market-logo.jpg'}
+                      {...responsiveImage(product.imageUrl || '/brand/sangoub-market-logo.jpg', '(max-width: 640px) 145px, 180px')}
                       alt={product.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       loading={pIdx < 4 ? 'eager' : 'lazy'}
@@ -320,6 +321,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
                       onError={(e) => {
                         const target = e.currentTarget as HTMLImageElement;
                         if (!target.src.includes('sangoub-market-logo.jpg')) {
+                          target.srcset = '';
                           target.src = '/brand/sangoub-market-logo.jpg';
                         }
                       }}

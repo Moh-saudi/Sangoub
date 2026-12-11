@@ -1,3 +1,4 @@
+import { responsiveImage } from '../../lib/responsiveImage';
 import { compareOfferDiscount, compareOfferPlacement, hasOfferLabel, hasProductOffer } from '../../utils/productOffers';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
@@ -389,7 +390,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         {/* Image */}
         <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-[#F9FAFB] mb-1">
           <img
-            src={product.imageUrl || '/brand/sangoub-market-logo.jpg'}
+            {...responsiveImage(product.imageUrl || '/brand/sangoub-market-logo.jpg', '46vw')}
             alt={product.name}
             className="w-full h-full object-cover"
             loading={index < 4 ? 'eager' : 'lazy'}
@@ -398,6 +399,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
             onError={(e) => {
               const target = e.currentTarget as HTMLImageElement;
               if (!target.src.includes('sangoub-market-logo.jpg')) {
+                target.srcset = '';
                 target.src = '/brand/sangoub-market-logo.jpg';
               }
             }}
@@ -700,7 +702,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
                 <div>
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#F9FAFB] mb-1.5">
                     <img
-                      src={product.imageUrl || '/brand/sangoub-market-logo.jpg'}
+                      {...responsiveImage(product.imageUrl || '/brand/sangoub-market-logo.jpg', '135px')}
                       alt={product.name}
                       className="w-full h-full object-cover"
                       loading={popIdx < 4 ? 'eager' : 'lazy'}
@@ -709,6 +711,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
                       onError={(e) => {
                         const target = e.currentTarget as HTMLImageElement;
                         if (!target.src.includes('sangoub-market-logo.jpg')) {
+                          target.srcset = '';
                           target.src = '/brand/sangoub-market-logo.jpg';
                         }
                       }}

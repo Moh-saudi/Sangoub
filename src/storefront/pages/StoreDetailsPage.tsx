@@ -1,3 +1,4 @@
+import { responsiveImage } from '../../lib/responsiveImage';
 import { compareOfferPlacement } from '../../utils/productOffers';
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
@@ -313,7 +314,7 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
                 {/* Product Image */}
                 <div className="relative aspect-square w-full bg-slate-100 overflow-hidden">
                   <img
-                    src={product.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80'}
+                    {...responsiveImage(product.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80', '(max-width: 640px) 46vw, 220px')}
                     alt={product.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     loading="lazy"
