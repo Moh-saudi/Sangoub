@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/providers/customer_shell_controller.dart';
 
+import 'bundled_fonts.dart';
+
 void main() {
+  setUpAll(loadBundledTestFonts);
+
   testWidgets(
     'internal page dock returns to the one root and selects the requested tab',
     (tester) async {

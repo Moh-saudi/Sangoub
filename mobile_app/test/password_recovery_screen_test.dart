@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:sangoub_customer_app/providers/auth_provider.dart';
 import 'package:sangoub_customer_app/screens/auth/password_recovery_screen.dart';
 
+import 'bundled_fonts.dart';
+
 class _RecoveryAuth extends Fake with ChangeNotifier implements AuthProvider {
   final saved = <String>[];
   int cancellations = 0;
@@ -17,6 +19,8 @@ class _RecoveryAuth extends Fake with ChangeNotifier implements AuthProvider {
 }
 
 void main() {
+  setUpAll(loadBundledTestFonts);
+
   testWidgets(
     'recovery saves only a matching new password and supports cancellation',
     (tester) async {

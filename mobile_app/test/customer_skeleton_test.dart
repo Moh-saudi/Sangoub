@@ -3,7 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/core/theme/app_theme.dart';
 import 'package:sangoub_customer_app/widgets/customer_skeleton.dart';
 
+import 'bundled_fonts.dart';
+
 void main() {
+  setUpAll(loadBundledTestFonts);
+
   testWidgets('screen skeletons fit a narrow RTL viewport and stay static', (
     tester,
   ) async {

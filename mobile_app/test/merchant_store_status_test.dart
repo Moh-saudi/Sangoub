@@ -3,7 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/models/store_model.dart';
 import 'package:sangoub_customer_app/widgets/merchant_logo_card.dart';
 
+import 'bundled_fonts.dart';
+
 void main() {
+  setUpAll(loadBundledTestFonts);
+
   test('open stores come first, then busy, then closed', () {
     final stores = [
       StoreModel(id: 'closed', name: 'مغلق', status: 'closed'),
