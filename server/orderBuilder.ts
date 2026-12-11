@@ -1,6 +1,8 @@
 import {orderTaxSnapshots} from './orderTax.ts';
 import { productCandidateIds } from './productIdentity.ts';
 import { calculateServiceFee } from '../src/utils/orderCalculations.ts';
+import { quoteZoneDelivery } from '../src/utils/deliveryPricing.ts';
+import type { ServiceZonesConfig } from '../src/utils/serviceZones.ts';
 import type {
   Order,
   Product,
@@ -16,6 +18,7 @@ export function buildOrder(
   products: Map<string, Product>,
   stores: Map<string, Store>,
   coupon?: Coupon,
+  coverage?: ServiceZonesConfig | null,
 ): Order & { storeIds: string[] } {
   if (
     !input ||
@@ -102,6 +105,28 @@ export function buildOrder(
       );
     deliveryFee += store.deliveryFee;
   }
+  const coordinates = input.coordinates;
+  if (
+    coordinates &&
+    (!Number.isFinite(coordinates.latitude) ||
+      !Number.isFinite(coordinates.longitude) ||
+      Math.abs(coordinates.latitude) > 90 ||
+      Math.abs(coordinates.longitude) > 180)
+  )
+    throw new OrderValidationError("إحداثيات غير صالحة.");
+  // Zone pricing replaces the per-store fees with one trip priced by the
+  // customer's zone; stores outside any priced zone keep their own fees.
+  const zoneDelivery = quoteZoneDelivery(
+    coverage,
+    storeIds.map((id) => {
+      const store = stores.get(id)!;
+      return Number.isFinite(store.latitude) && Number.isFinite(store.longitude)
+        ? { latitude: store.latitude!, longitude: store.longitude! }
+        : null;
+    }),
+    coordinates,
+  );
+  if (zoneDelivery) deliveryFee = zoneDelivery.fee;
   const round = (n: number) => Math.round(n * 100) / 100;
   const subtotal = round(
     items.reduce(
@@ -131,21 +156,19 @@ export function buildOrder(
     throw new OrderValidationError("الإكرامية غير صالحة.");
   const tip = round(requestedTip);
   const taxes=orderTaxSnapshots(items,stores,discount);
+  if (zoneDelivery) {
+    // One trip, one fee: it sits on the first store's invoice, none on the rest.
+    taxes.storeSnapshots = taxes.storeSnapshots.map((snapshot, index) => {
+      const fee = index === 0 ? zoneDelivery.fee : 0;
+      return { ...snapshot, deliveryFee: fee, total: round(snapshot.total - snapshot.deliveryFee + fee) };
+    });
+  }
   const serviceFee = calculateServiceFee(subtotal);
   const total = round(subtotal + deliveryFee + serviceFee - discount + tip + taxes.additionalTax);
   if (total > 100000) throw new OrderValidationError("قيمة الطلب تتجاوز الحد المسموح.");
   const phone = text("phone", 30);
   if (!/^(\+20|0)1[0125]\d{8}$/.test(phone))
     throw new OrderValidationError("أدخل رقم هاتف مصري صحيح.");
-  const coordinates = input.coordinates;
-  if (
-    coordinates &&
-    (!Number.isFinite(coordinates.latitude) ||
-      !Number.isFinite(coordinates.longitude) ||
-      Math.abs(coordinates.latitude) > 90 ||
-      Math.abs(coordinates.longitude) > 180)
-  )
-    throw new OrderValidationError("إحداثيات غير صالحة.");
   return {
     id: input.id,
     orderNumber: `SNG-${input.id.slice(-12).toUpperCase()}`,
@@ -163,6 +186,7 @@ export function buildOrder(
     subtotal,
     ...taxes,
     deliveryFee: round(deliveryFee),
+    ...(zoneDelivery ? { deliveryZone: { id: zoneDelivery.zoneId, name: zoneDelivery.zoneName, extraStops: zoneDelivery.extraStops, extraStopFee: zoneDelivery.extraStopFee } } : {}),
     serviceFee,
     discount: round(discount),
     tip: round(tip),

@@ -1,0 +1,96 @@
+import {
+  DEFAULT_DELIVERY_PRICING,
+  findMatchingServiceZone,
+  haversineDistanceMeters,
+  type ServiceZonesConfig,
+} from './serviceZones.ts';
+
+export interface FarePoint {
+  latitude: number;
+  longitude: number;
+}
+
+export interface ZoneDeliveryQuote {
+  zoneId: string;
+  zoneName: string;
+  /** The zone's published range, for display. */
+  min: number;
+  max: number;
+  /** Fee for the trip without extra stops. */
+  baseFee: number;
+  extraStops: number;
+  extraStopFee: number;
+  /** What the customer pays for delivery. */
+  fee: number;
+  /** Estimated road distance, or null when a pickup has no saved location. */
+  routeMeters: number | null;
+}
+
+/** Straight-line distance understates streets; the same factor Volt uses for ETAs. */
+const ROAD_FACTOR = 1.3;
+
+const validPoint = (point: FarePoint | null | undefined): point is FarePoint =>
+  !!point && Number.isFinite(point.latitude) && Number.isFinite(point.longitude) &&
+  Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180;
+
+const meters = (a: FarePoint, b: FarePoint) =>
+  haversineDistanceMeters(a.latitude, a.longitude, b.latitude, b.longitude);
+
+/** Shortest path that visits every pickup and ends at the destination (at most a few stops). */
+function shortestRouteMeters(pickups: FarePoint[], destination: FarePoint): number {
+  if (pickups.length === 1) return meters(pickups[0], destination);
+  let best = Infinity;
+  const visit = (current: FarePoint, left: FarePoint[], total: number) => {
+    if (total >= best) return;
+    if (!left.length) {
+      best = Math.min(best, total + meters(current, destination));
+      return;
+    }
+    left.forEach((next, index) =>
+      visit(next, left.filter((_, i) => i !== index), total + meters(current, next)));
+  };
+  pickups.forEach((start, index) => visit(start, pickups.filter((_, i) => i !== index), 0));
+  return best;
+}
+
+/**
+ * Prices delivery by the customer's zone: the zone minimum for short trips,
+ * rising with road distance to the zone maximum, plus a share of the minimum
+ * for every extra pickup. Returns null when the destination is outside every
+ * priced zone, so callers keep their previous fee.
+ *
+ * A pickup without a saved location leaves the distance unknown; the fee is
+ * then the middle of the range rather than either end.
+ */
+export function quoteZoneDelivery(
+  config: ServiceZonesConfig | null | undefined,
+  pickups: Array<FarePoint | null | undefined>,
+  destination: FarePoint | null | undefined,
+): ZoneDeliveryQuote | null {
+  if (!config || !validPoint(destination) || pickups.length < 1 || pickups.length > 4) return null;
+  const zone = findMatchingServiceZone(destination.latitude, destination.longitude, config).matchedZone;
+  const range = zone?.deliveryFee;
+  if (!zone || !range) return null;
+
+  const settings = config.pricing ?? DEFAULT_DELIVERY_PRICING;
+  const known = pickups.every(validPoint);
+  const routeMeters = known ? shortestRouteMeters(pickups as FarePoint[], destination) * ROAD_FACTOR : null;
+  const share = routeMeters === null
+    ? 0.5
+    : Math.min(1, Math.max(0, (routeMeters - settings.nearMeters) / (settings.farMeters - settings.nearMeters)));
+
+  const baseFee = Math.ceil(range.min + (range.max - range.min) * share);
+  const extraStops = pickups.length - 1;
+  const extraStopFee = Math.ceil(range.min * settings.extraStopRatio) * extraStops;
+  return {
+    zoneId: zone.id,
+    zoneName: zone.name,
+    min: range.min,
+    max: range.max,
+    baseFee,
+    extraStops,
+    extraStopFee,
+    fee: baseFee + extraStopFee,
+    routeMeters: routeMeters === null ? null : Math.round(routeMeters),
+  };
+}

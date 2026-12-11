@@ -6,6 +6,7 @@ import { supabaseIdentity } from '../supabaseIdentity.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { changeOrderPayment, ensureOrderPayment, isOrderPaymentMethod } from '../orderPayments.ts';
 import { buildOrder, OrderValidationError } from '../orderBuilder.ts';
+import { readServiceZonesConfig } from '../../src/utils/serviceZones.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { GeideaGateway, ChatAmanGateway } from '../integrations.ts';
 import { CASH_PAYMENT_LIMIT_ERROR, CASH_PAYMENT_LIMIT_MESSAGE } from '../../src/utils/paymentPolicy.ts';
@@ -330,7 +331,12 @@ export default async function handler(req: any, res: any) {
       taxRegistrationNumber: row.tax_registration_number || row.tax_number || '',
       pricesIncludeTax: row.prices_include_tax !== false,
       logoUrl: row.logo_url || row.logo || '',
+      latitude: Number.isFinite(row.latitude) ? row.latitude : undefined,
+      longitude: Number.isFinite(row.longitude) ? row.longitude : undefined,
     }]));
+    // Zone pricing is optional: without a readable coverage row the stores' own fees apply.
+    const { data: coverageRow } = await userSupabase.from('delivery_service_coverage').select('config').eq('id', true).maybeSingle();
+    const coverage = readServiceZonesConfig(coverageRow?.config);
 
     let coupon: any;
     if (input.couponCode) {
@@ -341,7 +347,7 @@ export default async function handler(req: any, res: any) {
       coupon = data ? { code: data.code, discountType: data.discount_type, value: Number(data.value), minOrder: Number(data.min_order), active: data.active } : undefined;
     }
 
-    const order = buildOrder(input, actor.uid, products, stores, coupon);
+    const order = buildOrder(input, actor.uid, products, stores, coupon, coverage);
     if (order.paymentMethod === 'geidea' && (req.geideaEnabled === false || !GeideaGateway.isConfigured())) {
       return res.status(503).json({ error: 'الدفع الإلكتروني غير متاح حاليًا.' });
     }

@@ -10,12 +10,57 @@ export interface ServiceZone {
   polygon?: [number, number][]; // Optional exact [lat, lng][] vertices
   active: boolean;
   color?: string;
+  /** Delivery fee range in EGP for customers inside this zone. */
+  deliveryFee?: ZoneDeliveryFee;
 }
+
+export interface ZoneDeliveryFee {
+  min: number;
+  max: number;
+}
+
+/** How a zone's fee range turns into one price. */
+export interface DeliveryPricingSettings {
+  /** Road distance at or below which the zone's minimum applies. */
+  nearMeters: number;
+  /** Road distance at or above which the zone's maximum applies. */
+  farMeters: number;
+  /** Each extra pickup stop adds this share of the zone minimum. */
+  extraStopRatio: number;
+}
+
+export const DEFAULT_DELIVERY_PRICING: DeliveryPricingSettings = {
+  nearMeters: 1500,
+  farMeters: 10000,
+  extraStopRatio: 0.4,
+};
 
 export interface ServiceZonesConfig {
   strictMode: boolean;
   outsideMessage: string;
   zones: ServiceZone[];
+  pricing?: DeliveryPricingSettings;
+}
+
+/** Returns a valid fee range, or undefined when the value is missing or malformed. */
+export function readZoneDeliveryFee(value: unknown): ZoneDeliveryFee | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const min = Number((value as any).min);
+  const max = Number((value as any).max);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < min || max > 1000) return undefined;
+  return { min, max };
+}
+
+export function readDeliveryPricingSettings(value: unknown): DeliveryPricingSettings | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const nearMeters = Number((value as any).nearMeters);
+  const farMeters = Number((value as any).farMeters);
+  const extraStopRatio = Number((value as any).extraStopRatio);
+  if (!Number.isFinite(nearMeters) || !Number.isFinite(farMeters) || !Number.isFinite(extraStopRatio) ||
+    nearMeters < 0 || farMeters <= nearMeters || farMeters > 200000 || extraStopRatio < 0 || extraStopRatio > 2) {
+    return undefined;
+  }
+  return { nearMeters, farMeters, extraStopRatio };
 }
 
 export const DEFAULT_OUTSIDE_MESSAGE = 'خارج النطاق';
@@ -151,7 +196,7 @@ export const DEFAULT_SERVICE_ZONES_CONFIG: ServiceZonesConfig = {
 
 export function readServiceZonesConfig(value: unknown): ServiceZonesConfig | null {
   if (!value || typeof value !== 'object') return null;
-  const { strictMode, outsideMessage, zones } = value as Partial<ServiceZonesConfig>;
+  const { strictMode, outsideMessage, zones, pricing } = value as Partial<ServiceZonesConfig>;
   if (typeof strictMode !== 'boolean' || typeof outsideMessage !== 'string' || !Array.isArray(zones)) return null;
 
   const isPoint = (point: unknown): point is [number, number] => Array.isArray(point) && point.length === 2 &&
@@ -163,6 +208,7 @@ export function readServiceZonesConfig(value: unknown): ServiceZonesConfig | nul
       typeof zone.name !== 'string' || !zone.name.trim() || typeof zone.city !== 'string' ||
       typeof zone.active !== 'boolean' || !isPoint(zone.center) || !Number.isFinite(zone.radiusMeters) ||
       zone.radiusMeters <= 0 || (zone.type !== 'circle' && zone.type !== 'polygon') ||
+      (zone.deliveryFee !== undefined && !readZoneDeliveryFee(zone.deliveryFee)) ||
       (zone.type === 'polygon' && (!Array.isArray(zone.polygon) || zone.polygon.length < 3 || !zone.polygon.every(isPoint)))) {
       return null;
     }
@@ -172,9 +218,14 @@ export function readServiceZonesConfig(value: unknown): ServiceZonesConfig | nul
       type: zone.type, center: zone.center, radiusMeters: zone.radiusMeters,
       ...(zone.type === 'polygon' ? { polygon: zone.polygon } : {}),
       color: typeof zone.color === 'string' && /^#[0-9a-f]{6}$/i.test(zone.color) ? zone.color : '#FF5900',
+      ...(zone.deliveryFee ? { deliveryFee: readZoneDeliveryFee(zone.deliveryFee) } : {}),
     });
   }
-  return { strictMode, outsideMessage: outsideMessage.trim() || DEFAULT_OUTSIDE_MESSAGE, zones: normalized };
+  if (pricing !== undefined && !readDeliveryPricingSettings(pricing)) return null;
+  return {
+    strictMode, outsideMessage: outsideMessage.trim() || DEFAULT_OUTSIDE_MESSAGE, zones: normalized,
+    ...(pricing ? { pricing: readDeliveryPricingSettings(pricing) } : {}),
+  };
 }
 
 /** Haversine distance in meters between two WGS84 coordinates */
@@ -326,6 +377,7 @@ export function parseServiceZonesConfig(rawContent: any): ServiceZonesConfig {
           polygon: Array.isArray(z.polygon) ? z.polygon : undefined,
           active: z.active !== false,
           color: typeof z.color === 'string' ? z.color : '#FF5900',
+          ...(readZoneDeliveryFee(z.deliveryFee) ? { deliveryFee: readZoneDeliveryFee(z.deliveryFee) } : {}),
         }))
       : DEFAULT_SERVICE_ZONES;
 
@@ -335,6 +387,7 @@ export function parseServiceZonesConfig(rawContent: any): ServiceZonesConfig {
         ? sz.outsideMessage.trim()
         : DEFAULT_OUTSIDE_MESSAGE,
       zones,
+      ...(readDeliveryPricingSettings(sz.pricing) ? { pricing: readDeliveryPricingSettings(sz.pricing) } : {}),
     };
   } catch {
     return DEFAULT_SERVICE_ZONES_CONFIG;

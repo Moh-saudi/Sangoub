@@ -26,6 +26,7 @@ import {
   DEFAULT_SERVICE_ZONES_CONFIG,
   findMatchingServiceZone,
   readServiceZonesConfig,
+  DEFAULT_DELIVERY_PRICING,
   type ServiceZone,
   type ServiceZonesConfig,
   type ZoneMatchResult,
@@ -275,8 +276,22 @@ export const AdminServiceZonesManager: React.FC = () => {
     setStatusMessage({ type: 'ok', text: 'تمت استعادة المناطق الافتراضية (بدر، حدائق العاصمة، زهرة العاصمة، الحي الحكومي، R1–R8). اضغط حفظ للاعتماد.' });
   };
 
+  const priceError = config.zones.find((z) => z.deliveryFee && !(z.deliveryFee.min >= 0 && z.deliveryFee.max >= z.deliveryFee.min && z.deliveryFee.max <= 1000));
+  const pricing = config.pricing ?? DEFAULT_DELIVERY_PRICING;
+  const pricingError = !(pricing.nearMeters >= 0 && pricing.farMeters > pricing.nearMeters && pricing.extraStopRatio >= 0 && pricing.extraStopRatio <= 2);
+  const updatePricing = (patch: Partial<typeof pricing>) =>
+    setConfig((prev) => ({ ...prev, pricing: { ...(prev.pricing ?? DEFAULT_DELIVERY_PRICING), ...patch } }));
+
   const handleSave = async () => {
     if (!updatedAt || isSaving) return;
+    if (priceError) {
+      setStatusMessage({ type: 'err', text: `راجع سعر التوصيل في «${priceError.name}»: الحد الأقصى يجب أن يكون أكبر من أو يساوي الحد الأدنى.` });
+      return;
+    }
+    if (pricingError) {
+      setStatusMessage({ type: 'err', text: 'راجع إعدادات تسعير المسافة: مسافة الحد الأقصى يجب أن تكون أكبر من مسافة الحد الأدنى.' });
+      return;
+    }
     setIsSaving(true);
     setStatusMessage(null);
     try {
@@ -418,7 +433,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                 {testResult.result.allowed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
                 <span>
                   {testResult.result.allowed
-                    ? `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) مسموحة — ضمن: ${testResult.result.matchedZone?.name || 'النطاق العام'}`
+                    ? `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) مسموحة — ضمن: ${testResult.result.matchedZone?.name || 'النطاق العام'}${testResult.result.matchedZone?.deliveryFee ? ` · التوصيل ${testResult.result.matchedZone.deliveryFee.min}–${testResult.result.matchedZone.deliveryFee.max} ج` : ''}`
                     : `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) محظورة (خارج النطاق) — أقرب منطقة: ${testResult.result.nearestZone?.name || '-'} (${(testResult.result.distanceToNearestMeters / 1000).toFixed(1)} كم)`}
                 </span>
               </div>
@@ -434,6 +449,46 @@ export const AdminServiceZonesManager: React.FC = () => {
               onChange={(e) => setConfig((prev) => ({ ...prev, outsideMessage: e.target.value }))}
               className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 bg-slate-50 focus:bg-white focus:border-[#FF5900] outline-none"
             />
+          </div>
+
+          {/* Delivery pricing by distance */}
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <div>
+              <h4 className="text-xs font-black text-slate-900">تسعير التوصيل بالمسافة</h4>
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-5">
+                كل منطقة لها حد أدنى وأقصى. المشوار القصير يدفع الحد الأدنى، ويزيد السعر مع المسافة حتى الحد الأقصى. المتجر بدون موقع محفوظ يدفع منتصف المدى.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="block">
+                <span className="block text-[11px] font-bold text-slate-500 mb-1">الحد الأدنى حتى (كم)</span>
+                <input
+                  type="number" min={0} step={0.5} dir="ltr"
+                  value={pricing.nearMeters / 1000}
+                  onChange={(e) => updatePricing({ nearMeters: Math.round(Number(e.target.value) * 1000) })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-bold text-slate-500 mb-1">الحد الأقصى من (كم)</span>
+                <input
+                  type="number" min={0} step={0.5} dir="ltr"
+                  value={pricing.farMeters / 1000}
+                  onChange={(e) => updatePricing({ farMeters: Math.round(Number(e.target.value) * 1000) })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-bold text-slate-500 mb-1">المحطة الإضافية (% من الأدنى)</span>
+                <input
+                  type="number" min={0} max={200} step={5} dir="ltr"
+                  value={Math.round(pricing.extraStopRatio * 100)}
+                  onChange={(e) => updatePricing({ extraStopRatio: Number(e.target.value) / 100 })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+            </div>
+            {pricingError && <p className="text-[11px] font-bold text-red-600">مسافة الحد الأقصى يجب أن تكون أكبر من مسافة الحد الأدنى.</p>}
           </div>
         </div>
 
@@ -565,6 +620,45 @@ export const AdminServiceZonesManager: React.FC = () => {
                   />
                 </div>
               </div>
+
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-xs font-black text-slate-900">سعر التوصيل لعملاء هذه المنطقة</span>
+                  <input
+                    type="checkbox"
+                    checked={!!selectedZone.deliveryFee}
+                    onChange={(e) => updateSelectedZone({ deliveryFee: e.target.checked ? { min: 15, max: 20 } : undefined })}
+                    className="w-4 h-4 accent-[#FF5900]"
+                  />
+                </label>
+                {selectedZone.deliveryFee ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="block text-[11px] font-bold text-slate-500 mb-1">من (جنيه)</span>
+                      <input
+                        type="number" min={0} step={1} dir="ltr"
+                        value={selectedZone.deliveryFee.min}
+                        onChange={(e) => updateSelectedZone({ deliveryFee: { ...selectedZone.deliveryFee!, min: Number(e.target.value) } })}
+                        className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] font-bold text-slate-500 mb-1">إلى (جنيه)</span>
+                      <input
+                        type="number" min={0} step={1} dir="ltr"
+                        value={selectedZone.deliveryFee.max}
+                        onChange={(e) => updateSelectedZone({ deliveryFee: { ...selectedZone.deliveryFee!, max: Number(e.target.value) } })}
+                        className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </label>
+                    {selectedZone.deliveryFee.max < selectedZone.deliveryFee.min && (
+                      <p className="col-span-2 text-[11px] font-bold text-red-600">الحد الأقصى أقل من الحد الأدنى.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">بدون تسعير: يُستخدم سعر التوصيل المسجل لكل متجر.</p>
+                )}
+              </div>
             </div>
           )}
 
@@ -605,6 +699,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                       </div>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         {z.city} · {z.type === 'polygon' ? `مضلّع (${z.polygon?.length || 0} نقطة)` : `نطاق ${(z.radiusMeters / 1000).toFixed(1)} كم`}
+                        {z.deliveryFee && <span className="font-black text-[#08766b]"> · توصيل {z.deliveryFee.min}–{z.deliveryFee.max} ج</span>}
                       </p>
                     </div>
 

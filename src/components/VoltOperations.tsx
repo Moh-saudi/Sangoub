@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bike, Clock, MapPin, Route } from 'lucide-react';
 import {
   useVoltRequests,
@@ -9,6 +9,33 @@ import {
   type VoltPoint,
   type VoltRequest,
 } from '../lib/voltDelivery';
+import { loadDeliveryCoverage } from '../lib/deliveryCoverage';
+import { quoteZoneDelivery, type ZoneDeliveryQuote } from '../utils/deliveryPricing';
+import type { ServiceZonesConfig } from '../utils/serviceZones';
+
+let coverageRequest: Promise<ServiceZonesConfig | null> | null = null;
+const sharedCoverage = () =>
+  (coverageRequest ??= loadDeliveryCoverage().then(({ config }) => config, () => {
+    coverageRequest = null;
+    return null;
+  }));
+
+/** The zone price for this trip, as a guide for the courier's quote. */
+function useSuggestedFare(pickup: VoltPoint, destination: VoltPoint) {
+  const [fare, setFare] = useState<ZoneDeliveryQuote | null>(null);
+  useEffect(() => {
+    let live = true;
+    const point = (p: VoltPoint) =>
+      p.latitude != null && p.longitude != null ? { latitude: p.latitude, longitude: p.longitude } : null;
+    void sharedCoverage().then((config) => {
+      if (live) setFare(quoteZoneDelivery(config, [point(pickup)], point(destination)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [pickup.latitude, pickup.longitude, destination.latitude, destination.longitude]);
+  return fare;
+}
 
 const card = 'space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-[#0F172A]';
 const primary =
@@ -61,6 +88,7 @@ function VoltCourierCard({ request, refresh }: { request: VoltRequest; refresh: 
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fare = useSuggestedFare(request.pickup, request.destination);
 
   async function act(action: string) {
     setBusy(true);
@@ -130,6 +158,26 @@ function VoltCourierCard({ request, refresh }: { request: VoltRequest; refresh: 
           <button className={secondary} disabled={busy} type="button" onClick={() => void act('decline')}>
             اعتذر
           </button>
+          {fare && (
+            <div
+              data-testid="volt-suggested-fare"
+              className="flex w-full flex-wrap items-center gap-2 rounded-xl bg-[#e6f4f2] px-3 py-2 text-xs text-[#08766b]"
+            >
+              <span className="font-bold">
+                السعر المقترح لهذه المسافة: <span className="font-black tabular-nums">{voltMoney(fare.fee)}</span>
+                <span className="font-medium"> · المعتاد في {fare.zoneName}: {fare.min}–{fare.max} ج</span>
+              </span>
+              {amount !== String(fare.fee) && (
+                <button
+                  type="button"
+                  className="min-h-9 rounded-lg border border-[#08766b]/30 bg-white px-2.5 font-black text-[#08766b] hover:bg-[#f2faf9] cursor-pointer"
+                  onClick={() => setAmount(String(fare.fee))}
+                >
+                  استخدم المقترح
+                </button>
+              )}
+            </div>
+          )}
         </form>
       ) : request.state === 'ready' || request.state === 'with_courier' ? (
         <button
