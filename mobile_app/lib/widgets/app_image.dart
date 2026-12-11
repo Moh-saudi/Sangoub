@@ -7,6 +7,7 @@ import 'package:flutter_avif/flutter_avif.dart';
 import 'package:http/http.dart' show ClientException;
 import '../core/constants/colors.dart';
 import '../core/services/cloudflare_r2_service.dart';
+import '../core/utils/image_url_optimizer.dart';
 import 'customer_skeleton.dart';
 
 class AppImage extends StatelessWidget {
@@ -73,7 +74,6 @@ class AppImage extends StatelessWidget {
     Uri uri,
     double? logicalWidth,
   ) {
-    final url = uri.toString();
     final avif = uri.path.toLowerCase().endsWith('.avif');
     final legacyProduct =
         uri.origin == Uri.parse(CloudflareR2Service.publicSiteOrigin).origin &&
@@ -84,6 +84,7 @@ class AppImage extends StatelessWidget {
         logicalWidth != null && logicalWidth.isFinite && logicalWidth > 0
         ? (logicalWidth * pixelRatio / 64).ceil() * 64
         : null;
+    final url = ImageUrlOptimizer.forWidth(uri, cacheWidth).toString();
     return _buildImage(
       avif
           ? CachedNetworkAvifImageProvider(url)

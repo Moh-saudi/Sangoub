@@ -149,7 +149,7 @@ export function ImageFileField({
               : `لم يتم اختيار ${label} بعد`}
           </p>
           <p className="text-[10.5px] text-slate-500 mb-2">
-            رفع آمن ومباشر من جهازك (JPG، PNG، WebP حتى 5 ميجابايت)
+            رفع آمن ومباشر من جهازك (JPG أو PNG أو WebP، وتُضغط تلقائيًا)
           </p>
 
           <div className="flex items-center gap-2">

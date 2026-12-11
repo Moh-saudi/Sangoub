@@ -1,18 +1,26 @@
 import { authenticatedApi } from "./authenticatedApi";
+import { compressImageForUpload } from "./imageCompression";
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+// Phone photos are often larger than the stored limit; they are shrunk first.
+const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 
 export function validateCatalogImage(file: File) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
     throw new Error("اختر صورة JPG أو PNG أو WebP.");
-  if (file.size <= 0 || file.size > 5 * 1024 * 1024)
-    throw new Error("حجم الصورة يجب ألا يتجاوز 5 ميجابايت.");
+  if (file.size <= 0 || file.size > MAX_SOURCE_BYTES)
+    throw new Error("حجم الصورة يجب ألا يتجاوز 25 ميجابايت.");
 }
 
 export async function uploadCatalogImage(
   collection: "stores" | "products" | "banners",
   id: string,
-  file: File
+  original: File
 ): Promise<{ key: string; url: string }> {
-  validateCatalogImage(file);
+  validateCatalogImage(original);
+  const file = await compressImageForUpload(original, collection);
+  if (file.size > MAX_UPLOAD_BYTES)
+    throw new Error("الصورة كبيرة جدًا حتى بعد ضغطها. اختر صورة أصغر.");
   const target = await authenticatedApi("/api/catalog-images", {
     action: "upload",
     collection,
