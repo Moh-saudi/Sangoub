@@ -13,8 +13,9 @@
 --   * Store staff, the assigned courier and system admins keep their current
 --     client updates (status, courier assignment, pickup).
 --   * The customer may change only notes (used for the order rating).
---   * A client insert must belong to the caller and cannot arrive paid,
---     confirmed or already assigned to a courier.
+--   * Orders are created only by the order API (create_sangoub_order as
+--     service_role), which prices the cart and delivery on the server. Neither
+--     the web storefront nor the mobile app inserts orders directly.
 
 DROP POLICY IF EXISTS "Public update orders" ON public.orders;
 DROP POLICY IF EXISTS "Users can insert own orders" ON public.orders;
@@ -34,11 +35,8 @@ CREATE POLICY "Participants update orders" ON public.orders
     OR sangoub_private.can_read_store_order(store_id, store_ids)
   );
 
-CREATE POLICY "Customers insert own orders" ON public.orders
-  FOR INSERT TO authenticated
-  WITH CHECK (customer_id = (SELECT auth.uid()));
-
 REVOKE INSERT, UPDATE, DELETE ON public.orders FROM anon;
+REVOKE INSERT ON public.orders FROM authenticated;
 
 CREATE OR REPLACE FUNCTION private.guard_customer_order_fields()
 RETURNS trigger
@@ -50,15 +48,6 @@ DECLARE
   v_actor uuid := auth.uid();
 BEGIN
   IF current_setting('role', true) NOT IN ('anon', 'authenticated') THEN
-    RETURN NEW;
-  END IF;
-
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.payment_status IS NOT DISTINCT FROM 'paid'
-       OR NEW.payment_confirmed_at IS NOT NULL
-       OR NEW.courier_id IS NOT NULL THEN
-      RAISE EXCEPTION 'SERVER_CHECKOUT_REQUIRED' USING ERRCODE = '42501';
-    END IF;
     RETURN NEW;
   END IF;
 
@@ -82,5 +71,5 @@ REVOKE ALL ON FUNCTION private.guard_customer_order_fields() FROM PUBLIC;
 
 DROP TRIGGER IF EXISTS guard_customer_order_fields ON public.orders;
 CREATE TRIGGER guard_customer_order_fields
-  BEFORE INSERT OR UPDATE ON public.orders
+  BEFORE UPDATE ON public.orders
   FOR EACH ROW EXECUTE FUNCTION private.guard_customer_order_fields();

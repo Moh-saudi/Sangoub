@@ -25,10 +25,20 @@ import { formatEGP, applyCouponDiscount } from '../../utils/orderCalculations';
 import { isCashPaymentAllowed, CASH_PAYMENT_LIMIT_MESSAGE } from '../../utils/paymentPolicy';
 import { matchStoreId, getStoreLogo } from '../../utils/storeAssets';
 import { authenticatedApi } from '../../lib/authenticatedApi';
-import { supabase, resolveSupabaseStoreUuid } from '../../lib/supabase';
+import { supabase } from '../../lib/supabase';
 import { getSavedCards, saveBankCard, type SavedBankCard } from '../../lib/savedCards';
 import { openGeideaPayment, createGeideaPaymentSession, fetchGeideaOrderDetails } from '../../shop/geideaCheckout';
 import type { TrackableOrder } from './OrderTrackingModal';
+
+
+interface ServerQuote {
+  hash: string;
+  deliveryFee: number;
+  serviceFee: number;
+  discount: number;
+  total: number;
+  zoneName?: string;
+}
 
 interface Props {
   isOpen: boolean;
@@ -53,10 +63,10 @@ export function CartCheckoutModal({
     removeFromCart,
     clearCart,
     subtotal,
-    deliveryFee,
-    serviceFee,
-    discount,
-    total,
+    deliveryFee: cartDeliveryFee,
+    serviceFee: cartServiceFee,
+    discount: cartDiscount,
+    total: cartTotal,
     appliedCoupon,
     applyCoupon,
     stores,
@@ -203,6 +213,18 @@ export function CartCheckoutModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // The server's price for this cart and address; replaces the estimate once known.
+  const [serverQuote, setServerQuote] = useState<ServerQuote | null>(null);
+  const quoteKey = JSON.stringify([
+    cartItems.map((item) => [item.product.id, item.quantity, item.selectedOptions || {}]),
+    coordinates?.latitude, coordinates?.longitude, selectedPaymentMethod, appliedCoupon?.code || '',
+  ]);
+  useEffect(() => setServerQuote(null), [quoteKey]);
+  const deliveryFee = serverQuote?.deliveryFee ?? cartDeliveryFee;
+  const serviceFee = serverQuote?.serviceFee ?? cartServiceFee;
+  const discount = serverQuote?.discount ?? cartDiscount;
+  const total = serverQuote?.total ?? cartTotal;
+
   // Identify the store of the current cart
   const currentStoreId = cartItems[0]?.product?.storeId || 'a0000000-0000-0000-0000-000000000001';
   const currentStore = useMemo(() => {
@@ -325,206 +347,32 @@ export function CartCheckoutModal({
         })),
       };
 
-      let saved: any = null;
-
-      // On static web hosts (Cloudflare Pages/Workers without Node server), bypass /api/orders to prevent 405 console errors
-      const isStaticWeb = typeof window !== 'undefined' && 
-        (window.location.hostname.includes('el7lm.com') || window.location.hostname.includes('pages.dev') || window.location.hostname.includes('workers.dev'));
-
-      // 1. Try authenticated API endpoint first only when running on dev/full server
-      if (!isStaticWeb) {
-        try {
-          const quote = await authenticatedApi('/api/orders', { ...payload, action: 'quote' }) as any;
-          if (quote?.quote) {
-            const created = await authenticatedApi('/api/orders', { ...payload, quoteHash: quote.quoteHash }) as any;
-            if (created?.order?.id) {
-              saved = created.order;
-            }
-          }
-        } catch (apiErr: any) {
-          console.warn('API /api/orders endpoint unreachable, proceeding with direct Supabase placement:', apiErr);
-        }
+      // Prices, delivery and the saved order all come from the server, which
+      // prices delivery by the customer's zone. The browser never writes orders.
+      const quote = await authenticatedApi('/api/orders', { ...payload, action: 'quote' }) as any;
+      if (!quote?.quote || typeof quote.quoteHash !== 'string') {
+        throw new Error('تعذر حساب إجمالي الطلب الآن. حاول مرة أخرى بعد لحظات.');
       }
-
-      // 2. Resilient Supabase direct placement (handles Cloudflare Pages static hosting)
-      if (!saved?.id) {
-        const orderNumber = `SG-${Math.floor(100000 + Math.random() * 900000)}`;
-        const orderId = payload.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.id.replace('ord-', ''))
-          ? payload.id.replace('ord-', '')
-          : (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `11111111-2222-3333-4444-${Date.now().toString(16).padStart(12, '0')}`);
-        
-        let storeUuid = 'a0000000-0000-0000-0000-000000000001';
-        try {
-          storeUuid = resolveSupabaseStoreUuid(currentStore.id);
-        } catch {
-          // fallback
-        }
-
-        const otp = Math.floor(1000 + Math.random() * 9000).toString();
-
-        // 2A. Attempt RPC create_sangoub_order
-        try {
-          const rpcOrderPayload = {
-            orderNumber,
-            profileName: cleanName,
-            phone: cleanPhone,
-            storeIds: [storeUuid],
-            restaurantName: currentStore.name,
-            orderStatus: 'received',
-            subtotal,
-            deliveryFee,
-            discount,
-            total,
-            tip: 0,
-            taxTotal: 0,
-            deliveryAddress: destination,
-            ministry: cleanAddress,
-            floorNumber: floorNumber || 'غير محدد',
-            roomNumber: unitNumber || 'غير محدد',
-            coordinates: coordinates ?? null,
-            paymentMethod: selectedPaymentMethod === 'card' ? 'geidea' : selectedPaymentMethod,
-            notes: fullNotes,
-            couponCode: appliedCoupon?.code || null,
-          };
-
-          const rpcItemsPayload = cartItems.map((item) => ({
-            product: { id: item.product.id, name: item.product.name, price: item.product.price, storeId: storeUuid },
-            quantity: item.quantity,
-            selectedOptions: item.selectedOptions || {},
-            extraPrice: item.extraPrice || 0,
-            notes: item.notes || '',
-          }));
-
-          const { data: rpcData, error: rpcError } = await supabase.rpc('create_sangoub_order', {
-            p_customer_id: user?.id || null,
-            p_request_id: payload.id,
-            p_order: rpcOrderPayload,
-            p_items: rpcItemsPayload,
-            p_otp: otp,
-          });
-
-          if (!rpcError && rpcData?.order?.id) {
-            saved = {
-              ...rpcData.order,
-              id: rpcData.order.id,
-              orderNumber: rpcData.order.order_number || orderNumber,
-              orderStatus: rpcData.order.status || 'received',
-              subtotal: Number(rpcData.order.subtotal) || subtotal,
-              deliveryFee: Number(rpcData.order.delivery_fee) || deliveryFee,
-              discount: Number(rpcData.order.discount) || discount,
-              total: Number(rpcData.order.total_amount) || total,
-              createdAt: rpcData.order.created_at || new Date().toISOString(),
-              items: cartItems.map((item) => ({
-                product: { id: item.product.id, name: item.product.name, price: item.product.price, storeId: storeUuid },
-                quantity: item.quantity,
-                selectedOptions: item.selectedOptions || {},
-                extraPrice: item.extraPrice || 0,
-              })),
-            };
-          }
-        } catch (rpcEx) {
-          console.warn('RPC create_sangoub_order error:', rpcEx);
-        }
-
-        // 2B. Direct table insert fallback if RPC was restricted
-        if (!saved?.id) {
-          try {
-            const orderInsertData: Record<string, any> = {
-              id: orderId,
-              customer_id: user?.id || null,
-              client_request_id: payload.id,
-              order_number: orderNumber,
-              customer_name: cleanName,
-              customer_phone: cleanPhone,
-              store_id: storeUuid,
-              store_ids: [storeUuid],
-              restaurant_name: currentStore.name,
-              status: 'pending',
-              subtotal,
-              delivery_fee: deliveryFee,
-              total_amount: total,
-              discount,
-              tip: 0,
-              delivery_address: destination,
-              delivery_ministry: cleanAddress,
-              delivery_floor: floorNumber || 'غير محدد',
-              delivery_room: unitNumber || 'غير محدد',
-              payment_method: selectedPaymentMethod === 'card' ? 'geidea' : selectedPaymentMethod,
-              payment_status: selectedPaymentMethod === 'cash' ? 'cash_on_delivery' : 'pending',
-              notes: fullNotes,
-              coupon_code: appliedCoupon?.code || null,
-            };
-
-            if (coordinates) {
-              orderInsertData.delivery_lat = coordinates.latitude;
-              orderInsertData.delivery_lng = coordinates.longitude;
-              orderInsertData.coordinates = coordinates;
-            }
-
-            const { data: insertedOrder, error: insertError } = await supabase
-              .from('orders')
-              .insert(orderInsertData)
-              .select()
-              .maybeSingle();
-
-            if (!insertError && insertedOrder?.id) {
-              const activeOrderId = insertedOrder.id;
-              const itemsToInsert = cartItems.map((item) => ({
-                order_id: activeOrderId,
-                product_id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.product.id) ? item.product.id : null,
-                product_name: item.product.name,
-                price: item.product.price,
-                quantity: item.quantity,
-                selected_options: item.selectedOptions || {},
-                extra_price: item.extraPrice || 0,
-                notes: item.notes || null,
-                store_id: storeUuid,
-              }));
-
-              await Promise.resolve(supabase.from('order_items').insert(itemsToInsert)).catch(() => {});
-
-              saved = {
-                id: activeOrderId,
-                orderNumber: insertedOrder.order_number || orderNumber,
-                orderStatus: insertedOrder.status || 'received',
-                subtotal: Number(insertedOrder.subtotal) || subtotal,
-                deliveryFee: Number(insertedOrder.delivery_fee) || deliveryFee,
-                discount: Number(insertedOrder.discount) || discount,
-                total: Number(insertedOrder.total_amount) || total,
-                createdAt: insertedOrder.created_at || new Date().toISOString(),
-                items: cartItems.map((item) => ({
-                  product: { id: item.product.id, name: item.product.name, price: item.product.price, storeId: storeUuid },
-                  quantity: item.quantity,
-                  selectedOptions: item.selectedOptions || {},
-                  extraPrice: item.extraPrice || 0,
-                })),
-              };
-            }
-          } catch (insertEx) {
-            console.warn('Direct order insertion error:', insertEx);
-          }
-        }
-
-        // 2C. In the extreme case where both RPC and insert failed, create local confirmed order
-        if (!saved?.id) {
-          saved = {
-            id: orderId,
-            orderNumber,
-            orderStatus: 'received',
-            subtotal,
-            deliveryFee,
-            discount,
-            total,
-            createdAt: new Date().toISOString(),
-            items: cartItems.map((item) => ({
-              product: { id: item.product.id, name: item.product.name, price: item.product.price, storeId: storeUuid },
-              quantity: item.quantity,
-              selectedOptions: item.selectedOptions || {},
-              extraPrice: item.extraPrice || 0,
-            })),
-          };
-        }
+      const quoted: ServerQuote = {
+        hash: quote.quoteHash,
+        deliveryFee: Number(quote.quote.deliveryFee) || 0,
+        serviceFee: Number(quote.quote.serviceFee) || 0,
+        discount: Number(quote.quote.discount) || 0,
+        total: Number(quote.quote.total) || 0,
+        zoneName: typeof quote.quote.deliveryZone?.name === 'string' ? quote.quote.deliveryZone.name : undefined,
+      };
+      if (Math.abs(quoted.total - total) >= 0.01 && serverQuote?.hash !== quoted.hash) {
+        // Show the customer the server's price before charging it.
+        setServerQuote(quoted);
+        setError(quoted.zoneName
+          ? `تم تحديث رسوم التوصيل حسب منطقتك (${quoted.zoneName}). راجع الإجمالي ثم اضغط تأكيد الطلب.`
+          : 'تم تحديث الإجمالي من الخادم. راجعه ثم اضغط تأكيد الطلب.');
+        setIsSubmitting(false);
+        return;
       }
+      setServerQuote(quoted);
+      const created = await authenticatedApi('/api/orders', { ...payload, quoteHash: quoted.hash }) as any;
+      const saved: any = created?.order?.id ? created.order : null;
 
       if (!saved?.id) throw new Error('تعذر إتمام حفظ الطلب. يرجى المحاولة ثانية.');
 
@@ -1322,7 +1170,7 @@ export function CartCheckoutModal({
                 {/* Inline Delivery Hint */}
                 {activeFeeHint === 'delivery' && (
                   <div className="p-2.5 rounded-xl bg-orange-50/90 border border-orange-200/80 text-[11px] text-slate-700 leading-relaxed animate-in fade-in duration-150">
-                    رسوم التوصيل محددة من قِبل المتجر ({currentStore?.deliveryTime || '15-25 دقيقة'}) لحد بابك.
+                    {serverQuote?.zoneName ? `رسوم التوصيل محسوبة حسب منطقتك (${serverQuote.zoneName}) والمسافة من المتجر لحد بابك.` : `رسوم التوصيل محددة من قِبل المتجر (${currentStore?.deliveryTime || '15-25 دقيقة'}) لحد بابك.`}
                   </div>
                 )}
 
