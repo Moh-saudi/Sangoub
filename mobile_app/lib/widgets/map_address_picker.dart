@@ -37,8 +37,8 @@ class MapAddressPickerScreen extends StatefulWidget {
   /// only needs a point and its address.
   final bool compact;
 
-  /// When given, the service zones are drawn on the map, the pin says whether
-  /// it is inside one, and a point outside every zone cannot be confirmed.
+  /// When given, the service zones are drawn on the map and the pin says
+  /// which zone it is in, or that it is outside the service area.
   final DeliveryServiceCoverage? coverage;
 
   const MapAddressPickerScreen({
@@ -355,7 +355,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
     }
     final zone = coverage.zoneNameAt(_selectedLocation);
     if (zone == null) {
-      return (text: 'خارج منطقة التغطية', color: const Color(0xFFB91C1C));
+      return (text: 'خارج النطاق', color: const Color(0xFFB91C1C));
     }
     return (
       text: zone.isEmpty ? 'داخل منطقة التغطية' : 'داخل $zone',
@@ -364,22 +364,6 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
   }
 
   void _onConfirmAddress() {
-    final coverage = widget.coverage;
-    if (_hasConfirmedCoordinates &&
-        coverage != null &&
-        !coverage.covers(_selectedLocation)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            coverage.outsideMessage.isNotEmpty
-                ? coverage.outsideMessage
-                : 'هذه النقطة خارج مناطق تغطية سنجوب. حرّك الدبوس داخل المنطقة الملوّنة.',
-            style: GoogleFonts.cairo(),
-          ),
-        ),
-      );
-      return;
-    }
     if (!_hasConfirmedCoordinates) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

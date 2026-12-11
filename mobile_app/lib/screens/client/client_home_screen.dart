@@ -11,6 +11,7 @@ import '../../core/services/notification_service.dart';
 import '../../core/services/notification_tap_router.dart';
 import '../../core/services/payment_return_link.dart';
 import '../../models/notification_tap.dart';
+import '../../widgets/volt_entry_card.dart';
 import '../../widgets/customer_page_frame.dart';
 import '../../widgets/delivery_location_dialog.dart';
 import '../../widgets/compact_search_field.dart';
@@ -289,38 +290,45 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       ),
 
       // ─── Body Switcher by Bottom Navigation Bar ────────────────────
-      body: IndexedStack(
-        index: _currentBottomNavIndex,
+      body: Stack(
         children: [
-          // Tab 0: Home Page (مع كافة السلايدرز والمطاعم)
-          StorefrontHomeTab(
-            onOpenStore: _openStore,
-            onSeeStores: () => _selectTab(1),
-            isVisible: _currentBottomNavIndex == 0,
-          ),
+          IndexedStack(
+            index: _currentBottomNavIndex,
+            children: [
+              // Tab 0: Home Page (مع كافة السلايدرز والمطاعم)
+              StorefrontHomeTab(
+                onOpenStore: _openStore,
+                onSeeStores: () => _selectTab(1),
+                isVisible: _currentBottomNavIndex == 0,
+              ),
 
-          // Tab 1: Store discovery and search
-          StoresScreen(
-            selectedStoreId: _selectedStoreId,
-            onSelectStore: _openStore,
-            onBackToStores: _closeStoreDetails,
-          ),
+              // Tab 1: Store discovery and search
+              StoresScreen(
+                selectedStoreId: _selectedStoreId,
+                onSelectStore: _openStore,
+                onBackToStores: _closeStoreDetails,
+              ),
 
-          // Tab 2: Orders and tracking
-          Consumer<OrdersProvider>(
-            builder: (_, orders, _) => CustomerOrdersTab(
-              orders: orders,
-              isVisible: _currentBottomNavIndex == 2,
-              onBack: _backFromOrders,
-              onHome: () => _selectTab(0),
-            ),
-          ),
+              // Tab 2: Orders and tracking
+              Consumer<OrdersProvider>(
+                builder: (_, orders, _) => CustomerOrdersTab(
+                  orders: orders,
+                  isVisible: _currentBottomNavIndex == 2,
+                  onBack: _backFromOrders,
+                  onHome: () => _selectTab(0),
+                ),
+              ),
 
-          // Tab 3: User Profile
-          UserProfileScreen(
-            onOpenOrders: () => _selectTab(2, fromAccount: true),
-            onOpenNotifications: _openNotifications,
+              // Tab 3: User Profile
+              UserProfileScreen(
+                onOpenOrders: () => _selectTab(2, fromAccount: true),
+                onOpenNotifications: _openNotifications,
+              ),
+            ],
           ),
+          // Volt launcher in the bottom-left corner, as on the web storefront.
+          if (_currentBottomNavIndex < 2)
+            const Positioned(left: 8, bottom: 8, child: VoltFloatingLauncher()),
         ],
       ),
 

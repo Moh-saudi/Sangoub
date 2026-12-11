@@ -21,7 +21,6 @@ import '../../widgets/cart_store_switch.dart';
 import '../../widgets/catalog_product_card.dart';
 import '../../widgets/checkout_totals.dart';
 import '../../widgets/customer_offers_entry.dart';
-import '../../widgets/volt_entry_card.dart';
 import '../../widgets/favorite_button.dart';
 import '../../providers/customer_shell_controller.dart';
 import '../profile/customer_legal_screen.dart';
@@ -781,7 +780,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
               child: StorefrontRail(
                 key: ValueKey(stores.isEmpty),
                 title: appConfig.storesSectionTitle,
-                height: StoreRailCard.height(scaler),
+                height: AppTheme.logoTileHeight(scaler),
                 onViewAll: widget.onSeeStores,
                 buildItems: (_, controller) => stores.isEmpty
                     ? Center(
@@ -799,10 +798,11 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                         scrollCacheExtent: const ScrollCacheExtent.pixels(64),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         itemCount: stores.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 10),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(width: AppTheme.storeTileSpacing),
                         itemBuilder: (context, index) => SizedBox(
-                          width: StoreRailCard.width,
-                          child: StoreRailCard(
+                          width: AppTheme.storeTileWidth,
+                          child: MerchantLogoCard(
                             store: stores[index],
                             onTap: () => widget.onOpenStore(stores[index].id),
                           ),
@@ -1314,7 +1314,6 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(400),
       slivers: [
-        const SliverToBoxAdapter(child: VoltEntryCard()),
         if (offers.isNotEmpty && !showOffersAfterBanner) offersEntry,
         for (final type in homeSections)
           if (sectionBuilders.containsKey(type)) ...[

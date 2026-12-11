@@ -306,14 +306,8 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
       latitude: lat.toDouble(),
       longitude: lng.toDouble(),
     );
-    final coverage = _coverage;
-    if (coverage != null && !coverage.covers(point.latLng!)) {
-      setState(
-        () => _error =
-            'هذه النقطة خارج مناطق تغطية سنجوب. اختر نقطة داخل المنطقة.',
-      );
-      return;
-    }
+    // A point outside the zones stays on the map, marked out of range, so the
+    // customer sees where it is; sending stays blocked until it is moved.
     setState(() => _error = null);
     await _saveDraft(
       pickup
@@ -321,6 +315,20 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           : _draft.copyWith(destination: () => point, requestId: () => null),
     );
     _refreshSideEffects();
+  }
+
+  /// True when [point] is outside every service zone.
+  bool _outside(VoltPoint? point) {
+    final coverage = _coverage;
+    final position = point?.latLng;
+    return coverage != null && position != null && !coverage.covers(position);
+  }
+
+  String get _outsideMessage {
+    final custom = _coverage?.outsideMessage.trim() ?? '';
+    return custom.isNotEmpty
+        ? custom
+        : 'نقطة خارج النطاق. حرّكها داخل المناطق الملوّنة على الخريطة لتطلب مندوبًا.';
   }
 
   Future<void> _swapPoints() async {
@@ -336,6 +344,10 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
 
   Future<void> _sendRequest() async {
     FocusScope.of(context).unfocus();
+    if (_outside(_draft.pickup) || _outside(_draft.destination)) {
+      setState(() => _error = _outsideMessage);
+      return;
+    }
     if (_draft.pickup?.samePlaceAs(_draft.destination) == true) {
       setState(() => _error = 'اختر نقطتين مختلفتين للاستلام والتسليم.');
       return;
@@ -489,6 +501,34 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'com.el7lm.sangoub',
         ),
+        if (_coverage case final coverage?) ...[
+          CircleLayer(
+            circles: [
+              for (final zone in coverage.shapes)
+                if (zone.polygon == null)
+                  CircleMarker(
+                    point: zone.center,
+                    radius: zone.radius,
+                    useRadiusInMeter: true,
+                    color: AppColors.primary.withValues(alpha: .07),
+                    borderColor: AppColors.primary.withValues(alpha: .6),
+                    borderStrokeWidth: 1.5,
+                  ),
+            ],
+          ),
+          PolygonLayer(
+            polygons: [
+              for (final zone in coverage.shapes)
+                if (zone.polygon case final points?)
+                  Polygon(
+                    points: points,
+                    color: AppColors.primary.withValues(alpha: .07),
+                    borderColor: AppColors.primary.withValues(alpha: .6),
+                    borderStrokeWidth: 1.5,
+                  ),
+            ],
+          ),
+        ],
         if (_route != null)
           PolylineLayer(
             polylines: [
@@ -518,20 +558,16 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
                 child: const _CourierDot(vehicle: 'motorcycle', live: true),
               ),
             if (pickup != null)
-              Marker(
-                point: pickup,
-                width: 40,
-                height: 48,
-                alignment: Alignment.topCenter,
-                child: const _Pin(label: 'أ', color: AppColors.primary),
+              _pinMarker(
+                pickup,
+                const _Pin(label: 'أ', color: AppColors.primary),
+                outside: _outside(_pickup),
               ),
             if (destination != null)
-              Marker(
-                point: destination,
-                width: 40,
-                height: 48,
-                alignment: Alignment.topCenter,
-                child: const _Pin(label: 'ب', color: _ink),
+              _pinMarker(
+                destination,
+                const _Pin(label: 'ب', color: _ink),
+                outside: _outside(_destination),
               ),
           ],
         ),
@@ -540,6 +576,44 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           attributions: [TextSourceAttribution('OpenStreetMap')],
         ),
       ],
+    );
+  }
+
+  /// A stop pin whose tip sits on [point]; outside the zones it carries an
+  /// "out of range" tag above it.
+  Marker _pinMarker(LatLng point, _Pin pin, {required bool outside}) {
+    return Marker(
+      point: point,
+      width: outside ? 104 : 40,
+      height: outside ? 76 : 48,
+      alignment: Alignment.topCenter,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (outside)
+            Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFB91C1C),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black26, blurRadius: 4),
+                ],
+              ),
+              child: Text(
+                'خارج النطاق',
+                style: GoogleFonts.cairo(
+                  fontSize: 11,
+                  height: 1.4,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          pin,
+        ],
+      ),
     );
   }
 
@@ -601,6 +675,16 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           onSwap: _draft.pickup != null && _draft.destination != null && !_busy
               ? _swapPoints
               : null,
+        ),
+        if (_outside(_draft.pickup) || _outside(_draft.destination)) ...[
+          const SizedBox(height: 10),
+          _Notice(text: _outsideMessage, tone: _NoticeTone.error),
+        ],
+        const SizedBox(height: 10),
+        _NearbyStrip(
+          signedIn: signedIn,
+          couriers: _couriers,
+          dispatchEnabled: _dispatchEnabled,
         ),
         if (_route != null) ...[
           const SizedBox(height: 10),
@@ -1164,6 +1248,68 @@ class _ProgressSteps extends StatelessWidget {
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// How many Sangoub couriers are near the pickup and how soon the nearest
+/// can arrive; their positions are the scooter markers on the map.
+class _NearbyStrip extends StatelessWidget {
+  const _NearbyStrip({
+    required this.signedIn,
+    required this.couriers,
+    required this.dispatchEnabled,
+  });
+
+  final bool signedIn;
+  final List<VoltNearbyCourier> couriers;
+  final bool dispatchEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final (String text, Color ink) = !signedIn
+        ? ('سجّل الدخول لترى المناديب القريبين على الخريطة', _muted)
+        : !dispatchEnabled
+        ? ('الخدمة متوقفة الآن', _muted)
+        : couriers.isEmpty
+        ? ('لا يوجد مندوب قريب الآن، سنرسل طلبك لأقرب مندوب يتاح', _muted)
+        : (
+            couriers.length == 1
+                ? 'مندوب واحد قريب منك · يصل خلال ${couriers.first.etaMinutes} د تقريبًا'
+                : '${couriers.length} مناديب قريبون منك · أقربهم خلال ${couriers.first.etaMinutes} د',
+            const Color(0xFF047857),
+          );
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _line),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.two_wheeler_rounded,
+              size: 18,
+              color: couriers.isEmpty ? _muted : _routeColor,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: GoogleFonts.cairo(
+                  fontSize: 12,
+                  height: 1.45,
+                  fontWeight: FontWeight.w700,
+                  color: ink,
+                ),
+              ),
+            ),
           ],
         ),
       ),

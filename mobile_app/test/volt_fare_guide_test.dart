@@ -9,7 +9,6 @@ import 'package:sangoub_customer_app/providers/cart_provider.dart';
 import 'package:sangoub_customer_app/providers/catalog_provider.dart';
 import 'package:sangoub_customer_app/providers/favorites_provider.dart';
 import 'package:sangoub_customer_app/screens/client/store_details_screen.dart';
-import 'package:sangoub_customer_app/widgets/merchant_logo_card.dart';
 import 'package:sangoub_customer_app/widgets/volt_fare_guide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -178,41 +177,5 @@ void main() {
     cart.setDeliveryLocation(address: '');
     await tester.pumpAndSettle();
     expect(find.text('التوصيل حسب منطقتك'), findsOneWidget);
-  });
-
-  testWidgets('the home store card shows status, time and the zone price', (
-    tester,
-  ) async {
-    phone(tester, const Size(390, 200));
-    var opened = false;
-    final cart = CartProvider()..setCoordinates(30.1235, 31.732);
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<CatalogProvider>(
-            create: (_) => _ZoneCatalog(),
-          ),
-          ChangeNotifierProvider.value(value: cart),
-        ],
-        child: _frame(
-          Builder(
-            builder: (context) => SizedBox(
-              width: StoreRailCard.width,
-              height: StoreRailCard.height(MediaQuery.textScalerOf(context)),
-              child: StoreRailCard(store: _store, onTap: () => opened = true),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('15 ج.م توصيل'), findsOneWidget);
-    expect(find.text('مفتوح الآن'), findsOneWidget);
-    expect(find.text('15 - 25 دقيقة'), findsOneWidget);
-    expect(find.text('سوبرماركت'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await _shot(tester, 'home_store_card');
-    await tester.tap(find.byType(StoreRailCard));
-    expect(opened, isTrue);
   });
 }

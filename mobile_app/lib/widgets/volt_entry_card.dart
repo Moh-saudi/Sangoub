@@ -1,76 +1,85 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-import '../core/constants/colors.dart';
 import '../screens/volt/volt_hub_screen.dart';
 
-/// Home entry to Sangoub Volt: grouped shopping lists and courier trips.
-class VoltEntryCard extends StatelessWidget {
-  const VoltEntryCard({super.key});
+/// The floating Sangoub Volt launcher, as on the web storefront: the scooter
+/// mascot in the corner opens Volt, and the small close mark above it hides
+/// the launcher until the app is opened again.
+class VoltFloatingLauncher extends StatefulWidget {
+  const VoltFloatingLauncher({super.key});
 
   static void open(BuildContext context) => VoltHubScreen.open(context);
 
   @override
+  State<VoltFloatingLauncher> createState() => _VoltFloatingLauncherState();
+}
+
+class _VoltFloatingLauncherState extends State<VoltFloatingLauncher> {
+  static bool _hiddenThisSession = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Material(
-        color: AppColors.primaryContainer,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => open(context),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'مندوب سنجوب',
-                        style: GoogleFonts.cairo(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F172A),
-                          height: 1.3,
+    if (_hiddenThisSession) return const SizedBox.shrink();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: 'إخفاء سنجوب فولت',
+          child: ExcludeSemantics(
+            child: InkResponse(
+              onTap: () => setState(() => _hiddenThisSession = true),
+              radius: 22,
+              child: SizedBox.square(
+                dimension: 36,
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x2E0F172A),
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
                         ),
+                      ],
+                    ),
+                    child: const SizedBox.square(
+                      dimension: 24,
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: Color(0xFF0F172A),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'ابعت قائمة مشترياتك أو اطلب مندوب يوصّل غرضًا داخل منطقتك.',
-                        style: GoogleFonts.cairo(
-                          fontSize: 12,
-                          color: const Color(0xFF64748B),
-                          height: 1.55,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'ابدأ مع فولت',
-                        style: GoogleFonts.cairo(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primaryDark,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Image.asset(
+              ),
+            ),
+          ),
+        ),
+        Tooltip(
+          message: 'افتح سنجوب فولت',
+          child: Semantics(
+            button: true,
+            label: 'افتح سنجوب فولت',
+            child: ExcludeSemantics(
+              child: InkResponse(
+                key: const Key('volt-launcher'),
+                onTap: () => VoltFloatingLauncher.open(context),
+                radius: 46,
+                child: Image.asset(
                   'assets/images/volt_scooter.webp',
                   width: 84,
                   height: 84,
                   fit: BoxFit.contain,
-                  semanticLabel: 'سنجوب على دراجة التوصيل',
                 ),
-              ],
+              ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
