@@ -9,6 +9,7 @@ import '../../models/customer_product_filter.dart';
 import '../../models/product_model.dart';
 import '../../models/store_model.dart';
 import '../../providers/catalog_provider.dart';
+import '../../providers/favorites_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/cart_store_switch.dart';
@@ -32,6 +33,8 @@ class ProductDetailsScreen extends StatefulWidget {
 
 class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   static const _mutedSurface = Color(0xFFF8F9FA);
+  static const _saleRed = Color(0xFFE11D48);
+  static const _busyAmber = Color(0xFFB45309);
   static final _measurement = RegExp(
     r'(\d+(?:\.\d+)?)\s*(جرام|جم|كجم|كيلو|لتر|مل|قرص|كبسولة|قطعة|أكياس|كيس|زجاجة|مفرش|منديل|علبة)',
   );
@@ -102,12 +105,6 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     await Clipboard.setData(ClipboardData(text: link.toString()));
     if (mounted) _message('تم نسخ رابط المنتج للمشاركة.');
   }
-
-  void _openFullPage() => Navigator.of(context).pushReplacement<void, void>(
-    MaterialPageRoute<void>(
-      builder: (_) => ProductDetailsScreen(product: _product),
-    ),
-  );
 
   void _openStore(StoreModel store) =>
       Navigator.of(context).pushReplacement<void, void>(
@@ -193,36 +190,67 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     ],
   );
 
-  Widget _chip(String label, Color background, Color foreground) =>
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          child: Text(label, style: _text(size: 11, color: foreground)),
-        ),
-      );
+  Widget _chip(
+    String label,
+    Color background,
+    Color foreground, {
+    TextDirection? direction,
+    String? semanticsLabel,
+  }) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: Text(
+        label,
+        textDirection: direction,
+        semanticsLabel: semanticsLabel,
+        style: _text(size: 11, color: foreground),
+      ),
+    ),
+  );
 
   Widget _hero(bool orderedBefore) {
     final product = _product;
     return Padding(
       padding: const EdgeInsets.fromLTRB(13, 2, 13, 0),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 192),
+        constraints: const BoxConstraints(maxHeight: 240),
         child: AspectRatio(
-          aspectRatio: 1.85,
+          aspectRatio: 1.45,
           child: Stack(
             children: [
               Positioned.fill(
-                child: AppImage(
-                  urlOrPath: product.effectiveImageUrl,
-                  fit: BoxFit.contain,
-                  borderRadius: BorderRadius.circular(16),
-                  fallbackIcon: Icons.shopping_bag_outlined,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _mutedSurface,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: AppImage(
+                      urlOrPath: product.effectiveImageUrl,
+                      fit: BoxFit.contain,
+                      borderRadius: BorderRadius.circular(16),
+                      fallbackIcon: Icons.shopping_bag_outlined,
+                    ),
+                  ),
                 ),
               ),
+              if (product.hasDiscount && product.discountPercentage > 0)
+                PositionedDirectional(
+                  end: 10,
+                  top: 10,
+                  child: _chip(
+                    '-${product.discountPercentage}%',
+                    _saleRed,
+                    Colors.white,
+                    direction: TextDirection.ltr,
+                    semanticsLabel: 'خصم ${product.discountPercentage} بالمئة',
+                  ),
+                ),
               if (orderedBefore || product.visibleBadge?.isNotEmpty == true)
                 Positioned(
                   right: 12,
@@ -274,13 +302,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     actions: [
       FavoriteButton(productId: _product.id, diameter: 34),
       IconButton(
-        tooltip: widget.isModal ? 'فتح صفحة الصنف المستقلة' : 'نسخ رابط المنتج',
-        onPressed: widget.isModal ? _openFullPage : _copyProductLink,
+        tooltip: 'مشاركة رابط المنتج',
+        onPressed: _copyProductLink,
         color: AppColors.navy,
-        icon: Icon(
-          widget.isModal ? Icons.open_in_new_rounded : Icons.share_outlined,
-          size: 20,
-        ),
+        icon: const Icon(Icons.ios_share_rounded, size: 20),
       ),
       const SizedBox(width: 4),
     ],
@@ -352,7 +377,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             formatCheckoutMoney(product.price),
             style: _text(
               size: 20,
-              color: AppColors.primaryDark,
+              color: product.hasDiscount ? _saleRed : AppColors.primaryDark,
               weight: FontWeight.w900,
             ),
           ),
@@ -367,9 +392,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       ),
       if (product.hasDiscount)
         _chip(
-          'وفّر ${formatCheckoutMoney(product.originalPrice! - product.price)} · ${product.discountPercentage}٪',
-          AppColors.primaryContainer,
-          AppColors.navy,
+          'وفّر ${formatCheckoutMoney(product.originalPrice! - product.price)}',
+          const Color(0xFFFFE4E6),
+          _saleRed,
         ),
     ],
   );
@@ -443,34 +468,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   Widget _related(CatalogProvider catalog, ProductModel product) {
     final related = CustomerProductFilter.related(product, catalog.products);
     if (related.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(height: 14, color: AppColors.borderLight),
-        _heading(
-          const Icon(
-            Icons.inventory_2_outlined,
-            size: 14,
-            color: AppColors.primary,
-          ),
-          'منتجات مشابهة',
-        ),
-        const SizedBox(height: 7),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: [
-                for (final item in related)
-                  _relatedCard(item, catalog.getStoreById(item.storeId)),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
+    return _rail('منتجات مشابهة', related, catalog);
   }
 
   Widget _relatedCard(ProductModel item, StoreModel? store) {
@@ -513,13 +511,33 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        formatCheckoutMoney(item.price),
-                        style: _text(
-                          size: 11,
-                          color: AppColors.primary,
-                          weight: FontWeight.w800,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            formatCheckoutMoney(item.price),
+                            style: _text(
+                              size: 11,
+                              color: item.hasDiscount
+                                  ? _saleRed
+                                  : AppColors.primary,
+                              weight: FontWeight.w800,
+                            ),
+                          ),
+                          if (item.hasDiscount)
+                            Text(
+                              formatCheckoutMoney(item.originalPrice!),
+                              style:
+                                  _text(
+                                    size: 10,
+                                    color: AppColors.accountMuted,
+                                    weight: FontWeight.w600,
+                                  ).copyWith(
+                                    decoration: TextDecoration.lineThrough,
+                                  ),
+                            ),
+                        ],
                       ),
                     ),
                     if (canOrder)
@@ -561,6 +579,222 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     );
   }
 
+  /// One line under the store name, in the store's own state colour: the
+  /// delivery time when it takes orders, otherwise why it does not.
+  ({String text, Color color, IconData icon}) _storeState(StoreModel? store) {
+    if (store == null || store.isClosed) {
+      return (
+        text: 'مغلق الآن',
+        color: AppColors.accountMuted,
+        icon: Icons.nightlight_round,
+      );
+    }
+    if (!store.isOpen) {
+      return (
+        text: 'مشغول الآن، لا يستقبل طلبات مؤقتًا',
+        color: _busyAmber,
+        icon: Icons.hourglass_top_rounded,
+      );
+    }
+    final time = store.deliveryTime
+        .replaceAll('دقيقة', 'د')
+        .replaceAll('دقائق', 'د')
+        .trim();
+    return (
+      text: time.isEmpty ? 'مفتوح الآن' : 'مفتوح · التوصيل خلال $time',
+      color: const Color(0xFF047857),
+      icon: Icons.schedule_rounded,
+    );
+  }
+
+  Widget _storeCard(StoreModel? store, String storeName) {
+    final state = _storeState(store);
+    return Material(
+      color: _mutedSurface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: store == null ? null : () => _openStore(store),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+          child: Row(
+            children: [
+              ClipOval(
+                child: AppImage(
+                  urlOrPath: store?.effectiveLogo,
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.cover,
+                  fallbackIcon: Icons.storefront_outlined,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      storeName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _text(weight: FontWeight.w800),
+                    ),
+                    Row(
+                      children: [
+                        Icon(state.icon, size: 13, color: state.color),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            state.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _text(size: 11, color: state.color),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (store != null)
+                const Icon(
+                  Icons.chevron_left_rounded,
+                  color: AppColors.accountMuted,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rail(
+    String title,
+    List<ProductModel> items,
+    CatalogProvider catalog,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 14),
+      Semantics(
+        header: true,
+        child: Text(title, style: _text(size: 14, weight: FontWeight.w900)),
+      ),
+      const SizedBox(height: 8),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              for (final item in items)
+                _relatedCard(item, catalog.getStoreById(item.storeId)),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _moreFromStore(
+    CatalogProvider catalog,
+    ProductModel product,
+    String storeName,
+  ) {
+    final shown = {
+      product.id,
+      for (final item in CustomerProductFilter.related(
+        product,
+        catalog.products,
+      ))
+        item.id,
+    };
+    final items = [
+      for (final item in catalog.products)
+        if (item.storeId == product.storeId &&
+            item.isAvailable &&
+            !shown.contains(item.id))
+          item,
+    ].take(10).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    return _rail('المزيد من $storeName', items, catalog);
+  }
+
+  /// Shown in place of the add button when the product cannot be ordered:
+  /// says why in the customer's terms and offers to save it for later.
+  Widget _unavailableNotice(ProductModel product, StoreModel? store) {
+    final (title, body, color, icon) = !product.isAvailable
+        ? (
+            'هذا الصنف غير متاح حاليًا',
+            'احفظه في المفضلة لتجده بسهولة عند توفره.',
+            AppColors.accountMuted,
+            Icons.remove_shopping_cart_outlined,
+          )
+        : store != null && !store.isOpen && !store.isClosed
+        ? (
+            'المتجر مشغول الآن',
+            'لا يستقبل طلبات جديدة مؤقتًا. احفظ الصنف واطلبه بعد قليل.',
+            _busyAmber,
+            Icons.hourglass_top_rounded,
+          )
+        : (
+            'المتجر مغلق الآن',
+            'احفظ الصنف في المفضلة واطلبه عند فتح المتجر.',
+            AppColors.accountMuted,
+            Icons.nightlight_round,
+          );
+    final favorites = context.watch<FavoritesProvider?>();
+    final saved = favorites?.isFavorite(product.id) ?? false;
+    return Row(
+      children: [
+        Icon(icon, color: color, size: 24),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: _text(color: color, weight: FontWeight.w900),
+              ),
+              Text(
+                body,
+                style: _text(
+                  size: 11,
+                  color: AppColors.textSecondary,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (favorites != null) ...[
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: () => favorites.toggle(product.id),
+            icon: Icon(
+              saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: 18,
+            ),
+            label: Text(saved ? 'محفوظ' : 'احفظه'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: const BorderSide(color: AppColors.primary),
+              minimumSize: const Size(48, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              textStyle: _text(weight: FontWeight.w800),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _footer(ProductModel product, StoreModel? store, bool canOrder) =>
       ColoredBox(
         color: Colors.white,
@@ -571,96 +805,85 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               border: Border(top: BorderSide(color: AppColors.border)),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                if (canOrder) ...[
-                  Container(
-                    decoration: _panel(
-                      color: AppColors.surfaceMuted,
-                      border: AppColors.border,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _quantityButton(
-                          'تقليل الكمية',
-                          Icons.remove,
-                          _quantity > 1 && !_adding,
-                          -1,
+            child: !canOrder
+                ? _unavailableNotice(product, store)
+                : Row(
+                    children: [
+                      Container(
+                        decoration: _panel(
+                          color: AppColors.surfaceMuted,
+                          border: AppColors.border,
                         ),
-                        Text(
-                          '$_quantity',
-                          style: _text(weight: FontWeight.w900),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _quantityButton(
+                              'تقليل الكمية',
+                              Icons.remove,
+                              _quantity > 1 && !_adding,
+                              -1,
+                            ),
+                            Text(
+                              '$_quantity',
+                              style: _text(weight: FontWeight.w900),
+                            ),
+                            _quantityButton(
+                              'زيادة الكمية',
+                              Icons.add,
+                              _quantity < 50 && !_adding,
+                              1,
+                            ),
+                          ],
                         ),
-                        _quantityButton(
-                          'زيادة الكمية',
-                          Icons.add,
-                          _quantity < 50 && !_adding,
-                          1,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: FilledButton(
-                    onPressed: canOrder && !_adding
-                        ? () => _add(product, fromDetails: true)
-                        : null,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 8,
                       ),
-                      minimumSize: const Size(0, 48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OverflowBar(
-                        spacing: 8,
-                        overflowSpacing: 4,
-                        alignment: canOrder
-                            ? MainAxisAlignment.spaceBetween
-                            : MainAxisAlignment.center,
-                        overflowAlignment: OverflowBarAlignment.end,
-                        children: [
-                          Text(
-                            !product.isAvailable
-                                ? 'الصنف غير متاح'
-                                : canOrder
-                                ? 'أضف للسلة'
-                                : store?.isBusy == true
-                                ? 'متوقف مؤقتاً'
-                                : 'المتجر مغلق حالياً',
-                            textAlign: TextAlign.center,
-                            style: _text(
-                              color: canOrder
-                                  ? Colors.white
-                                  : AppColors.accountMuted,
-                              weight: FontWeight.w900,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _adding
+                              ? null
+                              : () => _add(product, fromDetails: true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 8,
+                            ),
+                            minimumSize: const Size(0, 48),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          if (canOrder)
-                            Text(
-                              formatCheckoutMoney(_total),
-                              textAlign: TextAlign.end,
-                              style: _text(
-                                color: Colors.white,
-                                weight: FontWeight.w900,
-                              ),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: OverflowBar(
+                              spacing: 8,
+                              overflowSpacing: 4,
+                              alignment: MainAxisAlignment.spaceBetween,
+                              overflowAlignment: OverflowBarAlignment.end,
+                              children: [
+                                Text(
+                                  'أضف للسلة',
+                                  textAlign: TextAlign.center,
+                                  style: _text(
+                                    color: Colors.white,
+                                    weight: FontWeight.w900,
+                                  ),
+                                ),
+                                Text(
+                                  formatCheckoutMoney(_total),
+                                  textAlign: TextAlign.end,
+                                  style: _text(
+                                    color: Colors.white,
+                                    weight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
                             ),
-                        ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       );
@@ -722,6 +945,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (product.category.isNotEmpty &&
+                        product.category != 'عام')
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          product.category,
+                          style: _text(size: 11, color: AppColors.primary),
+                        ),
+                      ),
                     Semantics(
                       header: true,
                       child: Text(
@@ -741,50 +973,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       ),
                     const SizedBox(height: 4),
                     _price(product),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed: store == null
-                              ? null
-                              : () => _openStore(store),
-                          icon: ClipOval(
-                            child: AppImage(
-                              urlOrPath: store?.effectiveLogo,
-                              width: 20,
-                              height: 20,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          label: Text(storeName, style: _text(size: 11)),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            backgroundColor: AppColors.surfaceMuted,
-                            minimumSize: const Size(48, 32),
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                        ),
-                        if (product.category.isNotEmpty)
-                          Text(
-                            product.category,
-                            style: _text(
-                              size: 11,
-                              color: AppColors.textSecondary,
-                              weight: FontWeight.w600,
-                            ),
-                          ),
-                      ],
-                    ),
+                    const SizedBox(height: 12),
+                    _storeCard(store, storeName),
                     if (product.optionGroups.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       _heading(
@@ -849,6 +1039,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     ],
                     const SizedBox(height: 8),
                     _related(catalog, product),
+                    _moreFromStore(catalog, product, storeName),
                   ],
                 ),
               ),

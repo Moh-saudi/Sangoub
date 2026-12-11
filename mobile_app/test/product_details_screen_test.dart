@@ -268,11 +268,14 @@ void main() {
     tester,
   ) async {
     final cart = await _openProduct(tester, 'temporarily_closed');
-    expect(find.text('متوقف مؤقتاً'), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
+    expect(find.text('المتجر مشغول الآن'), findsOneWidget);
+    expect(find.text('أضف للسلة'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    final save = find.widgetWithText(OutlinedButton, 'احفظه');
+    expect(save, findsOneWidget);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'محفوظ'), findsOneWidget);
     expect(cart.itemCount, 0);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('إضافة ملاحظة'), findsNothing);
@@ -327,7 +330,7 @@ void main() {
           widget.borderRadius == BorderRadius.circular(16),
     );
     expect(mainImage, findsOneWidget);
-    expect(tester.getSize(mainImage).width, 294);
+    expect(tester.getSize(mainImage).width, 270);
     await tester.tap(close);
     await tester.pumpAndSettle();
     expect(find.text('فتح الصنف'), findsOneWidget);
@@ -346,4 +349,48 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'closed stores explain themselves and open stores show delivery time',
+    (tester) async {
+      await _openProduct(tester, 'closed');
+      expect(find.text('المتجر مغلق الآن'), findsOneWidget);
+      expect(find.text('مغلق الآن'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('the sheet suggests more products from the same store', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const snack = ProductModel(
+      id: 'snack',
+      storeId: 'store',
+      storeName: 'متجر سنجوب',
+      name: 'شيبسي بالملح',
+      category: 'التسالي',
+      description: '',
+      price: 10,
+    );
+    const elsewhere = ProductModel(
+      id: 'elsewhere',
+      storeId: 'no-logo',
+      storeName: 'متجر آخر',
+      name: 'بسكويت',
+      category: 'التسالي',
+      description: '',
+      price: 7,
+    );
+    await _openProduct(tester, 'open', products: [_product, snack, elsewhere]);
+    final rail = find.text('المزيد من متجر سنجوب');
+    await tester.ensureVisible(rail);
+    await tester.pumpAndSettle();
+    expect(rail, findsOneWidget);
+    expect(find.text('شيبسي بالملح'), findsOneWidget);
+    expect(find.text('بسكويت'), findsNothing);
+    expect(find.text('مفتوح الآن'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
