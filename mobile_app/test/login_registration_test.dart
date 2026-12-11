@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sangoub_customer_app/models/user_model.dart';
@@ -111,18 +110,12 @@ void main() {
       );
       await tester.tap(find.text('السلة الأصلية'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('المتابعة باستخدام Google'),
-        defaultTargetPlatform == TargetPlatform.iOS
-            ? findsNothing
-            : findsOneWidget,
-      );
-      await tester.tap(find.text('حساب جديد'));
+      expect(find.text('المتابعة باستخدام حساب Google'), findsOneWidget);
+      expect(find.text('المتابعة باستخدام Apple'), findsOneWidget);
+      await tester.tap(find.text('إنشاء حساب جديد').first);
       await tester.pumpAndSettle();
 
-      Finder field(String label) => find
-          .ancestor(of: find.text(label), matching: find.byType(TextFormField))
-          .first;
+      Finder field(String label) => find.byKey(ValueKey('auth-field-$label'));
       Future<void> enter(String label, String value) async {
         final input = field(label);
         await tester.ensureVisible(input);
@@ -132,10 +125,13 @@ void main() {
 
       expect(find.text('العنوان الأول'), findsOneWidget);
       await enter('الاسم بالكامل', 'عميل الاختبار');
-      await enter('رقم الهاتف', '٠١٠١٢٣٤٥٦٧٨');
+      await enter(
+        'رقم الهاتف / الواتساب (للتواصل وتأكيد الطلب)',
+        '٠١٠١٢٣٤٥٦٧٨',
+      );
       await enter('البريد الإلكتروني', 'registration@example.test');
       await enter('كلمة المرور', 'test-only-password');
-      await enter('عنوان التوصيل', ' ');
+      await enter('مكان التوصيل والشارع', ' ');
       final signUp = find.widgetWithText(FilledButton, 'إنشاء الحساب');
       await tester.ensureVisible(signUp);
       await tester.tap(signUp);
@@ -143,9 +139,21 @@ void main() {
       expect(auth.delivery, isNull);
       expect(find.text('أدخل اسم الشارع والحي للتوصيل.'), findsOneWidget);
 
-      await enter('عنوان التوصيل', 'شارع الاختبار، الحي الجديد');
+      await enter('مكان التوصيل والشارع', 'شارع الاختبار، الحي الجديد');
       await enter('رقم الدور (اختياري)', ' 4 ');
-      await enter('رقم الشقة أو المكتب (اختياري)', ' 402 ');
+      await enter('رقم الشقة/المكتب', ' 402 ');
+      await tester.ensureVisible(signUp);
+      await tester.tap(signUp);
+      await tester.pumpAndSettle();
+      expect(auth.delivery, isNull);
+      expect(
+        find.text('وافق على الشروط والأحكام وسياسة الخصوصية لإنشاء الحساب.'),
+        findsOneWidget,
+      );
+      final terms = find.byKey(const ValueKey('auth-accept-terms'));
+      await tester.ensureVisible(terms);
+      await tester.tap(terms);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(signUp);
       await tester.tap(signUp);
       await tester.pumpAndSettle();

@@ -1,14 +1,17 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
-import '../../core/constants/colors.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../widgets/delivery_location_dialog.dart';
+import '../../widgets/storefront_icon.dart';
 import '../client/client_home_screen.dart';
+import '../profile/customer_legal_screen.dart';
+
+enum _NoticeKind { success, info, error }
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -42,11 +45,16 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _registerMode = false;
   bool _obscurePassword = true;
   bool _completing = false;
+  bool _acceptedTerms = false;
   String? _notice;
-  bool _noticeIsError = false;
+  _NoticeKind _noticeKind = _NoticeKind.success;
+  final _termsTap = TapGestureRecognizer();
+  final _privacyTap = TapGestureRecognizer();
 
   @override
   void dispose() {
+    _termsTap.dispose();
+    _privacyTap.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _nameController.dispose();
@@ -68,7 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await _completeAuthentication();
     } catch (error) {
       if (!mounted) return;
-      _showNotice(auth.errorMessage ?? error.toString(), isError: true);
+      _showNotice(auth.errorMessage ?? _plain(error), kind: _NoticeKind.error);
     }
   }
 
@@ -76,6 +84,13 @@ class _LoginScreenState extends State<LoginScreen> {
     final auth = context.read<AuthProvider>();
     if (auth.isLoading ||
         !(_registerFormKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    if (!_acceptedTerms) {
+      _showNotice(
+        'وافق على الشروط والأحكام وسياسة الخصوصية لإنشاء الحساب.',
+        kind: _NoticeKind.error,
+      );
       return;
     }
     final email = _emailController.text.trim();
@@ -101,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _passwordController.clear();
         setState(() {
           _registerMode = false;
-          _noticeIsError = false;
+          _noticeKind = _NoticeKind.success;
           _notice =
               'تحقق من بريدك الإلكتروني لإكمال إنشاء الحساب، ثم ارجع لتسجيل الدخول.';
         });
@@ -109,22 +124,31 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (error) {
       if (!mounted) return;
       _pendingRegistration = null;
-      _showNotice(auth.errorMessage ?? error.toString(), isError: true);
+      _showNotice(auth.errorMessage ?? _plain(error), kind: _NoticeKind.error);
     }
   }
 
-  Future<void> _signInWithGoogle() async {
+  Future<void> _signInWithProvider(bool apple) async {
     final auth = context.read<AuthProvider>();
-    _showNotice(
-      widget.checkoutRequired
-          ? 'سنفتح صفحة Google الآمنة، ثم نعيدك لإتمام الطلب تلقائيًا.'
-          : 'سنفتح صفحة Google الآمنة، ثم نعيدك إلى التطبيق تلقائيًا.',
-    );
+    setState(() => _notice = null);
     try {
-      await auth.signInWithGoogle();
+      await (apple ? auth.signInWithApple() : auth.signInWithGoogle());
+      if (!mounted) return;
+      _showNotice(
+        widget.checkoutRequired
+            ? 'أكمل الدخول في الصفحة التي فُتحت، وسنعيدك لإتمام طلبك تلقائيًا.'
+            : 'أكمل الدخول في الصفحة التي فُتحت، وسنعيدك إلى التطبيق تلقائيًا.',
+        kind: _NoticeKind.info,
+      );
     } catch (error) {
       if (!mounted) return;
-      _showNotice(auth.errorMessage ?? error.toString(), isError: true);
+      final message = auth.errorMessage ?? _plain(error);
+      _showNotice(
+        message,
+        kind: message == AuthProvider.appleUnavailable
+            ? _NoticeKind.info
+            : _NoticeKind.error,
+      );
     }
   }
 
@@ -253,8 +277,8 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (error) {
       if (mounted) {
         _showNotice(
-          context.read<AuthProvider>().errorMessage ?? error.toString(),
-          isError: true,
+          context.read<AuthProvider>().errorMessage ?? _plain(error),
+          kind: _NoticeKind.error,
         );
       }
     } finally {
@@ -262,11 +286,15 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _showNotice(String text, {bool isError = false}) {
+  static String _plain(Object error) => error is AuthException
+      ? error.message
+      : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+
+  void _showNotice(String text, {_NoticeKind kind = _NoticeKind.success}) {
     if (!mounted) return;
     setState(() {
       _notice = text.replaceFirst('Exception: ', '');
-      _noticeIsError = isError;
+      _noticeKind = kind;
     });
   }
 
@@ -295,37 +323,369 @@ class _LoginScreenState extends State<LoginScreen> {
     return null;
   }
 
-  InputDecoration _inputDecoration(String label, IconData icon) =>
-      InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: AppColors.primary),
-        filled: true,
-        fillColor: const Color(0xFFF9FAFB),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 14,
+  static const _ink = Color(0xFF111827);
+  static const _label = Color(0xFF374151);
+  static const _muted = Color(0xFF6B7280);
+  static const _faint = Color(0xFF9CA3AF);
+  static const _line = Color(0xFFE5E7EB);
+  static const _orange = Color(0xFFFF5900);
+
+  TextStyle _text(
+    double size, {
+    Color color = _ink,
+    FontWeight weight = FontWeight.w700,
+  }) => GoogleFonts.cairo(
+    fontSize: size,
+    color: color,
+    fontWeight: weight,
+    height: 1.4,
+  );
+
+  InputDecoration _decoration(String hint, String? icon) => InputDecoration(
+    hintText: hint,
+    hintStyle: _text(13, color: _faint, weight: FontWeight.w600),
+    isDense: true,
+    filled: true,
+    fillColor: const Color(0xFFF9FAFB),
+    contentPadding: EdgeInsetsDirectional.fromSTEB(
+      icon == null ? 12 : 0,
+      11,
+      12,
+      11,
+    ),
+    prefixIcon: icon == null
+        ? null
+        : Padding(
+            padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
+            child: StorefrontIcon(icon, size: 16, color: _faint),
+          ),
+    prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 20),
+    errorStyle: _text(
+      11,
+      color: const Color(0xFFDC2626),
+      weight: FontWeight.w600,
+    ),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _line),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _orange),
+    ),
+    errorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: Color(0xFFFCA5A5)),
+    ),
+  );
+
+  /// A label above the input, as on the website form.
+  Widget _field({
+    required String label,
+    required TextEditingController controller,
+    String hint = '',
+    String? icon,
+    bool muted = false,
+    TextInputType? keyboardType,
+    TextDirection? textDirection,
+    TextInputAction? action,
+    Iterable<String>? autofill,
+    bool obscure = false,
+    Widget? suffix,
+    int? maxLength,
+    ValueChanged<String>? onChanged,
+    ValueChanged<String>? onSubmitted,
+    FormFieldValidator<String>? validator,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        '$label:',
+        style: _text(
+          12,
+          color: muted ? _muted : _label,
+          weight: muted ? FontWeight.w700 : FontWeight.w900,
         ),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+      ),
+      const SizedBox(height: 5),
+      TextFormField(
+        key: ValueKey('auth-field-$label'),
+        controller: controller,
+        keyboardType: keyboardType,
+        textDirection: textDirection,
+        textInputAction: action,
+        autofillHints: autofill,
+        obscureText: obscure,
+        maxLength: maxLength,
+        onChanged: onChanged,
+        onFieldSubmitted: onSubmitted,
+        validator: validator,
+        style: _text(13.5),
+        decoration: _decoration(hint, icon).copyWith(
+          counterText: '',
+          suffixIcon: suffix,
+          suffixIconConstraints: const BoxConstraints(
+            minWidth: 40,
+            minHeight: 36,
+          ),
         ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+      ),
+    ],
+  );
+
+  Widget _header() => Row(
+    children: [
+      Container(
+        width: 48,
+        height: 48,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF2EC),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFFFD4C2)),
+        ),
+        child: Image.asset(
+          'assets/images/mascot_delivery.png',
+          fit: BoxFit.contain,
+          semanticLabel: 'سنجوب',
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _registerMode
+                  ? 'فتح حساب جديد في سنجوب'
+                  : 'تسجيل الدخول إلى سنجوب',
+              style: _text(16, weight: FontWeight.w900),
+            ),
+            Text(
+              widget.checkoutRequired
+                  ? 'سجّل الدخول أو أنشئ حسابًا لإتمام طلبك'
+                  : 'حساب موحد للتوصيل السريع لجميع الطلبات',
+              style: _text(11.5, color: _muted, weight: FontWeight.w500),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _tabs(AuthProvider auth) {
+    Widget tab(String label, bool register) {
+      final selected = _registerMode == register;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          child: GestureDetector(
+            onTap: auth.isLoading || selected
+                ? null
+                : () => _selectRegistration(register),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: selected
+                    ? const [
+                        BoxShadow(
+                          color: Color(0x14000000),
+                          blurRadius: 2,
+                          offset: Offset(0, 1),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Text(
+                label,
+                style: _text(
+                  13,
+                  color: selected ? _orange : _muted,
+                  weight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
         ),
       );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [tab('تسجيل الدخول', false), tab('إنشاء حساب جديد', true)],
+      ),
+    );
+  }
+
+  Widget _noticeBox(String text, _NoticeKind kind) {
+    final (background, border, foreground, icon) = switch (kind) {
+      _NoticeKind.error => (
+        const Color(0xFFFEF2F2),
+        const Color(0xFFFECACA),
+        const Color(0xFFDC2626),
+        'circle-alert',
+      ),
+      _NoticeKind.info => (
+        const Color(0xFFFFF7ED),
+        const Color(0xFFFED7AA),
+        const Color(0xFFC2410C),
+        'info',
+      ),
+      _NoticeKind.success => (
+        const Color(0xFFF0FDF4),
+        const Color(0xFFBBF7D0),
+        const Color(0xFF15803D),
+        'check',
+      ),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          children: [
+            StorefrontIcon(icon, size: 16, color: foreground),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(text, style: _text(12, color: foreground)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _socialButton({
+    required String label,
+    required Widget icon,
+    required VoidCallback? onPressed,
+    bool dark = false,
+  }) => SizedBox(
+    height: 48,
+    child: OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: dark ? Colors.black : Colors.white,
+        foregroundColor: dark ? Colors.white : _label,
+        side: BorderSide(color: dark ? Colors.black : const Color(0xFFD1D5DB)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          icon,
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              label,
+              style: _text(
+                13,
+                color: dark ? Colors.white : _label,
+                weight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  void _openLegal(String tab) => Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => CustomerLegalScreen(initialTab: tab)),
+  );
+
+  List<InlineSpan> _legalLinks(TextStyle link) => [
+    TextSpan(
+      text: 'الشروط والأحكام',
+      style: link,
+      recognizer: _termsTap..onTap = () => _openLegal('terms'),
+    ),
+    const TextSpan(text: ' و'),
+    TextSpan(
+      text: 'سياسة الخصوصية',
+      style: link,
+      recognizer: _privacyTap..onTap = () => _openLegal('privacy'),
+    ),
+  ];
+
+  Widget _termsCheckbox() {
+    final link = _text(
+      12,
+      color: _orange,
+      weight: FontWeight.w800,
+    ).copyWith(decoration: TextDecoration.underline, decorationColor: _orange);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox.square(
+          dimension: 28,
+          child: Checkbox(
+            key: const ValueKey('auth-accept-terms'),
+            value: _acceptedTerms,
+            activeColor: _orange,
+            side: const BorderSide(color: Color(0xFFD1D5DB), width: 1.5),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+            onChanged: (value) =>
+                setState(() => _acceptedTerms = value ?? false),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: GestureDetector(
+            onTap: () => setState(() => _acceptedTerms = !_acceptedTerms),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text.rich(
+                TextSpan(text: 'قرأت وأوافق على ', children: _legalLinks(link)),
+                style: _text(12, color: _label),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final showGoogleSignIn = defaultTargetPlatform != TargetPlatform.iOS;
     return Consumer<AuthProvider>(
       builder: (context, auth, _) {
         _maybeCompleteOAuth(auth);
+        final notice = auth.errorMessage ?? _notice;
+        final kind = auth.errorMessage != null
+            ? (auth.errorMessage == AuthProvider.appleUnavailable
+                  ? _NoticeKind.info
+                  : _NoticeKind.error)
+            : _noticeKind;
+        final busy = auth.isLoading;
+        final footnoteLink = _text(
+          11,
+          color: _muted,
+          weight: FontWeight.w800,
+        ).copyWith(decoration: TextDecoration.underline);
         return Scaffold(
-          backgroundColor: AppColors.background,
+          backgroundColor: Colors.white,
           appBar: AppBar(
-            backgroundColor: AppColors.background,
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.white,
             leading: IconButton(
               tooltip: 'رجوع',
               onPressed: () => Navigator.of(context).maybePop(),
@@ -336,172 +696,143 @@ class _LoginScreenState extends State<LoginScreen> {
             top: false,
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(maxWidth: 448),
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
                   child: Form(
                     key: _registerMode ? _registerFormKey : _loginFormKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Container(
-                          width: 72,
-                          height: 72,
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                          ),
-                          child: Image.asset(
-                            'assets/images/app_icon.png',
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        Text(
-                          _registerMode
-                              ? 'أنشئ حساب سنجوب'
-                              : 'مرحبًا بك في سنجوب',
-                          style: GoogleFonts.cairo(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w900,
-                            color: AppColors.navy,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.checkoutRequired
-                              ? 'سجّل الدخول أو أنشئ حسابًا للمتابعة وإتمام طلبك.'
-                              : 'تصفّح المتاجر، وسجّل الدخول عند إتمام الشراء.',
-                          style: GoogleFonts.cairo(
-                            fontSize: 13,
-                            color: AppColors.textSecondary,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(
-                              value: false,
-                              label: Text('تسجيل الدخول'),
-                            ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text('حساب جديد'),
-                            ),
-                          ],
-                          selected: {_registerMode},
-                          onSelectionChanged: auth.isLoading
-                              ? null
-                              : (value) => _selectRegistration(value.first),
-                          showSelectedIcon: false,
-                        ),
-                        if (_notice != null || auth.errorMessage != null) ...[
+                        _header(),
+                        const SizedBox(height: 16),
+                        _tabs(auth),
+                        if (notice != null) ...[
                           const SizedBox(height: 14),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color:
-                                  (_noticeIsError || auth.errorMessage != null)
-                                  ? const Color(0xFFFEF2F2)
-                                  : const Color(0xFFF0FDF4),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color:
-                                    (_noticeIsError ||
-                                        auth.errorMessage != null)
-                                    ? const Color(0xFFFECACA)
-                                    : const Color(0xFFBBF7D0),
-                              ),
-                            ),
-                            child: Text(
-                              auth.errorMessage ?? _notice!,
-                              style: GoogleFonts.cairo(
-                                color:
-                                    (_noticeIsError ||
-                                        auth.errorMessage != null)
-                                    ? const Color(0xFFB91C1C)
-                                    : const Color(0xFF166534),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
+                          _noticeBox(notice, kind),
                         ],
-                        if (_registerMode) ...[
-                          const SizedBox(height: 18),
-                          TextFormField(
-                            controller: _nameController,
-                            textInputAction: TextInputAction.next,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: _inputDecoration(
-                              'الاسم بالكامل',
-                              Icons.person_outline_rounded,
+                        const SizedBox(height: 14),
+                        _socialButton(
+                          label: 'المتابعة باستخدام حساب Google',
+                          icon: Image.asset(
+                            'assets/images/google_logo.png',
+                            width: 18,
+                            height: 18,
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () => _signInWithProvider(false),
+                        ),
+                        const SizedBox(height: 10),
+                        _socialButton(
+                          label: 'المتابعة باستخدام Apple',
+                          icon: const Icon(
+                            Icons.apple,
+                            size: 21,
+                            color: Colors.white,
+                          ),
+                          dark: true,
+                          onPressed: busy
+                              ? null
+                              : () => _signInWithProvider(true),
+                        ),
+                        const SizedBox(height: 8),
+                        Text.rich(
+                          TextSpan(
+                            text:
+                                'بالمتابعة باستخدام Google أو Apple فأنت توافق على ',
+                            children: _legalLinks(footnoteLink),
+                          ),
+                          textAlign: TextAlign.center,
+                          style: _text(
+                            11,
+                            color: _muted,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            const Expanded(child: Divider(color: _line)),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              child: Text(
+                                'أو بالبريد وكلمة المرور',
+                                style: _text(11, color: _faint),
+                              ),
                             ),
+                            const Expanded(child: Divider(color: _line)),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (_registerMode) ...[
+                          _field(
+                            label: 'الاسم بالكامل',
+                            controller: _nameController,
+                            hint: 'مثال: محمد مصطفى',
+                            icon: 'user',
+                            action: TextInputAction.next,
                             validator: (value) =>
                                 (value?.trim().isNotEmpty ?? false)
                                 ? null
                                 : 'أدخل اسمك.',
                           ),
                           const SizedBox(height: 12),
-                          TextFormField(
+                          _field(
+                            label:
+                                'رقم الهاتف / الواتساب (للتواصل وتأكيد الطلب)',
                             controller: _phoneController,
+                            hint: '01012345678',
+                            icon: 'phone',
                             keyboardType: TextInputType.phone,
-                            textDirection: TextDirection.ltr,
-                            textInputAction: TextInputAction.next,
-                            decoration: _inputDecoration(
-                              'رقم الهاتف',
-                              Icons.phone_outlined,
-                            ),
+                            action: TextInputAction.next,
                             validator: _validatePhone,
                           ),
+                          const SizedBox(height: 12),
                         ],
-                        const SizedBox(height: 12),
-                        TextFormField(
+                        _field(
+                          label: 'البريد الإلكتروني',
                           controller: _emailController,
+                          hint: 'name@example.com',
+                          icon: 'mail',
                           keyboardType: TextInputType.emailAddress,
                           textDirection: TextDirection.ltr,
-                          autofillHints: const [AutofillHints.email],
-                          textInputAction: TextInputAction.next,
-                          decoration: _inputDecoration(
-                            'البريد الإلكتروني',
-                            Icons.email_outlined,
-                          ),
+                          autofill: const [AutofillHints.email],
+                          action: TextInputAction.next,
                           validator: _validateEmail,
                         ),
                         const SizedBox(height: 12),
-                        TextFormField(
+                        _field(
+                          label: 'كلمة المرور',
                           controller: _passwordController,
-                          obscureText: _obscurePassword,
+                          hint: '••••••••',
+                          icon: 'lock',
+                          obscure: _obscurePassword,
                           textDirection: TextDirection.ltr,
-                          autofillHints: _registerMode
+                          autofill: _registerMode
                               ? const [AutofillHints.newPassword]
                               : const [AutofillHints.password],
-                          textInputAction: _registerMode
+                          action: _registerMode
                               ? TextInputAction.next
                               : TextInputAction.done,
-                          onFieldSubmitted: (_) =>
-                              _registerMode ? null : _signIn(),
-                          decoration:
-                              _inputDecoration(
-                                'كلمة المرور',
-                                Icons.lock_outline_rounded,
-                              ).copyWith(
-                                suffixIcon: IconButton(
-                                  tooltip: _obscurePassword
-                                      ? 'إظهار كلمة المرور'
-                                      : 'إخفاء كلمة المرور',
-                                  onPressed: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
-                              ),
+                          onSubmitted: (_) => _registerMode ? null : _signIn(),
+                          suffix: IconButton(
+                            tooltip: _obscurePassword
+                                ? 'إظهار كلمة المرور'
+                                : 'إخفاء كلمة المرور',
+                            iconSize: 18,
+                            color: _faint,
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
                               return 'أدخل كلمة المرور.';
@@ -514,25 +845,20 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         if (_registerMode) ...[
                           const SizedBox(height: 12),
-                          TextFormField(
+                          _field(
+                            label: 'مكان التوصيل والشارع',
                             controller: _addressController,
-                            textInputAction: TextInputAction.next,
-                            maxLines: 2,
-                            decoration:
-                                _inputDecoration(
-                                  'عنوان التوصيل',
-                                  Icons.location_on_outlined,
-                                ).copyWith(
-                                  hintText: 'اسم الشارع والحي والمدينة',
-                                  suffixIcon: IconButton(
-                                    tooltip: 'اختيار العنوان من الخريطة',
-                                    onPressed: auth.isLoading
-                                        ? null
-                                        : _pickRegistrationAddress,
-                                    icon: const Icon(Icons.map_outlined),
-                                  ),
-                                ),
+                            hint: 'اسم الشارع / الحي / المدينة / المبنى',
+                            icon: 'map-pin',
+                            action: TextInputAction.next,
                             onChanged: (_) => _pickedLocation = null,
+                            suffix: IconButton(
+                              tooltip: 'اختيار العنوان من الخريطة',
+                              iconSize: 18,
+                              color: _orange,
+                              onPressed: busy ? null : _pickRegistrationAddress,
+                              icon: const Icon(Icons.map_outlined),
+                            ),
                             validator: (value) {
                               final address = value?.trim() ?? '';
                               if (address.length < 5) {
@@ -545,54 +871,67 @@ class _LoginScreenState extends State<LoginScreen> {
                             },
                           ),
                           const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _floorController,
-                            textInputAction: TextInputAction.next,
-                            maxLength: 60,
-                            decoration: _inputDecoration(
-                              'رقم الدور (اختياري)',
-                              Icons.layers_outlined,
-                            ).copyWith(counterText: ''),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _field(
+                                  label: 'رقم الدور (اختياري)',
+                                  controller: _floorController,
+                                  hint: 'مثال: الدور 4',
+                                  muted: true,
+                                  maxLength: 60,
+                                  action: TextInputAction.next,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _field(
+                                  label: 'رقم الشقة/المكتب',
+                                  controller: _roomController,
+                                  hint: 'مثال: 402',
+                                  muted: true,
+                                  maxLength: 80,
+                                  action: TextInputAction.done,
+                                  onSubmitted: (_) => _register(),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _roomController,
-                            textInputAction: TextInputAction.done,
-                            onFieldSubmitted: (_) => _register(),
-                            maxLength: 80,
-                            decoration: _inputDecoration(
-                              'رقم الشقة أو المكتب (اختياري)',
-                              Icons.door_front_door_outlined,
-                            ).copyWith(counterText: ''),
-                          ),
+                          const SizedBox(height: 14),
+                          _termsCheckbox(),
                         ],
                         if (!_registerMode)
                           Align(
-                            alignment: Alignment.centerLeft,
+                            alignment: AlignmentDirectional.centerEnd,
                             child: TextButton(
-                              onPressed: auth.isLoading
-                                  ? null
-                                  : _showPasswordReset,
+                              onPressed: busy ? null : _showPasswordReset,
+                              style: TextButton.styleFrom(
+                                foregroundColor: _orange,
+                                textStyle: _text(12, weight: FontWeight.w800),
+                              ),
                               child: const Text('نسيت كلمة المرور؟'),
                             ),
                           ),
                         const SizedBox(height: 8),
                         SizedBox(
-                          height: 52,
+                          height: 48,
                           child: FilledButton(
-                            onPressed: auth.isLoading
+                            onPressed: busy
                                 ? null
                                 : (_registerMode ? _register : _signIn),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.primary,
+                              backgroundColor: _orange,
                               foregroundColor: Colors.white,
+                              disabledBackgroundColor: const Color(0xFFFFB38A),
+                              textStyle: _text(14, weight: FontWeight.w900),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: auth.isLoading
+                            child: busy
                                 ? const SizedBox.square(
-                                    dimension: 22,
+                                    dimension: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2.4,
                                       color: Colors.white,
@@ -605,62 +944,48 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                           ),
                         ),
-                        if (showGoogleSignIn) ...[
-                          const SizedBox(height: 18),
-                          Row(
-                            children: [
-                              const Expanded(child: Divider()),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                child: Text(
-                                  'أو',
-                                  style: GoogleFonts.cairo(
-                                    color: AppColors.textSecondary,
+                        const SizedBox(height: 6),
+                        Center(
+                          child: TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _selectRegistration(!_registerMode),
+                            child: Text.rich(
+                              TextSpan(
+                                text: _registerMode
+                                    ? 'لديك حساب بالفعل؟ '
+                                    : 'ليس لديك حساب بعد؟ ',
+                                style: _text(12, color: _muted),
+                                children: [
+                                  TextSpan(
+                                    text: _registerMode
+                                        ? 'تسجيل الدخول'
+                                        : 'إنشاء حساب جديد',
+                                    style:
+                                        _text(
+                                          12,
+                                          color: _orange,
+                                          weight: FontWeight.w900,
+                                        ).copyWith(
+                                          decoration: TextDecoration.underline,
+                                          decorationColor: _orange,
+                                        ),
                                   ),
-                                ),
-                              ),
-                              const Expanded(child: Divider()),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            height: 50,
-                            child: OutlinedButton.icon(
-                              onPressed: auth.isLoading
-                                  ? null
-                                  : _signInWithGoogle,
-                              icon: Image.asset(
-                                'assets/images/google_logo.png',
-                                width: 21,
-                                height: 21,
-                              ),
-                              label: const Text('المتابعة باستخدام Google'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.navy,
-                                backgroundColor: Colors.white,
-                                side: const BorderSide(
-                                  color: Color(0xFFE5E7EB),
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
-                        if (widget.checkoutRequired) ...[
-                          const SizedBox(height: 12),
+                        ),
+                        if (widget.checkoutRequired)
                           Text(
                             'لن تُحذف سلتك عند الرجوع من تسجيل الدخول.',
                             textAlign: TextAlign.center,
-                            style: GoogleFonts.cairo(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
+                            style: _text(
+                              11,
+                              color: _muted,
+                              weight: FontWeight.w500,
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ),

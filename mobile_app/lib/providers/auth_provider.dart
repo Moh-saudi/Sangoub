@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/services/notification_service.dart';
 import '../core/services/supabase_service.dart';
@@ -185,29 +188,63 @@ class AuthProvider with ChangeNotifier {
     }, fallbackMessage: 'تعذر إنشاء الحساب.');
   }
 
-  Future<void> signInWithGoogle() async {
+  static const _openFailed =
+      'لم نتمكن من فتح صفحة الدخول الآن. حاول مرة أخرى أو سجّل الدخول بالبريد الإلكتروني.';
+  static const appleUnavailable =
+      'الدخول بحساب Apple سيتوفر قريبًا. يمكنك الآن الدخول بحساب Google أو بالبريد الإلكتروني.';
+
+  Future<void> signInWithGoogle() =>
+      _signInWithProvider(OAuthProvider.google, 'Google');
+
+  Future<void> signInWithApple() async {
+    if (!await _providerEnabled('apple')) {
+      _errorMessage = null;
+      throw const AuthException(appleUnavailable);
+    }
+    await _signInWithProvider(OAuthProvider.apple, 'Apple');
+  }
+
+  /// Whether the provider is switched on in Supabase Auth. Unknown counts as
+  /// enabled so a network hiccup never hides a working provider.
+  Future<bool> _providerEnabled(String provider) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${SupabaseService.supabaseUrl}/auth/v1/settings'),
+            headers: {'apikey': SupabaseService.supabasePublishableKey},
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return true;
+      final external = (jsonDecode(response.body) as Map)['external'];
+      return external is! Map || external[provider] == true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Opens the provider's page. Supabase's own helper forces an external
+  /// browser for Google on Android, which fails on devices with no default
+  /// browser (some emulators), so the URL is launched here with a fallback to
+  /// the in-app browser tab.
+  Future<void> _signInWithProvider(OAuthProvider provider, String name) async {
     await _runAuth<void>(() async {
-      // The external browser is preferred; some phones and emulators have no
-      // default browser for links, so fall back to the in-app browser tab.
+      final response = await _supabase.client.auth.getOAuthSignInUrl(
+        provider: provider,
+        redirectTo: authRedirectUrl,
+      );
+      final uri = Uri.parse(response.url);
       for (final mode in const [
         LaunchMode.externalApplication,
         LaunchMode.inAppBrowserView,
       ]) {
         try {
-          final launched = await _supabase.client.auth.signInWithOAuth(
-            OAuthProvider.google,
-            redirectTo: authRedirectUrl,
-            authScreenLaunchMode: mode,
-          );
-          if (launched) return;
+          if (await launchUrl(uri, mode: mode)) return;
         } on PlatformException catch (error) {
-          debugPrint('Google sign-in launch ($mode) failed: ${error.code}');
+          debugPrint('$name sign-in launch ($mode) failed: ${error.code}');
         }
       }
-      throw const AuthException(
-        'لا يوجد متصفح لفتح صفحة Google على هذا الجهاز. ثبّت متصفحًا مثل Chrome أو سجّل الدخول بالبريد.',
-      );
-    }, fallbackMessage: 'تعذر بدء تسجيل الدخول باستخدام Google.');
+      throw const AuthException(_openFailed);
+    }, fallbackMessage: _openFailed);
   }
 
   Future<void> sendPasswordResetEmail(String email) async {
@@ -348,7 +385,7 @@ class AuthProvider with ChangeNotifier {
     }
     if (message.contains('redirect') ||
         message.contains('provider is not enabled')) {
-      return 'إعداد مزود الدخول أو رابط العودة في Supabase يحتاج إلى استكمال.';
+      return _openFailed;
     }
     if (error is AuthException) return error.message;
     return fallbackMessage;
