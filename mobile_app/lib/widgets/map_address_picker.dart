@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import '../core/services/accurate_location.dart';
 import '../core/constants/colors.dart';
 import '../core/services/api_service.dart';
+import '../core/services/delivery_service_coverage.dart';
 
 class PlaceSearchResult {
   final String displayName;
@@ -36,6 +37,10 @@ class MapAddressPickerScreen extends StatefulWidget {
   /// only needs a point and its address.
   final bool compact;
 
+  /// When given, the service zones are drawn on the map, the pin says whether
+  /// it is inside one, and a point outside every zone cannot be confirmed.
+  final DeliveryServiceCoverage? coverage;
+
   const MapAddressPickerScreen({
     super.key,
     this.initialLat,
@@ -45,6 +50,7 @@ class MapAddressPickerScreen extends StatefulWidget {
     this.initialIsDefault,
     this.heading,
     this.compact = false,
+    this.coverage,
   });
 
   @override
@@ -341,7 +347,39 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
     _detailsController.clear();
   }
 
+  /// The pin label: the zone the pin is in, or a warning outside coverage.
+  ({String text, Color color}) get _pinLabel {
+    final coverage = widget.coverage;
+    if (coverage == null || !_hasConfirmedCoordinates) {
+      return (text: 'الموقع المحدد للتوصيل', color: AppColors.navy);
+    }
+    final zone = coverage.zoneNameAt(_selectedLocation);
+    if (zone == null) {
+      return (text: 'خارج منطقة التغطية', color: const Color(0xFFB91C1C));
+    }
+    return (
+      text: zone.isEmpty ? 'داخل منطقة التغطية' : 'داخل $zone',
+      color: const Color(0xFF047857),
+    );
+  }
+
   void _onConfirmAddress() {
+    final coverage = widget.coverage;
+    if (_hasConfirmedCoordinates &&
+        coverage != null &&
+        !coverage.covers(_selectedLocation)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            coverage.outsideMessage.isNotEmpty
+                ? coverage.outsideMessage
+                : 'هذه النقطة خارج مناطق تغطية سنجوب. حرّك الدبوس داخل المنطقة الملوّنة.',
+            style: GoogleFonts.cairo(),
+          ),
+        ),
+      );
+      return;
+    }
     if (!_hasConfirmedCoordinates) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -461,6 +499,38 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.capitaltalabat.app',
                     ),
+                    if (widget.coverage case final coverage?) ...[
+                      CircleLayer(
+                        circles: [
+                          for (final zone in coverage.shapes)
+                            if (zone.polygon == null)
+                              CircleMarker(
+                                point: zone.center,
+                                radius: zone.radius,
+                                useRadiusInMeter: true,
+                                color: AppColors.primary.withValues(alpha: .08),
+                                borderColor: AppColors.primary.withValues(
+                                  alpha: .7,
+                                ),
+                                borderStrokeWidth: 2,
+                              ),
+                        ],
+                      ),
+                      PolygonLayer(
+                        polygons: [
+                          for (final zone in coverage.shapes)
+                            if (zone.polygon case final points?)
+                              Polygon(
+                                points: points,
+                                color: AppColors.primary.withValues(alpha: .08),
+                                borderColor: AppColors.primary.withValues(
+                                  alpha: .7,
+                                ),
+                                borderStrokeWidth: 2,
+                              ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
 
@@ -490,7 +560,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.navy,
+                                color: _pinLabel.color,
                                 borderRadius: BorderRadius.circular(20),
                                 boxShadow: const [
                                   BoxShadow(
@@ -501,7 +571,7 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
                                 ],
                               ),
                               child: Text(
-                                'الموقع المحدد للتوصيل',
+                                _pinLabel.text,
                                 style: GoogleFonts.cairo(
                                   color: Colors.white,
                                   fontSize: 11,
@@ -818,44 +888,44 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
 
                     // اختيار تسمية العنوان
                     if (!widget.compact) ...[
-                    Text(
-                      'تسمية العنوان',
-                      style: GoogleFonts.cairo(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.navy,
+                      Text(
+                        'تسمية العنوان',
+                        style: GoogleFonts.cairo(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.navy,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _quickLabels.map((lbl) {
-                          final isSelected =
-                              _titleController.text.trim() == lbl;
-                          return Padding(
-                            padding: const EdgeInsets.only(left: 8),
-                            child: ChoiceChip(
-                              label: Text(lbl),
-                              selected: isSelected,
-                              selectedColor: AppColors.primary,
-                              labelStyle: GoogleFonts.cairo(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: isSelected
-                                    ? Colors.white
-                                    : AppColors.navy,
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _quickLabels.map((lbl) {
+                            final isSelected =
+                                _titleController.text.trim() == lbl;
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: ChoiceChip(
+                                label: Text(lbl),
+                                selected: isSelected,
+                                selectedColor: AppColors.primary,
+                                labelStyle: GoogleFonts.cairo(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppColors.navy,
+                                ),
+                                backgroundColor: const Color(0xFFF1F5F9),
+                                onSelected: (_) {
+                                  setState(() => _titleController.text = lbl);
+                                },
                               ),
-                              backgroundColor: const Color(0xFFF1F5F9),
-                              onSelected: (_) {
-                                setState(() => _titleController.text = lbl);
-                              },
-                            ),
-                          );
-                        }).toList(),
+                            );
+                          }).toList(),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
+                      const SizedBox(height: 10),
                     ],
 
                     // حقل العنوان بالتفصيل (اسم الشارع، المبنى، الدور، الشقة/المكتب)
@@ -939,77 +1009,77 @@ class _MapAddressPickerScreenState extends State<MapAddressPickerScreen> {
 
                     // ملاحظات إضافية للمندوب
                     if (!widget.compact) ...[
-                    Text(
-                      'ملاحظات إضافية لمندوب التوصيل (اختياري)',
-                      style: GoogleFonts.cairo(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.navy,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _notesController,
-                      decoration: InputDecoration(
-                        hintText:
-                            'مثال: رن الجرس، الاتصال عند البوابة، ترك الطلب عند الأمن...',
-                        hintStyle: GoogleFonts.cairo(
+                      Text(
+                        'ملاحظات إضافية لمندوب التوصيل (اختياري)',
+                        style: GoogleFonts.cairo(
                           fontSize: 12,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: AppColors.primary,
-                            width: 1.5,
-                          ),
-                        ),
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.navy,
                         ),
                       ),
-                      style: GoogleFonts.cairo(fontSize: 12.5),
-                    ),
-                    const SizedBox(height: 8),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _notesController,
+                        decoration: InputDecoration(
+                          hintText:
+                              'مثال: رن الجرس، الاتصال عند البوابة، ترك الطلب عند الأمن...',
+                          hintStyle: GoogleFonts.cairo(
+                            fontSize: 12,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: AppColors.primary,
+                              width: 1.5,
+                            ),
+                          ),
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                        ),
+                        style: GoogleFonts.cairo(fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 8),
 
-                    // تعيين كعنوان رئيسي
-                    Row(
-                      children: [
-                        Checkbox(
-                          value: _isDefault,
-                          activeColor: AppColors.primary,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(4),
+                      // تعيين كعنوان رئيسي
+                      Row(
+                        children: [
+                          Checkbox(
+                            value: _isDefault,
+                            activeColor: AppColors.primary,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            onChanged: (val) =>
+                                setState(() => _isDefault = val ?? false),
                           ),
-                          onChanged: (val) =>
-                              setState(() => _isDefault = val ?? false),
-                        ),
-                        Text(
-                          'تعيين كعنوان رئيسي للتوصيل',
-                          style: GoogleFonts.cairo(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.navy,
+                          Text(
+                            'تعيين كعنوان رئيسي للتوصيل',
+                            style: GoogleFonts.cairo(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.navy,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
                     ],
 
                     // زر حفظ وتأكيد العنوان

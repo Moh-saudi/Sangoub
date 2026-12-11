@@ -143,4 +143,12 @@ void main() {
       },
     );
   });
+
+  test('names the zone under a map pin and lists zones for drawing', () {
+    expect(coverage.zoneNameAt(customer), 'زهرة العاصمة - المرحلة الأولى');
+    expect(coverage.zoneNameAt(const LatLng(30.0, 31.2)), isNull);
+    expect(coverage.shapes, hasLength(2));
+    expect(coverage.shapes.first.radius, 2200);
+    expect(coverage.shapes.first.polygon, isNull);
+  });
 }

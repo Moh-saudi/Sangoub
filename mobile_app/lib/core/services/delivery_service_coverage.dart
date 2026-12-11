@@ -203,6 +203,16 @@ class DeliveryServiceCoverage {
 
   bool covers(LatLng point) => _areaAt(point) != null;
 
+  /// The name of the zone containing [point]: empty for an unnamed zone,
+  /// null outside every zone.
+  String? zoneNameAt(LatLng point) => _areaAt(point)?.name;
+
+  /// The active zones, for drawing them on a map.
+  List<({LatLng center, double radius, List<LatLng>? polygon})> get shapes => [
+    for (final area in _areas)
+      (center: area.center, radius: area.radius, polygon: area.polygon),
+  ];
+
   static LatLng _point(Object? raw) {
     if (raw is! List || raw.length != 2 || raw[0] is! num || raw[1] is! num) {
       throw const FormatException('Invalid coverage coordinates');

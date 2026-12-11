@@ -290,6 +290,7 @@ class _VoltCourierScreenState extends State<VoltCourierScreen>
           initialLng: seed?.longitude,
           heading: pickup ? 'من أين يستلم المندوب؟' : 'إلى أين يوصّل المندوب؟',
           compact: true,
+          coverage: _coverage,
         ),
       ),
     );

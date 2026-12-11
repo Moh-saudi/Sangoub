@@ -781,7 +781,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
               child: StorefrontRail(
                 key: ValueKey(stores.isEmpty),
                 title: appConfig.storesSectionTitle,
-                height: AppTheme.logoTileHeight(scaler),
+                height: StoreRailCard.height(scaler),
                 onViewAll: widget.onSeeStores,
                 buildItems: (_, controller) => stores.isEmpty
                     ? Center(
@@ -799,11 +799,10 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                         scrollCacheExtent: const ScrollCacheExtent.pixels(64),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         itemCount: stores.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(width: AppTheme.storeTileSpacing),
+                        separatorBuilder: (_, _) => const SizedBox(width: 10),
                         itemBuilder: (context, index) => SizedBox(
-                          width: AppTheme.storeTileWidth,
-                          child: MerchantLogoCard(
+                          width: StoreRailCard.width,
+                          child: StoreRailCard(
                             store: stores[index],
                             onTap: () => widget.onOpenStore(stores[index].id),
                           ),

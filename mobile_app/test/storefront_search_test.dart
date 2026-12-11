@@ -215,7 +215,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('home stores rail swipes both ways and opens the selected logo', (
+  testWidgets('home stores rail swipes both ways and opens the selected store', (
     tester,
   ) async {
     phoneSize(tester, const Size(320, 640));
@@ -231,7 +231,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('(7)'), findsNothing);
     final rail = find.ancestor(
-      of: find.byType(MerchantLogoCard).first,
+      of: find.byType(StoreRailCard).first,
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is Scrollable && widget.axisDirection == AxisDirection.left,
