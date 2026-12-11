@@ -100,7 +100,6 @@ class _SearchHeaderHarnessState extends State<SearchHeaderHarness> {
   final controller = TextEditingController();
   final focus = FocusNode();
   int tab = 0;
-  bool open = false;
 
   @override
   void dispose() {
@@ -117,18 +116,6 @@ class _SearchHeaderHarnessState extends State<SearchHeaderHarness> {
       onBrandTap: () {},
       onDeliveryTap: () {},
       showSearch: tab == 0,
-      searchOpen: open,
-      onSearchToggle: () {
-        setState(() => open = !open);
-        if (open) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => focus.requestFocus(),
-          );
-        } else {
-          focus.unfocus();
-          controller.clear();
-        }
-      },
       searchController: controller,
       searchFocus: focus,
       onSearchChanged: (_) {},
@@ -249,12 +236,7 @@ void main() {
     await tester.drag(rail, const Offset(-260, 0));
     await tester.pumpAndSettle();
     expect(position.pixels, 0);
-    await tester.tap(find.byTooltip('تمرير المتاجر يسارًا'));
-    await tester.pumpAndSettle();
-    expect(position.pixels, greaterThan(0));
-    await tester.tap(find.byTooltip('تمرير المتاجر يمينًا'));
-    await tester.pumpAndSettle();
-    expect(position.pixels, 0);
+    expect(find.byTooltip('تمرير المتاجر يسارًا'), findsNothing);
     await tester.tap(find.text('متجر 0'));
     expect(opened, 'store-0');
     expect(tester.takeException(), isNull);
@@ -314,39 +296,28 @@ void main() {
     },
   );
 
-  testWidgets(
-    'home starts with a magnifier, expands on demand and closes cleanly',
-    (tester) async {
-      phoneSize(tester, const Size(360, 780));
-      await tester.pumpWidget(searchApp(const SearchHeaderHarness()));
-      await tester.pumpAndSettle();
-      final body = find.byKey(const ValueKey('page-body'));
-      final top = tester.getTopLeft(body).dy;
-      expect(top, kToolbarHeight);
-      expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.byTooltip('بحث في المنتجات'));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsOneWidget);
-      expect(tester.getTopLeft(body).dy, top + 52);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
-        isTrue,
-      );
-      await tester.enterText(find.byType(TextField), 'قهوة');
-      await tester.tap(find.byTooltip('إغلاق البحث'));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing);
-      expect(tester.getTopLeft(body).dy, top);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('home shows a full-width search field without a toggle', (
+    tester,
+  ) async {
+    phoneSize(tester, const Size(360, 780));
+    await tester.pumpWidget(searchApp(const SearchHeaderHarness()));
+    await tester.pumpAndSettle();
+    final body = find.byKey(const ValueKey('page-body'));
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byTooltip('بحث في المنتجات'), findsNothing);
+    expect(tester.getTopLeft(body).dy, kToolbarHeight + 52);
+    final field = tester.getRect(find.byType(CompactSearchField));
+    expect(field.width, closeTo(360 - 24, .5));
+    await tester.enterText(find.byType(TextField), 'قهوة');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'other tabs never reserve a product search row, even with an open search state',
     (tester) async {
       phoneSize(tester, const Size(360, 780));
       await tester.pumpWidget(searchApp(const SearchHeaderHarness()));
-      await tester.tap(find.byTooltip('بحث في المنتجات'));
       await tester.pumpAndSettle();
       for (final name in ['المتاجر', 'طلباتي', 'حسابي']) {
         await tester.tap(find.text(name));
@@ -373,9 +344,6 @@ void main() {
           searchApp(const SearchHeaderHarness(), scale: 2),
         );
         await tester.pumpAndSettle();
-        if (find.byTooltip('بحث في المنتجات').evaluate().isNotEmpty) {
-          await tester.tap(find.byTooltip('بحث في المنتجات'));
-        }
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byType(TextField),
@@ -402,13 +370,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byTooltip('الإشعارات'), findsNothing);
         expect(
-          find.byTooltip('بحث في المنتجات'),
+          find.byType(CompactSearchField),
           name == 'الرئيسية' ? findsOneWidget : findsNothing,
         );
-        expect(
-          tester.getTopLeft(find.byKey(const ValueKey('page-body'))).dy,
-          kToolbarHeight,
-        );
+        if (name != 'الرئيسية') {
+          expect(
+            tester.getTopLeft(find.byKey(const ValueKey('page-body'))).dy,
+            kToolbarHeight,
+          );
+        }
         expect(tester.takeException(), isNull);
       }
     },

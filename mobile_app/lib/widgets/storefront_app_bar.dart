@@ -11,34 +11,30 @@ class StorefrontAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onDeliveryTap,
     this.onBrandTap,
     this.showSearch = false,
-    this.searchOpen = false,
-    this.onSearchToggle,
     this.searchController,
     this.searchFocus,
     this.onSearchChanged,
     this.searchFieldHeight = 44,
     this.section,
-  }) : assert(!showSearch || onSearchToggle != null),
-       assert(
-         !showSearch ||
-             !searchOpen ||
-             (searchController != null && onSearchChanged != null),
+  }) : assert(
+         !showSearch || (searchController != null && onSearchChanged != null),
        );
 
   final Widget brand;
   final String deliveryLabel;
   final VoidCallback? onBrandTap;
   final VoidCallback onDeliveryTap;
+
+  /// Shows the product search field under the header, always open, as the
+  /// main action of the home page.
   final bool showSearch;
-  final bool searchOpen;
-  final VoidCallback? onSearchToggle;
   final TextEditingController? searchController;
   final FocusNode? searchFocus;
   final ValueChanged<String>? onSearchChanged;
   final double searchFieldHeight;
   final PreferredSizeWidget? section;
 
-  bool get _expanded => showSearch && searchOpen;
+  bool get _expanded => showSearch;
 
   @override
   Size get preferredSize => Size.fromHeight(
@@ -110,18 +106,6 @@ class StorefrontAppBar extends StatelessWidget implements PreferredSizeWidget {
         ),
       ),
     ),
-    actions: [
-      if (showSearch)
-        IconButton(
-          tooltip: _expanded ? 'إغلاق البحث' : 'بحث في المنتجات',
-          onPressed: onSearchToggle,
-          icon: Icon(
-            _expanded ? Icons.close_rounded : Icons.search_rounded,
-            size: 21,
-            color: AppColors.navy,
-          ),
-        ),
-    ],
     bottom: _expanded
         ? PreferredSize(
             preferredSize: Size.fromHeight(searchFieldHeight + 8),
@@ -130,7 +114,7 @@ class StorefrontAppBar extends StatelessWidget implements PreferredSizeWidget {
               child: CompactSearchField(
                 controller: searchController!,
                 focusNode: searchFocus,
-                hintText: 'ابحث عن منتج، قسم أو متجر…',
+                hintText: 'ابحث عن منتج أو متجر',
                 onChanged: onSearchChanged!,
                 backgroundColor: const Color(0xFFF8FAFC),
               ),

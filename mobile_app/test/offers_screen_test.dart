@@ -255,9 +255,10 @@ void main() {
       find.descendant(of: logo, matching: find.byType(ClipOval)),
       findsOneWidget,
     );
-    await tester.tap(find.byTooltip('تمرير عروض التوفير يمينًا'));
+    await tester.drag(rail, const Offset(-400, 0));
     await tester.pumpAndSettle();
     expect(position.pixels, 0);
+    expect(find.byTooltip('تمرير عروض التوفير يمينًا'), findsNothing);
 
     final showAll = find.descendant(
       of: preview,
@@ -266,13 +267,7 @@ void main() {
     expect(tester.getSize(showAll).height, greaterThanOrEqualTo(48));
     expect(
       tester.getTopLeft(showAll).dx - tester.getTopLeft(preview).dx,
-      closeTo(16, .5),
-    );
-    expect(
-      tester.getTopRight(showAll).dx,
-      lessThan(
-        tester.getTopLeft(find.byTooltip('تمرير عروض التوفير يسارًا')).dx,
-      ),
+      closeTo(8, .5),
     );
     for (final entry in [showAll, campaign]) {
       await tester.tap(entry);

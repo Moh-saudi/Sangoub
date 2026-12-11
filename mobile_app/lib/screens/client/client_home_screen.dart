@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
@@ -37,8 +38,20 @@ class ClientHomeScreen extends StatefulWidget {
 
 class _ClientHomeScreenState extends State<ClientHomeScreen> {
   int _currentBottomNavIndex = 0;
+  bool _launcherVisible = true;
+
+  bool _onUserScroll(UserScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final visible = switch (notification.direction) {
+      ScrollDirection.reverse => false,
+      ScrollDirection.forward => true,
+      ScrollDirection.idle => _launcherVisible,
+    };
+    if (visible != _launcherVisible) setState(() => _launcherVisible = visible);
+    return false;
+  }
+
   String? _selectedStoreId;
-  bool _homeSearchOpen = false;
   bool _notificationsOpen = false;
   bool _ordersOpenedFromAccount = false;
   final FocusNode _searchFocus = FocusNode();
@@ -181,7 +194,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     _searchController.clear();
     final catalog = context.read<CatalogProvider>();
     if (catalog.searchQuery.isNotEmpty) catalog.setSearchQuery('');
-    _homeSearchOpen = false;
   }
 
   void _selectTab(int index, {bool fromAccount = false}) {
@@ -194,18 +206,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   }
 
   void _backFromOrders() => _selectTab(_ordersOpenedFromAccount ? 3 : 0);
-
-  void _toggleHeaderSearch() {
-    if (_homeSearchOpen) {
-      _resetHeaderSearch();
-      setState(() {});
-      return;
-    }
-    setState(() => _homeSearchOpen = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _homeSearchOpen) _searchFocus.requestFocus();
-    });
-  }
 
   void _openCheckout() {
     unawaited(showCheckoutModal(context));
@@ -279,8 +279,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
         onBrandTap: () => _selectTab(0),
         onDeliveryTap: () => _handleAutoLocationDetection(context, cart),
         showSearch: _currentBottomNavIndex == 0,
-        searchOpen: _homeSearchOpen,
-        onSearchToggle: _toggleHeaderSearch,
         searchController: _searchController,
         searchFocus: _searchFocus,
         onSearchChanged: catalog.setSearchQuery,
@@ -292,43 +290,62 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       // ─── Body Switcher by Bottom Navigation Bar ────────────────────
       body: Stack(
         children: [
-          IndexedStack(
-            index: _currentBottomNavIndex,
-            children: [
-              // Tab 0: Home Page (مع كافة السلايدرز والمطاعم)
-              StorefrontHomeTab(
-                onOpenStore: _openStore,
-                onSeeStores: () => _selectTab(1),
-                isVisible: _currentBottomNavIndex == 0,
-              ),
+          NotificationListener<UserScrollNotification>(
+            onNotification: _onUserScroll,
+            child: IndexedStack(
+              index: _currentBottomNavIndex,
+              children: [
+                // Tab 0: Home Page (مع كافة السلايدرز والمطاعم)
+                StorefrontHomeTab(
+                  onOpenStore: _openStore,
+                  onSeeStores: () => _selectTab(1),
+                  isVisible: _currentBottomNavIndex == 0,
+                ),
 
-              // Tab 1: Store discovery and search
-              StoresScreen(
-                selectedStoreId: _selectedStoreId,
-                onSelectStore: _openStore,
-                onBackToStores: _closeStoreDetails,
-              ),
+                // Tab 1: Store discovery and search
+                StoresScreen(
+                  selectedStoreId: _selectedStoreId,
+                  onSelectStore: _openStore,
+                  onBackToStores: _closeStoreDetails,
+                ),
 
-              // Tab 2: Orders and tracking
-              Consumer<OrdersProvider>(
-                builder: (_, orders, _) => CustomerOrdersTab(
-                  orders: orders,
-                  isVisible: _currentBottomNavIndex == 2,
-                  onBack: _backFromOrders,
-                  onHome: () => _selectTab(0),
+                // Tab 2: Orders and tracking
+                Consumer<OrdersProvider>(
+                  builder: (_, orders, _) => CustomerOrdersTab(
+                    orders: orders,
+                    isVisible: _currentBottomNavIndex == 2,
+                    onBack: _backFromOrders,
+                    onHome: () => _selectTab(0),
+                  ),
+                ),
+
+                // Tab 3: User Profile
+                UserProfileScreen(
+                  onOpenOrders: () => _selectTab(2, fromAccount: true),
+                  onOpenNotifications: _openNotifications,
+                ),
+              ],
+            ),
+          ),
+          // Volt launcher in the bottom-left corner. It slides away while the
+          // customer scrolls down so it never covers products, and returns
+          // when they scroll back up.
+          if (_currentBottomNavIndex < 2)
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: IgnorePointer(
+                ignoring: !_launcherVisible,
+                child: AnimatedSlide(
+                  offset: _launcherVisible
+                      ? Offset.zero
+                      : const Offset(-1.3, 0),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  child: const VoltFloatingLauncher(),
                 ),
               ),
-
-              // Tab 3: User Profile
-              UserProfileScreen(
-                onOpenOrders: () => _selectTab(2, fromAccount: true),
-                onOpenNotifications: _openNotifications,
-              ),
-            ],
-          ),
-          // Volt launcher in the bottom-left corner, as on the web storefront.
-          if (_currentBottomNavIndex < 2)
-            const Positioned(left: 8, bottom: 8, child: VoltFloatingLauncher()),
+            ),
         ],
       ),
 

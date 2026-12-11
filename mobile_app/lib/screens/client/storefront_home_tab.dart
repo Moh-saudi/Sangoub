@@ -3,6 +3,7 @@ import '../../widgets/merchant_logo_card.dart';
 import '../../widgets/storefront_rail.dart';
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:google_fonts/google_fonts.dart';
@@ -47,7 +48,49 @@ class StorefrontHomeTab extends StatefulWidget {
 class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
   String _selectedCategory = 'الكل';
   String _activeProductFilter = 'all';
-  final PageController _offersPageController = PageController();
+
+  /// Products shown in the home grid; grows by [_catalogStep] as the
+  /// customer nears the end, so the page renders quickly at any catalog size.
+  static const _catalogStep = 24;
+  int _catalogShown = _catalogStep;
+  bool _growScheduled = false;
+
+  void _growCatalog(int total) {
+    if (_growScheduled || _catalogShown >= total) return;
+    _growScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _growScheduled = false;
+      if (mounted) setState(() => _catalogShown += _catalogStep);
+    });
+  }
+
+  final PageController _offersPageController = PageController(
+    viewportFraction: .92,
+  );
+
+  /// Width / height of the first banner image, so designs with text baked in
+  /// are shown whole instead of cropped. Clamped to usual banner shapes.
+  double? _bannerAspect;
+  String? _bannerAspectUrl;
+
+  void _measureBanner(String url) {
+    if (url == _bannerAspectUrl || !url.startsWith('http')) return;
+    _bannerAspectUrl = url;
+    if (url.toLowerCase().endsWith('.avif')) return;
+    final stream = CachedNetworkImageProvider(
+      url,
+    ).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((info, _) {
+      stream.removeListener(listener);
+      final ratio = info.image.width / info.image.height;
+      if (mounted && ratio.isFinite && _bannerAspectUrl == url) {
+        setState(() => _bannerAspect = ratio.clamp(1.8, 3.2));
+      }
+    }, onError: (_, _) => stream.removeListener(listener));
+    stream.addListener(listener);
+  }
+
   int _currentOfferIndex = 0;
   final _catalogAnchor = GlobalKey();
   Timer? _offersTimer;
@@ -282,7 +325,10 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 6),
       child: InkWell(
-        onTap: () => setState(() => _activeProductFilter = value),
+        onTap: () => setState(() {
+          _activeProductFilter = value;
+          _catalogShown = _catalogStep;
+        }),
         borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -725,51 +771,55 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
           // ─── 1. سلايدر العروض الترويجية (Offers Slider) ─────────────
           if (banners.isNotEmpty && appConfig.isSectionEnabled('slider')) ...[
             const SizedBox(height: 10),
-            SizedBox(
-              height: CustomerCampaignTile.heightFor(
-                MediaQuery.textScalerOf(context),
-              ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: PageView.builder(
-                      controller: _offersPageController,
-                      itemCount: banners.length,
-                      onPageChanged: (index) =>
-                          setState(() => _currentOfferIndex = index),
-                      itemBuilder: (context, index) => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: InkWell(
-                          onTap: () => _openCampaign(banners[index]),
-                          borderRadius: BorderRadius.circular(16),
-                          child: CustomerCampaignTile(campaign: banners[index]),
-                        ),
+            Builder(
+              builder: (context) {
+                _measureBanner(
+                  '${banners.first['imageUrl'] ?? banners.first['image'] ?? ''}',
+                );
+                final width = MediaQuery.sizeOf(context).width;
+                final aspect = _bannerAspect;
+                final height = aspect == null
+                    ? CustomerCampaignTile.heightFor(
+                        MediaQuery.textScalerOf(context),
+                      )
+                    : (width * .92 - 8) / aspect;
+                return SizedBox(
+                  height: height.clamp(110.0, 260.0),
+                  child: PageView.builder(
+                    controller: _offersPageController,
+                    itemCount: banners.length,
+                    padEnds: banners.length == 1,
+                    onPageChanged: (index) =>
+                        setState(() => _currentOfferIndex = index),
+                    itemBuilder: (context, index) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: InkWell(
+                        onTap: () => _openCampaign(banners[index]),
+                        borderRadius: BorderRadius.circular(16),
+                        child: CustomerCampaignTile(campaign: banners[index]),
                       ),
                     ),
                   ),
-                  if (banners.length > 1)
-                    Positioned(
-                      bottom: 6,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: SmoothPageIndicator(
-                          controller: _offersPageController,
-                          count: banners.length,
-                          effect: const ExpandingDotsEffect(
-                            activeDotColor: AppColors.primary,
-                            dotColor: Color(0x66FFFFFF),
-                            dotHeight: 4,
-                            dotWidth: 4,
-                            expansionFactor: 3.5,
-                            spacing: 4,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                );
+              },
             ),
+            if (banners.length > 1) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: SmoothPageIndicator(
+                  controller: _offersPageController,
+                  count: banners.length,
+                  effect: const ExpandingDotsEffect(
+                    activeDotColor: AppColors.primary,
+                    dotColor: Color(0xFFD1D5DB),
+                    dotHeight: 6,
+                    dotWidth: 6,
+                    expansionFactor: 3,
+                    spacing: 5,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
           ],
         ],
@@ -839,55 +889,22 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
 
                 return Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.local_fire_department_rounded,
-                            size: 16,
-                            color: AppColors.primary,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              dynamicPopularTitle,
-                              style: GoogleFonts.cairo(
-                                fontSize: AppTheme.catalogTitleSize,
-                                height: 1.25,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.navy,
-                              ),
-                            ),
-                          ),
-                          InkWell(
-                            onTap: displayPopular.isEmpty
-                                ? null
-                                : () => _showAllPopularMealsSheet(
-                                    context,
-                                    displayPopular,
-                                    dynamicPopularTitle,
-                                  ),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 4,
-                              ),
-                              child: Text(
-                                'الكل ‹',
-                                style: GoogleFonts.cairo(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                    StorefrontSectionHeader(
+                      title: dynamicPopularTitle,
+                      leading: const Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 18,
+                        color: AppColors.primary,
                       ),
+                      onViewAll: displayPopular.isEmpty
+                          ? null
+                          : () => _showAllPopularMealsSheet(
+                              context,
+                              displayPopular,
+                              dynamicPopularTitle,
+                            ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 4),
                     SizedBox(
                       height: displayPopular.isEmpty
                           ? 184
@@ -1330,10 +1347,33 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverGrid.builder(
                   gridDelegate: CatalogProductCard.gridDelegate(context),
-                  itemCount: filteredProducts.length,
-                  itemBuilder: (context, index) => CatalogProductCard(
-                    product: filteredProducts[index],
-                    onOpen: () => _openProductDetails(filteredProducts[index]),
+                  itemCount: filteredProducts.length.clamp(0, _catalogShown),
+                  itemBuilder: (context, index) {
+                    if (index >= _catalogShown - 6) {
+                      _growCatalog(filteredProducts.length);
+                    }
+                    return CatalogProductCard(
+                      product: filteredProducts[index],
+                      onOpen: () =>
+                          _openProductDetails(filteredProducts[index]),
+                    );
+                  },
+                ),
+              ),
+            if (type == 'products' &&
+                appConfig.isSectionEnabled('products') &&
+                filteredProducts.length > _catalogShown)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: AppColors.primary,
+                      ),
+                    ),
                   ),
                 ),
               ),

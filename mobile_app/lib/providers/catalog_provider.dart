@@ -192,16 +192,16 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
             .from('stores')
             .select()
             .order('rating', ascending: false),
-        _supabase.client.from('products').select(),
-      ]).timeout(const Duration(seconds: 15));
+        _allProductRows(),
+      ]).timeout(const Duration(seconds: 30));
       if (_disposed) return;
 
-      final stores = (results[0] as List)
+      final stores = results[0]
           .whereType<Map>()
           .map((row) => StoreModel.fromMap(Map<String, dynamic>.from(row)))
           .where(_isCustomerVisibleStore)
           .toList();
-      final products = (results[1] as List)
+      final products = results[1]
           .whereType<Map>()
           .map((row) => ProductModel.fromMap(Map<String, dynamic>.from(row)))
           .where(_isCustomerVisibleProduct)
@@ -230,6 +230,24 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
       _productsLoaded = true;
     } finally {
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Supabase answers at most 1000 rows per request, so a single select
+  /// would silently drop products once the catalog grows past that. Pages of
+  /// [productPageSize] are read in a stable order until a short page arrives.
+  static const productPageSize = 500;
+
+  Future<List<dynamic>> _allProductRows() async {
+    final rows = <dynamic>[];
+    for (var from = 0; ; from += productPageSize) {
+      final page = await _supabase.client
+          .from('products')
+          .select()
+          .order('id')
+          .range(from, from + productPageSize - 1);
+      rows.addAll(page);
+      if (page.length < productPageSize || from > 50000) return rows;
     }
   }
 
