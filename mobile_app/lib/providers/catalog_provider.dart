@@ -290,16 +290,53 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
         .toList();
   }
 
+  /// Store groups a home entry (such as the market banner) can target, keyed
+  /// by every label an admin may type, mapped to the stores' category code.
+  static const storeGroupAliases = {
+    'سوبرماركت': 'supermarket',
+    'سوبر ماركت': 'supermarket',
+    'ماركت': 'supermarket',
+    'بقالة': 'supermarket',
+    'supermarket': 'supermarket',
+    'صيدلية': 'pharmacy',
+    'صيدليات': 'pharmacy',
+    'pharmacy': 'pharmacy',
+    'كافيه': 'cafe',
+    'cafe': 'cafe',
+    'فطور': 'breakfast',
+    'breakfast': 'breakfast',
+  };
+
+  /// A selection that names no product category but a store group (for
+  /// example 'سوبرماركت') shows every product sold by stores in that group.
+  bool Function(ProductModel)? _categoryMatcher(
+    String? selected,
+    List<ProductModel> source,
+  ) {
+    if (selected == null || selected.isEmpty || selected == 'الكل') {
+      return null;
+    }
+    if (source.any((product) => product.category == selected)) {
+      return (product) => product.category == selected;
+    }
+    final key = selected.trim().toLowerCase();
+    final group = storeGroupAliases[key] ?? key;
+    final storeIds = {
+      for (final store in stores)
+        if (store.category.toLowerCase() == group ||
+            store.type.contains(selected.trim()))
+          store.id,
+    };
+    return (product) => storeIds.contains(product.storeId);
+  }
+
   List<ProductModel> get filteredProducts {
     final availableProducts = products;
+    final inCategory = _searchQuery.isEmpty
+        ? _categoryMatcher(_selectedCategory, availableProducts)
+        : null;
     return availableProducts.where((product) {
-      if (_searchQuery.isEmpty &&
-          _selectedCategory != null &&
-          _selectedCategory!.isNotEmpty &&
-          _selectedCategory != 'الكل' &&
-          product.category != _selectedCategory) {
-        return false;
-      }
+      if (inCategory != null && !inCategory(product)) return false;
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
         final storeName =
