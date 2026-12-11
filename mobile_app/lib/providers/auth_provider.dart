@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -186,14 +187,26 @@ class AuthProvider with ChangeNotifier {
 
   Future<void> signInWithGoogle() async {
     await _runAuth<void>(() async {
-      final launched = await _supabase.client.auth.signInWithOAuth(
-        OAuthProvider.google,
-        redirectTo: authRedirectUrl,
-        authScreenLaunchMode: LaunchMode.externalApplication,
-      );
-      if (!launched) {
-        throw const AuthException('تعذر فتح صفحة Google. حاول مرة أخرى.');
+      // The external browser is preferred; some phones and emulators have no
+      // default browser for links, so fall back to the in-app browser tab.
+      for (final mode in const [
+        LaunchMode.externalApplication,
+        LaunchMode.inAppBrowserView,
+      ]) {
+        try {
+          final launched = await _supabase.client.auth.signInWithOAuth(
+            OAuthProvider.google,
+            redirectTo: authRedirectUrl,
+            authScreenLaunchMode: mode,
+          );
+          if (launched) return;
+        } on PlatformException catch (error) {
+          debugPrint('Google sign-in launch ($mode) failed: ${error.code}');
+        }
       }
+      throw const AuthException(
+        'لا يوجد متصفح لفتح صفحة Google على هذا الجهاز. ثبّت متصفحًا مثل Chrome أو سجّل الدخول بالبريد.',
+      );
     }, fallbackMessage: 'تعذر بدء تسجيل الدخول باستخدام Google.');
   }
 
