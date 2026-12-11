@@ -28,6 +28,7 @@ class SupabaseService {
         localStorage: SecureSessionStorage(
           persistSessionKey: SecureSessionStorage.keyForUrl(projectUrl),
         ),
+        pkceAsyncStorage: ResilientPkceStorage(),
       ),
     );
   }

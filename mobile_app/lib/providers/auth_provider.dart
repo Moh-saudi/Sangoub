@@ -208,9 +208,13 @@ class AuthProvider with ChangeNotifier {
     await _signInWithProvider(OAuthProvider.apple, 'Apple');
   }
 
-  /// Whether the provider is switched on in Supabase Auth. Unknown counts as
-  /// enabled so a network hiccup never hides a working provider.
-  Future<bool> _providerEnabled(String provider) async {
+  /// Whether Apple sign-in is switched on in Supabase Auth, for showing the
+  /// Apple button as available or as coming soon.
+  Future<bool> isAppleEnabled() => _providerEnabled('apple', unknown: false);
+
+  /// Whether the provider is switched on in Supabase Auth. [unknown] is the
+  /// answer when the settings cannot be read.
+  Future<bool> _providerEnabled(String provider, {bool unknown = true}) async {
     try {
       final response = await http
           .get(
@@ -218,11 +222,11 @@ class AuthProvider with ChangeNotifier {
             headers: {'apikey': SupabaseService.supabasePublishableKey},
           )
           .timeout(const Duration(seconds: 6));
-      if (response.statusCode != 200) return true;
+      if (response.statusCode != 200) return unknown;
       final external = (jsonDecode(response.body) as Map)['external'];
-      return external is! Map || external[provider] == true;
+      return external is Map ? external[provider] == true : unknown;
     } catch (_) {
-      return true;
+      return unknown;
     }
   }
 

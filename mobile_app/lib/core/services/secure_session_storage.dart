@@ -128,3 +128,42 @@ class SecureSessionStorage extends LocalStorage {
     }
   }
 }
+
+/// Holds the short-lived PKCE code verifier used by Google and Apple sign-in.
+/// It is written to secure storage so the flow survives the app being closed
+/// while the browser is open, and kept in memory as well, so a device whose
+/// storage plugin fails can still open the sign-in page.
+class ResilientPkceStorage extends GotrueAsyncStorage {
+  ResilientPkceStorage({SecureKeyValue? secure})
+    : _secure = secure ?? PlatformSecureKeyValue();
+
+  final SecureKeyValue _secure;
+  final Map<String, String> _memory = {};
+
+  @override
+  Future<String?> getItem({required String key}) async {
+    final cached = _memory[key];
+    if (cached != null) return cached;
+    try {
+      return await _secure.read(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> setItem({required String key, required String value}) async {
+    _memory[key] = value;
+    try {
+      await _secure.write(key, value);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> removeItem({required String key}) async {
+    _memory.remove(key);
+    try {
+      await _secure.delete(key);
+    } catch (_) {}
+  }
+}

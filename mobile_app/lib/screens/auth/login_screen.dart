@@ -48,9 +48,22 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _acceptedTerms = false;
   String? _notice;
   _NoticeKind _noticeKind = _NoticeKind.success;
-  String? _noticeCode;
+  bool _appleReady = false;
   final _termsTap = TapGestureRecognizer();
   final _privacyTap = TapGestureRecognizer();
+
+  @override
+  void initState() {
+    super.initState();
+    _checkApple();
+  }
+
+  Future<void> _checkApple() async {
+    try {
+      final ready = await context.read<AuthProvider>().isAppleEnabled();
+      if (mounted && ready) setState(() => _appleReady = true);
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -144,13 +157,11 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (error) {
       if (!mounted) return;
       final message = auth.errorMessage ?? _plain(error);
-      final code = auth.lastLaunchDiagnostic;
       _showNotice(
         message,
         kind: message == AuthProvider.appleUnavailable
             ? _NoticeKind.info
             : _NoticeKind.error,
-        code: code,
       );
     }
   }
@@ -293,14 +304,9 @@ class _LoginScreenState extends State<LoginScreen> {
       ? error.message
       : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 
-  void _showNotice(
-    String text, {
-    _NoticeKind kind = _NoticeKind.success,
-    String? code,
-  }) {
+  void _showNotice(String text, {_NoticeKind kind = _NoticeKind.success}) {
     if (!mounted) return;
     setState(() {
-      _noticeCode = code;
       _notice = text.replaceFirst('Exception: ', '');
       _noticeKind = kind;
     });
@@ -536,7 +542,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _noticeBox(String text, _NoticeKind kind, {String? code}) {
+  Widget _noticeBox(String text, _NoticeKind kind) {
     final (background, border, foreground, icon) = switch (kind) {
       _NoticeKind.error => (
         const Color(0xFFFEF2F2),
@@ -573,19 +579,7 @@ class _LoginScreenState extends State<LoginScreen> {
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(text, style: _text(12, color: foreground)),
-                  if (code != null)
-                    Text(
-                      'رمز المشكلة: \u2066$code\u2069',
-                      textDirection: TextDirection.rtl,
-                      style: _text(
-                        10,
-                        color: foreground.withValues(alpha: 0.65),
-                        weight: FontWeight.w500,
-                      ),
-                    ),
-                ],
+                children: [Text(text, style: _text(12, color: foreground))],
               ),
             ),
           ],
@@ -600,44 +594,69 @@ class _LoginScreenState extends State<LoginScreen> {
     required Widget icon,
     required VoidCallback? onPressed,
     bool dark = false,
-  }) => Semantics(
-    label: semantics,
-    button: true,
-    excludeSemantics: true,
-    child: SizedBox(
-      height: 48,
-      child: OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: dark ? Colors.black : Colors.white,
-          foregroundColor: dark ? Colors.white : _label,
-          side: BorderSide(
-            color: dark ? Colors.black : const Color(0xFFD1D5DB),
+    bool soon = false,
+  }) {
+    final background = soon
+        ? const Color(0xFFF3F4F6)
+        : (dark ? Colors.black : Colors.white);
+    final foreground = soon ? _faint : (dark ? Colors.white : _label);
+    return Semantics(
+      label: soon ? '$semantics، قريبًا' : semantics,
+      button: true,
+      enabled: !soon && onPressed != null,
+      excludeSemantics: true,
+      child: SizedBox(
+        height: 48,
+        child: OutlinedButton(
+          onPressed: soon ? null : onPressed,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: background,
+            disabledBackgroundColor: background,
+            foregroundColor: foreground,
+            disabledForegroundColor: foreground,
+            side: BorderSide(
+              color: soon
+                  ? const Color(0xFFE5E7EB)
+                  : (dark ? Colors.black : const Color(0xFFD1D5DB)),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            icon,
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                label,
-                style: _text(
-                  14,
-                  color: dark ? Colors.white : _label,
-                  weight: FontWeight.w900,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              icon,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: _text(14, color: foreground, weight: FontWeight.w900),
                 ),
               ),
-            ),
-          ],
+              if (soon) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'قريبًا',
+                    style: _text(10, color: _muted, weight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   void _openLegal(String tab) => Navigator.of(context).push<void>(
     MaterialPageRoute(builder: (_) => CustomerLegalScreen(initialTab: tab)),
@@ -756,13 +775,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         _tabs(auth),
                         if (notice != null) ...[
                           const SizedBox(height: 14),
-                          _noticeBox(
-                            notice,
-                            kind,
-                            code: kind == _NoticeKind.error
-                                ? _noticeCode
-                                : null,
-                          ),
+                          _noticeBox(notice, kind),
                         ],
                         const SizedBox(height: 14),
                         Row(
@@ -786,12 +799,13 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: _socialButton(
                                 label: 'Apple',
                                 semantics: 'المتابعة باستخدام Apple',
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.apple,
                                   size: 21,
-                                  color: Colors.white,
+                                  color: _appleReady ? Colors.white : _faint,
                                 ),
                                 dark: true,
+                                soon: !_appleReady,
                                 onPressed: busy
                                     ? null
                                     : () => _signInWithProvider(true),
