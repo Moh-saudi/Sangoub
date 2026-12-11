@@ -348,11 +348,19 @@ function TripMap({
   ]);
 
   useEffect(() => {
-    if (!locateRequest || !map.current) return;
-    map.current.flyTo([locateRequest.latitude, locateRequest.longitude], locateRequest.zoom, {
-      animate: true,
-      duration: 0.75,
-    });
+    const instance = map.current;
+    if (!locateRequest || !instance) return;
+    const { latitude, longitude, zoom } = locateRequest;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    // Leaflet's animated flyTo computes NaN while the panel is still opening
+    // and the map has no size yet; jump without animation in that case.
+    instance.invalidateSize({ pan: false });
+    const size = instance.getSize();
+    if (size.x > 0 && size.y > 0) {
+      instance.flyTo([latitude, longitude], zoom, { animate: true, duration: 0.75 });
+    } else {
+      instance.setView([latitude, longitude], zoom, { animate: false });
+    }
   }, [locateRequest?.nonce]);
 
   return (
@@ -444,6 +452,9 @@ export function VoltAssistant({
   const heading = useRef<HTMLHeadingElement>(null);
 
   const signedIn = Boolean(user && !user.isGuest);
+  // Volt customer actions are for customer accounts; the server refuses
+  // admin, merchant and courier accounts, so they only get an explanation.
+  const staffAccount = signedIn && user?.role !== 'employee';
   const active = signedIn && request && request.id !== dismissedRequestId ? request : undefined;
 
   const activePickup = active ? active.pickup : pickup;
@@ -467,7 +478,7 @@ export function VoltAssistant({
 
   const { couriers: nearbyCouriers, dispatchEnabled } = useVoltNearbyCouriers(
     radarCenter,
-    screen === 'courier' && signedIn && !active
+    screen === 'courier' && signedIn && !staffAccount && !active
   );
   const guestSummary = useVoltNearbySummary(radarCenter, screen === 'courier' && !signedIn);
   const guestCouriersLabel = !guestSummary
@@ -1267,10 +1278,16 @@ export function VoltAssistant({
                       <span>يصلك عرض السعر مباشرة من أقرب مندوب متاح والدفع بالبطاقة.</span>
                     </div>
 
+                    {staffAccount && (
+                      <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold leading-relaxed text-amber-900">
+                        أنت مسجّل بحساب إدارة أو تاجر أو مندوب. لطلب مندوب سجّل الدخول بحساب عميل.
+                      </p>
+                    )}
                     <button
                       type="button"
                       className={`${primaryBtn} w-full`}
                       disabled={
+                        staffAccount ||
                         busy ||
                         locating ||
                         !pointsInCoverage ||

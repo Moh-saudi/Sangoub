@@ -65,7 +65,7 @@ const StorefrontRouter: React.FC = () => {
   const voltResume = voltResumeScreen(voltDraft);
   const voltOnWeb = !Capacitor.isNativePlatform() && import.meta.env.MODE !== 'mobile';
   const voltReturnOrder = voltOnWeb && currentPath === '/checkout/success' ? new URLSearchParams(location.search).get('orderId') : null;
-  const volt = useVoltRequests('customer', voltOnWeb && (voltScreen === 'courier' || cartModalOpen || voltReturnOrder) && !user?.isGuest ? user?.id : undefined);
+  const volt = useVoltRequests('customer', voltOnWeb && (voltScreen === 'courier' || cartModalOpen || voltReturnOrder) && !user?.isGuest && user?.role === 'employee' ? user?.id : undefined);
   const voltCartRequest = volt.requests.find(request => request.state === 'cart' || request.state === 'awaiting_payment');
   const [voltReturnHandled, setVoltReturnHandled] = useState<string>();
   useEffect(() => {
