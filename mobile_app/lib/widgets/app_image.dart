@@ -59,12 +59,25 @@ class AppImage extends StatelessWidget {
       : SkeletonShape(width: width, height: height, radius: 0);
 
   Widget _buildNetworkImage(BuildContext context, Uri uri) {
+    // Decode at the size the image occupies, never at the file's full
+    // resolution. Without an explicit width, the screen width is the bound.
+    final explicit = width;
+    final logicalWidth = explicit != null && explicit.isFinite && explicit > 0
+        ? explicit
+        : MediaQuery.maybeSizeOf(context)?.width;
+    return _buildSizedNetworkImage(context, uri, logicalWidth);
+  }
+
+  Widget _buildSizedNetworkImage(
+    BuildContext context,
+    Uri uri,
+    double? logicalWidth,
+  ) {
     final url = uri.toString();
     final avif = uri.path.toLowerCase().endsWith('.avif');
     final legacyProduct =
         uri.origin == Uri.parse(CloudflareR2Service.publicSiteOrigin).origin &&
         uri.path.startsWith('/products/');
-    final logicalWidth = width;
     // Bucket nearby sizes so equivalent cards share one decoded cache entry.
     final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
     final cacheWidth =

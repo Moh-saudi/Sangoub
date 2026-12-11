@@ -39,16 +39,20 @@ class ClientHomeScreen extends StatefulWidget {
 
 class _ClientHomeScreenState extends State<ClientHomeScreen> {
   int _currentBottomNavIndex = 0;
-  bool _launcherVisible = true;
+
+  /// Only the launcher listens to this, so scrolling never rebuilds the tabs.
+  final _launcherVisible = ValueNotifier<bool>(true);
 
   bool _onUserScroll(UserScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
-    final visible = switch (notification.direction) {
-      ScrollDirection.reverse => false,
-      ScrollDirection.forward => true,
-      ScrollDirection.idle => _launcherVisible,
-    };
-    if (visible != _launcherVisible) setState(() => _launcherVisible = visible);
+    switch (notification.direction) {
+      case ScrollDirection.reverse:
+        _launcherVisible.value = false;
+      case ScrollDirection.forward:
+        _launcherVisible.value = true;
+      case ScrollDirection.idle:
+        break;
+    }
     return false;
   }
 
@@ -160,6 +164,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     _customerShell?.detach(this);
     NotificationService.instance.detachCustomerShell(this);
     _searchController.dispose();
+    _launcherVisible.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
@@ -341,16 +346,18 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
             Positioned(
               left: 8,
               bottom: 8,
-              child: IgnorePointer(
-                ignoring: !_launcherVisible,
-                child: AnimatedSlide(
-                  offset: _launcherVisible
-                      ? Offset.zero
-                      : const Offset(-1.3, 0),
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
-                  child: const VoltFloatingLauncher(),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _launcherVisible,
+                builder: (context, visible, child) => IgnorePointer(
+                  ignoring: !visible,
+                  child: AnimatedSlide(
+                    offset: visible ? Offset.zero : const Offset(-1.3, 0),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                    child: child,
+                  ),
                 ),
+                child: const VoltFloatingLauncher(),
               ),
             ),
         ],

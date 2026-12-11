@@ -449,24 +449,6 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                             ),
                           ],
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${meals.length} صنف',
-                            style: GoogleFonts.cairo(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -968,7 +950,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                                               AppImage(
                                                 urlOrPath: meal.image,
                                                 height: 105,
-                                                width: double.infinity,
+                                                width: 135,
                                                 fit: BoxFit.cover,
                                                 fallbackIcon:
                                                     Icons.lunch_dining_rounded,
@@ -1283,14 +1265,6 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                               fontWeight: FontWeight.w900,
                               color: AppColors.navy,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${filteredProducts.length} صنف متاح',
-                          style: GoogleFonts.cairo(
-                            fontSize: 10,
-                            color: AppColors.textMuted,
                           ),
                         ),
                       ],
