@@ -11,7 +11,7 @@
     "run_worker_first": ["/api", "/api/*"]
   },
   "r2_buckets": [
-    { "binding": "CATALOG_IMAGES", "bucket_name": "capitaltalabat" },
+    { "binding": "CATALOG_IMAGES", "bucket_name": "sangoub" },
     { "binding": "PAYMENT_RECEIPTS", "bucket_name": "sangoub-payment-receipts" }
   ]
 }

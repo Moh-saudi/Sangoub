@@ -12,10 +12,10 @@ class CloudflareR2Service {
   CloudflareR2Service._internal();
 
   // إعدادات الـ Bucket المعتمدة لمشروع سنجوب
-  static const String bucketName = 'capitaltalabat';
+  static const String bucketName = 'sangoub';
   static const String accountId = '14521cdfec73fa908fbf7e760fae362a';
   static const String s3Endpoint =
-      'https://14521cdfec73fa908fbf7e760fae362a.r2.cloudflarestorage.com/capitaltalabat';
+      'https://14521cdfec73fa908fbf7e760fae362a.r2.cloudflarestorage.com/sangoub';
 
   // Public object reads go through the Cloudflare Pages Function. The bucket
   // stays private and its credentials never enter the mobile bundle.

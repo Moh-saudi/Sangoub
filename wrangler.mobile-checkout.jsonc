@@ -8,7 +8,7 @@
   "preview_urls": false,
   "r2_buckets": [
     { "binding": "PAYMENT_RECEIPTS", "bucket_name": "sangoub-payment-receipts" },
-    { "binding": "CATALOG_IMAGES", "bucket_name": "capitaltalabat" }
+    { "binding": "CATALOG_IMAGES", "bucket_name": "sangoub" }
   ],
   "routes": [
     { "pattern": "sangoub.el7lm.com/api/orders", "zone_name": "el7lm.com" },
