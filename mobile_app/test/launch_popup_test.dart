@@ -78,5 +78,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('launch-popup-image')));
     await tester.pumpAndSettle();
     expect(results, [false, true]);
+    // Newer Flutter versions can deliver a late system-fonts message that
+    // schedules a frame; let it arrive and flush it before the test ends.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
   });
 }
