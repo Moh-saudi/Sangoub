@@ -85,7 +85,9 @@ export function LaunchPopupManager({
       const result = await uploadCatalogImage('banners', 'launch-popup', file);
       setImageUrl(result.url);
     } catch (err: any) {
-      setError(err.message || 'تعذر رفع الصورة.');
+      setError(/fetch|network/i.test(err?.message || '')
+        ? 'تعذر رفع الصورة: حاوية الصور على Cloudflare لا تسمح بالرفع من هذا الموقع (إعداد CORS). اختر صورة من الصور الموجودة بجانب الزر إلى أن يُضبط الإعداد.'
+        : err.message || 'تعذر رفع الصورة.');
     } finally {
       setUploading(false);
     }
@@ -219,10 +221,14 @@ export function LaunchPopupManager({
             </label>
           </div>
 
-          {error && <p role="alert" className="text-xs font-bold text-red-700">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm font-bold text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+              {error}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={busy || uploading} className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-black disabled:opacity-50">
-              {busy ? 'جارٍ الحفظ…' : 'حفظ النافذة'}
+            <button type="submit" disabled={busy || uploading || !imageUrl.trim()} className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-black disabled:opacity-50 disabled:cursor-not-allowed">
+              {busy ? 'جارٍ الحفظ…' : uploading ? 'انتظر رفع الصورة…' : !imageUrl.trim() ? 'اختر صورة أولًا' : 'حفظ النافذة'}
             </button>
             <span className="text-[11px] text-slate-500">كل حفظ يعيد إظهار النافذة لكل العملاء، حتى لمن أغلقها من قبل.</span>
           </div>
