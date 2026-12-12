@@ -62,7 +62,10 @@ class _Catalog extends CatalogProvider {
 
 void main() {
   setUpAll(loadBundledTestFonts);
-  setUp(LaunchPopupMemory.resetRun);
+  setUp(() {
+    LaunchPopupMemory.resetRun();
+    launchPopupLocation = () async => null;
+  });
 
   testWidgets('the home screen shows the saved dashboard popup', (
     tester,

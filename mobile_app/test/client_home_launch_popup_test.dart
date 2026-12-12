@@ -15,6 +15,7 @@ import 'package:sangoub_customer_app/providers/customer_shell_controller.dart';
 import 'package:sangoub_customer_app/providers/notification_inbox_provider.dart';
 import 'package:sangoub_customer_app/providers/orders_provider.dart';
 import 'package:sangoub_customer_app/screens/client/client_home_screen.dart';
+import 'package:sangoub_customer_app/screens/client/storefront_home_tab.dart';
 import 'package:sangoub_customer_app/widgets/launch_popup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -94,7 +95,10 @@ void main() {
     );
   });
   tearDownAll(() => Supabase.instance.dispose());
-  setUp(LaunchPopupMemory.resetRun);
+  setUp(() {
+    LaunchPopupMemory.resetRun();
+    launchPopupLocation = () async => null;
+  });
 
   testWidgets('the app home shows the dashboard popup after loading it', (
     tester,

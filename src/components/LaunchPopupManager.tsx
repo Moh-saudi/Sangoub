@@ -304,7 +304,7 @@ function LaunchPopupEditor({
           ) : (
             <span className="text-xs text-slate-300 text-center">اختر صورة لترى شكلها على الهاتف</span>
           )}
-          <span aria-hidden className="absolute top-2 left-2 w-7 h-7 rounded-full bg-white/90 text-slate-700 text-sm flex items-center justify-center">✕</span>
+          <span aria-hidden className="absolute top-2 left-2 w-5 h-5 rounded-full bg-white/90 text-slate-700 text-[10px] flex items-center justify-center">✕</span>
         </div>
         <p className="text-[11px] text-slate-500 mt-2">
           أفضل مقاس: صورة طولية 4:5 مثل 1080×1350. التطبيق يضع زر الإغلاق فوق الصورة، فلا ترسم زر ✕ داخل التصميم.

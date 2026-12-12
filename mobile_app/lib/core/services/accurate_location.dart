@@ -105,3 +105,29 @@ Future<LocationFix> currentAccurateLocation() async {
   ).map((p) => LocationFix(p.latitude, p.longitude, p.accuracy));
   return refineLocation(stream);
 }
+
+/// Where the phone is now, only when the customer already allowed location
+/// and GPS is on; never asks. Null when unknown within a few seconds.
+Future<LocationFix?> currentLocationIfAllowed() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    final permission = await Geolocator.checkPermission();
+    if (permission != LocationPermission.always &&
+        permission != LocationPermission.whileInUse) {
+      return null;
+    }
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: Duration(seconds: 5),
+      ),
+    ).catchError((_) async => (await Geolocator.getLastKnownPosition())!);
+    return LocationFix(
+      position.latitude,
+      position.longitude,
+      position.accuracy,
+    );
+  } catch (_) {
+    return null;
+  }
+}

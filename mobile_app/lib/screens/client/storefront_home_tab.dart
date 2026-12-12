@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 
 import '../../core/constants/colors.dart';
+import '../../core/services/accurate_location.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/product_model.dart';
 import '../../models/customer_product_filter.dart';
@@ -32,6 +33,10 @@ import '../profile/customer_legal_screen.dart';
 import 'offers_screen.dart';
 import 'product_details_screen.dart';
 import '../../widgets/customer_skeleton.dart';
+
+/// Where the phone is now, for choosing launch popups; tests replace it.
+@visibleForTesting
+Future<LocationFix?> Function() launchPopupLocation = currentLocationIfAllowed;
 
 class StorefrontHomeTab extends StatefulWidget {
   const StorefrontHomeTab({
@@ -169,9 +174,17 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     if (_popupKey == key) return;
     _popupKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Where the customer is right now comes first, so a popup for the
+      // government district shows to someone standing there; then the
+      // delivery address chosen in the cart.
+      final here = await launchPopupLocation().timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => null,
+      );
+      if (!mounted || _popupKey != key) return;
       final popups = await config.launchPopupsForMe(
-        latitude: latitude,
-        longitude: longitude,
+        latitude: here?.latitude ?? latitude,
+        longitude: here?.longitude ?? longitude,
         location: location,
       );
       if (!mounted || _popupKey != key || popups.isEmpty) return;

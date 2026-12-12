@@ -118,19 +118,41 @@ Future<bool> showLaunchPopup(
                     ),
                   ),
                 ),
+                // A small mark with a larger invisible touch area.
                 PositionedDirectional(
-                  top: -14,
-                  end: -14,
-                  child: Material(
-                    color: Colors.white,
-                    shape: const CircleBorder(),
-                    elevation: 2,
-                    child: IconButton(
+                  top: -10,
+                  end: -10,
+                  child: Semantics(
+                    button: true,
+                    label: 'إغلاق العرض',
+                    child: GestureDetector(
                       key: const ValueKey('launch-popup-close'),
-                      tooltip: 'إغلاق العرض',
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      color: const Color(0xFF0F172A),
-                      onPressed: () => Navigator.of(dialogContext).pop(false),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => Navigator.of(dialogContext).pop(false),
+                      child: SizedBox.square(
+                        dimension: 40,
+                        child: Center(
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: const BoxDecoration(
+                              color: Color(0xE6FFFFFF),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
