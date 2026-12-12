@@ -254,33 +254,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     } catch {}
   }, [userStore?.id, userStore?.bannerUrl, userStore?.imageUrl, userStore?.logoUrl]);
 
-  function readFileAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function syncStoreImages(field: 'banner' | 'logo', file: File): Promise<string> {
     validateCatalogImage(file);
-    let finalUrl = '';
-    
-    // 1. Try Cloudflare R2 object storage first
-    try {
-      const res = await uploadCatalogImage('stores', userStore.id, file);
-      if (res?.url) finalUrl = res.url;
-    } catch (err) {
-      console.warn('R2 storage attempt notice, using high-resolution direct reader:', err);
-    }
-
-    // 2. High-speed Fallback if R2 credentials not active in local env
-    if (!finalUrl) {
-      finalUrl = await readFileAsDataUrl(file);
-    }
-
     const targetUuid = resolveSupabaseStoreUuid(userStore.id);
+    // The image is stored in R2; saving it as text in the stores table would
+    // slow every page that lists stores.
+    const { url: finalUrl } = await uploadCatalogImage('stores', targetUuid, file);
 
     if (field === 'banner') {
       setActiveBanner(finalUrl);

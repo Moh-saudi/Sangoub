@@ -1,5 +1,6 @@
 import { attachAuditContext } from "./audit.ts";
 import { supabaseIdentity, type SupabaseIdentity } from './supabaseIdentity.ts';
+import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export class AdminError extends Error {
   status: number;
@@ -21,6 +22,38 @@ export async function requireAdmin(req: any): Promise<{ actor: AdminActor }> {
   }
   if (!identity) throw new AdminError(401, 'جلسة الدخول غير صالحة. سجل الدخول من جديد.');
   if (identity.actor.role !== 'admin') throw new AdminError(403, 'لا تملك صلاحية الإدارة.');
+  attachAuditContext(req, identity.actor);
+  return { actor: identity.actor };
+}
+
+/** Admins handle every catalog image. A store manager may only upload the
+ * images of the store they manage and of its products. */
+export async function requireCatalogImageActor(req: any, input: any): Promise<{ actor: AdminActor }> {
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+  if (!token) throw new AdminError(401, 'يرجى تسجيل الدخول.');
+  let identity;
+  try {
+    identity = await supabaseIdentity(token);
+  } catch {
+    throw new AdminError(503, 'تعذر التحقق من الصلاحية حاليًا.');
+  }
+  if (!identity) throw new AdminError(401, 'جلسة الدخول غير صالحة. سجل الدخول من جديد.');
+  const managed = identity.roleAssignments
+    .filter(assignment => assignment.role === 'restaurant' && assignment.duty === 'manager' && assignment.storeId)
+    .map(assignment => assignment.storeId as string);
+  let allowed = identity.actor.role === 'admin';
+  if (!allowed && managed.length && input?.action === 'upload' && typeof input?.id === 'string') {
+    if (input.collection === 'stores') allowed = managed.includes(input.id);
+    if (input.collection === 'products' && /^[\w-]{1,128}$/.test(input.id)) {
+      const { data, error } = await supabaseAdminClient()
+        .from('products').select('store_id').eq('id', input.id).maybeSingle();
+      if (error) throw new AdminError(503, 'تعذر التحقق من المنتج حاليًا.');
+      allowed = Boolean(data && managed.includes(String(data.store_id)));
+    }
+  }
+  if (!allowed) {
+    throw new AdminError(403, 'رفع الصور متاح للإدارة، ولمدير المتجر لصور متجره ومنتجاته فقط.');
+  }
   attachAuditContext(req, identity.actor);
   return { actor: identity.actor };
 }

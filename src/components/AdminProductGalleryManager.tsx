@@ -117,7 +117,7 @@ export function AdminProductGalleryManager() {
 
       for (const p of combinedProds) {
         const rawUrl = p.image_url;
-        const validUrl = (rawUrl && typeof rawUrl === 'string' && (rawUrl.startsWith('http') || rawUrl.startsWith('data:image')))
+        const validUrl = (rawUrl && typeof rawUrl === 'string' && (rawUrl.startsWith('http') || rawUrl.startsWith('/') || rawUrl.startsWith('data:image')))
           ? rawUrl
           : null;
 

@@ -420,7 +420,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         for (const p of combined) {
           if (!itemMap.has(p.id)) {
             const rawImg = p.image_url || p.imageUrl;
-            const validImg = (rawImg && typeof rawImg === 'string' && (rawImg.startsWith('http') || rawImg.startsWith('data:image')))
+            const validImg = (rawImg && typeof rawImg === 'string' && (rawImg.startsWith('http') || rawImg.startsWith('/') || rawImg.startsWith('data:image')))
               ? rawImg
               : getCuratedProductImageSync(p.name);
             itemMap.set(p.id, {
