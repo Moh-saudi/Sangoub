@@ -576,7 +576,7 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       if (!mounted || request != _readRequest) return;
       if (text.trim().isEmpty) {
         throw const ApiRequestException(
-          'لم نفهم التسجيل. تكلم بوضوح أو اكتب القائمة.',
+          'ماسمعتش أسماء أصناف. قول الصنف والعدد، مثلًا: 2 سكر وكيس رز.',
         );
       }
       _clearReply();
@@ -1198,7 +1198,8 @@ class _LineMatchesState extends State<_LineMatches> {
     } else if (loading) {
       note = 'بندوّر في المتاجر…';
     } else if (matches.isEmpty) {
-      note = 'مالقيناش «${line.name}» في المتاجر المفتوحة.';
+      note =
+          'مالقيناش «${line.name.split('|').first.trim()}» في المتاجر المفتوحة.';
     } else {
       note = planStoreName == null
           ? 'مش متاح دلوقتي.'
@@ -1501,6 +1502,8 @@ class _Stepper extends StatelessWidget {
 }
 
 /// Lines no open store has go to a Sangoub courier, who buys them anywhere.
+String _plainName(ShoppingListLine line) => line.name.split('|').first.trim();
+
 class _CourierHandOff extends StatelessWidget {
   const _CourierHandOff({required this.missing, required this.onTap});
 
@@ -1521,8 +1524,8 @@ class _CourierHandOff extends StatelessWidget {
       children: [
         Text(
           missing.length == 1
-              ? 'صنف مش لاقيينه: ${missing.first.name}'
-              : '${missing.length} أصناف مش لاقيينها: ${missing.map((line) => line.name).join('، ')}',
+              ? 'صنف مش لاقيينه: ${_plainName(missing.first)}'
+              : '${missing.length} أصناف مش لاقيينها: ${missing.map(_plainName).join('، ')}',
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: GoogleFonts.cairo(

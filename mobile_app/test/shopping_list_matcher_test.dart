@@ -89,6 +89,27 @@ void main() {
         isEmpty,
       );
     });
+
+    test('the asked-for item has to lead the product name', () {
+      final shelf = [
+        _product('meter', 'جهاز قياس سكر الدم أكيوتشيك'),
+        _product('strips', 'شرائط قياس السكر'),
+        _product('sugar', 'سكر الأسرة 1 كيلو'),
+        _product('rice', 'أرز مصري المطبخ درجة أولى'),
+        _product('tissue', 'مناديل ورق تواليت فاين'),
+      ];
+      List<String> ids(String line) => ShoppingListMatcher.suggestions(
+        line,
+        shelf,
+        orderable: (_) => true,
+      ).map((product) => product.id).toList();
+
+      expect(ids('سكر | 1 كيلو'), ['sugar']);
+      expect(ids('رز المطبخ'), ['rice']);
+      expect(ids('ورق تواليت'), ['tissue']);
+      // Every word of a longer line still finds the product.
+      expect(ids('قياس سكر'), containsAll(['meter', 'strips']));
+    });
   });
 
   group('VoltShoppingDraft', () {

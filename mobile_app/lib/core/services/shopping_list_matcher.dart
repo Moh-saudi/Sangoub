@@ -128,13 +128,19 @@ class ShoppingListMatcher {
       final label = words('${product.name} ${product.nameEn}').toSet();
       final count = wanted.where(label.contains).length;
       if (count == 0) continue;
-      if (!label.contains(wanted.first) && count != wanted.length) continue;
+      // The asked-for item has to lead the product name ("سكر الأسرة"), so a
+      // list line "سكر" does not bring up "جهاز قياس سكر الدم".
+      final head =
+          words(product.name).take(2).contains(wanted.first) ||
+          words(product.nameEn).take(2).contains(wanted.first);
+      if (!head && (wanted.length < 2 || count != wanted.length)) continue;
       scored.add((
         product: product,
         score:
             (orderable(product) ? 100 : 0) +
             count +
-            (count == wanted.length ? 10 : 0),
+            (count == wanted.length ? 10 : 0) +
+            (head ? 5 : 0),
       ));
     }
     scored.sort((a, b) => b.score.compareTo(a.score));

@@ -140,7 +140,8 @@ export function VoltShoppingList({ draft, onDraft, onCart }: {
   ), [catalog, stores, cartStoreId]);
   const orderableIds = useMemo(() => new Set(available.map(product => product.id)), [available]);
   const indexed = useMemo(() => catalog.filter(product => !product.archived).map(product => ({
-    product, words: new Set(groceryWords(product.name + ' ' + (product.nameEn || '')))
+    product, words: new Set(groceryWords(product.name + ' ' + (product.nameEn || ''))),
+    heads: new Set([...groceryWords(product.name).slice(0, 2), ...groceryWords(product.nameEn || '').slice(0, 2)])
   })), [catalog]);
   const selectedProducts = lines.flatMap((line, index) => {
     const product = available.find(product => product.id === choices[index]);
@@ -151,11 +152,14 @@ export function VoltShoppingList({ draft, onDraft, onCart }: {
   function suggestions(name: string, selectedId?: string) {
     const words = groceryWords(name.split('|')[0]);
     if (!words.length) return [];
-    const matches = indexed.flatMap(({ product, words: label }) => {
+    const matches = indexed.flatMap(({ product, words: label, heads }) => {
       if (product.id === selectedId) return [];
       const count = words.filter(word => label.has(word)).length;
-      if (!count || (!label.has(words[0]) && count !== words.length)) return [];
-      return [{ product, score: (orderableIds.has(product.id) ? 100 : 0) + count + (count === words.length ? 10 : 0) }];
+      // The asked-for item has to lead the product name, so "سكر" does not
+      // bring up "جهاز قياس سكر الدم". Same rule as the app.
+      const head = heads.has(words[0]);
+      if (!count || (!head && (words.length < 2 || count !== words.length))) return [];
+      return [{ product, score: (orderableIds.has(product.id) ? 100 : 0) + count + (count === words.length ? 10 : 0) + (head ? 5 : 0) }];
     }).sort((a, b) => b.score - a.score).map(match => match.product);
     const selected = available.find(product => product.id === selectedId && matchStoreId(storeId, product.storeId));
     return selected ? [selected, ...matches] : matches;
