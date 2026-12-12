@@ -21,7 +21,7 @@ export function validImageKey(key: unknown): key is string {
 export function r2Services() {
   const R2_ACCESS_KEY_ID = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID;
   const R2_SECRET_ACCESS_KEY = process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY;
-  const R2_PUBLIC_URL = process.env.CLOUDFLARE_R2_PUBLIC_URL || process.env.R2_PUBLIC_URL || "https://pub-14521cdfec73fa908fbf7e760fae362a.r2.dev";
+  const R2_PUBLIC_URL = process.env.CLOUDFLARE_R2_PUBLIC_URL || process.env.R2_PUBLIC_URL || "https://pub-39e754c2871845ba91c1ec271a0400e8.r2.dev";
   if (!R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
     throw new Error("R2_NOT_CONFIGURED: Missing CLOUDFLARE_R2_ACCESS_KEY_ID or CLOUDFLARE_R2_SECRET_ACCESS_KEY in environment variables");
   }
@@ -29,7 +29,7 @@ export function r2Services() {
   try {
     publicUrl = new URL(R2_PUBLIC_URL);
   } catch {
-    publicUrl = new URL("https://pub-14521cdfec73fa908fbf7e760fae362a.r2.dev");
+    publicUrl = new URL("https://pub-39e754c2871845ba91c1ec271a0400e8.r2.dev");
   }
   const accountId = process.env.CLOUDFLARE_R2_ACCOUNT_ID || "14521cdfec73fa908fbf7e760fae362a";
   return {
