@@ -3,6 +3,7 @@ import path from 'node:path';
 import { GeideaGateway } from '../integrations.ts';
 import { requireAdmin, adminError, AdminError, validId } from '../adminRequest.ts';
 import { readHome, validateHome, validatePromotion } from '../appContent.ts';
+import { activeLaunchPopup, validateLaunchPopup } from '../launchPopup.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 
@@ -99,6 +100,7 @@ export default async function handler(req: any, res: any) {
         disabledStoreTypes: local.disabledStoreTypes || ['REST', 'CAFE', 'PHARM'],
         disabledCategories: local.disabledCategories || ['CAT-PHARMACY', 'pharmacy', 'صيدلية', 'ادوية'],
         categoryOverrides: local.categoryOverrides || {},
+        launchPopup: activeLaunchPopup(local.launchPopup),
         generatedAt: new Date().toISOString()
       });
     }
@@ -126,13 +128,26 @@ export default async function handler(req: any, res: any) {
         disabledStoreTypes: local.disabledStoreTypes || ['REST', 'CAFE', 'PHARM'],
         disabledCategories: local.disabledCategories || ['CAT-PHARMACY', 'pharmacy', 'صيدلية', 'ادوية'],
         categoryOverrides: local.categoryOverrides || {},
+        launchPopup: local.launchPopup || null,
         operationsEnabled: true,
         operationsReady: true
       });
     }
 
-    if (!['save-home', 'save-campaign', 'delete-campaign', 'toggle-campaign', 'save-gallery', 'add-to-gallery', 'delete-from-gallery', 'save-operations', 'save-mart-banner', 'save-category-config'].includes(input.action)) {
+    if (!['save-home', 'save-campaign', 'delete-campaign', 'toggle-campaign', 'save-gallery', 'add-to-gallery', 'delete-from-gallery', 'save-operations', 'save-mart-banner', 'save-category-config', 'save-launch-popup'].includes(input.action)) {
       throw new AdminError(400, 'عملية غير صالحة.');
+    }
+
+    if (input.action === 'save-launch-popup') {
+      local.launchPopup = validateLaunchPopup(input.launchPopup);
+      if (local.launchPopup.imageUrl) {
+        local.gallery = local.gallery || [];
+        if (!local.gallery.some((g: any) => g.url === local.launchPopup.imageUrl)) {
+          local.gallery.unshift({ id: `gal-${Date.now()}`, title: 'نافذة الفتح', url: local.launchPopup.imageUrl, addedAt: new Date().toISOString() });
+        }
+      }
+      await saveAppContent(local);
+      return res.status(200).json({ ok: true, launchPopup: local.launchPopup });
     }
 
     if (input.action === 'save-mart-banner') {

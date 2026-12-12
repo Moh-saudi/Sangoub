@@ -10,6 +10,7 @@ import { cairoDateInput, cairoInputToIso } from '../utils/cairoTime';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { DEFAULT_SANGOUB_BANNERS } from '../storefront/types/banner';
 import { formatEGP } from '../utils/orderCalculations';
+import { LaunchPopupManager, type LaunchPopup } from './LaunchPopupManager';
 
 interface GalleryItem {
   id: string;
@@ -51,6 +52,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
   const [config, setConfig] = useState<CustomerHome>(structuredClone(defaultCustomerHome));
   const [campaigns, setCampaigns] = useState<Promotion[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
+  const [launchPopup, setLaunchPopup] = useState<LaunchPopup | null>(null);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -149,6 +151,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
         setGallery(incomingGallery);
 
         if (result.martBanner) setMartBanner(result.martBanner);
+        setLaunchPopup(result.launchPopup || null);
         setReady(true);
         setLoaded(true);
       })
@@ -816,6 +819,14 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
               </div>
             )}
           </section>
+
+          <LaunchPopupManager
+            initial={launchPopup}
+            stores={stores}
+            products={products}
+            gallery={gallery}
+            onSaved={message => { setNotice(message); setRevision(value => value + 1); }}
+          />
 
           {/* ── Fixed Mart Banner Manager (شريط سنجوب ماركت الثابت) ── */}
           <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5">

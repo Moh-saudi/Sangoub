@@ -164,6 +164,20 @@ class AppConfigProvider with ChangeNotifier {
   List<Map<String, dynamic>> get homeSections =>
       List.unmodifiable(_homeSections);
   Map<String, dynamic> get martBanner => Map.unmodifiable(_martBanner);
+
+  Map<String, dynamic>? _launchPopup;
+
+  /// The dashboard's opening promotion, when it is on and inside its dates.
+  Map<String, dynamic>? get launchPopup {
+    final popup = _launchPopup;
+    if (popup == null) return null;
+    final now = DateTime.now().toUtc();
+    final starts = DateTime.tryParse('${popup['startsAt'] ?? ''}');
+    final ends = DateTime.tryParse('${popup['endsAt'] ?? ''}');
+    if (starts == null || ends == null) return null;
+    return now.isBefore(starts) || now.isAfter(ends) ? null : popup;
+  }
+
   List<Map<String, String>> get marketCategories {
     final categories = _categoryTemplates
         .where((category) {
@@ -295,6 +309,14 @@ class AppConfigProvider with ChangeNotifier {
         }
       }
 
+      final popup = content['launchPopup'];
+      _launchPopup =
+          popup is Map &&
+              popup['enabled'] == true &&
+              '${popup['id'] ?? ''}'.isNotEmpty &&
+              '${popup['imageUrl'] ?? ''}'.trim().isNotEmpty
+          ? Map<String, dynamic>.unmodifiable(popup)
+          : null;
       _offersBanners = _activeCampaigns(
         content['campaigns'],
       ).take(_maxSlides).toList();

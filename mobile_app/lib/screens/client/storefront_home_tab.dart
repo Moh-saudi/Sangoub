@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 
 import '../../core/constants/colors.dart';
@@ -24,6 +25,7 @@ import '../../widgets/checkout_totals.dart';
 import '../../widgets/customer_offers_entry.dart';
 import '../../widgets/customer_reorder_rail.dart';
 import '../../widgets/favorite_button.dart';
+import '../../widgets/launch_popup.dart';
 import '../../providers/customer_shell_controller.dart';
 import '../profile/customer_legal_screen.dart';
 import 'offers_screen.dart';
@@ -136,6 +138,42 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     _offersTimer?.cancel();
     _offersPageController.dispose();
     super.dispose();
+  }
+
+  /// The dashboard popup id already handled on this screen.
+  String? _popupHandled;
+
+  /// Shows the dashboard's opening promotion once the home screen is on
+  /// screen, at most as often as the dashboard allows.
+  void _maybeShowLaunchPopup(AppConfigProvider config) {
+    final popup = config.launchPopup;
+    if (popup == null || !widget.isVisible || config.isLoading) return;
+    final id = '${popup['id']}';
+    if (_popupHandled == id) return;
+    _popupHandled = id;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      SharedPreferences? preferences;
+      try {
+        preferences = await SharedPreferences.getInstance();
+      } catch (_) {
+        return;
+      }
+      final memory = LaunchPopupMemory(preferences);
+      if (!mounted || !memory.shouldShow(popup)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (!widget.isVisible || (route != null && !route.isCurrent)) {
+        // Another screen is on top; try again when home is back.
+        _popupHandled = null;
+        return;
+      }
+      await memory.markShown(popup);
+      if (!mounted) return;
+      if (await showLaunchPopup(context, popup) && mounted) {
+        _openCampaign(popup);
+      }
+    });
   }
 
   void _openProductDetails(ProductModel product) {
@@ -602,6 +640,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     final cart = context.watch<CartProvider>();
     final catalog = context.watch<CatalogProvider>();
     final appConfig = context.watch<AppConfigProvider>();
+    _maybeShowLaunchPopup(appConfig);
     final stores = MerchantLogoCard.byAvailability(catalog.stores);
     final products = catalog.products;
     final searching = catalog.searchQuery.isNotEmpty;
