@@ -370,6 +370,7 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
       if (raw.nameEn !== undefined || raw.name_en !== undefined) patch.name_en = raw.nameEn || raw.name_en || null;
       if (raw.description !== undefined) patch.description = raw.description || '';
       if (raw.price !== undefined && raw.price !== null) patch.price = Number(raw.price);
+      if (raw.merchantPrice !== undefined) patch.merchant_price = raw.merchantPrice === null ? null : Number(raw.merchantPrice);
       if (raw.originalPrice !== undefined || raw.original_price !== undefined) {
         const orig = raw.originalPrice ?? raw.original_price;
         patch.original_price = orig ? Number(orig) : null;

@@ -411,7 +411,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
   let dbProducts: Product[] = [];
   try {
     const PRODUCT_SELECT_FIELDS =
-      'id, store_id, name, name_en, description, price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
+      'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
 
     const buildQuery = () => {
       let q = supabase.from('products').select(PRODUCT_SELECT_FIELDS);
@@ -540,6 +540,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
           nameEn: row.name_en || '',
           description: row.description || '',
           price,
+          merchantPrice: row.merchant_price == null ? undefined : Number(row.merchant_price),
           originalPrice,
           category: row.category || 'عام',
           categoryId: row.category_id || undefined,

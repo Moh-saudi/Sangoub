@@ -228,8 +228,8 @@ export function StoreEditorModal({
     let parsedComm: number | undefined = undefined;
     if (commissionRate.trim() !== "") {
       parsedComm = Number(commissionRate);
-      if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 100) {
-        setErrorMsg("نسبة التعاقد يجب أن تكون رقمًا بين 0 و 100 %.");
+      if (!Number.isFinite(parsedComm) || parsedComm < 0 || parsedComm > 10) {
+        setErrorMsg("نسبة سنجوب يجب أن تكون رقمًا بين 0 و 10 %.");
         return;
       }
     }
@@ -596,18 +596,19 @@ export function StoreEditorModal({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  نسبة التعاقد المتفق عليها %
+                  نسبة سنجوب على سعر التاجر % (حتى 10)
                 </label>
                 <input
                   type="number"
                   min="0"
-                  max="100"
+                  max="10"
                   step="0.1"
                   value={commissionRate}
                   onChange={(e) => setCommissionRate(e.target.value)}
                   placeholder="تترك فارغة حتى التعاقد"
                   className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">تُضاف على سعر التاجر لكل صنف، فصنف بـ45 جنيهًا ونسبة 10% يُباع في التطبيق بـ49.50. تغييرها يعيد تسعير كل أصناف المتجر.</p>
               </div>
 
               <div>

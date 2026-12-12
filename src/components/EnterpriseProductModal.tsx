@@ -96,7 +96,11 @@ export function EnterpriseProductModal({
   }, []);
 
   // Form Pricing & Inventory
-  const [price, setPrice] = useState<string>(product?.price !== undefined ? String(product.price) : '');
+  // The merchant's own menu price; the customer pays it plus the store's
+  // percentage. Older products had only one price, which is taken as theirs.
+  const [price, setPrice] = useState<string>(
+    product?.merchantPrice !== undefined ? String(product.merchantPrice)
+      : product?.price !== undefined ? String(product.price) : '');
   const [originalPrice, setOriginalPrice] = useState<string>(product?.originalPrice ? String(product.originalPrice) : '');
   const [barcode, setBarcode] = useState<string>(product?.barcode || '');
   const [merchantPosSku, setMerchantPosSku] = useState<string>(product?.merchantPosSku || '');
@@ -169,6 +173,12 @@ export function EnterpriseProductModal({
       c => c.name_ar.toLowerCase().includes(q) || (c.name_en && c.name_en.toLowerCase().includes(q))
     );
   }, [categories, categorySearch]);
+
+  const storeRate = Number(stores.find(s => s.id === storeId)?.commissionRate) || 0;
+  const appPrice = useMemo(() => {
+    const merchant = parseFloat(price);
+    return Number.isFinite(merchant) && merchant >= 0 ? Math.round(merchant * (1 + storeRate / 100) * 100) / 100 : null;
+  }, [price, storeRate]);
 
   const discountPercentage = useMemo(() => {
     const p = parseFloat(price);
@@ -386,7 +396,7 @@ export function EnterpriseProductModal({
     const numPrice = parseFloat(price);
     if (isNaN(numPrice) || numPrice < 0) {
       setActiveTab('pricing');
-      setErrorMsg('يرجى إدخال سعر بيع صحيح.');
+      setErrorMsg('يرجى إدخال سعر التاجر بشكل صحيح.');
       return;
     }
 
@@ -401,7 +411,8 @@ export function EnterpriseProductModal({
         name: name.trim(),
         nameEn: nameEn.trim() || undefined,
         description: description.trim(),
-        price: numPrice,
+        merchantPrice: numPrice,
+        price: appPrice ?? numPrice,
         originalPrice: originalPrice ? parseFloat(originalPrice) : undefined,
         category: selectedCategoryName || 'عام',
         categoryId: selectedCategoryId || undefined,
@@ -812,7 +823,7 @@ export function EnterpriseProductModal({
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    سعر البيع الفعلي بالجنيه <span className="text-red-500">*</span>
+                    سعر التاجر بالجنيه (كما في المنيو عنده) <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="number"
@@ -824,6 +835,14 @@ export function EnterpriseProductModal({
                     onChange={e => setPrice(e.target.value)}
                     className="w-full p-3 border border-slate-200 rounded-xl text-base font-bold text-slate-900 focus:outline-none focus:border-orange-600"
                   />
+                  <p className="mt-1.5 text-xs text-slate-600" aria-live="polite">
+                    {appPrice === null
+                      ? 'اكتب سعر التاجر ليظهر سعر التطبيق.'
+                      : <>سعر التطبيق للعميل: <span className="font-black text-slate-900">{appPrice.toFixed(2)} ج.م</span> (سعر التاجر + {storeRate}% نسبة المتجر)</>}
+                  </p>
+                  {product && product.merchantPrice === undefined && (
+                    <p className="mt-1 text-[11px] text-amber-700">صنف قديم بسعر واحد. عند الحفظ يُعتبر هذا السعر سعر التاجر وتُضاف النسبة فوقه.</p>
+                  )}
                 </div>
 
                 <div>

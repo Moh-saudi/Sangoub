@@ -22,6 +22,7 @@ const storeView = (row: any) => ({
 const productView = (row: any) => ({
   id: row.id, storeId: row.store_id, storeName: row.store_name || '', name: row.name, nameEn: row.name_en || '',
   description: row.description || '', price: Number(row.price) || 0,
+  merchantPrice: row.merchant_price == null ? undefined : Number(row.merchant_price),
   originalPrice: row.original_price == null ? undefined : Number(row.original_price), category: row.category || 'عام',
   categoryId: row.category_id || undefined, barcode: row.barcode || '', merchantPosSku: row.merchant_pos_sku || '',
   verticalId: row.vertical_id || undefined, imageType: row.image_type || '', imageUrl: row.image_url || '',
@@ -138,7 +139,8 @@ export async function merchantAction(input: any, context: OperationIdentity) {
     if (typeof input.inStock === 'boolean') patch.is_available = input.inStock;
   } else if (input.action === 'set-product-price') {
     if (!Number.isFinite(input.price) || input.price < 0 || input.price > 100000) throw new AdminError(400, 'سعر غير صالح.');
-    patch.price = input.price;
+    // The merchant's own price; the database derives the app price.
+    patch.merchant_price = input.price;
     if (Number(product.original_price) < input.price) patch.original_price = null;
   } else if (input.action === 'set-product-offer') {
     const allowedKeys = [

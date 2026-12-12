@@ -1914,9 +1914,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                             ) : (
                               <>
                                 <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
-                                  <span className="font-mono font-black text-slate-900 text-base">
-                                    {formatEGP(prod.price)}
+                                  <span className="font-mono font-black text-slate-900 text-base" title="سعرك">
+                                    {formatEGP(prod.merchantPrice ?? prod.price)}
                                   </span>
+                                  {prod.merchantPrice !== undefined && prod.merchantPrice !== prod.price && (
+                                    <span className="text-[11px] text-slate-500">في التطبيق {formatEGP(prod.price)}</span>
+                                  )}
                                   {hasDiscount && (
                                     <del className="text-xs text-slate-400 font-mono">
                                       {formatEGP(prod.originalPrice!)}
@@ -1927,7 +1930,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                   type="button"
                                   onClick={() => {
                                     setEditingPriceId(prod.id);
-                                    setTempPrice(prod.price);
+                                    setTempPrice(prod.merchantPrice ?? prod.price);
                                   }}
                                   disabled={!canManage || !connected || prod.archived}
                                   className="h-8 px-2.5 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
@@ -2110,9 +2113,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                   </div>
                                 ) : (
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-mono font-black text-slate-900 text-sm">
-                                      {formatEGP(prod.price)}
+                                    <span className="font-mono font-black text-slate-900 text-sm" title="سعرك">
+                                      {formatEGP(prod.merchantPrice ?? prod.price)}
                                     </span>
+                                    {prod.merchantPrice !== undefined && prod.merchantPrice !== prod.price && (
+                                      <span className="text-[11px] text-slate-500">في التطبيق {formatEGP(prod.price)}</span>
+                                    )}
                                     {hasDiscount && (
                                       <>
                                         <del className="text-[11px] text-slate-400 font-mono">
@@ -2127,7 +2133,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                       type="button"
                                       onClick={() => {
                                         setEditingPriceId(prod.id);
-                                        setTempPrice(prod.price);
+                                        setTempPrice(prod.merchantPrice ?? prod.price);
                                       }}
                                       disabled={!canManage || !connected || prod.archived}
                                       className="text-slate-400 hover:text-[#FF5900] p-1.5 rounded-lg hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-40"

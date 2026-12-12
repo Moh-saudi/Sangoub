@@ -682,11 +682,17 @@ export default function MerchantApp() {
 
   async function handleUpdateProductPrice(id: string, price: number) {
     const previous = products.find((p) => p.id === id);
-    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, price } : p)));
+    // The merchant edits their own price; the database adds the store's
+    // percentage to make the app price, read back here.
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, merchantPrice: price } : p)));
     try {
-      const { error: sbErr } = await supabase.from('products').update({ price }).eq('id', id);
+      const { data: saved, error: sbErr } = await supabase.from('products')
+        .update({ merchant_price: price }).eq('id', id).select('price, merchant_price').maybeSingle();
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-price', id, price }); } catch { }
+      if (saved) {
+        updateProductsState((prev) => prev.map((p) => (p.id === id
+          ? { ...p, price: Number(saved.price), merchantPrice: Number(saved.merchant_price) } : p)));
+      }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));

@@ -112,7 +112,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': '',
         'المتجر': sampleStore,
         'التصنيف': 'الفطار',
-        'سعر_البيع': '',
+        'سعر_التاجر': '',
         'السعر_قبل_الخصم': '',
         'الباركود': '',
         'كود_POS': '',
@@ -127,7 +127,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Lipton Red Label Black Tea 250g',
         'المتجر': sampleStore,
         'التصنيف': 'المشروبات',
-        'سعر_البيع': 75,
+        'سعر_التاجر': 75,
         'السعر_قبل_الخصم': 85,
         'الباركود': '6221155010012',
         'كود_POS': 'TEA-LIP-250',
@@ -141,7 +141,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Juhayna Full Cream Milk 1L',
         'المتجر': sampleStore,
         'التصنيف': 'الألبان والبيض',
-        'سعر_البيع': 44,
+        'سعر_التاجر': 44,
         'السعر_قبل_الخصم': 48,
         'الباركود': '6221003001010',
         'كود_POS': 'MLK-JUH-1L',
@@ -155,7 +155,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'California Garden Plain Fava Beans 400g',
         'المتجر': sampleStore,
         'التصنيف': 'الفطار',
-        'سعر_البيع': 26,
+        'سعر_التاجر': 26,
         'السعر_قبل_الخصم': '',
         'الباركود': '6223000511112',
         'كود_POS': 'FUL-CG-400',
@@ -169,7 +169,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Domty Feta Cheese with Olives 500g',
         'المتجر': sampleStore,
         'التصنيف': 'الجبن واللانشون',
-        'سعر_البيع': 42,
+        'سعر_التاجر': 42,
         'السعر_قبل_الخصم': 46,
         'الباركود': '6221054010115',
         'كود_POS': 'CHS-DOM-500',
@@ -183,7 +183,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Fresh Local Tomatoes 1kg',
         'المتجر': sampleStore,
         'التصنيف': 'الخضروات والفواكه',
-        'سعر_البيع': 20,
+        'سعر_التاجر': 20,
         'السعر_قبل_الخصم': '',
         'الباركود': '6220000001011',
         'كود_POS': 'VEG-TOM-1K',
@@ -197,7 +197,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Fresh Fino Bread Pack 5 Loaves',
         'المتجر': sampleStore,
         'التصنيف': 'المخبوزات والخبز',
-        'سعر_البيع': 15,
+        'سعر_التاجر': 15,
         'السعر_قبل_الخصم': '',
         'الباركود': '6220000002022',
         'كود_POS': 'BKR-FIN-5P',
@@ -211,7 +211,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Al Matbakh Egyptian Rice 1kg',
         'المتجر': sampleStore,
         'التصنيف': 'البقالة والمواد الغذائية',
-        'سعر_البيع': 35,
+        'سعر_التاجر': 35,
         'السعر_قبل_الخصم': 38,
         'الباركود': '6221122334455',
         'كود_POS': 'GRO-RIC-1K',
@@ -225,7 +225,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Fresh Seasoned Chicken Pane 1kg',
         'المتجر': sampleStore,
         'التصنيف': 'اللحوم والدواجن',
-        'سعر_البيع': 220,
+        'سعر_التاجر': 220,
         'السعر_قبل_الخصم': 240,
         'الباركود': '6220000003033',
         'كود_POS': 'MET-PAN-1K',
@@ -239,7 +239,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Ariel Automatic Powder Lavender 2.5kg',
         'المتجر': sampleStore,
         'التصنيف': 'المنظفات ومستلزمات الغسيل',
-        'سعر_البيع': 175,
+        'سعر_التاجر': 175,
         'السعر_قبل_الخصم': 195,
         'الباركود': '6221010055221',
         'كود_POS': 'CLN-ARI-25',
@@ -253,7 +253,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Fine Classic Facial Tissues 550 Sheets',
         'المتجر': sampleStore,
         'التصنيف': 'الورقيات والمنتجات الاستهلاكية',
-        'سعر_البيع': 38,
+        'سعر_التاجر': 38,
         'السعر_قبل_الخصم': '',
         'الباركود': '6221088010444',
         'كود_POS': 'PAP-FIN-550',
@@ -267,7 +267,7 @@ export function BulkProductImportModal({
         'اسم_المنتج_بالانجليزية': 'Pampers Premium Care Size 3 (64 Diapers)',
         'المتجر': sampleStore,
         'التصنيف': 'مستلزمات الأطفال',
-        'سعر_البيع': 310,
+        'سعر_التاجر': 310,
         'السعر_قبل_الخصم': 340,
         'الباركود': '6221099020333',
         'كود_POS': 'BAB-PAM-S3',
@@ -395,7 +395,7 @@ export function BulkProductImportModal({
         const resolvedStoreId = selectedStoreId || matchedStore?.id || defaultStoreId;
         const resolvedStoreName = (selectedStoreId && stores.find(s => s.id === selectedStoreId)?.name) || matchedStore?.name || stores.find(s => s.id === defaultStoreId)?.name || '';
 
-        const rawPrice = row['سعر_البيع'] ?? row['السعر'] ?? row['Price'] ?? row['price'];
+        const rawPrice = row['سعر_التاجر'] ?? row['سعر_البيع'] ?? row['السعر'] ?? row['Price'] ?? row['price'];
         const price = parseFloat(String(rawPrice));
 
         const rawOrigPrice = row['السعر_قبل_الخصم'] ?? row['سعر_قبل_الخصم'] ?? row['Original_Price'];
@@ -635,6 +635,9 @@ export function BulkProductImportModal({
               name_en: finalNameEn || null,
               description: row.description || '',
               price: row.price,
+              // The sheet holds the merchant's menu price; the database adds
+              // the store's percentage to make the app price.
+              merchant_price: row.price,
               original_price: safeOrigPrice || null,
               category: row.category || 'عام',
               category_id: row.categoryId || null,
@@ -668,6 +671,7 @@ export function BulkProductImportModal({
             category: row.category || 'عام',
             categoryId: row.categoryId || null,
             price: row.price,
+            merchantPrice: row.price,
             ...(safeOrigPrice ? { originalPrice: safeOrigPrice } : {}),
             barcode: row.barcode || '',
             merchantPosSku: row.merchantPosSku || '',
@@ -734,8 +738,8 @@ export function BulkProductImportModal({
             let reason = backendErr?.message || 'تعذر حفظ الصنف في قاعدة البيانات';
             let fix = 'راجع بيانات هذا الصف في ملف الإكسيل.';
             if (reason.includes('السعر قبل الخصم')) {
-              reason = 'السعر قبل الخصم مساوٍ لسعر البيع أو أصغر منه.';
-              fix = 'اجعل خانة السعر قبل الخصم فارغة، أو اكتب سعراً أكبر من سعر البيع.';
+              reason = 'السعر قبل الخصم مساوٍ لسعر التاجر أو أصغر منه.';
+              fix = 'اجعل خانة السعر قبل الخصم فارغة، أو اكتب سعراً أكبر من سعر التاجر.';
             } else if (reason.includes('المتجر غير موجود')) {
               reason = 'المتجر المحدد غير مسجل في النظام.';
               fix = 'اختر متجرك من القائمة بالأعلى أو تأكد من كتابة اسم المتجر الصحيح.';
@@ -756,8 +760,8 @@ export function BulkProductImportModal({
         let reason = err?.message || 'خطأ غير متوقع أثناء الحفظ';
         let fix = 'راجع بيانات هذا الصف في ملف الإكسيل.';
         if (reason.includes('السعر قبل الخصم')) {
-          reason = 'السعر قبل الخصم مساوٍ لسعر البيع أو أصغر منه.';
-          fix = 'اجعل خانة السعر قبل الخصم فارغة، أو اكتب سعراً أكبر من سعر البيع.';
+          reason = 'السعر قبل الخصم مساوٍ لسعر التاجر أو أصغر منه.';
+          fix = 'اجعل خانة السعر قبل الخصم فارغة، أو اكتب سعراً أكبر من سعر التاجر.';
         }
         failedItems.push({
           rowIndex: row.index,
@@ -1085,7 +1089,7 @@ export function BulkProductImportModal({
                       <th className="p-2.5">اسم الصنف</th>
                       <th className="p-2.5">المتجر</th>
                       <th className="p-2.5">التصنيف</th>
-                      <th className="p-2.5">السعر</th>
+                      <th className="p-2.5">سعر التاجر</th>
                       <th className="p-2.5">الباركود</th>
                       <th className="p-2.5">الحالة</th>
                     </tr>
