@@ -17,6 +17,7 @@ import { SwitchStoreModal } from './components/SwitchStoreModal';
 import { SangoubAuthModal } from './components/SangoubAuthModal';
 import { OrderTrackingModal, type TrackableOrder } from './components/OrderTrackingModal';
 import { NotificationsModal } from './components/NotificationsModal';
+import { LaunchPopup } from './components/LaunchPopup';
 import { HomePage } from './pages/HomePage';
 import { MobileStorefront } from './mobile/MobileStorefront';
 import { StoresPage } from './pages/StoresPage';
@@ -377,6 +378,8 @@ const StorefrontRouter: React.FC = () => {
 
       {/* Global Modals */}
       {!useMobileStorefront && voltWidget && <div className="pointer-events-none fixed bottom-4 left-5 z-[115] max-w-[calc(100%-2.5rem)]" dir="ltr">{voltWidget}</div>}
+
+      <LaunchPopup blocked={Boolean(voltScreen) || cartModalOpen || registerModalOpen || areaModalOpen || trackingModalOpen || isNotificationsModalOpen} />
 
       {/* 1. Delivery Address Selector Modal */}
       <ServiceAreaModal
