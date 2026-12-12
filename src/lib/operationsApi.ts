@@ -6,6 +6,7 @@ import { defaultCustomerHome } from '../types/appContent';
 import { DEFAULT_SANGOUB_BANNERS } from '../storefront/types/banner';
 import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import { getCuratedProductImageSync } from '../utils/productImageFinder';
+import { validateLaunchPopupInput } from './launchPopupRules';
 
 function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
   const appStatus = row.status === 'assigned' ? 'ready'
@@ -992,9 +993,22 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         disabledStoreTypes: content.disabledStoreTypes || [],
         disabledCategories: content.disabledCategories || [],
         categoryOverrides: content.categoryOverrides || {},
+        launchPopup: content.launchPopup || null,
         operationsReady: true,
         operationsEnabled: true,
       };
+    }
+
+    if (body.action === 'save-launch-popup') {
+      const popup = validateLaunchPopupInput(body.launchPopup);
+      const content = await getStoredContent();
+      content.launchPopup = popup;
+      content.gallery = Array.isArray(content.gallery) ? content.gallery : [];
+      if (!content.gallery.some((g: any) => g.url === popup.imageUrl)) {
+        content.gallery.unshift({ id: `gal-${Date.now()}`, title: 'نافذة الفتح', url: popup.imageUrl, addedAt: new Date().toISOString() });
+      }
+      await persistContent(content);
+      return { ok: true, launchPopup: popup };
     }
 
     if (body.action === 'save-campaign') {
