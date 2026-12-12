@@ -251,9 +251,23 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
     return section.first['enabled'] != false;
   }
 
-  AppConfigProvider() {
+  AppConfigProvider({this.loadContent}) {
     WidgetsBinding.instance.addObserver(this);
     unawaited(refresh());
+  }
+
+  /// Reads the raw app_content value; tests pass their own.
+  final Future<Object?> Function()? loadContent;
+
+  Future<Object?> _readContent() async {
+    final loader = loadContent;
+    if (loader != null) return loader();
+    final row = await _supabase.client
+        .from('app_content')
+        .select('content')
+        .eq('id', true)
+        .maybeSingle();
+    return row?['content'];
   }
 
   static const _resumeRefreshGap = Duration(minutes: 1);
@@ -285,72 +299,14 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
     _errorMessage = null;
     notifyListeners();
     try {
-      final row = await _supabase.client
-          .from('app_content')
-          .select('content')
-          .eq('id', true)
-          .maybeSingle();
-      final rawContent = row?['content'];
+      final rawContent = await _readContent();
       final content = rawContent is String
           ? jsonDecode(rawContent) as Map<String, dynamic>
           : rawContent is Map
           ? Map<String, dynamic>.from(rawContent)
           : <String, dynamic>{};
 
-      final config = content['config'];
-      if (content['martBanner'] is Map) {
-        _martBanner = Map<String, dynamic>.from(content['martBanner'] as Map);
-      }
-      _disabledCategories
-        ..clear()
-        ..addAll(
-          (content['disabledCategories'] as List? ?? const []).map(
-            (value) => value.toString(),
-          ),
-        );
-      _disabledStoreTypes
-        ..clear()
-        ..addAll(
-          (content['disabledStoreTypes'] as List? ?? const []).map(
-            (value) => value.toString(),
-          ),
-        );
-      if (content['categoryOverrides'] is Map) {
-        _categoryOverrides = Map<String, dynamic>.from(
-          content['categoryOverrides'] as Map,
-        );
-      }
-      if (config is Map && config['sections'] is List) {
-        _homeSections = (config['sections'] as List)
-            .whereType<Map>()
-            .map((section) => Map<String, dynamic>.from(section))
-            .toList();
-        final rawMaxSlides = config['maxSlides'];
-        if (rawMaxSlides is num) {
-          _maxSlides = rawMaxSlides.toInt().clamp(1, 10).toInt();
-        }
-        if (config['sliderMode'] is String) {
-          _sliderMode = config['sliderMode'] as String;
-        }
-      }
-
-      final popup = content['launchPopup'];
-      _launchPopup =
-          popup is Map &&
-              popup['enabled'] == true &&
-              '${popup['id'] ?? ''}'.isNotEmpty &&
-              '${popup['imageUrl'] ?? ''}'.trim().isNotEmpty
-          ? Map<String, dynamic>.unmodifiable(popup)
-          : null;
-      _offersBanners = _activeCampaigns(
-        content['campaigns'],
-      ).take(_maxSlides).toList();
-      _marketName =
-          (content['martBanner'] is Map
-                  ? (content['martBanner'] as Map)['areaText']
-                  : null)
-              ?.toString() ??
-          _marketName;
+      applyContent(content);
     } catch (error) {
       _errorMessage = 'تعذر تحميل إعدادات الصفحة الرئيسية من Supabase.';
       debugPrint('Supabase app content error: $error');
@@ -358,6 +314,65 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       _isLoading = false;
       if (!_disposed) notifyListeners();
     }
+  }
+
+  /// Reads the dashboard's app_content into this provider.
+  @visibleForTesting
+  void applyContent(Map<String, dynamic> content) {
+    final config = content['config'];
+    if (content['martBanner'] is Map) {
+      _martBanner = Map<String, dynamic>.from(content['martBanner'] as Map);
+    }
+    _disabledCategories
+      ..clear()
+      ..addAll(
+        (content['disabledCategories'] as List? ?? const []).map(
+          (value) => value.toString(),
+        ),
+      );
+    _disabledStoreTypes
+      ..clear()
+      ..addAll(
+        (content['disabledStoreTypes'] as List? ?? const []).map(
+          (value) => value.toString(),
+        ),
+      );
+    if (content['categoryOverrides'] is Map) {
+      _categoryOverrides = Map<String, dynamic>.from(
+        content['categoryOverrides'] as Map,
+      );
+    }
+    if (config is Map && config['sections'] is List) {
+      _homeSections = (config['sections'] as List)
+          .whereType<Map>()
+          .map((section) => Map<String, dynamic>.from(section))
+          .toList();
+      final rawMaxSlides = config['maxSlides'];
+      if (rawMaxSlides is num) {
+        _maxSlides = rawMaxSlides.toInt().clamp(1, 10).toInt();
+      }
+      if (config['sliderMode'] is String) {
+        _sliderMode = config['sliderMode'] as String;
+      }
+    }
+
+    final popup = content['launchPopup'];
+    _launchPopup =
+        popup is Map &&
+            popup['enabled'] == true &&
+            '${popup['id'] ?? ''}'.isNotEmpty &&
+            '${popup['imageUrl'] ?? ''}'.trim().isNotEmpty
+        ? Map<String, dynamic>.unmodifiable(popup)
+        : null;
+    _offersBanners = _activeCampaigns(
+      content['campaigns'],
+    ).take(_maxSlides).toList();
+    _marketName =
+        (content['martBanner'] is Map
+                ? (content['martBanner'] as Map)['areaText']
+                : null)
+            ?.toString() ??
+        _marketName;
   }
 
   List<Map<String, dynamic>> _activeCampaigns(dynamic rawCampaigns) {
