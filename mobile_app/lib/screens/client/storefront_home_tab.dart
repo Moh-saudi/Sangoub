@@ -158,7 +158,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
       try {
         preferences = await SharedPreferences.getInstance();
       } catch (_) {
-        return;
+        // Without device storage the popup is still shown, once per launch.
       }
       final memory = LaunchPopupMemory(preferences);
       if (!mounted || !memory.shouldShow(popup)) return;
