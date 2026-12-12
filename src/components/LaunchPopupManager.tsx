@@ -20,6 +20,7 @@ export type { LaunchPopup } from '../lib/launchPopupRules';
 type GalleryImage = { id: string; url: string; title: string };
 type Zone = { id: string; name: string };
 type AudienceSize = { matched: number | null; total: number | null; guests: boolean };
+type PopupStats = Record<string, { views: number; taps: number; viewsToday: number; tapsToday: number }>;
 
 const frequencies: { value: LaunchPopup['frequency']; label: string; hint: string }[] = [
   { value: 'once', label: 'مرة واحدة لكل عميل', hint: 'أنسب للعروض الطويلة' },
@@ -70,6 +71,16 @@ export function LaunchPopupManager({
   const [zones, setZones] = useState<Zone[]>([]);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
+  const [stats, setStats] = useState<PopupStats | null>(null);
+
+  // Views and taps the customer app reported, refreshed with the list.
+  useEffect(() => {
+    let active = true;
+    supabase.rpc('launch_popup_stats_summary').then(({ data, error: rpcError }) => {
+      if (active) setStats(rpcError ? null : (data as PopupStats) || {});
+    });
+    return () => { active = false; };
+  }, [popups]);
 
   useEffect(() => {
     let active = true;
@@ -145,6 +156,7 @@ export function LaunchPopupManager({
                     <span className="text-[11px] text-slate-500">الأولوية {popup.priority ?? 0}</span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">{describeAudience(popup.audience, zoneNames)}</p>
+                  {stats && <PopupNumbers numbers={stats[popup.id]} />}
                 </div>
                 <div className="flex gap-1.5 shrink-0">
                   <button type="button" onClick={() => setEditing(popup)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-800">
@@ -160,6 +172,21 @@ export function LaunchPopupManager({
         </ul>
       )}
     </section>
+  );
+}
+
+/** Views, taps and tap rate, all time and today. */
+function PopupNumbers({ numbers }: { numbers?: PopupStats[string] }) {
+  const views = numbers?.views ?? 0;
+  const taps = numbers?.taps ?? 0;
+  if (!views) return <p className="text-[11px] text-slate-500 mt-1">لم يرها أحد بعد.</p>;
+  const rate = Math.round((taps / views) * 100);
+  return (
+    <p className="text-[11px] text-slate-700 mt-1">
+      <span className="font-black">{views.toLocaleString('ar-EG')}</span> مشاهدة،{' '}
+      <span className="font-black">{taps.toLocaleString('ar-EG')}</span> ضغطة ({rate.toLocaleString('ar-EG')}٪)
+      <span className="text-slate-500">، اليوم {numbers!.viewsToday.toLocaleString('ar-EG')} مشاهدة و{numbers!.tapsToday.toLocaleString('ar-EG')} ضغطة</span>
+    </p>
   );
 }
 
