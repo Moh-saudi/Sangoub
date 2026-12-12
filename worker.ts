@@ -61,7 +61,7 @@ export default {
       const response = await osm({ request, env: osmEnv, params: { action: pathname.slice('/api/osm/'.length) } });
       return withSecurityHeaders(response);
     }
-    if (pathname === '/api/gemini/read-list' || pathname === '/api/gemini/list-voice') {
+    if (pathname === '/api/gemini/read-list' || pathname === '/api/gemini/list-voice' || pathname === '/api/gemini/speak') {
       const response = await gemini({ request, env, params: { action: pathname.slice('/api/gemini/'.length) } });
       return withSecurityHeaders(response);
     }

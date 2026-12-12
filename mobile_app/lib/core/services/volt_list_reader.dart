@@ -52,6 +52,64 @@ class VoltListReader {
     return (data['text'] ?? '').toString();
   }
 
+  /// Spoken reply after a voice list: the server builds the sentence from
+  /// these counts and returns it with WAV audio, or no audio when speech is
+  /// unavailable.
+  Future<({String text, Uint8List? wav})> speak({
+    required String store,
+    required int items,
+    required int missing,
+    required double total,
+  }) async {
+    final data = await _post('speak', {
+      'store': store,
+      'items': items,
+      'missing': missing,
+      'total': (total * 100).roundToDouble() / 100,
+    }, fallback: 'تعذر تشغيل الرد الصوتي.');
+    final text = (data['text'] ?? '').toString();
+    final audio = data['audioBase64'];
+    if (audio is! String || audio.isEmpty) return (text: text, wav: null);
+    final mimeType = (data['mimeType'] ?? '').toString();
+    final Uint8List bytes;
+    try {
+      bytes = base64Decode(audio);
+    } on FormatException {
+      return (text: text, wav: null);
+    }
+    if (mimeType.contains('wav')) return (text: text, wav: bytes);
+    final rate = int.tryParse(
+      RegExp(r'rate=(\d+)').firstMatch(mimeType)?.group(1) ?? '',
+    );
+    return (text: text, wav: pcmToWav(bytes, sampleRate: rate ?? 24000));
+  }
+
+  /// Wraps 16-bit mono little-endian PCM in a WAV header so any player can
+  /// play it.
+  static Uint8List pcmToWav(Uint8List pcm, {int sampleRate = 24000}) {
+    final header = ByteData(44);
+    void ascii(int offset, String text) {
+      for (var i = 0; i < text.length; i++) {
+        header.setUint8(offset + i, text.codeUnitAt(i));
+      }
+    }
+
+    ascii(0, 'RIFF');
+    header.setUint32(4, 36 + pcm.length, Endian.little);
+    ascii(8, 'WAVE');
+    ascii(12, 'fmt ');
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, 1, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, sampleRate * 2, Endian.little);
+    header.setUint16(32, 2, Endian.little);
+    header.setUint16(34, 16, Endian.little);
+    ascii(36, 'data');
+    header.setUint32(40, pcm.length, Endian.little);
+    return Uint8List.fromList([...header.buffer.asUint8List(), ...pcm]);
+  }
+
   Future<Map<String, dynamic>> _post(
     String action,
     Map<String, dynamic> body, {

@@ -1,6 +1,12 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:record/record.dart';
+import 'package:sangoub_customer_app/core/services/volt_draft_store.dart';
+import 'package:sangoub_customer_app/core/services/volt_list_reader.dart';
 import 'package:sangoub_customer_app/core/theme/app_theme.dart';
 import 'package:sangoub_customer_app/models/product_model.dart';
 import 'package:sangoub_customer_app/models/store_model.dart';
@@ -21,6 +27,48 @@ class _Guest extends Fake with ChangeNotifier implements AuthProvider {
   String? get authenticatedUserId => null;
 }
 
+class _Reader extends VoltListReader {
+  final spoken = <({String store, int items, int missing, double total})>[];
+
+  @override
+  Future<String> readVoice(
+    Uint8List audio, {
+    String mimeType = 'audio/mp4',
+  }) async => '2 × معكرونة\nسكر\nفول سوداني';
+
+  @override
+  Future<({String text, Uint8List? wav})> speak({
+    required String store,
+    required int items,
+    required int missing,
+    required double total,
+  }) async {
+    spoken.add((store: store, items: items, missing: missing, total: total));
+    return (text: 'server', wav: Uint8List.fromList([1, 2, 3]));
+  }
+}
+
+class _Recorder extends Fake implements AudioRecorder {
+  _Recorder(this.path);
+
+  final String path;
+
+  @override
+  Future<bool> hasPermission({bool request = true}) async => true;
+
+  @override
+  Future<void> start(RecordConfig config, {required String path}) async {}
+
+  @override
+  Future<String?> stop() async => path;
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
 class _Catalog extends CatalogProvider {
   @override
   Future<void> refresh() async {}
@@ -34,6 +82,7 @@ class _Catalog extends CatalogProvider {
       name: 'ماركت الحي',
       status: 'open',
       deliveryTime: '30 دقيقة',
+      deliveryFee: 15,
     ),
     StoreModel(id: 'closed', name: 'بقالة مغلقة', status: 'closed'),
   ];
@@ -122,7 +171,7 @@ void main() {
     expect(find.byType(VoltShoppingScreen), findsOneWidget);
   });
 
-  testWidgets('a typed list matches products and selects one per line', (
+  testWidgets('a typed list is picked from one store and ready to add', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844) * 3;
@@ -143,34 +192,152 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('volt-shopping-send')));
     await tester.pumpAndSettle();
 
-    expect(find.text('معكرونة'), findsOneWidget);
-    expect(find.text('مكرونة ريجينا قلم 400 جم'), findsOneWidget);
-    expect(find.textContaining('مالقيناش منتج مطابق'), findsOneWidget);
-
+    // Every line that an open store has is picked without a tap.
+    expect(find.text('طلبك من ماركت الحي'), findsOneWidget);
+    expect(find.textContaining('2 من 3 أصناف'), findsOneWidget);
+    expect(find.textContaining('يوصل خلال 30 دقيقة'), findsOneWidget);
+    // 2 × 18.50 + 32 + 4.90 service + 15 delivery.
+    expect(find.textContaining('88.9 '), findsOneWidget);
     final add = find.byKey(const ValueKey('volt-shopping-add'));
-    expect(tester.widget<FilledButton>(add).onPressed, isNull);
-
-    // A product from a closed store cannot be chosen.
-    await tester.tap(find.text('مكرونة الملكة'));
-    await tester.pump();
-    expect(tester.widget<FilledButton>(add).onPressed, isNull);
-
-    await tester.tap(find.text('مكرونة ريجينا قلم 400 جم'));
-    await tester.tap(find.text('سكر الأسرة 1 كيلو'));
-    await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(add).onPressed, isNotNull);
     expect(find.textContaining('أضف 2 أصناف إلى السلة'), findsOneWidget);
+
     await _shot(tester, 'shopping_review');
 
-    // Tapping a line returns the whole list to editing.
-    await tester.tap(find.text('سكر'));
+    // Picked lines are one row; their alternatives open on request and a
+    // closed store's product says why it cannot be added.
+    expect(find.byKey(const ValueKey('volt-picked-sugar')), findsOneWidget);
+    expect(find.text('مغلق الآن'), findsNothing);
+    await tester.tap(find.text('البدائل (1)'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('volt-shopping-add')), findsNothing);
-    final field = tester.widget<TextField>(
-      find.byKey(const ValueKey('volt-shopping-input')),
+    expect(find.text('مغلق الآن'), findsOneWidget);
+    await tester.tap(find.text('مكرونة الملكة'));
+    await tester.pump();
+    expect(find.textContaining('أضف 2 أصناف إلى السلة'), findsOneWidget);
+
+    // The stepper changes the quantity in place.
+    await tester.tap(find.byTooltip('زوّد معكرونة'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('volt-quantity-معكرونة')), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('volt-quantity-معكرونة')))
+          .data,
+      '3',
     );
-    expect(field.controller!.text, contains('فول سوداني'));
+    expect(find.textContaining('107.4 '), findsOneWidget);
+
+    // Tapping the picked product leaves that line out.
+    await tester.tap(find.byTooltip('شيل سكر الأسرة 1 كيلو من السلة'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('أضف 1 صنف إلى السلة'), findsOneWidget);
+    expect(find.textContaining('مش هيتضاف للسلة'), findsOneWidget);
+
+    // The missing line goes to a courier instead of a dead end.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('volt-shopping-courier')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.textContaining('مالقيناش «فول سوداني»'), findsOneWidget);
+    expect(find.byKey(const ValueKey('volt-shopping-courier')), findsOneWidget);
+    await _shot(tester, 'shopping_courier');
+
+    expect(tester.widget<FilledButton>(add).onPressed, isNotNull);
     expect(cart.itemCount, 0);
+  });
+
+  testWidgets('a removed line drops out and lines with nothing open go to '
+      'the courier', (tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        VoltShoppingScreen(
+          courierScreen: (_) => const Scaffold(body: Text('courier-trip')),
+        ),
+        CartProvider(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('volt-shopping-input')),
+      'سكر\nفول سوداني\nشعرية',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('volt-shopping-send')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('شيل سكر من القائمة'));
+    await tester.pumpAndSettle();
+    expect(find.text('سكر'), findsNothing);
+    expect(
+      find.text('الأصناف دي مش متاحة في متجر مفتوح دلوقتي'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('volt-shopping-courier')));
+    await tester.pumpAndSettle();
+    expect(find.text('courier-trip'), findsOneWidget);
+    final preferences = await SharedPreferences.getInstance();
+    expect(
+      VoltDraftStore(preferences).read(null).description,
+      'اشتري: فول سوداني، شعرية',
+    );
+  });
+
+  testWidgets('a voice list is echoed and answered with the full total', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final audio = File('${Directory.systemTemp.path}/volt_test_voice.m4a');
+    await tester.runAsync(() => audio.writeAsBytes([0, 1, 2]));
+    final reader = _Reader();
+    final played = <Uint8List>[];
+    await tester.pumpWidget(
+      _app(
+        VoltShoppingScreen(
+          reader: reader,
+          recorder: _Recorder(audio.path),
+          playAudio: (wav) async => played.add(wav),
+        ),
+        CartProvider(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('volt-shopping-mic')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('volt-shopping-stop')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('سمعتك تقول:'), findsOneWidget);
+    expect(find.byKey(const ValueKey('volt-shopping-reply')), findsOneWidget);
+    expect(find.textContaining('لقيت لك صنفين من ماركت الحي'), findsOneWidget);
+    expect(find.textContaining('شامل التوصيل والخدمة'), findsWidgets);
+    expect(reader.spoken.single.items, 2);
+    expect(reader.spoken.single.missing, 1);
+    expect(reader.spoken.single.total, closeTo(88.90, .001));
+    expect(played, hasLength(1));
+    await _shot(tester, 'shopping_voice');
+
+    // Muted, the reply is written only.
+    await tester.tap(find.byKey(const ValueKey('volt-shopping-mute')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('volt-shopping-replay')), findsNothing);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('sangoub_volt_voice_muted_v1'), isTrue);
   });
 
   testWidgets('quantities outside 1 to 99 are refused', (tester) async {

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -14,13 +16,16 @@ import '../../core/services/api_service.dart';
 import '../../core/services/shopping_list_matcher.dart';
 import '../../core/services/volt_draft_store.dart';
 import '../../core/services/volt_list_reader.dart';
+import '../../models/checkout_pricing.dart';
 import '../../models/product_model.dart';
+import '../../models/store_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/checkout_totals.dart' show formatCheckoutMoney;
 import '../client/checkout_invoice_screen.dart';
+import 'volt_courier_screen.dart';
 
 const _ink = Color(0xFF0F172A);
 const _muted = Color(0xFF64748B);
@@ -29,6 +34,10 @@ const _canvas = Color(0xFFF8FAFC);
 const _chosen = Color(0xFF08766B);
 const _chosenSoft = Color(0xFFE6F4F2);
 const _danger = Color(0xFFB42318);
+const _warn = Color(0xFFB54708);
+const _warnSoft = Color(0xFFFFF6E5);
+
+const _mutedKey = 'sangoub_volt_voice_muted_v1';
 
 enum _Busy { none, micStarting, recording, transcribing, readingPhoto }
 
@@ -36,10 +45,22 @@ enum _Busy { none, micStarting, recording, transcribing, readingPhoto }
 /// picks a product for each line from the live catalog and sends the
 /// selection to the cart. Mirrors the web `VoltShoppingList`.
 class VoltShoppingScreen extends StatefulWidget {
-  const VoltShoppingScreen({super.key, this.reader, this.recorder});
+  const VoltShoppingScreen({
+    super.key,
+    this.reader,
+    this.recorder,
+    this.playAudio,
+    this.courierScreen,
+  });
 
   final VoltListReader? reader;
   final AudioRecorder? recorder;
+
+  /// Plays a spoken reply; tests replace the device player.
+  final Future<void> Function(Uint8List wav)? playAudio;
+
+  /// Opens the courier trip for lines no store has; tests replace it.
+  final WidgetBuilder? courierScreen;
 
   @override
   State<VoltShoppingScreen> createState() => _VoltShoppingScreenState();
@@ -62,6 +83,20 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
   String? _photoNotice;
   Timer? _recordLimit;
   int _readRequest = 0;
+  SharedPreferences? _preferences;
+
+  /// What the customer last said, shown back to them while reviewing.
+  String? _heard;
+
+  /// Set after a voice list until the picks are ready to be spoken.
+  bool _replyPending = false;
+  String? _reply;
+  Uint8List? _replyAudio;
+  bool _muted = false;
+  bool _speaking = false;
+  int _replyRequest = 0;
+  AudioPlayer? _player;
+  StreamSubscription<void>? _playerDone;
 
   bool get _isBusy => _busy != _Busy.none;
 
@@ -80,6 +115,8 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       // The list still works for this visit without a saved draft.
     }
     if (!mounted) return;
+    _preferences = preferences;
+    _muted = preferences?.getBool(_mutedKey) ?? false;
     _store = VoltShoppingDraftStore(preferences);
     await _switchOwner(context.read<AuthProvider>().authenticatedUserId);
     if (mounted) setState(() => _ready = true);
@@ -105,7 +142,11 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
   @override
   void dispose() {
     _readRequest++;
+    _replyRequest++;
     _recordLimit?.cancel();
+    unawaited(_playerDone?.cancel());
+    final player = _player;
+    if (player != null) unawaited(player.dispose());
     final recorder = _recorder;
     if (recorder != null) unawaited(recorder.dispose());
     _input.removeListener(_onInput);
@@ -147,12 +188,14 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
     _update(VoltShoppingDraft(text: _draft.text));
     _syncInput();
     _photoNotice = null;
+    _clearReply();
     _inputFocus.requestFocus();
   }
 
   void _send() {
     final message = _input.text.trim();
     if (message.isEmpty || _isBusy) return;
+    final appending = _draft.reviewing;
     final lines = ShoppingListMatcher.parse(message);
     if (lines.any((line) => line.quantity < 1 || line.quantity > 99)) {
       setState(() => _error = 'عدد العبوات لكل صنف من 1 إلى 99.');
@@ -168,8 +211,211 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       _error = null;
       _photoNotice = null;
     });
+    _clearReply();
     _syncInput();
-    _scrollToEnd();
+    _scrollTo(end: appending);
+  }
+
+  /// Changes how many of a line the customer wants, keeping the line's place
+  /// so its product choice stays with it.
+  void _setQuantity(int index, int quantity) {
+    final lines = ShoppingListMatcher.parse(_draft.text);
+    if (index >= lines.length || quantity < 1 || quantity > 99) return;
+    lines[index] = ShoppingListLine(lines[index].name, quantity);
+    HapticFeedback.selectionClick();
+    _update(_draft.copyWith(text: ShoppingListMatcher.format(lines)));
+  }
+
+  void _removeLine(int index) {
+    final lines = ShoppingListMatcher.parse(_draft.text);
+    if (index >= lines.length) return;
+    lines.removeAt(index);
+    final choices = <int, String>{
+      for (final MapEntry(:key, :value) in _draft.choices.entries)
+        if (key != index) key > index ? key - 1 : key: value,
+    };
+    HapticFeedback.selectionClick();
+    _update(
+      lines.isEmpty
+          ? VoltShoppingDraft.empty
+          : _draft.copyWith(
+              text: ShoppingListMatcher.format(lines),
+              choices: choices,
+            ),
+    );
+    if (lines.isEmpty) {
+      _clearReply();
+      _heard = null;
+      _syncInput();
+    }
+  }
+
+  /// Picks [product] for line [index]. Tapping the line's current product
+  /// leaves the line out; a product from another store moves the whole list
+  /// there while the cart is empty.
+  void _choose(
+    int index,
+    ProductModel product,
+    ProductModel? current,
+    CatalogProvider catalog,
+  ) {
+    final choices = Map<int, String>.of(_draft.choices);
+    if (current?.id == product.id) {
+      choices[index] = ShoppingListMatcher.skipped;
+    } else {
+      if (current != null &&
+          !CartProvider.sameStore(current.storeId, product.storeId)) {
+        choices.removeWhere((_, id) {
+          if (id == ShoppingListMatcher.skipped) return false;
+          final chosen = catalog.products.where((p) => p.id == id).firstOrNull;
+          return chosen == null ||
+              !CartProvider.sameStore(chosen.storeId, product.storeId);
+        });
+      }
+      choices[index] = product.id;
+    }
+    HapticFeedback.selectionClick();
+    _update(_draft.copyWith(choices: choices));
+  }
+
+  /// Sends the lines no open store has to a Sangoub courier trip.
+  Future<void> _handOff(List<ShoppingListLine> missing) async {
+    if (missing.isEmpty) return;
+    var description = 'اشتري: ${missing.map((line) => line.label).join('، ')}';
+    if (description.length > 300) {
+      description = '${description.substring(0, 299)}…';
+    }
+    final store = VoltDraftStore(_preferences);
+    final trip = store.read(_ownerId);
+    if (trip.requestId == null) {
+      await store.write(_ownerId, trip.copyWith(description: description));
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: widget.courierScreen ?? (_) => const VoltCourierScreen(),
+      ),
+    );
+  }
+
+  // ── Spoken reply ───────────────────────────────────────────────────────
+
+  void _clearReply() {
+    _replyRequest++;
+    _replyPending = false;
+    _reply = null;
+    _replyAudio = null;
+    unawaited(_stopSpeaking());
+  }
+
+  static String _replyText({
+    required String store,
+    required int items,
+    required int missing,
+    required double total,
+  }) {
+    String count(int value) => switch (value) {
+      1 => 'صنف واحد',
+      2 => 'صنفين',
+      _ => value <= 10 ? '$value أصناف' : '$value صنف',
+    };
+    if (items == 0) {
+      return 'للأسف مالقيتش الأصناف دي دلوقتي. تقدر تخلّي مندوب سنجوب يجيبها لك.';
+    }
+    var text =
+        'تمام، لقيت لك ${count(items)} من $store. الإجمالي ${formatCheckoutMoney(total)} شامل التوصيل والخدمة.';
+    if (missing == 1) {
+      text += ' وفيه صنف مش لاقيينه، تقدر تخلّي مندوب سنجوب يجيبه.';
+    } else if (missing > 1) {
+      text +=
+          ' وفيه ${count(missing)} مش لاقيينهم، تقدر تخلّي مندوب سنجوب يجيبهم.';
+    }
+    return text;
+  }
+
+  /// Answers a voice list in a short sentence: what was found, where, and
+  /// the total with delivery and service. The text always shows; the voice
+  /// plays unless the customer muted it.
+  Future<void> _speakReply({
+    required String store,
+    required int items,
+    required int missing,
+    required double total,
+  }) async {
+    final request = ++_replyRequest;
+    setState(() {
+      _reply = _replyText(
+        store: store,
+        items: items,
+        missing: missing,
+        total: total,
+      );
+      _replyAudio = null;
+    });
+    if (_muted) return;
+    try {
+      final spoken = await _reader.speak(
+        store: store,
+        items: items,
+        missing: missing,
+        total: total,
+      );
+      if (!mounted || request != _replyRequest) return;
+      _replyAudio = spoken.wav;
+      if (spoken.wav != null && !_muted) await _play(spoken.wav!);
+    } on ApiRequestException {
+      // The written reply is enough when speech is unavailable.
+    }
+  }
+
+  Future<void> _play(Uint8List wav) async {
+    final custom = widget.playAudio;
+    setState(() => _speaking = true);
+    if (custom != null) {
+      try {
+        await custom(wav);
+      } finally {
+        if (mounted) setState(() => _speaking = false);
+      }
+      return;
+    }
+    try {
+      final player = _player ??= AudioPlayer();
+      _playerDone ??= player.onPlayerComplete.listen((_) {
+        if (mounted) setState(() => _speaking = false);
+      });
+      await player.setAudioContext(
+        AudioContext(
+          // The notification stream follows the ringer, so silent mode mutes
+          // the reply; iOS ambient audio follows the silent switch.
+          android: const AudioContextAndroid(
+            usageType: AndroidUsageType.notification,
+            contentType: AndroidContentType.speech,
+            audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+          ),
+          iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
+        ),
+      );
+      await player.play(BytesSource(wav, mimeType: 'audio/wav'));
+    } on Exception {
+      if (mounted) setState(() => _speaking = false);
+    }
+  }
+
+  Future<void> _stopSpeaking() async {
+    if (_speaking && mounted) setState(() => _speaking = false);
+    try {
+      await _player?.stop();
+    } on Exception {
+      // Nothing is playing.
+    }
+  }
+
+  void _toggleMute() {
+    final muted = !_muted;
+    setState(() => _muted = muted);
+    unawaited(_preferences?.setBool(_mutedKey, muted));
+    if (muted) unawaited(_stopSpeaking());
   }
 
   void _applyRecognition(String text) {
@@ -177,18 +423,20 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       _draft.text.trim(),
       text.trim(),
     ].where((part) => part.isNotEmpty).join('\n');
+    final appending = _draft.reviewing;
     _update(_draft.copyWith(text: joined, reviewing: true));
     _error = null;
     _syncInput();
-    _scrollToEnd();
+    _scrollTo(end: appending);
   }
 
-  void _scrollToEnd() {
+  /// A new list opens at its summary; a line added to it scrolls into view.
+  void _scrollTo({required bool end}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
       unawaited(
         _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
+          end ? _scroll.position.maxScrollExtent : 0,
           duration: const Duration(milliseconds: 280),
           curve: Curves.easeOutCubic,
         ),
@@ -247,6 +495,8 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
           'القائمة غير واضحة. جرّب صورة أخرى أو اكتب الأصناف.',
         );
       }
+      _clearReply();
+      _heard = null;
       _applyRecognition(result.text);
       _photoNotice = result.needsReview
           ? 'في الصورة كتابة غير واضحة أو مقصوصة. راجع الأصناف والكميات وأكمل الناقص.'
@@ -329,7 +579,10 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
           'لم نفهم التسجيل. تكلم بوضوح أو اكتب القائمة.',
         );
       }
+      _clearReply();
       _applyRecognition(text);
+      _heard = text.trim();
+      _replyPending = true;
     } on ApiRequestException catch (error) {
       if (mounted && request == _readRequest) _error = error.message;
     } on FileSystemException {
@@ -372,6 +625,8 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       }
     }
     HapticFeedback.mediumImpact();
+    _clearReply();
+    _heard = null;
     final added = {for (final item in selected) item.index};
     final remaining = [
       for (var index = 0; index < lines.length; index++)
@@ -397,20 +652,63 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
         : const <ShoppingListLine>[];
     bool orderable(ProductModel product) => _orderable(product, catalog);
 
-    final selected = <({ProductModel product, int quantity, int index})>[];
-    for (var index = 0; index < lines.length; index++) {
-      final id = _draft.choices[index];
-      if (id == null) continue;
-      final product = catalog.products.where((p) => p.id == id).firstOrNull;
-      if (product != null && orderable(product)) {
-        selected.add((
-          product: product,
-          quantity: lines[index].quantity,
-          index: index,
-        ));
-      }
+    final candidates = [
+      for (var index = 0; index < lines.length; index++)
+        ShoppingListMatcher.suggestions(
+          lines[index].name,
+          catalog.products,
+          orderable: orderable,
+          selectedId: _draft.choices[index],
+        ),
+    ];
+    final plan = ShoppingListMatcher.autoPick(
+      candidates: candidates,
+      choices: _draft.choices,
+      orderable: orderable,
+      sameStore: CartProvider.sameStore,
+      lockedStoreId: cart.storeId,
+    );
+    final storeId = plan.storeId;
+    final store = storeId == null ? null : catalog.getStoreById(storeId);
+    final storeName = store?.name ?? 'المتجر';
+    final selected = [
+      for (final MapEntry(key: index, value: product) in plan.picks.entries)
+        (product: product, quantity: lines[index].quantity, index: index),
+    ]..sort((a, b) => a.index.compareTo(b.index));
+    final missing = catalog.isLoading
+        ? const <ShoppingListLine>[]
+        : [
+            for (var index = 0; index < lines.length; index++)
+              if (!plan.picks.containsKey(index) &&
+                  _draft.choices[index] != ShoppingListMatcher.skipped)
+                lines[index],
+          ];
+    final selectionTotal = selected.fold(
+      0.0,
+      (sum, item) => sum + item.product.price * item.quantity,
+    );
+    final estimate = CheckoutPricing.estimate(
+      subtotal: (cart.storeId == null ? 0 : cart.subtotal) + selectionTotal,
+      deliveryFee: store?.deliveryFee ?? 0,
+      discount: cart.discount,
+    ).total;
+
+    if (_replyPending && !catalog.isLoading && lines.isNotEmpty) {
+      _replyPending = false;
+      final items = selected.length;
+      final missed = missing.length;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          _speakReply(
+            store: storeName,
+            items: items,
+            missing: missed,
+            total: estimate,
+          ),
+        );
+      });
     }
-    final storeId = cart.storeId ?? selected.firstOrNull?.product.storeId;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -437,6 +735,16 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
               color: Colors.white,
             ),
           ),
+          actions: [
+            IconButton(
+              key: const ValueKey('volt-shopping-mute'),
+              tooltip: _muted ? 'تشغيل الرد الصوتي' : 'كتم الرد الصوتي',
+              icon: Icon(
+                _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              ),
+              onPressed: _toggleMute,
+            ),
+          ],
         ),
         body: Column(
           children: [
@@ -453,57 +761,56 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
                     _Bubble(
                       'سلتك فيها أصناف من ${catalog.getStoreById(cart.storeId!)?.name ?? 'متجر'}، فهنقترح من نفس المتجر.',
                     ),
+                  if (_draft.reviewing && _heard != null) _HeardBubble(_heard!),
+                  if (_reply != null)
+                    _ReplyBubble(
+                      text: _reply!,
+                      speaking: _speaking,
+                      muted: _muted,
+                      onReplay: _replyAudio == null || _muted || _speaking
+                          ? null
+                          : () => _play(_replyAudio!),
+                    ),
                   if (_photoNotice != null) _Bubble(_photoNotice!),
                   if (lines.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4, top: 4),
-                      child: Text(
-                        'اختر منتجًا لكل صنف',
-                        style: GoogleFonts.cairo(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                          color: _ink,
-                        ),
-                      ),
+                    _Summary(
+                      loading: catalog.isLoading,
+                      storeName: store == null ? null : storeName,
+                      deliveryTime: store?.deliveryTime ?? '',
+                      found: selected.length,
+                      wanted: lines.length,
+                      total: selected.isEmpty ? null : estimate,
                     ),
-                    Text(
-                      'اضغط على أي صنف لتعديل القائمة.',
-                      style: GoogleFonts.cairo(fontSize: 12, color: _muted),
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     for (var index = 0; index < lines.length; index++)
                       _LineMatches(
                         key: ValueKey('volt-line-$index-${lines[index].name}'),
                         line: lines[index],
-                        matches: ShoppingListMatcher.suggestions(
-                          lines[index].name,
-                          catalog.products,
-                          orderable: orderable,
-                          selectedId: _draft.choices[index],
-                        ),
+                        matches: candidates[index],
                         loading: catalog.isLoading,
-                        chosenId: _draft.choices[index],
-                        storeName: (id) => catalog.getStoreById(id)?.name,
-                        deliveryTime: (id) =>
-                            catalog.getStoreById(id)?.deliveryTime ?? '',
-                        selectable: (product) =>
-                            orderable(product) &&
-                            (storeId == null ||
-                                CartProvider.sameStore(
-                                  product.storeId,
-                                  storeId,
-                                )),
-                        onEdit: _isBusy ? null : _editList,
-                        onChoose: (product) {
-                          final choices = Map<int, String>.of(_draft.choices);
-                          if (choices[index] == product.id) {
-                            choices.remove(index);
-                          } else {
-                            choices[index] = product.id;
-                          }
-                          HapticFeedback.selectionClick();
-                          _update(_draft.copyWith(choices: choices));
-                        },
+                        picked: plan.picks[index],
+                        skipped:
+                            _draft.choices[index] ==
+                            ShoppingListMatcher.skipped,
+                        planStoreName: store == null ? null : storeName,
+                        storeOf: catalog.getStoreById,
+                        reason: (product) => _reason(
+                          product,
+                          catalog,
+                          planStoreId: storeId,
+                          locked: cart.storeId != null,
+                        ),
+                        busy: _isBusy,
+                        onEdit: _editList,
+                        onQuantity: (quantity) => _setQuantity(index, quantity),
+                        onRemove: () => _removeLine(index),
+                        onChoose: (product) =>
+                            _choose(index, product, plan.picks[index], catalog),
+                      ),
+                    if (missing.isNotEmpty)
+                      _CourierHandOff(
+                        missing: missing,
+                        onTap: _isBusy ? null : () => _handOff(missing),
                       ),
                   ],
                 ],
@@ -512,10 +819,7 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
             if (lines.isNotEmpty)
               _AddBar(
                 count: selected.length,
-                total: selected.fold(
-                  0.0,
-                  (sum, item) => sum + item.product.price * item.quantity,
-                ),
+                total: selectionTotal,
                 onAdd: selected.isEmpty || _isBusy
                     ? null
                     : () => _addSelection(selected, lines),
@@ -535,6 +839,33 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
         ),
       ),
     );
+  }
+
+  /// Why a matching product cannot go in this cart, or null when it can.
+  /// A product from another store is still tappable while the cart is empty.
+  ({String text, bool tappable})? _reason(
+    ProductModel product,
+    CatalogProvider catalog, {
+    required String? planStoreId,
+    required bool locked,
+  }) {
+    final store = catalog.getStoreById(product.storeId);
+    if (store == null || store.isClosed) {
+      return (text: 'مغلق الآن', tappable: false);
+    }
+    if (store.isBusy) return (text: 'مشغول الآن', tappable: false);
+    if (!store.isOpen) return (text: 'غير متاح الآن', tappable: false);
+    if (!product.isAvailable) return (text: 'غير متوفر', tappable: false);
+    if (product.optionGroups.any((group) => group.required)) {
+      return (text: 'اختاره من صفحة المتجر', tappable: false);
+    }
+    if (planStoreId != null &&
+        !CartProvider.sameStore(product.storeId, planStoreId)) {
+      return locked
+          ? (text: 'من متجر تاني', tappable: false)
+          : (text: 'من متجر تاني، اضغط للتبديل', tappable: true);
+    }
+    return null;
   }
 }
 
@@ -568,78 +899,343 @@ class _Bubble extends StatelessWidget {
   );
 }
 
-/// One list line as a receipt row, with the matching products under it.
-class _LineMatches extends StatelessWidget {
+/// The customer's own words, echoed back so a misheard item is easy to spot.
+class _HeardBubble extends StatelessWidget {
+  const _HeardBubble(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerEnd,
+    child: Container(
+      key: const ValueKey('volt-shopping-heard'),
+      margin: const EdgeInsets.only(bottom: 10),
+      constraints: const BoxConstraints(maxWidth: 420),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: const BoxDecoration(
+        color: _chosenSoft,
+        borderRadius: BorderRadiusDirectional.only(
+          topStart: Radius.circular(16),
+          topEnd: Radius.circular(4),
+          bottomStart: Radius.circular(16),
+          bottomEnd: Radius.circular(16),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.graphic_eq_rounded, size: 16, color: _chosen),
+              const SizedBox(width: 6),
+              Text(
+                'سمعتك تقول:',
+                style: GoogleFonts.cairo(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: _chosen,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            text.replaceAll('\n', '، '),
+            style: GoogleFonts.cairo(fontSize: 13, color: _ink, height: 1.7),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Sangoub's short answer to a voice list. The words always show, so the
+/// reply still works with the sound off.
+class _ReplyBubble extends StatelessWidget {
+  const _ReplyBubble({
+    required this.text,
+    required this.speaking,
+    required this.muted,
+    required this.onReplay,
+  });
+
+  final String text;
+  final bool speaking;
+  final bool muted;
+  final VoidCallback? onReplay;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: Container(
+      key: const ValueKey('volt-shopping-reply'),
+      margin: const EdgeInsets.only(bottom: 12),
+      constraints: const BoxConstraints(maxWidth: 440),
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 6, 10),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border.fromBorderSide(BorderSide(color: _line)),
+        borderRadius: BorderRadiusDirectional.only(
+          topStart: Radius.circular(4),
+          topEnd: Radius.circular(16),
+          bottomStart: Radius.circular(16),
+          bottomEnd: Radius.circular(16),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                text,
+                style: GoogleFonts.cairo(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: _ink,
+                  height: 1.7,
+                ),
+              ),
+            ),
+          ),
+          if (!muted)
+            IconButton(
+              key: const ValueKey('volt-shopping-replay'),
+              tooltip: speaking ? 'بيتكلم الآن' : 'اسمع الرد تاني',
+              onPressed: onReplay,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                speaking ? Icons.graphic_eq_rounded : Icons.replay_rounded,
+                size: 20,
+                color: speaking ? _chosen : _muted,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The whole order at a glance: one store, how many lines it covers, when
+/// it arrives and what it costs with delivery and service.
+class _Summary extends StatelessWidget {
+  const _Summary({
+    required this.loading,
+    required this.storeName,
+    required this.deliveryTime,
+    required this.found,
+    required this.wanted,
+    required this.total,
+  });
+
+  final bool loading;
+  final String? storeName;
+  final String deliveryTime;
+  final int found;
+  final int wanted;
+  final double? total;
+
+  @override
+  Widget build(BuildContext context) {
+    final String title;
+    final String detail;
+    if (loading && storeName == null) {
+      title = 'بندوّر في المتاجر…';
+      detail = 'بنجهز لك أنسب منتج لكل صنف.';
+    } else if (storeName == null) {
+      title = 'الأصناف دي مش متاحة في متجر مفتوح دلوقتي';
+      detail = 'مندوب سنجوب يقدر يشتريها لك من أي مكان.';
+    } else {
+      title = 'طلبك من $storeName';
+      detail = [
+        '$found من $wanted ${wanted == 1 ? 'صنف' : 'أصناف'}',
+        if (deliveryTime.isNotEmpty) 'يوصل خلال $deliveryTime',
+      ].join('، ');
+    }
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('volt-shopping-summary'),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(
+          color: _ink,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.cairo(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    detail,
+                    style: GoogleFonts.cairo(
+                      fontSize: 12,
+                      color: const Color(0xFFCBD5E1),
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (total != null) ...[
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    formatCheckoutMoney(total!),
+                    style: GoogleFonts.cairo(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    'شامل التوصيل والخدمة',
+                    style: GoogleFonts.cairo(
+                      fontSize: 10.5,
+                      color: const Color(0xFF99F6E4),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One list line: what the customer asked for, how many, and the product
+/// Sangoub picked for it, with the other matches beside it.
+class _LineMatches extends StatefulWidget {
   const _LineMatches({
     super.key,
     required this.line,
     required this.matches,
     required this.loading,
-    required this.chosenId,
-    required this.storeName,
-    required this.deliveryTime,
-    required this.selectable,
+    required this.picked,
+    required this.skipped,
+    required this.planStoreName,
+    required this.storeOf,
+    required this.reason,
+    required this.busy,
     required this.onEdit,
+    required this.onQuantity,
+    required this.onRemove,
     required this.onChoose,
   });
 
   final ShoppingListLine line;
   final List<ProductModel> matches;
   final bool loading;
-  final String? chosenId;
-  final String? Function(String storeId) storeName;
-  final String Function(String storeId) deliveryTime;
-  final bool Function(ProductModel product) selectable;
-  final VoidCallback? onEdit;
+  final ProductModel? picked;
+  final bool skipped;
+  final String? planStoreName;
+  final StoreModel? Function(String storeId) storeOf;
+  final ({String text, bool tappable})? Function(ProductModel product) reason;
+  final bool busy;
+  final VoidCallback onEdit;
+  final ValueChanged<int> onQuantity;
+  final VoidCallback onRemove;
   final ValueChanged<ProductModel> onChoose;
 
   @override
+  State<_LineMatches> createState() => _LineMatchesState();
+}
+
+class _LineMatchesState extends State<_LineMatches> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
-    final chosen = chosenId != null && matches.any((p) => p.id == chosenId);
+    final _LineMatches(
+      :line,
+      :matches,
+      :loading,
+      :picked,
+      :skipped,
+      :planStoreName,
+      :storeOf,
+      :reason,
+      :busy,
+      :onEdit,
+      :onQuantity,
+      :onRemove,
+      :onChoose,
+    ) = widget;
+    final compact = picked != null && !_expanded;
+    final ordered = [
+      ?picked,
+      for (final product in matches)
+        if (product.id != picked?.id) product,
+    ];
+    final String? note;
+    if (picked != null) {
+      note = null;
+    } else if (skipped) {
+      note = 'مش هيتضاف للسلة. اختار منتج لو غيرت رأيك.';
+    } else if (loading) {
+      note = 'بندوّر في المتاجر…';
+    } else if (matches.isEmpty) {
+      note = 'مالقيناش «${line.name}» في المتاجر المفتوحة.';
+    } else {
+      note = planStoreName == null
+          ? 'مش متاح دلوقتي.'
+          : 'مش متاح دلوقتي في $planStoreName.';
+    }
+    final Color mark = picked != null
+        ? _chosen
+        : skipped || loading
+        ? _muted
+        : _warn;
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            button: true,
-            label: 'تعديل القائمة، ${line.label}',
-            child: InkWell(
-              onTap: onEdit,
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Container(
-                      constraints: const BoxConstraints(minWidth: 30),
-                      height: 30,
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: chosen ? _chosen : _ink,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: chosen
-                          ? const Icon(
-                              Icons.check_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            )
-                          : Text(
-                              '${line.quantity}',
-                              style: GoogleFonts.cairo(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
+          Row(
+            children: [
+              Icon(
+                picked != null
+                    ? Icons.check_circle_rounded
+                    : skipped
+                    ? Icons.remove_circle_outline_rounded
+                    : Icons.error_outline_rounded,
+                size: 20,
+                color: mark,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: 'تعديل القائمة، ${line.label}',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    onTap: busy ? null : onEdit,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(
                         line.name,
                         maxLines: 2,
@@ -652,54 +1248,320 @@ class _LineMatches extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (line.quantity > 1)
-                      Text(
-                        '× ${line.quantity}',
-                        style: GoogleFonts.cairo(fontSize: 12, color: _muted),
-                      ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.edit_outlined, size: 16, color: _muted),
-                  ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _Stepper(
+                quantity: line.quantity,
+                name: line.name,
+                onQuantity: busy ? null : onQuantity,
+                onRemove: busy ? null : onRemove,
+              ),
+            ],
+          ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 28, bottom: 6),
+              child: Text(
+                note,
+                style: GoogleFonts.cairo(
+                  fontSize: 12,
+                  color: picked == null && !skipped && !loading
+                      ? _warn
+                      : _muted,
+                  height: 1.6,
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 6),
-          if (matches.isEmpty)
-            Text(
-              loading
-                  ? 'بندوّر في المتاجر…'
-                  : 'مالقيناش منتج مطابق. اكتب اسم الصنف أو الماركة بشكل مختلف.',
-              style: GoogleFonts.cairo(
-                fontSize: 12,
-                color: _muted,
-                height: 1.6,
-              ),
-            )
-          else
+          if (compact) ...[
+            const SizedBox(height: 4),
+            _PickedRow(
+              product: picked,
+              storeName: storeOf(picked.storeId)?.name ?? picked.storeName,
+              quantity: line.quantity,
+              alternatives: ordered.length - 1,
+              onRemove: busy ? null : () => onChoose(picked),
+              onAlternatives: () => setState(() => _expanded = true),
+            ),
+          ] else if (ordered.isNotEmpty) ...[
+            const SizedBox(height: 4),
             SizedBox(
-              height: 214,
+              height: 222,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: matches.length,
+                itemCount: ordered.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
-                  final product = matches[index];
+                  final product = ordered[index];
+                  final store = storeOf(product.storeId);
+                  final chosen = product.id == picked?.id;
+                  final why = chosen ? null : reason(product);
                   return _ProductChoice(
                     product: product,
-                    storeName: storeName(product.storeId) ?? product.storeName,
-                    deliveryTime: deliveryTime(product.storeId),
-                    chosen: product.id == chosenId,
-                    selectable: selectable(product),
-                    onTap: () => onChoose(product),
+                    storeName: store?.name ?? product.storeName,
+                    deliveryTime: store?.deliveryTime ?? '',
+                    chosen: chosen,
+                    badge: why?.text,
+                    selectable: chosen || why == null || why.tappable,
+                    onTap: busy ? null : () => onChoose(product),
                   );
                 },
               ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The product picked for a line, on one row, so a long list stays short.
+class _PickedRow extends StatelessWidget {
+  const _PickedRow({
+    required this.product,
+    required this.storeName,
+    required this.quantity,
+    required this.alternatives,
+    required this.onRemove,
+    required this.onAlternatives,
+  });
+
+  final ProductModel product;
+  final String storeName;
+  final int quantity;
+  final int alternatives;
+  final VoidCallback? onRemove;
+  final VoidCallback onAlternatives;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: ValueKey('volt-picked-${product.id}'),
+    padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 4, 8),
+    decoration: BoxDecoration(
+      color: _chosenSoft,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _chosen.withValues(alpha: .35)),
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 52,
+          height: 52,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: AppImage(
+            urlOrPath: product.imageUrl,
+            fit: BoxFit.contain,
+            fallbackIcon: Icons.inventory_2_outlined,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Semantics(
+            label:
+                '${product.name}، $storeName، ${formatCheckoutMoney(product.price)}، تم الاختيار',
+            excludeSemantics: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  product.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.cairo(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: _ink,
+                    height: 1.35,
+                  ),
+                ),
+                Text(
+                  quantity > 1
+                      ? '${formatCheckoutMoney(product.price)} × $quantity'
+                      : formatCheckoutMoney(product.price),
+                  style: GoogleFonts.cairo(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: _chosen,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (alternatives > 0)
+          TextButton(
+            onPressed: onAlternatives,
+            style: TextButton.styleFrom(
+              foregroundColor: _ink,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(48, 40),
+              textStyle: GoogleFonts.cairo(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            child: Text('البدائل ($alternatives)'),
+          ),
+        IconButton(
+          tooltip: 'شيل ${product.name} من السلة',
+          onPressed: onRemove,
+          icon: const Icon(Icons.close_rounded, size: 18, color: _muted),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Stepper extends StatelessWidget {
+  const _Stepper({
+    required this.quantity,
+    required this.name,
+    required this.onQuantity,
+    required this.onRemove,
+  });
+
+  final int quantity;
+  final String name;
+  final ValueChanged<int>? onQuantity;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button({
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onTap,
+      Color color = _ink,
+    }) => SizedBox(
+      width: 36,
+      height: 36,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        padding: EdgeInsets.zero,
+        icon: Icon(icon, size: 18, color: onTap == null ? _muted : color),
+      ),
+    );
+    final quantityChange = onQuantity;
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button(
+            tooltip: 'زوّد $name',
+            icon: Icons.add_rounded,
+            onTap: quantityChange == null || quantity >= 99
+                ? null
+                : () => quantityChange(quantity + 1),
+          ),
+          SizedBox(
+            width: 24,
+            child: Text(
+              '$quantity',
+              key: ValueKey('volt-quantity-$name'),
+              textAlign: TextAlign.center,
+              semanticsLabel: 'الكمية $quantity',
+              style: GoogleFonts.cairo(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                color: _ink,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          if (quantity > 1)
+            button(
+              tooltip: 'قلّل $name',
+              icon: Icons.remove_rounded,
+              onTap: quantityChange == null
+                  ? null
+                  : () => quantityChange(quantity - 1),
+            )
+          else
+            button(
+              tooltip: 'شيل $name من القائمة',
+              icon: Icons.delete_outline_rounded,
+              color: _danger,
+              onTap: onRemove,
             ),
         ],
       ),
     );
   }
+}
+
+/// Lines no open store has go to a Sangoub courier, who buys them anywhere.
+class _CourierHandOff extends StatelessWidget {
+  const _CourierHandOff({required this.missing, required this.onTap});
+
+  final List<ShoppingListLine> missing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 2, bottom: 8),
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+    decoration: BoxDecoration(
+      color: _warnSoft,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFFEDF89)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          missing.length == 1
+              ? 'صنف مش لاقيينه: ${missing.first.name}'
+              : '${missing.length} أصناف مش لاقيينها: ${missing.map((line) => line.name).join('، ')}',
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.cairo(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: _ink,
+            height: 1.6,
+          ),
+        ),
+        Text(
+          'مندوب سنجوب يشتريها لك من أي محل ويوصلها.',
+          style: GoogleFonts.cairo(fontSize: 12, color: _muted, height: 1.6),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('volt-shopping-courier'),
+          onPressed: onTap,
+          icon: const Icon(Icons.delivery_dining_rounded, size: 20),
+          label: Text(
+            missing.length == 1
+                ? 'خلّي مندوب سنجوب يجيبه'
+                : 'خلّي مندوب سنجوب يجيبها',
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _warn,
+            side: const BorderSide(color: _warn),
+            minimumSize: const Size.fromHeight(44),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            textStyle: GoogleFonts.cairo(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ProductChoice extends StatelessWidget {
@@ -708,6 +1570,7 @@ class _ProductChoice extends StatelessWidget {
     required this.storeName,
     required this.deliveryTime,
     required this.chosen,
+    required this.badge,
     required this.selectable,
     required this.onTap,
   });
@@ -716,121 +1579,156 @@ class _ProductChoice extends StatelessWidget {
   final String storeName;
   final String deliveryTime;
   final bool chosen;
+  final String? badge;
   final bool selectable;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final state = chosen
-        ? 'تم الاختيار'
-        : selectable
-        ? 'اختر المنتج'
-        : 'غير متاح لهذه السلة';
+        ? 'تم الاختيار، اضغط لإزالته من السلة'
+        : badge ?? 'اختر المنتج';
+    final blocked = !selectable;
     return Semantics(
       button: true,
       selected: chosen,
-      enabled: selectable || chosen,
+      enabled: selectable,
       label:
           '${product.name}، $storeName، ${formatCheckoutMoney(product.price)}، $state',
       excludeSemantics: true,
-      child: Opacity(
-        opacity: selectable || chosen ? 1 : .5,
-        child: Material(
-          color: chosen ? _chosenSoft : Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: chosen ? _chosen : _line,
-              width: chosen ? 2 : 1,
-            ),
+      child: Material(
+        color: chosen ? _chosenSoft : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: chosen ? _chosen : _line,
+            width: chosen ? 2 : 1,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: selectable || chosen ? onTap : null,
-            child: SizedBox(
-              width: 152,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    height: 92,
-                    width: double.infinity,
-                    color: _canvas,
-                    padding: const EdgeInsets.all(8),
-                    child: AppImage(
-                      urlOrPath: product.imageUrl,
-                      fit: BoxFit.contain,
-                      fallbackIcon: Icons.inventory_2_outlined,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: selectable ? onTap : null,
+          child: SizedBox(
+            width: 152,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Stack(
+                  children: [
+                    Container(
+                      height: 92,
+                      width: double.infinity,
+                      color: _canvas,
+                      padding: const EdgeInsets.all(8),
+                      child: Opacity(
+                        opacity: blocked ? .45 : 1,
+                        child: AppImage(
+                          urlOrPath: product.imageUrl,
+                          fit: BoxFit.contain,
+                          fallbackIcon: Icons.inventory_2_outlined,
+                        ),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            product.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.cairo(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: _ink,
-                              height: 1.35,
+                    if (chosen || badge != null)
+                      PositionedDirectional(
+                        top: 6,
+                        start: 6,
+                        end: 6,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: chosen
+                                  ? _chosen
+                                  : blocked
+                                  ? _ink
+                                  : _warn,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              chosen ? 'اخترناه لك' : badge!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.cairo(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
-                          Text(
-                            storeName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.cairo(
-                              fontSize: 11,
-                              color: _muted,
-                            ),
+                        ),
+                      ),
+                  ],
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.cairo(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: blocked ? _muted : _ink,
+                            height: 1.35,
                           ),
-                          const Spacer(),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  formatCheckoutMoney(product.price),
-                                  style: GoogleFonts.cairo(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w900,
-                                    color: chosen ? _chosen : _ink,
-                                  ),
+                        ),
+                        Text(
+                          storeName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.cairo(fontSize: 11, color: _muted),
+                        ),
+                        const Spacer(),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                formatCheckoutMoney(product.price),
+                                style: GoogleFonts.cairo(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: chosen
+                                      ? _chosen
+                                      : blocked
+                                      ? _muted
+                                      : _ink,
                                 ),
                               ),
+                            ),
+                            if (!blocked)
                               Icon(
                                 chosen
                                     ? Icons.check_circle_rounded
                                     : Icons.add_circle_outline_rounded,
                                 size: 20,
-                                color: chosen
-                                    ? _chosen
-                                    : selectable
-                                    ? AppColors.primary
-                                    : _muted,
+                                color: chosen ? _chosen : AppColors.primary,
                               ),
-                            ],
-                          ),
-                          if (deliveryTime.isNotEmpty)
-                            Text(
-                              'التوصيل: $deliveryTime',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.cairo(
-                                fontSize: 10.5,
-                                color: _muted,
-                              ),
+                          ],
+                        ),
+                        if (deliveryTime.isNotEmpty)
+                          Text(
+                            'التوصيل: $deliveryTime',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.cairo(
+                              fontSize: 10.5,
+                              color: _muted,
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -870,7 +1768,7 @@ class _AddBar extends StatelessWidget {
       ),
       child: Text(
         count == 0
-            ? 'اختر منتجًا لصنف واحد على الأقل'
+            ? 'مفيش أصناف جاهزة للسلة'
             : 'أضف $count ${count == 1 ? 'صنف' : 'أصناف'} إلى السلة (${formatCheckoutMoney(total)})',
       ),
     ),

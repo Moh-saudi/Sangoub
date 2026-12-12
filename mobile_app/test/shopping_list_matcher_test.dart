@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/core/services/shopping_list_matcher.dart';
 import 'package:sangoub_customer_app/core/services/volt_draft_store.dart';
+import 'package:sangoub_customer_app/core/services/volt_list_reader.dart';
 import 'package:sangoub_customer_app/models/product_model.dart';
 
 ProductModel _product(String id, String name, {bool inStock = true}) =>
@@ -105,5 +108,110 @@ void main() {
       expect(VoltShoppingDraft.fromJson({'text': 3}).hasContent, isFalse);
       expect(VoltShoppingDraft.fromJson(null).hasContent, isFalse);
     });
+  });
+
+  group('autoPick', () {
+    ProductModel product(String id, String store, double price) => ProductModel(
+      id: id,
+      storeId: store,
+      storeName: store,
+      name: id,
+      description: '',
+      price: price,
+      category: 'supermarket',
+    );
+    bool same(String a, String b) => a == b;
+
+    final riceA = product('rice-a', 'a', 30);
+    final riceB = product('rice-b', 'b', 25);
+    final sugarA = product('sugar-a', 'a', 20);
+    final oilB = product('oil-b', 'b', 60);
+    final teaB = product('tea-b', 'b', 15);
+    final candidates = [
+      [riceB, riceA],
+      [sugarA],
+      [oilB],
+      [teaB],
+    ];
+
+    test('chooses the store that covers the most lines', () {
+      final plan = ShoppingListMatcher.autoPick(
+        candidates: candidates,
+        choices: const {},
+        orderable: (_) => true,
+        sameStore: same,
+      );
+      expect(plan.storeId, 'b');
+      expect(plan.picks.keys, [0, 2, 3]);
+      expect(plan.picks[0], riceB);
+    });
+
+    test('a tie goes to the cheaper store', () {
+      final plan = ShoppingListMatcher.autoPick(
+        candidates: [
+          [riceA, riceB],
+        ],
+        choices: const {},
+        orderable: (_) => true,
+        sameStore: same,
+      );
+      expect(plan.storeId, 'b');
+    });
+
+    test('the cart store and the customer choice win', () {
+      final locked = ShoppingListMatcher.autoPick(
+        candidates: candidates,
+        choices: const {},
+        orderable: (_) => true,
+        sameStore: same,
+        lockedStoreId: 'a',
+      );
+      expect(locked.storeId, 'a');
+      expect(locked.picks, {0: riceA, 1: sugarA});
+
+      final chosen = ShoppingListMatcher.autoPick(
+        candidates: candidates,
+        choices: const {1: 'sugar-a'},
+        orderable: (_) => true,
+        sameStore: same,
+      );
+      expect(chosen.storeId, 'a');
+    });
+
+    test('skipped lines and unorderable products are left out', () {
+      final plan = ShoppingListMatcher.autoPick(
+        candidates: candidates,
+        choices: const {0: ShoppingListMatcher.skipped},
+        orderable: (item) => item != teaB,
+        sameStore: same,
+      );
+      // One line each is left: a tie that the cheaper store takes.
+      expect(plan.storeId, 'a');
+      expect(plan.picks, {1: sugarA});
+    });
+
+    test('nothing orderable means no store', () {
+      final plan = ShoppingListMatcher.autoPick(
+        candidates: candidates,
+        choices: const {},
+        orderable: (_) => false,
+        sameStore: same,
+      );
+      expect(plan.storeId, isNull);
+      expect(plan.picks, isEmpty);
+    });
+  });
+
+  test('spoken PCM gets a playable WAV header', () {
+    final wav = VoltListReader.pcmToWav(
+      Uint8List.fromList(List.filled(480, 0)),
+      sampleRate: 24000,
+    );
+    expect(wav.length, 44 + 480);
+    expect(String.fromCharCodes(wav.sublist(0, 4)), 'RIFF');
+    expect(String.fromCharCodes(wav.sublist(8, 12)), 'WAVE');
+    final header = ByteData.sublistView(wav);
+    expect(header.getUint32(24, Endian.little), 24000);
+    expect(header.getUint32(40, Endian.little), 480);
   });
 }

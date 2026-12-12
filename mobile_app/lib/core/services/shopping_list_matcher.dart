@@ -144,6 +144,91 @@ class ShoppingListMatcher {
     ];
   }
 
+  /// Marks a line the customer chose to leave out of the cart.
+  static const skipped = '-';
+
+  /// Picks one product per line so the whole list comes from one store and
+  /// pays one delivery fee.
+  ///
+  /// The store is the cart's ([lockedStoreId]), else the store of the
+  /// customer's own choice, else the store that covers the most lines (the
+  /// cheaper one on a tie). Each line takes the customer's choice when it is
+  /// orderable there, else its best-ranked orderable match in that store.
+  static ({String? storeId, Map<int, ProductModel> picks}) autoPick({
+    required List<List<ProductModel>> candidates,
+    required Map<int, String> choices,
+    required bool Function(ProductModel product) orderable,
+    required bool Function(String first, String second) sameStore,
+    String? lockedStoreId,
+  }) {
+    ProductModel? chosen(int index) {
+      final id = choices[index];
+      if (id == null || id == skipped) return null;
+      return candidates[index]
+          .where((product) => product.id == id && orderable(product))
+          .firstOrNull;
+    }
+
+    var storeId = lockedStoreId;
+    if (storeId == null) {
+      for (var index = 0; index < candidates.length; index++) {
+        final product = chosen(index);
+        if (product != null) {
+          storeId = product.storeId;
+          break;
+        }
+      }
+    }
+    if (storeId == null) {
+      final coverage = <String, ({int lines, double price})>{};
+      for (var index = 0; index < candidates.length; index++) {
+        if (choices[index] == skipped) continue;
+        final cheapest = <String, double>{};
+        for (final product in candidates[index].where(orderable)) {
+          final current = cheapest[product.storeId];
+          if (current == null || product.price < current) {
+            cheapest[product.storeId] = product.price;
+          }
+        }
+        cheapest.forEach((store, price) {
+          final seen = coverage[store];
+          coverage[store] = (
+            lines: (seen?.lines ?? 0) + 1,
+            price: (seen?.price ?? 0) + price,
+          );
+        });
+      }
+      for (final entry in coverage.entries) {
+        final best = storeId == null ? null : coverage[storeId];
+        if (best == null ||
+            entry.value.lines > best.lines ||
+            (entry.value.lines == best.lines &&
+                entry.value.price < best.price)) {
+          storeId = entry.key;
+        }
+      }
+    }
+
+    final picks = <int, ProductModel>{};
+    if (storeId == null) return (storeId: null, picks: picks);
+    for (var index = 0; index < candidates.length; index++) {
+      if (choices[index] == skipped) continue;
+      final own = chosen(index);
+      if (own != null && sameStore(own.storeId, storeId)) {
+        picks[index] = own;
+        continue;
+      }
+      final match = candidates[index]
+          .where(
+            (product) =>
+                orderable(product) && sameStore(product.storeId, storeId!),
+          )
+          .firstOrNull;
+      if (match != null) picks[index] = match;
+    }
+    return (storeId: storeId, picks: picks);
+  }
+
   /// Rebuilds the list text, e.g. after the chosen lines went to the cart.
   static String format(Iterable<ShoppingListLine> lines) =>
       lines.map((line) => '${line.quantity} × ${line.name}').join('\n');
