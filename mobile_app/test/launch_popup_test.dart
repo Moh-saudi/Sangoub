@@ -54,6 +54,35 @@ void main() {
     expect(memory.shouldShow(_popup('every_open')), isTrue);
   });
 
+  test('each popup is remembered on its own', () async {
+    final memory = LaunchPopupMemory(await SharedPreferences.getInstance());
+    await memory.markShown(_popup('once', id: 'welcome'));
+    await memory.markShown(_popup('once', id: 'big-basket'));
+    LaunchPopupMemory.resetRun();
+    expect(memory.shouldShow(_popup('once', id: 'welcome')), isFalse);
+    expect(memory.shouldShow(_popup('once', id: 'big-basket')), isFalse);
+    expect(memory.shouldShow(_popup('once', id: 'gov-district')), isTrue);
+  });
+
+  test('a popup seen before the update stays seen', () async {
+    SharedPreferences.setMockInitialValues({
+      'sangoub_launch_popup_seen_v1': 'popup-old|2026-12-10',
+    });
+    final memory = LaunchPopupMemory(await SharedPreferences.getInstance());
+    expect(memory.shouldShow(_popup('once', id: 'popup-old')), isFalse);
+    await memory.markShown(_popup('once', id: 'popup-new'));
+    LaunchPopupMemory.resetRun();
+    expect(memory.shouldShow(_popup('once', id: 'popup-old')), isFalse);
+    expect(memory.shouldShow(_popup('once', id: 'popup-new')), isFalse);
+  });
+
+  test('one popup per app opening', () async {
+    final memory = LaunchPopupMemory(await SharedPreferences.getInstance());
+    expect(LaunchPopupMemory.shownThisRun, isFalse);
+    await memory.markShown(_popup('every_open'));
+    expect(LaunchPopupMemory.shownThisRun, isTrue);
+  });
+
   testWidgets('the image opens the target and the close button does not', (
     tester,
   ) async {

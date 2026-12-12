@@ -43,7 +43,11 @@ class _Config extends AppConfigProvider {
   bool get isLoading => false;
 
   @override
-  Map<String, dynamic>? get launchPopup => _popup;
+  Future<List<Map<String, dynamic>>> launchPopupsForMe({
+    double? latitude,
+    double? longitude,
+    String? location,
+  }) async => [_popup];
 }
 
 class _Catalog extends CatalogProvider {

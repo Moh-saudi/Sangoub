@@ -16,6 +16,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/product_model.dart';
 import '../../models/customer_product_filter.dart';
 import '../../providers/app_config_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/app_image.dart';
@@ -141,19 +142,39 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     super.dispose();
   }
 
-  /// The dashboard popup id already handled on this screen.
-  String? _popupHandled;
+  /// What the launch popups were last asked for: content revision,
+  /// customer and delivery location.
+  String? _popupKey;
   Timer? _popupRetry;
 
-  /// Shows the dashboard's opening promotion once the home screen is on
-  /// screen, at most as often as the dashboard allows.
-  void _maybeShowLaunchPopup(AppConfigProvider config) {
-    final popup = config.launchPopup;
-    if (popup == null || !widget.isVisible || config.isLoading) return;
-    final id = '${popup['id']}';
-    if (_popupHandled == id) return;
-    _popupHandled = id;
+  /// Asks the server which dashboard popups fit this customer and shows the
+  /// first one not already seen, once the home screen is on screen. Asks
+  /// again when the dashboard content, the customer or the delivery
+  /// address changes; at most one popup shows per app opening.
+  void _maybeShowLaunchPopup(
+    AppConfigProvider config,
+    CartProvider cart,
+    String? userId,
+  ) {
+    if (!widget.isVisible || config.isLoading) return;
+    if (LaunchPopupMemory.shownThisRun) return;
+    final ministry = cart.selectedMinistry.trim();
+    final location = ministry.isNotEmpty
+        ? ministry
+        : cart.selectedAddressLine.trim();
+    final latitude = cart.selectedLatitude;
+    final longitude = cart.selectedLongitude;
+    final key =
+        '${config.contentRevision}|${userId ?? ''}|$latitude|$longitude|$location';
+    if (_popupKey == key) return;
+    _popupKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final popups = await config.launchPopupsForMe(
+        latitude: latitude,
+        longitude: longitude,
+        location: location,
+      );
+      if (!mounted || _popupKey != key || popups.isEmpty) return;
       SharedPreferences? preferences;
       try {
         preferences = await SharedPreferences.getInstance();
@@ -161,17 +182,32 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
         // Without device storage the popup is still shown, once per launch.
       }
       final memory = LaunchPopupMemory(preferences);
-      if (!mounted || !memory.shouldShow(popup)) return;
+      Map<String, dynamic>? popup;
+      for (final candidate in popups) {
+        if (memory.shouldShow(candidate)) {
+          popup = candidate;
+          break;
+        }
+      }
+      if (popup == null || !mounted) return;
       await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (!mounted) return;
+      if (!mounted || _popupKey != key || LaunchPopupMemory.shownThisRun) {
+        return;
+      }
       final route = ModalRoute.of(context);
       if (!widget.isVisible || (route != null && !route.isCurrent)) {
         // Another screen or sheet is on top (a permission prompt at start,
         // for one); look again shortly instead of waiting for a rebuild.
-        _popupHandled = null;
+        _popupKey = null;
         _popupRetry?.cancel();
         _popupRetry = Timer(const Duration(seconds: 2), () {
-          if (mounted) _maybeShowLaunchPopup(context.read<AppConfigProvider>());
+          if (mounted) {
+            _maybeShowLaunchPopup(
+              context.read<AppConfigProvider>(),
+              context.read<CartProvider>(),
+              userId,
+            );
+          }
         });
         return;
       }
@@ -647,7 +683,11 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     final cart = context.watch<CartProvider>();
     final catalog = context.watch<CatalogProvider>();
     final appConfig = context.watch<AppConfigProvider>();
-    _maybeShowLaunchPopup(appConfig);
+    _maybeShowLaunchPopup(
+      appConfig,
+      cart,
+      context.watch<AuthProvider?>()?.currentUser?.id,
+    );
     final stores = MerchantLogoCard.byAvailability(catalog.stores);
     final products = catalog.products;
     final searching = catalog.searchQuery.isNotEmpty;

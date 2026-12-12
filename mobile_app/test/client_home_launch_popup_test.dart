@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -64,6 +66,8 @@ Map<String, dynamic> _content() => {
   },
 };
 
+var popupRequests = 0;
+
 void main() {
   setUpAll(() async {
     await loadBundledTestFonts();
@@ -76,14 +80,17 @@ void main() {
         detectSessionInUri: false,
         persistSession: false,
       ),
-      httpClient: MockClient(
-        (request) async => http.Response(
-          '[]',
+      // The database function answers with the popups for this customer.
+      httpClient: MockClient((request) async {
+        final popups = request.url.path.endsWith('/rpc/launch_popups_for_me');
+        if (popups) popupRequests++;
+        return http.Response(
+          popups ? jsonEncode([_content()['launchPopup']]) : '[]',
           200,
           request: request,
           headers: {'content-type': 'application/json'},
-        ),
-      ),
+        );
+      }),
     );
   });
   tearDownAll(() => Supabase.instance.dispose());
@@ -123,5 +130,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.byKey(const ValueKey('launch-popup-image')), findsOneWidget);
+    expect(popupRequests, greaterThan(0));
   });
 }

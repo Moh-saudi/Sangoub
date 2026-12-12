@@ -165,17 +165,63 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       List.unmodifiable(_homeSections);
   Map<String, dynamic> get martBanner => Map.unmodifiable(_martBanner);
 
-  Map<String, dynamic>? _launchPopup;
+  List<Map<String, dynamic>> _launchPopups = const [];
+  int _contentRevision = 0;
 
-  /// The dashboard's opening promotion, when it is on and inside its dates.
-  Map<String, dynamic>? get launchPopup {
-    final popup = _launchPopup;
-    if (popup == null) return null;
+  /// Goes up each time dashboard content is read, so screens can ask again
+  /// which launch popups apply.
+  int get contentRevision => _contentRevision;
+
+  static bool _inDates(Map<String, dynamic> popup) {
     final now = DateTime.now().toUtc();
     final starts = DateTime.tryParse('${popup['startsAt'] ?? ''}');
     final ends = DateTime.tryParse('${popup['endsAt'] ?? ''}');
-    if (starts == null || ends == null) return null;
-    return now.isBefore(starts) || now.isAfter(ends) ? null : popup;
+    if (starts == null || ends == null) return false;
+    return !now.isBefore(starts) && !now.isAfter(ends);
+  }
+
+  static bool _usable(Map<String, dynamic> popup) =>
+      popup['enabled'] == true &&
+      '${popup['id'] ?? ''}'.isNotEmpty &&
+      '${popup['imageUrl'] ?? ''}'.trim().isNotEmpty;
+
+  /// The dashboard's popups meant for every customer, on and inside their
+  /// dates, highest priority first. Used when the server cannot be asked.
+  List<Map<String, dynamic>> get launchPopups =>
+      _launchPopups.where(_inDates).toList(growable: false);
+
+  /// Reads the launch popup function's answer; tests pass their own.
+  final Future<Object?> Function(Map<String, dynamic> params)? loadPopups;
+
+  /// The popups whose audience matches this customer, best first. The
+  /// database decides, since it alone sees the customer's orders. The
+  /// location is the delivery address chosen in the app, if any.
+  Future<List<Map<String, dynamic>>> launchPopupsForMe({
+    double? latitude,
+    double? longitude,
+    String? location,
+  }) async {
+    final params = <String, dynamic>{
+      'p_lat': latitude,
+      'p_lng': longitude,
+      'p_location': (location ?? '').trim().isEmpty ? null : location!.trim(),
+    };
+    try {
+      final loader = loadPopups;
+      final raw = loader != null
+          ? await loader(params)
+          : await _supabase.client.rpc('launch_popups_for_me', params: params);
+      if (raw is List) {
+        return raw
+            .whereType<Map>()
+            .map((popup) => Map<String, dynamic>.unmodifiable(popup))
+            .where((popup) => _usable(popup) && _inDates(popup))
+            .toList(growable: false);
+      }
+    } catch (error) {
+      debugPrint('Launch popups error: $error');
+    }
+    return launchPopups;
   }
 
   List<Map<String, String>> get marketCategories {
@@ -251,7 +297,7 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
     return section.first['enabled'] != false;
   }
 
-  AppConfigProvider({this.loadContent}) {
+  AppConfigProvider({this.loadContent, this.loadPopups}) {
     WidgetsBinding.instance.addObserver(this);
     unawaited(refresh());
   }
@@ -356,14 +402,8 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       }
     }
 
-    final popup = content['launchPopup'];
-    _launchPopup =
-        popup is Map &&
-            popup['enabled'] == true &&
-            '${popup['id'] ?? ''}'.isNotEmpty &&
-            '${popup['imageUrl'] ?? ''}'.trim().isNotEmpty
-        ? Map<String, dynamic>.unmodifiable(popup)
-        : null;
+    _launchPopups = _everyonePopups(content);
+    _contentRevision++;
     _offersBanners = _activeCampaigns(
       content['campaigns'],
     ).take(_maxSlides).toList();
@@ -373,6 +413,32 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
                 : null)
             ?.toString() ??
         _marketName;
+  }
+
+  /// Saved popups whose audience is everyone, best first. The first
+  /// dashboard version saved a single launchPopup with no audience.
+  static List<Map<String, dynamic>> _everyonePopups(
+    Map<String, dynamic> content,
+  ) {
+    final raw = content['launchPopups'] is List
+        ? content['launchPopups'] as List
+        : [content['launchPopup']];
+    final popups = raw
+        .whereType<Map>()
+        .map((popup) => Map<String, dynamic>.unmodifiable(popup))
+        .where((popup) {
+          final audience = popup['audience'];
+          return _usable(popup) &&
+              (audience is! Map || (audience['segment'] ?? 'all') == 'all') &&
+              (audience is! Map ||
+                  ((audience['zoneIds'] as List?)?.isEmpty ?? true) &&
+                      '${audience['locationText'] ?? ''}'.trim().isEmpty);
+        })
+        .toList();
+    int priority(Map<String, dynamic> popup) =>
+        (popup['priority'] is num) ? (popup['priority'] as num).toInt() : 0;
+    popups.sort((a, b) => priority(b).compareTo(priority(a)));
+    return List.unmodifiable(popups);
   }
 
   List<Map<String, dynamic>> _activeCampaigns(dynamic rawCampaigns) {

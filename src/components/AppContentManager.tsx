@@ -59,7 +59,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
   const [config, setConfig] = useState<CustomerHome>(structuredClone(defaultCustomerHome));
   const [campaigns, setCampaigns] = useState<Promotion[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
-  const [launchPopup, setLaunchPopup] = useState<LaunchPopup | null>(null);
+  const [launchPopups, setLaunchPopups] = useState<LaunchPopup[]>([]);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -158,7 +158,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
         setGallery(incomingGallery);
 
         if (result.martBanner) setMartBanner(result.martBanner);
-        setLaunchPopup(result.launchPopup || null);
+        setLaunchPopups(Array.isArray(result.launchPopups) ? result.launchPopups : []);
         setReady(true);
         setLoaded(true);
       })
@@ -828,7 +828,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
           </section>
 
           <LaunchPopupManager
-            initial={launchPopup}
+            popups={launchPopups}
             stores={stores}
             products={products}
             gallery={gallery}
