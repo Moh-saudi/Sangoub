@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../core/services/supabase_service.dart';
 
-class AppConfigProvider with ChangeNotifier {
+class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   final SupabaseService _supabase = SupabaseService();
 
   String _marketName = 'العاصمة والمناطق المجاورة';
@@ -252,10 +252,35 @@ class AppConfigProvider with ChangeNotifier {
   }
 
   AppConfigProvider() {
+    WidgetsBinding.instance.addObserver(this);
     unawaited(refresh());
   }
 
+  static const _resumeRefreshGap = Duration(minutes: 1);
+  DateTime? _lastRefresh;
+  bool _disposed = false;
+
+  /// Dashboard changes (a new launch popup, banners) reach a customer who
+  /// returns to the app, not only one who restarts it.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _disposed || _isLoading) return;
+    final last = _lastRefresh;
+    if (last != null && DateTime.now().difference(last) < _resumeRefreshGap) {
+      return;
+    }
+    unawaited(refresh());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   Future<void> refresh() async {
+    _lastRefresh = DateTime.now();
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -331,7 +356,7 @@ class AppConfigProvider with ChangeNotifier {
       debugPrint('Supabase app content error: $error');
     } finally {
       _isLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 

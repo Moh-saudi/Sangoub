@@ -136,12 +136,14 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
   @override
   void dispose() {
     _offersTimer?.cancel();
+    _popupRetry?.cancel();
     _offersPageController.dispose();
     super.dispose();
   }
 
   /// The dashboard popup id already handled on this screen.
   String? _popupHandled;
+  Timer? _popupRetry;
 
   /// Shows the dashboard's opening promotion once the home screen is on
   /// screen, at most as often as the dashboard allows.
@@ -164,8 +166,13 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
       if (!mounted) return;
       final route = ModalRoute.of(context);
       if (!widget.isVisible || (route != null && !route.isCurrent)) {
-        // Another screen is on top; try again when home is back.
+        // Another screen or sheet is on top (a permission prompt at start,
+        // for one); look again shortly instead of waiting for a rebuild.
         _popupHandled = null;
+        _popupRetry?.cancel();
+        _popupRetry = Timer(const Duration(seconds: 2), () {
+          if (mounted) _maybeShowLaunchPopup(context.read<AppConfigProvider>());
+        });
         return;
       }
       await memory.markShown(popup);
