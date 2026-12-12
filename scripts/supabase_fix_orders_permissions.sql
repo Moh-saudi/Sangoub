@@ -387,7 +387,7 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.admin_create_user(text, text, text, text, text, text) TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.admin_create_user(text, text, text, text, text, text) TO service_role;
 
 -- 12. تهيئة وتثبيت حسابات المتاجر التشغيلية القياسية عبر دالة الإدارة المعتمدة
 -- تضمن هذه الخطوة سلامة المفاتيح الأجنبية (Foreign Keys) بنسبة 100% دون أي أخطاء تعارض 23503
