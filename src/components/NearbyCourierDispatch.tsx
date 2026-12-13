@@ -84,12 +84,34 @@ export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
 
 type Invitation = { id: string; storeName: string; orderNumber: string; expiresAt: string };
 
+const MAX_ACCURACY_METERS = 150;
+
+/**
+ * Watches the position for a few seconds and keeps the most precise reading,
+ * because the first fix indoors is often too coarse to match nearby stores.
+ */
 function readPosition(): Promise<GeolocationCoordinates> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) { reject(new Error('خدمة الموقع غير متاحة في المتصفح.')); return; }
-    navigator.geolocation.getCurrentPosition(({ coords }) => resolve(coords),
-      () => reject(new Error('تعذر تحديد موقعك. اسمح للمتصفح بالوصول إلى الموقع وحاول مرة أخرى.')),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+    let best: GeolocationCoordinates | undefined;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      navigator.geolocation.clearWatch(watch);
+      window.clearTimeout(timer);
+      if (!best) { reject(new Error('تعذر تحديد موقعك. اسمح للمتصفح بالوصول إلى الموقع وحاول مرة أخرى.')); return; }
+      if (best.accuracy > MAX_ACCURACY_METERS) {
+        reject(new Error(`موقعك غير دقيق الآن (نحو ${Math.round(best.accuracy)} متر). فعّل GPS أو اقترب من نافذة ثم حاول مرة أخرى.`));
+        return;
+      }
+      resolve(best);
+    };
+    const watch = navigator.geolocation.watchPosition(({ coords }) => {
+      if (!best || coords.accuracy < best.accuracy) best = coords;
+      if (coords.accuracy <= 50) finish();
+    }, () => finish(), { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+    const timer = window.setTimeout(finish, 12000);
   });
 }
 
