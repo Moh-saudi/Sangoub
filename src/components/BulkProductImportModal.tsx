@@ -735,7 +735,7 @@ export function BulkProductImportModal({
             }
           } else {
             console.error(`Failed to import row ${row.index}:`, backendErr);
-            let reason = backendErr?.message || 'تعذر حفظ الصنف في قاعدة البيانات';
+            let reason = backendErr?.message || 'تعذر حفظ الصنف';
             let fix = 'راجع بيانات هذا الصف في ملف الإكسيل.';
             if (reason.includes('السعر قبل الخصم')) {
               reason = 'السعر قبل الخصم مساوٍ لسعر التاجر أو أصغر منه.';
@@ -744,7 +744,7 @@ export function BulkProductImportModal({
               reason = 'المتجر المحدد غير مسجل في النظام.';
               fix = 'اختر متجرك من القائمة بالأعلى أو تأكد من كتابة اسم المتجر الصحيح.';
             } else if (reason.includes('JWT') || reason.includes('PGRST303') || reason.includes('Unauthorized')) {
-              reason = 'انتهت صلاحية جلسة الاتصال بقاعدة البيانات.';
+              reason = 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى.';
               fix = 'أعد تحميل الصفحة أو قم بتسجيل الدخول مجدداً.';
             }
             failedItems.push({
@@ -1126,7 +1126,7 @@ export function BulkProductImportModal({
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                     <span className="flex items-center gap-2">
                       <RefreshCw size={14} className="animate-spin text-emerald-600" />
-                      جارٍ استيراد المنتجات وحفظها في قاعدة البيانات…
+                      جارٍ استيراد المنتجات وحفظها…
                     </span>
                     <span>
                       {importProgress.current} من {importProgress.total}

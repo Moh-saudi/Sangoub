@@ -244,13 +244,13 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   }
 
   async function handleDeleteProduct(product: Product) {
-    if (window.confirm(`هل أنت متأكد من حذف الصنف "${product.name}" نهائياً من قاعدة البيانات؟ لا يمكن التراجع عن هذا الإجراء.`)) {
+    if (window.confirm(`هل أنت متأكد من حذف الصنف "${product.name}" نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`)) {
       setLocalProducts(prev => prev.filter(p => p.id !== product.id));
       await perform(async () => {
         const { error } = await supabase.from("products").delete().eq("id", product.id);
         if (error) throw error;
         onProductDelete?.(product.id);
-      }, "تم حذف الصنف نهائياً من قاعدة البيانات.");
+      }, "تم حذف الصنف نهائياً.");
     }
   }
 

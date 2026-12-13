@@ -341,7 +341,7 @@ export function CouponManager({
       setNotice(`تم حفظ كود الخصم "${cleanCode}" بنجاح.`);
       setTimeout(() => setNotice(""), 5000);
     } catch (err: any) {
-      setError(err.message || "تعذر حفظ كود الخصم في قاعدة البيانات.");
+      setError("تعذر حفظ كود الخصم. أعد المحاولة.");
     } finally {
       setBusy(false);
     }

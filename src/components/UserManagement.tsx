@@ -2142,7 +2142,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                           <span>3. بيانات المتجر والشريك التجاري والموقع الجغرافي</span>
                         </h3>
                         <span className="text-[9px] bg-emerald-200/80 text-emerald-900 px-1.5 py-0.5 rounded font-bold">
-                          ربط مباشر مع قاعدة البيانات
+                          محفوظ تلقائياً
                         </span>
                       </div>
 
@@ -2936,7 +2936,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
                   {(viewingUser.locationAddress || viewingUser.currentAddress) && (
                     <div className="bg-white/90 p-2.5 rounded-lg border border-emerald-200 text-xs text-emerald-950">
-                      <span className="font-bold text-emerald-900 block mb-0.5 text-[11px]">العنوان التفصيلي المسجل بقاعدة البيانات:</span>
+                      <span className="font-bold text-emerald-900 block mb-0.5 text-[11px]">العنوان التفصيلي المسجل:</span>
                       <span className="font-medium text-slate-800 leading-relaxed">
                         {viewingUser.locationAddress || viewingUser.currentAddress}
                       </span>

@@ -422,5 +422,6 @@ export function staffPushFailureMessage(error: unknown): string {
   } else if (text.includes('network') || text.includes('failed to fetch')) {
     reason = 'انقطع الاتصال أثناء التفعيل. تأكد من الإنترنت ثم أعد المحاولة.';
   }
-  return raw ? `${reason} (السبب التقني: ${raw.slice(0, 140)})` : reason;
+  if (raw) console.warn('Staff alerts registration failed:', raw);
+  return reason;
 }

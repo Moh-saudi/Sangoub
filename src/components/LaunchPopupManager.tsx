@@ -274,7 +274,7 @@ function LaunchPopupEditor({
       setImageUrl(result.url);
     } catch (err: any) {
       setError(/fetch|network/i.test(err?.message || '')
-        ? 'تعذر رفع الصورة: حاوية الصور على Cloudflare لا تسمح بالرفع من هذا الموقع (إعداد CORS). اختر صورة من الصور الموجودة بجانب الزر إلى أن يُضبط الإعداد.'
+        ? 'تعذر رفع الصورة الآن. اختر صورة من الصور الموجودة بجانب الزر، أو أعد المحاولة لاحقاً.'
         : err.message || 'تعذر رفع الصورة.');
     } finally {
       setUploading(false);
