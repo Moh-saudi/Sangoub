@@ -100,6 +100,7 @@ import {
   generateMerchantJournalEntries,
   calculateTopSellingProducts,
 } from "../utils/orderCalculations.ts";
+import { ringOrderBell, unlockOrderBell, useOrderBell } from "../utils/orderBell.ts";
 
 interface RestaurantPortalProps {
   preparationContent?: React.ReactNode;
@@ -520,6 +521,13 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const slugs:Record<string,string>={dashboard:'dashboard',kitchen:'orders',orderHistory:'history',menu:'products',offers:'offers',inventory:'inventory',customers:'customers',accounting:'reports',payments:'payments',reviews:'reviews',settings:'settings',support:'support',radar:'tracking',storeCouriers:'couriers'};
   const sectionFromPath=()=>Object.keys(slugs).find(key=>slugs[key]===location.pathname.split('/')[2])||'dashboard';
   const [activeTab,setActiveTab]=useState(sectionFromPath);
+  // New orders ring the school bell on every page of the dashboard, every
+  // 20 seconds, until the store starts preparing them.
+  const waitingOrderIds = useMemo(
+    () => orders.filter(order => order.orderStatus === 'received' || order.orderStatus === 'pending').map(order => order.id),
+    [orders],
+  );
+  const bell = useOrderBell(waitingOrderIds, 'merchant', 20000);
   function navigateSection(key:string){setActiveTab(key);window.history.pushState({},'', '/merchant/'+slugs[key]+location.search);}
   useEffect(()=>{const changed=()=>setActiveTab(sectionFromPath());window.addEventListener('popstate',changed);return()=>window.removeEventListener('popstate',changed);},[]);
 
@@ -879,6 +887,15 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
   return (
     <div className="w-full text-[13px] font-['Cairo',-apple-system,BlinkMacSystemFont,sans-serif]" dir="rtl">
+      {bell.enabled && !bell.unlocked && (
+        <button
+          type="button"
+          onClick={() => { unlockOrderBell(); window.setTimeout(() => ringOrderBell('merchant'), 150); }}
+          className="fixed bottom-4 left-1/2 z-[200] -translate-x-1/2 rounded-full bg-amber-500 px-5 py-3 text-sm font-bold text-white shadow-lg hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+        >
+          اضغط هنا لتشغيل جرس الطلبات الجديدة
+        </button>
+      )}
       {/* ════════════════════════════════════════════════════════════
           A. MOBILE TOP BAR & QUICK TABS (< md screens)
           Ensures mobile view NEVER pushes content down with a giant block!

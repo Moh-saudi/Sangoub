@@ -16,6 +16,7 @@ import { customerMessage } from './utils/customerMessage';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { getCuratedProductImageSync } from './utils/productImageFinder';
 import './courier.css';
+import { ringOrderBell, unlockOrderBell, useOrderBell } from './utils/orderBell';
 import {
   PackageCheck,
   Bike,
@@ -252,6 +253,11 @@ export default function CourierApp() {
   const mutation = useRef(false);
   const generation = useRef(0);
   const feed = useActivePortalOrders(access === 'courier' ? uid : undefined);
+  // A new delivery task rings the courier's bell (different from the store's).
+  const courierBell = useOrderBell(
+    (feed.items || []).filter(order => order.orderStatus !== 'with_courier' && order.orderStatus !== 'delivered').map(order => order.id),
+    'courier',
+  );
 
   // Dynamic product image cache directly resolved from Supabase products table
   const [productImagesCache, setProductImagesCache] = useState<Record<string, string>>({});
@@ -943,6 +949,15 @@ export default function CourierApp() {
 
   return (
     <main className="courier-app-root min-h-screen bg-gray-50 pb-24" dir="rtl" style={{ fontFamily: "'Tajawal', sans-serif" }}>
+      {courierBell.enabled && !courierBell.unlocked && (
+        <button
+          type="button"
+          onClick={() => { unlockOrderBell(); window.setTimeout(() => ringOrderBell('courier'), 150); }}
+          className="fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-amber-500 px-5 py-3 text-sm font-bold text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+        >
+          اضغط هنا لتشغيل جرس المهام الجديدة
+        </button>
+      )}
 
       {/* ═══ HEADER — dark navy ═══ */}
       <header className="sticky top-0 z-40" style={{ background: '#101A31' }}>

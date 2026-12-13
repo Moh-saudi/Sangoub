@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { ringOrderBell, setOrderBellEnabled, useOrderBellState } from '../utils/orderBell';
 import {
   Bell,
   BellOff,
@@ -93,9 +94,8 @@ export function MerchantOrdersKanban({
   const [printingOrder, setPrintingOrder] = useState<Order | null>(null);
 
   // Sound Notification state
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const previousIncomingIdsRef = useRef<Set<string> | null>(null);
+  // The bell itself rings from RestaurantPortal on every page.
+  const { enabled: soundEnabled } = useOrderBellState();
 
   // Operational states
   const [processingOrderIds, setProcessingOrderIds] = useState<Record<string, boolean>>({});
@@ -171,38 +171,6 @@ export function MerchantOrdersKanban({
     return 'new';
   }
 
-  // Sound chime on new orders
-  useEffect(() => {
-    const newOrders = storeOrders.filter(o => getOrderColumn(o) === 'new');
-    const newIds = new Set(newOrders.map(o => o.id));
-
-    if (previousIncomingIdsRef.current && soundEnabled) {
-      const hasBrandNew = [...newIds].some(id => !previousIncomingIdsRef.current!.has(id));
-      if (hasBrandNew) {
-        try {
-          if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-            audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-          }
-          const ctx = audioContextRef.current;
-          if (ctx.state === 'running') {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-            osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
-            gain.gain.setValueAtTime(0.15, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.5);
-          }
-        } catch (e) {
-          console.warn('Audio chime error:', e);
-        }
-      }
-    }
-    previousIncomingIdsRef.current = newIds;
-  }, [storeOrders, soundEnabled]);
 
   // Notification Toast Helper
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
@@ -735,13 +703,18 @@ export function MerchantOrdersKanban({
           {/* Sound Alert Toggle */}
           <button
             type="button"
-            onClick={() => setSoundEnabled(!soundEnabled)}
+            onClick={() => {
+              setOrderBellEnabled(!soundEnabled);
+              if (!soundEnabled) window.setTimeout(() => ringOrderBell('merchant'), 150);
+            }}
+            aria-pressed={soundEnabled}
+            aria-label={soundEnabled ? 'إيقاف جرس الطلبات' : 'تشغيل جرس الطلبات'}
             className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
               soundEnabled
                 ? 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
                 : 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
             }`}
-            title={soundEnabled ? 'تنبيهات الصوت مفعلة' : 'تنبيهات الصوت معطلة'}
+            title={soundEnabled ? 'جرس الطلبات يعمل' : 'جرس الطلبات متوقف'}
           >
             {soundEnabled ? <Bell size={15} /> : <BellOff size={15} />}
           </button>
