@@ -78,16 +78,18 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
   const ranked = ['admin', 'restaurant', 'courier', 'employee'];
   const assignedRole = ranked.find(candidate => roleAssignments.some((assignment: any) => assignment.role === candidate)) || 'employee';
   const profileRole = typeof profile?.role === 'string' ? profile.role.trim().toLowerCase() : '';
+  const profileStoreId = typeof profile?.store_id === 'string' && profile.store_id.trim() ? profile.store_id.trim() : undefined;
+  // Accounts created from the admin page carry their role on the profile
+  // (guarded against self-edits) and may hold only the default customer role row.
   const role =
-    assignedRole === 'employee' && (profileRole === 'courier' || profileRole === 'store_courier')
-      ? 'courier'
+    assignedRole !== 'employee' ? assignedRole
+      : profileRole === 'courier' || profileRole === 'store_courier' ? 'courier'
+      : profileRole === 'restaurant' && profileStoreId ? 'restaurant'
       : assignedRole;
   const activeAssignment = roleAssignments.find((assignment: any) => assignment.role === role);
   const storeId =
     activeAssignment?.storeId ||
-    (role === 'courier' && typeof profile?.store_id === 'string' && profile.store_id.trim()
-      ? profile.store_id.trim()
-      : undefined);
+    ((role === 'courier' || role === 'restaurant') ? profileStoreId : undefined);
 
   let courierVerification: Record<string, any> = {};
   if (role === 'courier') {
