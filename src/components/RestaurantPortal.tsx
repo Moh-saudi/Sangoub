@@ -3294,12 +3294,15 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
         aria-label="طاقم العمل والورديات اليومية"
         className={`space-y-4 ${activeTab === "storeCouriers" ? "animate-in fade-in duration-200" : "hidden"}`}
       >
-        <UserManagement
-          stores={stores}
-          fixedStoreId={userStore.id}
-          mode="merchant"
-          orders={orders}
-        />
+        {/* Mounted only when opened: it loads accounts on mount. */}
+        {activeTab === "storeCouriers" && (
+          <UserManagement
+            stores={stores}
+            fixedStoreId={userStore.id}
+            mode="merchant"
+            orders={orders}
+          />
+        )}
       </section>
       {/* Merchant Product Offer Modal */}
       {merchantOfferProduct && (
