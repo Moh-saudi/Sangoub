@@ -888,15 +888,6 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
   return (
     <div className="w-full text-[13px] font-['Cairo',-apple-system,BlinkMacSystemFont,sans-serif]" dir="rtl">
-      {bell.enabled && !bell.unlocked && (
-        <button
-          type="button"
-          onClick={() => { unlockOrderBell(); window.setTimeout(() => ringOrderBell('merchant'), 150); }}
-          className="fixed bottom-4 left-1/2 z-[200] -translate-x-1/2 rounded-full bg-amber-500 px-5 py-3 text-sm font-bold text-white shadow-lg hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
-        >
-          اضغط هنا لتشغيل جرس الطلبات الجديدة
-        </button>
-      )}
       {/* ════════════════════════════════════════════════════════════
           A. MOBILE TOP BAR & QUICK TABS (< md screens)
           Ensures mobile view NEVER pushes content down with a giant block!
