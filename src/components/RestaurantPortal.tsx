@@ -1076,7 +1076,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                   <span className="text-[10px] font-bold">متوقف منذ:</span>
                 </div>
-                <span className="font-mono text-xs font-black text-rose-700">
+                <span className="tabular-nums text-xs font-black text-rose-700" dir="ltr">
                   {formatElapsed(elapsedSeconds)}
                 </span>
               </div>
@@ -1111,7 +1111,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                           <span>{item.label}</span>
                         </div>
                         {Boolean(badgeCount && badgeCount > 0) && (
-                          <span className="px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black animate-pulse">
+                          <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black">
                             {badgeCount} جديد
                           </span>
                         )}
@@ -1153,9 +1153,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-rose-200 text-xs font-mono font-bold text-rose-800 shrink-0">
-                <span>⏱ عداد التوقف:</span>
-                <span className="text-sm font-black text-rose-600">{formatElapsed(elapsedSeconds)}</span>
+              <div className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-rose-200 text-xs font-bold text-rose-800 shrink-0">
+                <span>مدة التوقف:</span>
+                <span className="text-sm font-black text-rose-600 tabular-nums" dir="ltr">{formatElapsed(elapsedSeconds)}</span>
               </div>
             </div>
           )}
@@ -1183,7 +1183,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                     <span className="text-[10px] text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">
                       لوحة تشغيل: {userStore.name}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono hidden md:inline">
+                    <span className="text-[10px] text-slate-400 hidden md:inline">
                       • {cairoDay(new Date())}
                     </span>
                   </div>

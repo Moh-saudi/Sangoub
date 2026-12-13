@@ -577,7 +577,7 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
           <p className="text-xs text-slate-500">
             أي تعديل تحفظه هنا ينعكس مباشرة على صفحة متجرك في موقع الويب وتطبيق العملاء ولوحة المناديب.
             {lastSyncedAt && (
-              <span className="mr-2 text-[11px] text-slate-400 font-mono">
+              <span className="mr-2 text-[11px] text-slate-400">
                 • آخر مزامنة: {new Date(lastSyncedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}

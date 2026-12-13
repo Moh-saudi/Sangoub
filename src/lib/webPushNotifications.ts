@@ -355,13 +355,40 @@ export async function enableStaffPushNotifications(): Promise<void> {
     sessionStorage.removeItem('sangoub_fcm_unauthorized');
   } catch {}
   const registration = await navigator.serviceWorker.ready;
-  let token: string;
-  try {
-    token = await getToken(firebaseMessaging(), { vapidKey, serviceWorkerRegistration: registration });
-  } catch (error) {
-    console.warn('Staff push token failed:', error);
-    throw new Error('تعذر تفعيل التنبيهات على هذا الجهاز الآن. أعد المحاولة بعد قليل.');
+  let token = '';
+  let lastError: unknown = null;
+  // A subscription left by an older version (another key or a dead push
+  // endpoint) makes the token request fail; drop it once and ask again.
+  for (let attempt = 0; attempt < 2 && !token; attempt++) {
+    try {
+      token = await getToken(firebaseMessaging(), { vapidKey, serviceWorkerRegistration: registration });
+    } catch (error) {
+      lastError = error;
+      console.warn('Staff push token failed:', error);
+      if (attempt === 0) {
+        const old = await registration.pushManager.getSubscription().catch(() => null);
+        await old?.unsubscribe().catch(() => false);
+        await deleteToken(firebaseMessaging()).catch(() => false);
+      }
+    }
   }
-  if (!token) throw new Error('تعذر تفعيل التنبيهات على هذا الجهاز الآن. أعد المحاولة بعد قليل.');
+  if (!token) throw new Error(staffPushFailureMessage(lastError));
   await authenticatedApi('/api/notifications', { action: 'register-token', token, platform: 'web' });
+}
+
+/** Plain-Arabic reason for a failed alerts registration, with the browser's own words for support. */
+export function staffPushFailureMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  const text = raw.toLowerCase();
+  let reason = 'تعذر تفعيل التنبيهات على هذا الجهاز الآن. أعد المحاولة بعد قليل.';
+  if (text.includes('push service') || text.includes('aborterror') || text.includes('registration failed')) {
+    reason = /brave/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') || ('brave' in (typeof navigator !== 'undefined' ? navigator : {}))
+      ? 'متصفح Brave يوقف خدمة التنبيهات. فعّل «Use Google services for push messaging» من إعدادات الخصوصية فيه، أو استخدم Chrome.'
+      : 'خدمة التنبيهات في المتصفح غير متاحة الآن. جرّب Chrome أو Edge بآخر تحديث، وتأكد أن الاتصال لا يحجب خدمات Google.';
+  } else if (text.includes('permission') || text.includes('denied')) {
+    reason = 'لم يُسمح بالتنبيهات. اسمح بها من رمز القفل بجوار عنوان الموقع ثم أعد المحاولة.';
+  } else if (text.includes('network') || text.includes('failed to fetch')) {
+    reason = 'انقطع الاتصال أثناء التفعيل. تأكد من الإنترنت ثم أعد المحاولة.';
+  }
+  return raw ? `${reason} (السبب التقني: ${raw.slice(0, 140)})` : reason;
 }
