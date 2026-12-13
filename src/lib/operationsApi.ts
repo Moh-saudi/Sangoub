@@ -1,4 +1,5 @@
 import { authenticatedApi } from './authenticatedApi';
+import { sendOrderStageNotice } from './orderStageNotice';
 import { serverOrderWorkflow } from './apiUrl';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 import systemAccounts from '../data/systemAccounts.json';
@@ -444,6 +445,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       await supabase.from('orders').update({
         status: nextStatus
       }).eq('id', body.id);
+      sendOrderStageNotice(body.id);
       return { ok: true };
     }
 
@@ -476,6 +478,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         }).eq('id', body.orderId);
         if (fallbackErr) throw fallbackErr;
       }
+      sendOrderStageNotice(body.orderId);
 
       // Create notification for courier
       try {
@@ -562,6 +565,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           }
         }
 
+        sendOrderStageNotice(orderId);
         return { ok: true, status: 'with_courier' };
       }
     }
@@ -598,6 +602,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           throw new Error('تعذر تأكيد بدء التوصيل.');
         }
 
+        sendOrderStageNotice(orderId);
         return { ok: true, status: 'with_courier' };
       }
     }

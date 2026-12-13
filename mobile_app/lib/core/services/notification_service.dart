@@ -160,7 +160,10 @@ class NotificationService with WidgetsBindingObserver {
     // Devices are registered to accounts. A delayed message for an old account
     // must not expose its contents to a guest in the foreground.
     if (owner == null || message.notification == null) return;
-    if (!await _deviceEnabled(owner) || SupabaseService().currentUser?.id != owner) return;
+    if (!await _deviceEnabled(owner) ||
+        SupabaseService().currentUser?.id != owner) {
+      return;
+    }
     if (message.data['userId'] is String && message.data['userId'] != owner) {
       return;
     }
@@ -241,7 +244,10 @@ class NotificationService with WidgetsBindingObserver {
   }
 
   Future<bool> _deviceEnabled(String owner) async =>
-      (await SharedPreferences.getInstance()).getBool('notifications_enabled_$owner') ?? true;
+      (await SharedPreferences.getInstance()).getBool(
+        'notifications_enabled_$owner',
+      ) ??
+      true;
 
   Future<bool> setDeviceNotificationsEnabled(String owner, bool enabled) async {
     if (SupabaseService().currentUser?.id != owner) return false;
@@ -358,7 +364,10 @@ class NotificationService with WidgetsBindingObserver {
   }) async {
     final owner = SupabaseService().currentUser?.id;
     if (owner == null) return;
-    if (!await _deviceEnabled(owner) || SupabaseService().currentUser?.id != owner) return;
+    if (!await _deviceEnabled(owner) ||
+        SupabaseService().currentUser?.id != owner) {
+      return;
+    }
     if (_foreground) {
       await _presentBanner(
         ForegroundNotification(
@@ -473,9 +482,27 @@ class NotificationService with WidgetsBindingObserver {
     return true;
   }
 
+  DateTime? _lastResumeSync;
+
+  /// Registers the device again when the customer returns to the app, so
+  /// allowing notifications later in the phone's settings, or a sign-in
+  /// race at startup, still ends with this phone linked to the account.
+  void _syncOnResume() {
+    final uid = SupabaseService().currentUser?.id;
+    if (uid == null) return;
+    final now = DateTime.now();
+    final last = _lastResumeSync;
+    if (last != null && now.difference(last) < const Duration(minutes: 2)) {
+      return;
+    }
+    _lastResumeSync = now;
+    unawaited(syncTokenWithUser(uid).catchError((Object _) => null));
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _syncOnResume();
     if (!_foreground) _debugProbe.clear();
     _taps.setForeground(_foreground);
     unawaited(_chimeGate.setForeground(_foreground).catchError((Object _) {}));

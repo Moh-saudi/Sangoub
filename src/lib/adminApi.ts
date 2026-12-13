@@ -1,4 +1,5 @@
 import { authenticatedApi } from './authenticatedApi';
+import { sendOrderStageNotice } from './orderStageNotice';
 import { serverOrderWorkflow } from './apiUrl';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 
@@ -325,6 +326,7 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
         console.error('[adminApi] order update error:', error);
         throw error;
       }
+      if (patch.status) sendOrderStageNotice(orderId);
       return { ok: true, data };
     }
 

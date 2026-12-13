@@ -11,6 +11,31 @@ import { mobileCors } from '../mobileCors.ts';
 import { operationIdentity, requireOperationalAccess, rolloutReady } from '../operations.ts';
 import { sendCustomerOrderStage, sendPushToUsers } from './notifications.ts';
 
+/** The customer notification stage for an order status, if it has one. */
+export function orderNotificationStage(status: string): 'preparing' | 'ready' | 'with_courier' | 'delivered' | 'cancelled' | null {
+ switch (status) {
+  case 'preparing': case 'ready': case 'delivered': return status;
+  case 'picked_up': case 'with_courier': return 'with_courier';
+  case 'cancelled': case 'canceled': return 'cancelled';
+  default: return null;
+ }
+}
+
+async function notifyCouriersOrderReady(orderId: string) {
+ const client = supabaseAdminClient();
+ const [{ data: order }, { data: couriers }] = await Promise.all([
+  client.from('orders').select('restaurant_name').eq('id', orderId).maybeSingle(),
+  client.from('profiles').select('id').in('role', ['courier', 'store_courier']),
+ ]);
+ const courierIds = (couriers || []).map(courier => courier.id).filter(Boolean);
+ await sendPushToUsers(courierIds, {
+  title: 'طلب جديد جاهز للتوصيل',
+  body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
+  type: 'operational', targetScreen: 'orders', targetId: orderId,
+  data: { orderId },
+ });
+}
+
 export default async function handler(req: any, res: any) {
  res.setHeader('Cache-Control','no-store');
  if (mobileCors(req,res)) return;
@@ -45,6 +70,29 @@ export default async function handler(req: any, res: any) {
     displayName:context.profile?.full_name||actor.name||'',needsVerification:!context.verified,
     destination:role==='admin'?'admin_web':role==='restaurant'?'store_preparation':role==='courier'?'courier_tasks':'customer_home',
     capabilities:['operations_v2'],rolloutReady:rolloutReady(),requiresStoreAssignment:role==='restaurant'&&!store});
+  }
+  if (input.action === 'notify-order-stage') {
+   // The dashboards change order status directly in Supabase; this sends the
+   // phone notification for the order's current stage. Each stage is sent at
+   // most once, so repeated calls are harmless.
+   requireOperationalAccess(context);
+   if (!/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
+   const {data:order,error} = await supabaseAdminClient().from('orders')
+    .select('id,status,store_id,store_ids,courier_id').eq('id',input.orderId).maybeSingle();
+   if (error) throw new AdminError(503,'تعذر قراءة الطلب من Supabase.');
+   if (!order) throw new AdminError(404,'الطلب غير موجود.');
+   const stores: string[] = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
+   const allowed = role === 'admin'
+    || (role === 'restaurant' && Boolean(staff?.storeId) && stores.includes(staff!.storeId!))
+    || (role === 'courier' && order.courier_id === actor.uid);
+   if (!allowed) throw new AdminError(403,'هذا الطلب ليس ضمن طلباتك.');
+   const stage = orderNotificationStage(order.status);
+   if (!stage) return res.status(200).json({ok:true,sent:false});
+   const sent = await sendCustomerOrderStage(order.id, stage);
+   if (sent && stage === 'ready' && !order.courier_id) {
+    await notifyCouriersOrderReady(order.id).catch(error => console.warn('Ready order courier notification failed:', error));
+   }
+   return res.status(200).json({ok:true,sent:Boolean(sent),stage});
   }
   if (input.action === 'admin-couriers-live') {
    requireOperationalAccess(context);
@@ -243,20 +291,8 @@ export default async function handler(req: any, res: any) {
       .catch(error => console.warn('Fulfillment transition push failed:', error));
     req.waitUntil?.(notice);
     if (input.next === 'ready' && data?.orderStatus === 'ready') {
-     const notifyCouriers = (async () => {
-      const client = supabaseAdminClient();
-      const [{ data: order }, { data: couriers }] = await Promise.all([
-       client.from('orders').select('restaurant_name').eq('id', input.orderId).maybeSingle(),
-       client.from('profiles').select('id').in('role', ['courier', 'store_courier']),
-      ]);
-      const courierIds = (couriers || []).map(courier => courier.id).filter(Boolean);
-      await sendPushToUsers(courierIds, {
-       title: 'طلب جديد جاهز للتوصيل',
-       body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
-       type: 'operational', targetScreen: 'orders', targetId: input.orderId,
-       data: { orderId: input.orderId },
-      });
-     })().catch(error => console.warn('Ready order courier notification failed:', error));
+     const notifyCouriers = notifyCouriersOrderReady(input.orderId)
+      .catch(error => console.warn('Ready order courier notification failed:', error));
      req.waitUntil?.(notifyCouriers);
     }
    }
