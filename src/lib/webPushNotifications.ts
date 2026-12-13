@@ -15,10 +15,26 @@ const DEFAULT_FIREBASE_CONFIG = {
   appId: '1:462331103510:web:b48e42c27667fcdee9e837',
 };
 
-const fallbackVapidKey =
-  'BCgr2RZ4AGXdevo-vMpFY6HXRSLs_shuwCjoFWy8bwFbF-7e_xB6m9w-AY87ABzE5eKotcVcI909jRBlEcorBS0';
+// The project has no Web Push key pair of its own in Firebase: FCM refuses
+// any other key ("missing required authentication credential"), so web
+// tokens use Firebase's built-in key. Passing it equals passing none.
+const vapidKey = 'BDOU99-h67HcA6JeFXHbSNMu7e2yNNu3RzoMj8TM4W88jITfq7ZmPvIM1Iv-4_l2LxQcYwhqby2xGpWwzjfAnG4';
 
-const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY || fallbackVapidKey;
+/**
+ * Browsers that subscribed with the old, refused key keep that subscription
+ * and Firebase would reuse it; drop it (and Firebase's cached token) so the
+ * next token request subscribes with the working key.
+ */
+async function dropSubscriptionWithOldKey(registration: ServiceWorkerRegistration) {
+  const subscription = await registration.pushManager.getSubscription().catch(() => null);
+  const key = subscription?.options?.applicationServerKey;
+  if (!subscription || !key) return;
+  const current = btoa(String.fromCharCode(...new Uint8Array(key))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  if (current === vapidKey) return;
+  await subscription.unsubscribe().catch(() => false);
+  await clearIndexedDbStore('firebase-messaging-database', 'firebase-messaging-store');
+}
+
 let foregroundListenerInstalled = false;
 let nativeListenersInstalled = false;
 let nativeRegistrationPromise: Promise<void> | null = null;
@@ -141,17 +157,12 @@ function isFcmSupportedForHost(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     if (
-      localStorage.getItem('sangoub_fcm_unauthorized') === 'true' ||
-      sessionStorage.getItem('sangoub_fcm_unauthorized') === 'true'
+      localStorage.getItem('sangoub_fcm_unauthorized_v2') === 'true' ||
+      sessionStorage.getItem('sangoub_fcm_unauthorized_v2') === 'true'
     ) {
       return false;
     }
   } catch {}
-
-  // A custom VAPID key configured specifically for this domain
-  if (Boolean(import.meta.env.VITE_FIREBASE_VAPID_KEY)) {
-    return true;
-  }
 
   const host = window.location.hostname;
   // The Firebase web key accepts these hosts (checked against Firebase Installations).
@@ -161,8 +172,8 @@ function isFcmSupportedForHost(): boolean {
 
 function markFcmUnauthorized() {
   try {
-    localStorage.setItem('sangoub_fcm_unauthorized', 'true');
-    sessionStorage.setItem('sangoub_fcm_unauthorized', 'true');
+    localStorage.setItem('sangoub_fcm_unauthorized_v2', 'true');
+    sessionStorage.setItem('sangoub_fcm_unauthorized_v2', 'true');
   } catch {}
 }
 
@@ -224,6 +235,7 @@ export async function enableWebPushNotifications(): Promise<string> {
     }
 
     const registration = await navigator.serviceWorker.ready;
+    await dropSubscriptionWithOldKey(registration);
     const messaging = firebaseMessaging();
     const token = await getToken(messaging, {
       vapidKey,
@@ -352,10 +364,11 @@ export async function enableStaffPushNotifications(): Promise<void> {
     throw new Error('هذا المتصفح لا يدعم تنبيهات الطلبات. استخدم Chrome أو Edge.');
   }
   try {
-    localStorage.removeItem('sangoub_fcm_unauthorized');
-    sessionStorage.removeItem('sangoub_fcm_unauthorized');
+    localStorage.removeItem('sangoub_fcm_unauthorized_v2');
+    sessionStorage.removeItem('sangoub_fcm_unauthorized_v2');
   } catch {}
   const registration = await navigator.serviceWorker.ready;
+  await dropSubscriptionWithOldKey(registration);
   let token = '';
   let lastError: unknown = null;
   // A subscription left by an older version (another key or a dead push
