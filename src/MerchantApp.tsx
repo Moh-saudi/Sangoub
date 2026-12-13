@@ -39,6 +39,7 @@ import type { Order, Product, Profile, Store } from "./types";
 import { RestaurantPortal } from "./components/RestaurantPortal";
 import { StaffNotificationBell } from "./components/StaffNotificationBell";
 import { OrderSoundToggle } from "./components/OrderSoundToggle";
+import { authenticatedApi } from "./lib/authenticatedApi";
 import { merchantNotificationSection } from "./utils/merchantNotificationSection";
 import { customerMessage } from "./utils/customerMessage";
 
@@ -586,7 +587,7 @@ export default function MerchantApp() {
   /** Orders split into store tickets move through the server, which keeps each ticket in step with the order. */
   async function advanceStoreStage(id: string, stage: 'preparing' | 'ready') {
     try {
-      await operationsApi('operations', { action: 'store-stage', orderId: id, next: stage });
+      await authenticatedApi('/api/operations', { action: 'store-stage', orderId: id, next: stage });
       sendOrderStageNotice(id);
     } catch (e) {
       setError(customerMessage(e, 'تعذر تحديث تجهيز الطلب.'));
