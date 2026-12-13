@@ -100,6 +100,7 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
   const [asking, setAsking] = useState<{ id: string; name: string; distance: number; since: number }>();
   const [error, setError] = useState('');
   const [now, setNow] = useState(Date.now());
+  const [attempt, setAttempt] = useState(0);
   const tried = useRef(new Set<string>());
   const busy = useRef(false);
   const assignedOnce = useRef(false);
@@ -137,20 +138,23 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
           tried.current.add(nearest.id);
         }
       } catch (cause) {
-        if (active) setError((cause as Error).message);
+        // A refusal (order not ready, not found, ...) will not fix itself:
+        // stop asking until the merchant retries.
+        if (active) { setError((cause as Error).message || 'تعذر البحث عن مندوب.'); stop(); }
       } finally { busy.current = false; }
+    }
+    function stop() {
+      active = false;
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', step);
     }
     void step();
     const poll = window.setInterval(step, 5000);
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
     document.addEventListener('visibilitychange', step);
-    return () => {
-      active = false;
-      window.clearInterval(poll);
-      window.clearInterval(tick);
-      document.removeEventListener('visibilitychange', step);
-    };
-  }, [orderId]);
+    return stop;
+  }, [orderId, attempt]);
 
   if (result?.enabled === false) return null;
   const number = new Intl.NumberFormat('ar-EG');
@@ -165,7 +169,7 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
       <div className="flex items-center gap-3">
         <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${assigned ? 'bg-emerald-600 text-white' : 'bg-orange-50 text-[#FF5900]'}`}>
           {assigned ? <Check size={20} aria-hidden="true" /> : <Bike size={20} aria-hidden="true" />}
-          {!assigned && <span className="absolute inset-0 rounded-full border-2 border-[#FF5900]/40 motion-safe:animate-ping" aria-hidden="true" />}
+          {!assigned && !error && <span className="absolute inset-0 rounded-full border-2 border-[#FF5900]/40 motion-safe:animate-ping" aria-hidden="true" />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black text-slate-900">
@@ -181,14 +185,20 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
               : 'نرسل الطلب تلقائياً، لا تحتاج لاختيار أحد.'}
           </p>
         </div>
-        {!assigned && <RotateCw size={14} className="shrink-0 text-slate-400 motion-safe:animate-spin" aria-hidden="true" />}
+        {!assigned && !error && <RotateCw size={14} className="shrink-0 text-slate-400 motion-safe:animate-spin" aria-hidden="true" />}
       </div>
       {waiting && asking && (
         <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
           <div className="h-full bg-[#FF5900] transition-[width] duration-1000 ease-linear" style={{ width: `${(left / ASK_SECONDS) * 100}%` }} />
         </div>
       )}
-      {error && <p role="alert" className="mt-2 text-xs font-bold text-red-700">{error}</p>}
+      {error && (
+        <div role="alert" className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2">
+          <p className="text-xs font-bold text-red-700">{error}</p>
+          <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}
+            className="min-h-9 shrink-0 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 cursor-pointer">حاول مرة أخرى</button>
+        </div>
+      )}
       {!assigned && !waiting && children}
     </section>
   );

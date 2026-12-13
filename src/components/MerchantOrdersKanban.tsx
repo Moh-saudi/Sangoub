@@ -357,12 +357,14 @@ export function MerchantOrdersKanban({
     }
   }
 
-  // The open order follows the live list once a courier is really assigned,
-  // e.g. when a nearby Sangoub courier accepts it.
+  // The open order follows the live list (its real status, and the courier
+  // once one is really assigned, e.g. a nearby Sangoub courier accepting it).
   const liveSelectedOrder = useMemo(() => {
     if (!selectedOrder) return null;
     const live = orders.find(o => o.id === selectedOrder.id);
-    return live?.courierId && live.courierId !== '__platform__' ? live : selectedOrder;
+    if (!live) return selectedOrder;
+    // Keep the courier choice made in this window until the list catches up.
+    return live.courierId ? live : { ...live, courierId: selectedOrder.courierId, courierName: selectedOrder.courierName, courierPhone: selectedOrder.courierPhone };
   }, [orders, selectedOrder]);
 
   // Drag and drop handlers
