@@ -115,10 +115,16 @@ function readPosition(): Promise<GeolocationCoordinates> {
   });
 }
 
-async function sharePosition() {
+type SharedPosition = { latitude: number; longitude: number; accuracy: number; at: number };
+
+async function sharePosition(): Promise<SharedPosition> {
   const { latitude, longitude, accuracy } = await readPosition();
   await dispatch({ action: 'courier-availability', available: true, coordinates: { latitude, longitude, accuracy } });
+  return { latitude, longitude, accuracy, at: Date.now() };
 }
+
+const clockTime = (value: number) =>
+  new Intl.DateTimeFormat('ar-EG', { hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 
 export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiveOrder: boolean; onAccepted: () => Promise<void> }) {
   const [enabled, setEnabled] = useState(false);
@@ -127,6 +133,7 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
   const [requests, setRequests] = useState<Invitation[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [position, setPosition] = useState<SharedPosition | null>(null);
   const availabilityWrite = useRef<Promise<unknown> | undefined>(undefined);
   const sharingEnabled = useRef(false);
 
@@ -189,6 +196,7 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
         if (!active || document.hidden || !sharingEnabled.current) return;
         availabilityWrite.current = dispatch({ action: 'courier-availability', available: true, coordinates: { latitude, longitude, accuracy } });
         await availabilityWrite.current;
+        if (active) setPosition({ latitude, longitude, accuracy, at: Date.now() });
       } catch (cause) {
         if (active && sharingEnabled.current) { setAvailable(false); setError((cause as Error).message); }
       } finally {
@@ -212,7 +220,7 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
     try {
       if (available) await stopSharing();
       else {
-        await sharePosition();
+        setPosition(await sharePosition());
         sharingEnabled.current = true;
         setAvailable(true);
       }
@@ -270,6 +278,18 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
             {pending ? 'لحظة…' : available ? 'استراحة' : 'ابدأ العمل'}
           </button>
         </div>
+        {available && position && (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white/80 px-3 py-2.5 text-xs">
+            <div className="min-w-0">
+              <p className="font-bold text-slate-900">موقعك الحالي مُرسل للمتاجر القريبة</p>
+              <p className="mt-0.5 text-slate-600">
+                دقة نحو <bdi>{Math.round(position.accuracy)}</bdi> متر، آخر تحديث <bdi>{clockTime(position.at)}</bdi>
+              </p>
+            </div>
+            <a className="shrink-0 font-bold text-emerald-800 underline underline-offset-2" target="_blank" rel="noreferrer"
+              href={`https://www.google.com/maps?q=${position.latitude},${position.longitude}`}>عرض على الخريطة</a>
+          </div>
+        )}
         {notice && <p role="status" className="mt-3 text-sm font-bold text-emerald-800">{notice}</p>}
         {error && <p role="alert" className="mt-3 text-sm font-bold text-red-700">{error}</p>}
       </div>
