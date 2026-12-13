@@ -10,7 +10,8 @@ async function prepare(orderId: string, storeId: string, actorId: string, next: 
   });
   if (error) {
     if (error.code === '42501') throw new AdminError(403, 'حساب المتجر غير مرتبط بصلاحية التجهيز؛ راجع الإدارة.');
-    if (error.code === '40001' || error.code === '23514') throw new AdminError(409, 'تغيرت حالة الطلب أو لم يعد متاحًا للتجهيز.');
+    if (error.code === '23514') throw new AdminError(409, 'لا يمكن تجهيز الطلب قبل تأكيد دفع العميل أو مع وجود مشكلة مفتوحة.');
+    if (error.code === '40001') throw new AdminError(409, 'تغيرت حالة الطلب أو لم يعد متاحًا للتجهيز.');
     throw new AdminError(503, 'تعذر تحديث تجهيز الطلب.');
   }
   return data as { orderStatus?: string } | null;

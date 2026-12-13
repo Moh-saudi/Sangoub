@@ -590,9 +590,11 @@ export default function MerchantApp() {
       await authenticatedApi('/api/operations', { action: 'store-stage', orderId: id, next: stage });
       sendOrderStageNotice(id);
     } catch (e) {
-      setError(customerMessage(e, 'تعذر تحديث تجهيز الطلب.'));
+      // Let the board show the refusal instead of a success toast.
+      throw new Error(customerMessage(e, 'تعذر تحديث تجهيز الطلب.'));
+    } finally {
+      await Promise.all([refreshMerchant.current(), feed.refresh()]);
     }
-    await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
 
   async function handleKitchenChange(id: string, _storeId: string, stage: 'preparing' | 'ready') {
