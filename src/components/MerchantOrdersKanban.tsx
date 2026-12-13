@@ -1416,15 +1416,29 @@ function OrderDetailsDrawer({
       }
       footer={
         <>
-          <button
-            type="button"
-            onClick={onPrint}
-            className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            title="طباعة فاتورة حرارية أو تقرير POS"
-          >
-            <Printer size={15} />
-            <span>طباعة الفاتورة</span>
-          </button>
+          {/* Once the order is ready, the next step is printing the receipt
+              that goes with the bag, so printing becomes the main button. */}
+          {order.orderStatus === 'ready' ? (
+            <button
+              type="button"
+              onClick={onPrint}
+              className="flex-1 h-10 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5900]"
+              title="طباعة إيصال الطلب لإرفاقه مع الشنطة"
+            >
+              <Printer size={16} />
+              <span>طباعة الإيصال</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onPrint}
+              className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              title="طباعة فاتورة حرارية أو تقرير POS"
+            >
+              <Printer size={15} />
+              <span>طباعة الفاتورة</span>
+            </button>
+          )}
 
           {order.orderStatus === 'received' || order.orderStatus === 'pending' ? (
             <button
@@ -1460,7 +1474,9 @@ function OrderDetailsDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className={order.orderStatus === 'ready'
+                ? "h-10 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                : "flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"}
             >
               <span>إغلاق التفاصيل</span>
             </button>

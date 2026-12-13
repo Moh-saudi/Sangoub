@@ -6,6 +6,7 @@ import { PreparationTasks } from './components/PreparationTasks';
 import { LoadingState, ErrorState, EmptyState, ConnectionState } from './components/ui/DataStates';
 import { MerchantModal } from './components/ui/MerchantModal';
 import { operationsApi } from './lib/operationsApi';
+import { sendOrderStageNotice } from './lib/orderStageNotice';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { cleanCourierName, cleanCustomerName } from './utils/sanitizeName';
 import { BRAND } from './brand';
@@ -584,6 +585,9 @@ export default function MerchantApp() {
       await merchantMutation({ action: 'legacy-prepare', id, next: stage });
       return;
     }
+    // The status is already saved; send the customer (and courier) alert
+    // for the new stage. The server sends each stage once.
+    sendOrderStageNotice(id);
     try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage }); } catch { }
     await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
@@ -622,6 +626,7 @@ export default function MerchantApp() {
       return;
     }
 
+    sendOrderStageNotice(orderId);
     try {
       await operationsApi('operations', {
         action: 'assign-courier',
