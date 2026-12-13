@@ -1,4 +1,5 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
+import { deleteInstallations, getInstallations } from 'firebase/installations';
 import { deleteToken, getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
 import { FCM } from '@capacitor-community/fcm';
 import { Capacitor } from '@capacitor/core';
@@ -365,15 +366,46 @@ export async function enableStaffPushNotifications(): Promise<void> {
     } catch (error) {
       lastError = error;
       console.warn('Staff push token failed:', error);
-      if (attempt === 0) {
-        const old = await registration.pushManager.getSubscription().catch(() => null);
-        await old?.unsubscribe().catch(() => false);
-        await deleteToken(firebaseMessaging()).catch(() => false);
-      }
+      if (attempt === 0) await resetBrowserPushState(registration);
     }
   }
   if (!token) throw new Error(staffPushFailureMessage(lastError));
   await authenticatedApi('/api/notifications', { action: 'register-token', token, platform: 'web' });
+}
+
+/**
+ * Forgets this browser's Firebase registration: the stored installation (a
+ * stale one is refused by FCM as "missing required authentication
+ * credential"), its messaging token and the push subscription. The next
+ * token request then starts from a fresh, valid installation.
+ */
+async function resetBrowserPushState(registration: ServiceWorkerRegistration) {
+  const messaging = firebaseMessaging();
+  await deleteToken(messaging).catch(() => false);
+  const old = await registration.pushManager.getSubscription().catch(() => null);
+  await old?.unsubscribe().catch(() => false);
+  // Firebase's own delete calls the server with the stale credential and
+  // fails, keeping the entry; empty its stores directly instead.
+  await deleteInstallations(getInstallations(messaging.app)).catch(() => undefined);
+  await clearIndexedDbStore('firebase-installations-database', 'firebase-installations-store');
+  await clearIndexedDbStore('firebase-messaging-database', 'firebase-messaging-store');
+}
+
+function clearIndexedDbStore(database: string, store: string): Promise<void> {
+  return new Promise(resolve => {
+    try {
+      const open = indexedDB.open(database);
+      open.onerror = () => resolve();
+      open.onupgradeneeded = () => { open.transaction?.abort(); resolve(); };
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains(store)) { db.close(); resolve(); return; }
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).clear();
+        tx.oncomplete = tx.onerror = tx.onabort = () => { db.close(); resolve(); };
+      };
+    } catch { resolve(); }
+  });
 }
 
 /** Plain-Arabic reason for a failed alerts registration, with the browser's own words for support. */
