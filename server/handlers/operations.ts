@@ -23,14 +23,27 @@ export function orderNotificationStage(status: string): 'preparing' | 'ready' | 
 
 async function notifyCouriersOrderReady(orderId: string) {
  const client = supabaseAdminClient();
- const [{ data: order }, { data: couriers }] = await Promise.all([
-  client.from('orders').select('restaurant_name').eq('id', orderId).maybeSingle(),
-  client.from('profiles').select('id').in('role', ['courier', 'store_courier']),
- ]);
+ const { data: order } = await client.from('orders').select('restaurant_name').eq('id', orderId).maybeSingle();
+ const { data: couriers } = await client.from('profiles').select('id').in('role', ['courier', 'store_courier']);
  const courierIds = (couriers || []).map(courier => courier.id).filter(Boolean);
  await sendPushToUsers(courierIds, {
   title: 'طلب جديد جاهز للتوصيل',
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
+  type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
+  data: { orderId },
+ });
+}
+
+/** Tells the courier an order was handed to them; once per order and courier. */
+async function notifyAssignedCourier(orderId: string, courierId: string) {
+ const client = supabaseAdminClient();
+ const { data: earlier } = await client.from('notifications').select('id')
+  .eq('user_id', courierId).eq('target_screen', 'courier-tasks').contains('data', { orderId }).limit(1);
+ if (earlier?.length) return;
+ const { data: order } = await client.from('orders').select('order_number,restaurant_name').eq('id', orderId).maybeSingle();
+ await sendPushToUsers([courierId], {
+  title: `مهمة توصيل جديدة #${order?.order_number || orderId.slice(0, 8)}`,
+  body: `أُسند إليك طلب للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
   type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
   data: { orderId },
  });
@@ -86,6 +99,9 @@ export default async function handler(req: any, res: any) {
     || (role === 'restaurant' && Boolean(staff?.storeId) && stores.includes(staff!.storeId!))
     || (role === 'courier' && order.courier_id === actor.uid);
    if (!allowed) throw new AdminError(403,'هذا الطلب ليس ضمن طلباتك.');
+   if (order.courier_id && order.courier_id !== actor.uid) {
+    await notifyAssignedCourier(order.id, order.courier_id).catch(error => console.warn('Assigned courier notification failed:', error));
+   }
    const stage = orderNotificationStage(order.status);
    if (!stage) return res.status(200).json({ok:true,sent:false});
    const sent = await sendCustomerOrderStage(order.id, stage);
