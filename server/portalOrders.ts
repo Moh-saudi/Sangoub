@@ -61,7 +61,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     const history = input.action === 'portal-history';
     if (input.cursor !== undefined && (typeof input.cursor !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.cursor))) throw new AdminError(400, 'مؤشر الصفحة غير صالح.');
     const client = supabaseAdminClient();
-    let query = client.from('orders').select('*,order_items(*),stores(name,location_in_district)');
+    let query = client.from('orders').select('*,order_items(*),stores!orders_store_id_fkey(name,location_in_district)');
     if (role === 'courier') query = query.eq('courier_id', actor.uid);
     else query = query.or(`store_id.eq.${storeId},store_ids.cs.{${storeId}}`);
     query = history ? query.in('status', terminalStatuses) : query.not('status','in','(delivered,cancelled)');
@@ -201,7 +201,7 @@ export async function courierEarnings(courierId: string) {
   const since = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await client
     .from('orders')
-    .select('id,order_number,total_amount,delivery_fee,payment_method,delivered_at,picked_up_at,stores(name)')
+    .select('id,order_number,total_amount,delivery_fee,payment_method,delivered_at,picked_up_at,stores!orders_store_id_fkey(name)')
     .eq('courier_id', courierId)
     .eq('status', 'delivered')
     .gte('delivered_at', since)
