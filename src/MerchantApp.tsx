@@ -38,6 +38,7 @@ import {
 import type { Order, Product, Profile, Store } from "./types";
 import { RestaurantPortal } from "./components/RestaurantPortal";
 import { StaffNotificationBell } from "./components/StaffNotificationBell";
+import { OrderSoundToggle } from "./components/OrderSoundToggle";
 import { merchantNotificationSection } from "./utils/merchantNotificationSection";
 import { customerMessage } from "./utils/customerMessage";
 
@@ -577,8 +578,28 @@ export default function MerchantApp() {
   }
 
   async function merchantMutation(input: object) { setError(''); try { await operationsApi('operations', input); await Promise.all([refreshMerchant.current(), feed.refresh()]); } catch (e) { setError(customerMessage(e, 'تعذر حفظ التعديل.')); throw e; } }
+  function knownOrder(id: string) {
+    const feedItems = Array.isArray(feed?.items) ? feed.items : [];
+    return [...feedItems, ...(orders || []), ...(history || [])].find((o) => o.id === id);
+  }
+
+  /** Orders split into store tickets move through the server, which keeps each ticket in step with the order. */
+  async function advanceStoreStage(id: string, stage: 'preparing' | 'ready') {
+    try {
+      await operationsApi('operations', { action: 'store-stage', orderId: id, next: stage });
+      sendOrderStageNotice(id);
+    } catch (e) {
+      setError(customerMessage(e, 'تعذر تحديث تجهيز الطلب.'));
+    }
+    await Promise.all([refreshMerchant.current(), feed.refresh()]);
+  }
+
   async function handleKitchenChange(id: string, _storeId: string, stage: 'preparing' | 'ready') {
     setError('');
+    if (knownOrder(id)?.fulfillmentVersion === 2) {
+      await advanceStoreStage(id, stage);
+      return;
+    }
     const { error: sbErr } = await supabase
       .from('orders')
       .update({ status: stage, updated_at: new Date().toISOString() })
@@ -598,9 +619,8 @@ export default function MerchantApp() {
   async function handleAssignCourier(orderId: string, courierId: string, courierName?: string, courierPhone?: string) {
     setError('');
     const courier = couriers.find((c) => c.id === courierId);
-    const feedItems = Array.isArray(feed?.items) ? feed.items : [];
-    const allKnownOrders = [...feedItems, ...(orders || []), ...(history || [])];
-    const targetOrder = allKnownOrders.find((o) => o.id === orderId);
+    const targetOrder = knownOrder(orderId);
+    const splitTickets = targetOrder?.fulfillmentVersion === 2;
     const resolvedName = courierName || courier?.name || 'كابتن توصيل';
     const resolvedPhone = courierPhone || courier?.phone || '';
     const isPlatformFleet = courierId === '__platform__';
@@ -611,7 +631,7 @@ export default function MerchantApp() {
         ...(isPlatformFleet ? {} : { courier_id: courierId }),
         courier_name: resolvedName,
         courier_phone: resolvedPhone,
-        status: 'ready',
+        ...(splitTickets ? {} : { status: 'ready' }),
         updated_at: new Date().toISOString(),
       })
       .eq('id', orderId);
@@ -629,6 +649,10 @@ export default function MerchantApp() {
       return;
     }
 
+    if (splitTickets) {
+      await advanceStoreStage(orderId, 'ready');
+      return;
+    }
     sendOrderStageNotice(orderId);
     try {
       await operationsApi('operations', {
@@ -1150,6 +1174,8 @@ export default function MerchantApp() {
                 <img src={SANGOUB_WINK} alt="سنجوب" className="w-4 h-4 object-contain" />
                 <span className="hidden sm:inline">دعم الشركاء</span>
               </button>
+
+              <OrderSoundToggle kind="merchant" />
 
               <StaffNotificationBell
                 userId={identity?.uid}

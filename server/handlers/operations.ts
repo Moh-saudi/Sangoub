@@ -2,6 +2,7 @@ import { courierApprovalError } from '../../src/validation/accounts.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
+import { advanceStoreTicket } from '../storeTicket.ts';
 import { nearbyDispatch, nearbyDispatchActions } from '../nearbyDispatch.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
@@ -236,6 +237,19 @@ export default async function handler(req: any, res: any) {
    const {error} = await client.from('courier_locations').upsert({courier_id:actor.uid,latitude:point.latitude,longitude:point.longitude,is_online:input.active,updated_at:new Date().toISOString()},{onConflict:'courier_id'});
    if (error) throw new AdminError(503,'تعذر حفظ موقع المندوب.');
    return res.status(200).json({ok:true});
+  }
+  if (input.action==='store-stage') {
+   requireOperationalAccess(context);
+   if (role!=='restaurant' || !staff?.storeId) throw new AdminError(403,'هذه العملية متاحة للتاجر المرتبط بالمتجر.');
+   validId(input.orderId);
+   if (!['preparing','ready'].includes(input.next)) throw new AdminError(400,'مرحلة التجهيز غير صالحة.');
+   const result = await advanceStoreTicket(input.orderId, staff.storeId, actor.uid, input.next);
+   if (result.ticket && input.next==='ready' && result.orderStatus==='ready') {
+    const notifyCouriers = notifyCouriersOrderReady(input.orderId)
+     .catch(error => console.warn('Ready order courier notification failed:', error));
+    req.waitUntil?.(notifyCouriers);
+   }
+   return res.status(200).json(result);
   }
   if (input.action==='merchant-tracking') return res.status(200).json(await merchantTracking(input,context));
   if (portalOrderActions.includes(input.action) || input.action === 'pickup' || input.action === 'depart') {

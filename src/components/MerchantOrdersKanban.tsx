@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { ringOrderBell, setOrderBellEnabled, useOrderBellState } from '../utils/orderBell';
 import {
   Bell,
-  BellOff,
   Clock,
   Package,
   CheckCircle2,
@@ -95,7 +93,6 @@ export function MerchantOrdersKanban({
 
   // Sound Notification state
   // The bell itself rings from RestaurantPortal on every page.
-  const { enabled: soundEnabled } = useOrderBellState();
 
   // Operational states
   const [processingOrderIds, setProcessingOrderIds] = useState<Record<string, boolean>>({});
@@ -699,25 +696,6 @@ export function MerchantOrdersKanban({
             </select>
             <ChevronDown size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           </div>
-
-          {/* Sound Alert Toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              setOrderBellEnabled(!soundEnabled);
-              if (!soundEnabled) window.setTimeout(() => ringOrderBell('merchant'), 150);
-            }}
-            aria-pressed={soundEnabled}
-            aria-label={soundEnabled ? 'إيقاف جرس الطلبات' : 'تشغيل جرس الطلبات'}
-            className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
-              soundEnabled
-                ? 'bg-amber-50 text-amber-600 border-amber-200 hover:bg-amber-100'
-                : 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
-            }`}
-            title={soundEnabled ? 'جرس الطلبات يعمل' : 'جرس الطلبات متوقف'}
-          >
-            {soundEnabled ? <Bell size={15} /> : <BellOff size={15} />}
-          </button>
 
           {/* Manual Refresh Button */}
           <button

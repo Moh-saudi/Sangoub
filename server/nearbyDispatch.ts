@@ -1,4 +1,5 @@
 import { AdminError } from './adminRequest.ts';
+import { advanceStoreTicket } from './storeTicket.ts';
 import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 
@@ -52,6 +53,13 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     args.p_store_id = uuid(staff.storeId);
     args.p_order_id = uuid(input.orderId);
     if (action === 'request-nearby-courier') args.p_courier_id = uuid(input.courierId);
+    // The merchant board may have marked the order ready without moving the
+    // store's ticket; bring the ticket in line before checking readiness.
+    const { data: order } = await client.from('orders').select('status,fulfillment_version,courier_id')
+      .eq('id', args.p_order_id).eq('store_id', args.p_store_id).maybeSingle();
+    if (order?.status === 'ready' && order.fulfillment_version === 2 && !order.courier_id) {
+      await advanceStoreTicket(args.p_order_id as string, args.p_store_id as string, actor.uid, 'ready');
+    }
   } else {
     if (role !== 'courier') throw new AdminError(403, 'هذه العملية متاحة لحساب المندوب.');
     if (staff?.storeId || profile?.store_id || profile?.courier_status !== 'active') {
