@@ -336,6 +336,28 @@ export default async function handler(req: any, res: any) {
         ban_duration: input.action === 'disable' ? '876000h' : 'none',
       });
       if (error) throw authAdminError(error, 'تعذر تغيير حالة الحساب.');
+      // Keep a courier's approval status in step with the account switch.
+      const { error: statusError } = await client
+        .from('profiles')
+        .update({ courier_status: input.action === 'disable' ? 'suspended' : 'active' })
+        .eq('id', input.uid)
+        .eq('role', 'courier');
+      if (statusError) console.warn('[admin-users] courier status sync failed:', statusError.message);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (input.action === 'courier-status') {
+      if (typeof input.uid !== 'string' || !UUID_RE.test(input.uid)) throw new AdminError(400, 'معرّف الحساب غير صالح.');
+      const status = String(input.status || '');
+      if (!['active', 'pending', 'suspended'].includes(status)) throw new AdminError(400, 'حالة الاعتماد غير صالحة.');
+      const { data, error } = await client
+        .from('profiles')
+        .update({ courier_status: status })
+        .eq('id', input.uid)
+        .eq('role', 'courier')
+        .select('id');
+      if (error) throw new AdminError(503, 'تعذر تحديث حالة اعتماد المندوب.');
+      if (!data?.length) throw new AdminError(404, 'لم يتم العثور على حساب المندوب.');
       return res.status(200).json({ ok: true });
     }
 

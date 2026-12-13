@@ -7,7 +7,7 @@ import { KNOWN_STORE_ASSETS } from '../lib/supabase';
 import { AccountAccessDialog } from './AccountAccessDialog';
 import { PageHeader } from './common/PageHeader';
 import { Badge } from './common/Badge';
-import { StatCard } from './common/StatCard';
+import { AccountRowMenu, type AccountRowMenuItem } from './users/AccountRowMenu';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import {
   Plus, Search, RefreshCw, Users, X, ShieldCheck, ChevronLeft, ChevronRight,
@@ -136,6 +136,49 @@ export function sanitizeDisplayName(
   return 'مستخدم منصة';
 }
 
+type AccountTab = 'couriers' | 'stores' | 'customers' | 'admins';
+
+const TAB_META: Record<AccountTab, { label: string; role: UserRole; addLabel: string; search: string; empty: string }> = {
+  couriers: { label: 'المناديب', role: 'courier', addLabel: 'إضافة مندوب', search: 'ابحث باسم المندوب أو هاتفه أو رقم اللوحة', empty: 'لا يوجد مناديب مطابقون' },
+  stores: { label: 'المتاجر وفرقها', role: 'restaurant', addLabel: 'إضافة حساب متجر', search: 'ابحث بالاسم أو الهاتف أو اسم المتجر', empty: 'لا توجد حسابات متاجر مطابقة' },
+  customers: { label: 'العملاء', role: 'employee', addLabel: 'إضافة عميل', search: 'ابحث باسم العميل أو هاتفه أو بريده', empty: 'لا يوجد عملاء مطابقون' },
+  admins: { label: 'الإدارة', role: 'admin', addLabel: 'إضافة مدير', search: 'ابحث بالاسم أو البريد', empty: 'لا يوجد مديرون مطابقون' },
+};
+
+const TAB_ORDER: AccountTab[] = ['couriers', 'stores', 'customers', 'admins'];
+
+function tabForRole(role: string): AccountTab {
+  if (role === 'courier') return 'couriers';
+  if (role === 'restaurant') return 'stores';
+  if (role === 'admin') return 'admins';
+  return 'customers';
+}
+
+/** A courier can take tasks only when approved and not suspended. */
+function courierState(account: AccountRecord): 'pending' | 'active' | 'suspended' {
+  if (account.disabled || account.courierStatus === 'suspended') return 'suspended';
+  return account.courierStatus === 'active' ? 'active' : 'pending';
+}
+
+function staffDutyLabel(account: AccountRecord): string {
+  if (account.role === 'courier') return 'مندوب توصيل';
+  switch (account.duty) {
+    case 'manager': return 'مدير المتجر';
+    case 'cashier': return 'كاشير';
+    case 'accountant': return 'محاسب';
+    case 'preparer':
+    case 'kitchen': return 'تحضير الطلبات';
+    default: return 'فريق المتجر';
+  }
+}
+
+function formatDay(value?: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+}
+
 function UserTableAvatar({
   avatarUrl,
   name,
@@ -177,13 +220,10 @@ function UserTableAvatar({
 
 export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = [] }: UserManagementProps) {
   const [users, setUsers] = useState<AccountRecord[]>([]);
-  const [roleFilter, setRoleFilter] = useState('');
-  const [verificationFilter, setVerificationFilter] = useState('');
+  const [tab, setTab] = useState<AccountTab>('couriers');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [storeFilter, setStoreFilter] = useState('');
   const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [page, setPage] = useState(0);
-  const [next, setNext] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -350,11 +390,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     const id = ++request.current;
     setLoading(true);
     setError('');
-    adminApi('users', { action: 'list', pageToken: cursors[page] || undefined, search })
+    adminApi('users', { action: 'list' })
       .then((result) => {
         if (id === request.current) {
           setUsers(result.users);
-          setNext(result.nextPageToken);
         }
       })
       .catch((e) => {
@@ -369,10 +408,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     return () => {
       request.current++;
     };
-  }, [page, search, revision]);
+  }, [revision]);
 
   // Open Form Modal for Create
-  function openCreateForm() {
+  function openCreateForm(presetRole?: UserRole) {
     setError('');
     setNotice('');
     setGpsError('');
@@ -384,7 +423,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       setFormRole('restaurant');
       setFormDuty('cashier');
     } else {
-      setFormRole('employee');
+      setFormRole(presetRole || 'employee');
       setFormDuty('manager');
     }
     setSelectedStoreId(targetStoreId);
@@ -405,6 +444,9 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       setFormAddress('العاصمة الإدارية الجديدة، القاهرة، مصر');
       setFormLatitude('30.011799');
       setFormLongitude('31.74804');
+    }
+    if (mode !== 'merchant' && presetRole === 'restaurant' && !targetStoreId && stores[0]?.id) {
+      handleStoreChange(stores[0].id);
     }
     setIsFormModalOpen(true);
   }
@@ -682,58 +724,148 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     });
   }
 
-  // Calculations for KPI Cards
-  const kpiData = useMemo(() => {
-    const list = fixedStoreId ? baseUsers : users;
-    const total = list.length;
-    const couriers = list.filter((u) => u.role === 'courier').length;
-    const merchants = list.filter((u) => u.role === 'restaurant').length;
-    const employees = list.filter((u) => u.role === 'employee').length;
-    const verified = list.filter((u) => !u.disabled && (u.drugTestStatus === 'passed' || u.criminalRecordStatus === 'passed' || u.role === 'admin' || u.emailVerified)).length;
-    return { total, couriers, merchants, employees, verified };
-  }, [users, baseUsers, fixedStoreId]);
+  const allAccounts = fixedStoreId ? baseUsers : users;
 
-  // Filtered accounts
+  const tabCounts = useMemo(() => {
+    const counts: Record<AccountTab, number> = { couriers: 0, stores: 0, customers: 0, admins: 0 };
+    let pendingCouriers = 0;
+    for (const account of users) {
+      const key = tabForRole(account.role);
+      counts[key] += 1;
+      if (key === 'couriers' && courierState(account) === 'pending') pendingCouriers += 1;
+    }
+    return { ...counts, pendingCouriers };
+  }, [users]);
+
+  // Orders per customer, from the orders this screen already holds.
+  const customerOrders = useMemo(() => {
+    const map = new Map<string, { count: number; last: string }>();
+    for (const order of orders as any[]) {
+      const id = order?.profileId;
+      if (!id) continue;
+      const entry = map.get(id) || { count: 0, last: '' };
+      entry.count += 1;
+      if (order.createdAt && order.createdAt > entry.last) entry.last = order.createdAt;
+      map.set(id, entry);
+    }
+    return map;
+  }, [orders]);
+
+  const storeName = (storeId?: string) =>
+    storeId ? stores.find((s) => s.id === storeId || matchStoreId(s.id, storeId))?.name || '' : '';
+
+  // Accounts in the current tab before the status filter, for the chip counts.
+  const tabAccounts = useMemo(() => {
+    if (fixedStoreId) return allAccounts;
+    return users.filter((account) => tabForRole(account.role) === tab);
+  }, [users, allAccounts, fixedStoreId, tab]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = { '': tabAccounts.length, pending: 0, active: 0, suspended: 0 };
+    for (const account of tabAccounts) {
+      const state = tab === 'couriers' && !fixedStoreId ? courierState(account) : (account.disabled ? 'suspended' : 'active');
+      counts[state] += 1;
+    }
+    return counts;
+  }, [tabAccounts, tab, fixedStoreId]);
+
   const visibleUsers = useMemo(() => {
-    const list = fixedStoreId ? baseUsers : users;
-    return list.filter((user) => {
-      if (roleFilter && user.role !== roleFilter) return false;
-      if (verificationFilter === 'passed') {
-        if (user.role === 'courier' && (user.drugTestStatus !== 'passed' || user.criminalRecordStatus !== 'passed')) return false;
+    const needle = query.trim().toLowerCase();
+    return tabAccounts.filter((account) => {
+      if (statusFilter) {
+        const state = tab === 'couriers' && !fixedStoreId ? courierState(account) : (account.disabled ? 'suspended' : 'active');
+        if (state !== statusFilter) return false;
       }
-      if (verificationFilter === 'pending') {
-        if (user.role === 'courier' && user.drugTestStatus !== 'pending' && user.criminalRecordStatus !== 'pending') return false;
-      }
-      return true;
+      if (storeFilter && !matchStoreId(account.storeId, storeFilter)) return false;
+      if (!needle) return true;
+      return [account.fullName, account.email, account.phone, account.vehiclePlate, account.nickname, storeName(account.storeId)]
+        .some((value) => String(value || '').toLowerCase().includes(needle));
     });
-  }, [users, baseUsers, fixedStoreId, roleFilter, verificationFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabAccounts, statusFilter, storeFilter, query, tab, fixedStoreId, stores]);
+
+  function switchTab(next: AccountTab) {
+    setTab(next);
+    setStatusFilter('');
+    setStoreFilter('');
+  }
+
+  async function handleCourierApproval(user: AccountRecord) {
+    setBusy(true);
+    setError('');
+    setUsers((prev) => prev.map((u) => (u.uid === user.uid ? { ...u, courierStatus: 'active' } : u)));
+    try {
+      await adminApi('users', { action: 'courier-status', uid: user.uid, status: 'active' });
+      setNotice(`تم اعتماد المندوب ${sanitizeDisplayName(user.fullName, user.role, user.email)}، ويمكنه الآن استلام المهام.`);
+    } catch (e) {
+      setUsers((prev) => prev.map((u) => (u.uid === user.uid ? { ...u, courierStatus: user.courierStatus } : u)));
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openAccessDialog(user: AccountRecord) {
+    setAccessAccount({
+      uid: user.uid,
+      email: user.email,
+      role: user.role,
+      fullName: user.fullName,
+      phone: user.phone,
+      password: '',
+      storeName: storeName(user.storeId),
+    });
+  }
+
+  const activeTab = TAB_META[tab];
+  const addLabel = mode === 'merchant' ? 'إضافة موظف أو مندوب' : activeTab.addLabel;
 
   return (
     <section className="space-y-5 max-w-7xl mx-auto font-body" aria-label="إدارة وسجل الحسابات" dir="rtl">
-      {/* 1. Unified PageHeader Token (Design System Specification) */}
-      <PageHeader
-        breadcrumbs={[
-          { label: mode === 'merchant' ? 'بوابة الشريك المعتمد' : 'لوحة الإدارة' },
-          { label: mode === 'merchant' ? (stores.find(s => matchStoreId(s.id, fixedStoreId))?.name || 'إدارة المتجر') : 'الحسابات والتشغيل' },
-          { label: mode === 'merchant' ? 'طاقم العمل والورديات' : 'سجل المناديب والتجار والمستخدمين' }
-        ]}
-        title={mode === 'merchant'
-          ? `طاقم العمل والورديات — ${stores.find(s => matchStoreId(s.id, fixedStoreId))?.name || 'المتجر'}`
-          : 'سجل وإدارة المناديب والتجار والمستخدمين'}
-        description={mode === 'merchant'
-          ? 'إدارة حسابات الكباتن، الكاشير، المحاسب، والشيف مع تقفيل الورديات اليومية وتسوية العهد المالية.'
-          : 'إدارة وتصنيف المناديب والمتاجر، ومتابعة الفحص الطبي والجنائي وإحداثيات الموقع بدقة.'}
-        actions={
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="h-10 px-4 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white text-xs sm:text-sm font-medium rounded-lg shadow-sm transition-colors flex items-center gap-2 cursor-pointer font-heading shrink-0"
-          >
-            <Plus size={16} />
-            <span>{mode === 'merchant' ? 'إضافة موظف / كابتن جديد' : 'إضافة مستخدم جديد'}</span>
-          </button>
-        }
-      />
+      {mode === 'merchant' ? (
+        <PageHeader
+          breadcrumbs={[]}
+          title={`طاقم العمل والورديات — ${stores.find(s => matchStoreId(s.id, fixedStoreId))?.name || 'المتجر'}`}
+          description="حسابات المناديب والكاشير والمحاسب وفريق التحضير، مع تقفيل الورديات اليومية."
+          actions={
+            <button
+              type="button"
+              onClick={() => openCreateForm()}
+              className="h-10 px-4 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white text-sm font-bold rounded-lg shadow-sm transition-colors flex items-center gap-2 cursor-pointer font-heading shrink-0"
+            >
+              <Plus size={16} />
+              <span>{addLabel}</span>
+            </button>
+          }
+        />
+      ) : (
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 font-heading">الحسابات</h1>
+            <p className="text-sm text-slate-500 mt-1">كل فئة في تبويب مستقل: المناديب، المتاجر وفرقها، العملاء، وفريق الإدارة.</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setRevision((v) => v + 1)}
+              disabled={loading}
+              title="تحديث القائمة"
+              aria-label="تحديث القائمة"
+              className="h-10 w-10 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateForm(activeTab.role)}
+              className="h-10 px-4 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white text-sm font-bold rounded-lg shadow-sm transition-colors flex items-center gap-2 cursor-pointer font-heading"
+            >
+              <Plus size={16} />
+              <span>{addLabel}</span>
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Merchant Sub-tabs (Accounts vs Daily Shifts) */}
       {mode === 'merchant' && (
@@ -795,152 +927,93 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
         </div>
       )}
 
-      {/* 2. Unified Stat Widgets (Design System Specification) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        <button
-          type="button"
-          onClick={() => setRoleFilter('')}
-          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
-        >
-          <StatCard
-            title="إجمالي الحسابات"
-            value={kpiData.total}
-            subtitle="كافة القيود المسجلة"
-            icon={<Building2 size={20} />}
-            iconBg="bg-slate-100 text-slate-700"
-            className={roleFilter === '' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
-          />
-        </button>
-        <button
-          type="button"
-          onClick={() => setRoleFilter(roleFilter === 'courier' ? '' : 'courier')}
-          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
-        >
-          <StatCard
-            title="مناديب التوصيل"
-            value={kpiData.couriers}
-            subtitle="الكباتن والأسطول"
-            icon={<Bike size={20} />}
-            iconBg="bg-amber-50 text-amber-700 border border-amber-100"
-            className={roleFilter === 'courier' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
-          />
-        </button>
-        <button
-          type="button"
-          onClick={() => setRoleFilter(roleFilter === 'restaurant' ? '' : 'restaurant')}
-          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
-        >
-          <StatCard
-            title="المتاجر والشركاء"
-            value={kpiData.merchants}
-            subtitle="المطاعم والهايبر"
-            icon={<StoreIcon size={20} />}
-            iconBg="bg-teal-50 text-teal-700 border border-teal-100"
-            className={roleFilter === 'restaurant' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
-          />
-        </button>
-        <button
-          type="button"
-          onClick={() => setRoleFilter(roleFilter === 'employee' ? '' : 'employee')}
-          className="text-right w-full cursor-pointer rounded-2xl focus:outline-none"
-        >
-          <StatCard
-            title="عملاء المنظومة"
-            value={kpiData.employees}
-            subtitle="الأفراد والمقرات"
-            icon={<Users size={20} />}
-            iconBg="bg-purple-50 text-purple-700 border border-purple-100"
-            className={roleFilter === 'employee' ? 'border-[#FF5900] ring-1 ring-[#FF5900]/20' : 'hover:border-slate-300'}
-          />
-        </button>
-        <StatCard
-          title="مفعلة ومعتمدة"
-          value={kpiData.verified}
-          subtitle="جاهزة للتشغيل الفوري"
-          icon={<ShieldCheck size={20} />}
-          iconBg="bg-emerald-50 text-emerald-700 border border-emerald-100"
-        />
-      </div>
+      {/* Account type tabs (admin) */}
+      {mode !== 'merchant' && (
+        <div role="tablist" aria-label="فئات الحسابات" className="flex items-end gap-1 border-b border-slate-200 overflow-x-auto">
+          {TAB_ORDER.map((key) => {
+            const meta = TAB_META[key];
+            const selected = tab === key;
+            const Icon = key === 'couriers' ? Bike : key === 'stores' ? StoreIcon : key === 'customers' ? Users : ShieldCheck;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => switchTab(key)}
+                className={`-mb-px flex items-center gap-2 px-4 py-3 border-b-2 text-sm font-bold whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:bg-slate-50 ${
+                  selected ? 'border-[#FF5900] text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Icon size={16} className={selected ? 'text-[#FF5900]' : ''} />
+                <span>{meta.label}</span>
+                <span className={`min-w-[1.5rem] px-1.5 py-0.5 rounded-full text-[11px] tabular-nums ${selected ? 'bg-orange-50 text-orange-800' : 'bg-slate-100 text-slate-600'}`}>
+                  {tabCounts[key]}
+                </span>
+                {key === 'couriers' && tabCounts.pendingCouriers > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-amber-500" title={`${tabCounts.pendingCouriers} بانتظار الاعتماد`} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      {/* 3. Search & Filter Bar (Image 3 Style) */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-col md:flex-row items-center justify-between gap-3 shadow-2xs">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setPage(0);
-            setCursors([null]);
-            setSearch(query.trim());
-            setRevision((v) => v + 1);
-          }}
-          className="flex items-center gap-2 w-full md:w-auto flex-1 max-w-lg"
-        >
-          <div className="relative flex-1">
-            <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      {/* Search and filters within the current tab */}
+      {!(mode === 'merchant' && merchantSubTab === 'shifts') && (
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+          <div className="relative flex-1 max-w-md">
+            <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               ref={searchInputRef}
+              type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="بحث سريع: بالاسم، الرقم القومي، الهاتف، أو اسم المتجر..."
-              className="w-full h-9 pr-9 pl-14 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-teal-600 bg-slate-50/50"
+              placeholder={mode === 'merchant' ? 'ابحث بالاسم أو الهاتف' : activeTab.search}
+              aria-label="بحث في الحسابات"
+              className="w-full h-10 pr-9 pl-3 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
             />
-            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 border border-slate-200 px-1.5 py-0.5 rounded font-mono">
-              Ctrl+K
-            </span>
           </div>
-          <button type="submit" disabled={loading} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg cursor-pointer">
-            بحث
-          </button>
-        </form>
 
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
-          {/* Role Filter */}
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="h-9 px-3 border border-slate-200 rounded-lg text-xs bg-white font-medium"
-          >
-            <option value="">جميع الأنواع (مناديب، تجار، عملاء، إدارة)</option>
-            <option value="courier">مناديب التوصيل (الكباتن)</option>
-            <option value="restaurant">المتاجر والشركاء</option>
-            <option value="employee">العملاء والمستخدمون (أفراد / شركات / مقرات)</option>
-            <option value="admin">مديرو المنظومة</option>
-          </select>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto" role="group" aria-label="تصفية حسب الحالة">
+            {(tab === 'couriers' && mode !== 'merchant'
+              ? [['', 'الكل'], ['pending', 'بانتظار الاعتماد'], ['active', 'معتمد'], ['suspended', 'موقوف']]
+              : [['', 'الكل'], ['active', 'نشط'], ['suspended', 'موقوف']]
+            ).map(([value, label]) => (
+              <button
+                key={value || 'all'}
+                type="button"
+                aria-pressed={statusFilter === value}
+                onClick={() => setStatusFilter(value)}
+                className={`h-8 px-3 rounded-md text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  statusFilter === value ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>{label}</span>
+                <span className={`tabular-nums ${value === 'pending' && statusCounts.pending > 0 ? 'text-amber-700' : 'text-slate-400'}`}>{statusCounts[value] ?? 0}</span>
+              </button>
+            ))}
+          </div>
 
-          {/* Verification Filter */}
-          <select
-            value={verificationFilter}
-            onChange={(e) => setVerificationFilter(e.target.value)}
-            className="h-9 px-3 border border-slate-200 rounded-lg text-xs bg-white font-medium"
-          >
-            <option value="">جميع حالات التوثيق</option>
-            <option value="passed">معتمد ومفحوص طبياً وجنائياً ✓</option>
-            <option value="pending">قيد الفحص والمراجعة ⏳</option>
-          </select>
+          {mode !== 'merchant' && (tab === 'stores' || tab === 'couriers') && (
+            <select
+              value={storeFilter}
+              onChange={(e) => setStoreFilter(e.target.value)}
+              aria-label="تصفية حسب المتجر"
+              className="h-10 px-3 border border-slate-200 rounded-lg text-sm bg-white max-w-[14rem]"
+            >
+              <option value="">{tab === 'couriers' ? 'كل المتاجر والأسطول العام' : 'كل المتاجر'}</option>
+              {stores.map((store) => (
+                <option key={store.id} value={store.id}>{store.name}</option>
+              ))}
+            </select>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setSearch('');
-              setQuery('');
-              setRoleFilter('');
-              setVerificationFilter('');
-              setPage(0);
-              setCursors([null]);
-              setRevision((v) => v + 1);
-            }}
-            disabled={loading}
-            title="تحديث البيانات"
-            className="h-9 px-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg flex items-center justify-center cursor-pointer"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          </button>
-
-          {/* Records Count Badge */}
-          <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg whitespace-nowrap">
-            معروض {visibleUsers.length} من إجمالي {users.length}
+          <span className="text-xs text-slate-500 lg:mr-auto whitespace-nowrap" aria-live="polite">
+            {loading ? 'جارٍ التحميل...' : `${visibleUsers.length} من ${tabAccounts.length}`}
           </span>
         </div>
-      </div>
+      )}
 
       {/* 4. Main Enterprise Data Table OR Daily Shifts View */}
       {mode === 'merchant' && merchantSubTab === 'shifts' ? (
@@ -1187,274 +1260,187 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           )}
         </div>
       ) : (
-      <div className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm font-body">
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs font-body overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-right border-collapse text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-[11px] font-heading">
+          <table className="w-full text-right border-collapse text-sm">
+            <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 text-xs font-bold font-heading">
               <tr>
-                <th className="px-4 py-3 text-center w-12 font-heading">#</th>
-                <th className="px-4 py-3 font-heading">اسم الحساب / الشهرة</th>
-                <th className="px-4 py-3 font-heading">النوع والتصنيف</th>
-                <th className="px-4 py-3 font-heading">الفحص الطبي والجنائي</th>
-                <th className="px-4 py-3 font-heading">الوسيلة / اللوكيشن</th>
-                <th className="px-4 py-3 text-center font-heading">الحالة</th>
-                <th className="px-4 py-3 text-center min-w-[320px] font-heading">التحكم والإجراءات</th>
+                <th scope="col" className="px-4 py-3 font-bold">الاسم</th>
+                {mode === 'merchant' ? (
+                  <th scope="col" className="px-4 py-3 font-bold">المهمة</th>
+                ) : tab === 'couriers' ? (
+                  <>
+                    <th scope="col" className="px-4 py-3 font-bold">الاعتماد</th>
+                    <th scope="col" className="px-4 py-3 font-bold">الفحوصات</th>
+                    <th scope="col" className="px-4 py-3 font-bold">المركبة</th>
+                    <th scope="col" className="px-4 py-3 font-bold">يعمل لدى</th>
+                  </>
+                ) : tab === 'stores' ? (
+                  <>
+                    <th scope="col" className="px-4 py-3 font-bold">المتجر</th>
+                    <th scope="col" className="px-4 py-3 font-bold">الدور</th>
+                    <th scope="col" className="px-4 py-3 font-bold">آخر دخول</th>
+                  </>
+                ) : tab === 'customers' ? (
+                  <>
+                    <th scope="col" className="px-4 py-3 font-bold">الطلبات</th>
+                    <th scope="col" className="px-4 py-3 font-bold">آخر طلب</th>
+                    <th scope="col" className="px-4 py-3 font-bold">تاريخ التسجيل</th>
+                  </>
+                ) : (
+                  <th scope="col" className="px-4 py-3 font-bold">آخر دخول</th>
+                )}
+                {!(mode !== 'merchant' && tab === 'couriers') && (
+                  <th scope="col" className="px-4 py-3 font-bold">الحالة</th>
+                )}
+                <th scope="col" className="px-4 py-3 font-bold text-left"><span className="sr-only">الإجراءات</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 font-body">
-              {visibleUsers.map((user, index) => {
-                const isCourier = user.role === 'courier';
-                const isMerchant = user.role === 'restaurant';
+            <tbody className="divide-y divide-slate-100">
+              {visibleUsers.map((user) => {
                 const store = stores.find((s) => s.id === user.storeId || matchStoreId(s.id, user.storeId));
+                const isMerchant = user.role === 'restaurant';
                 const displayAvatar = user.avatarUrl || (isMerchant && store ? (store.logoUrl || store.logo || KNOWN_STORE_ASSETS[store.id]?.logoUrl) : null);
                 const cleanUserName = sanitizeDisplayName(user.fullName, user.role, user.email, store?.name);
+                const approval = courierState(user);
+                const stats = customerOrders.get(user.uid);
+                const statusBadge = (
+                  <Badge variant={user.disabled ? 'suspended' : 'active'} size="sm">
+                    {user.disabled ? 'موقوف' : 'نشط'}
+                  </Badge>
+                );
+
+                const menuItems: AccountRowMenuItem[] = [
+                  { label: 'عرض الملف', icon: <Eye size={14} />, onSelect: () => setViewingUser(user) },
+                  { label: 'إرسال بيانات الدخول', icon: <Send size={14} />, onSelect: () => openAccessDialog(user) },
+                  ...(user.role === 'courier' && approval === 'pending' && mode !== 'merchant'
+                    ? [{ label: 'اعتماد المندوب', icon: <UserCheck size={14} />, onSelect: () => handleCourierApproval(user), disabled: busy }]
+                    : []),
+                  {
+                    label: user.disabled ? 'تفعيل الحساب' : 'إيقاف الحساب',
+                    icon: <Power size={14} />,
+                    onSelect: () => handleToggleStatus(user),
+                    disabled: busy,
+                  },
+                  { label: 'حذف الحساب', icon: <Trash2 size={14} />, tone: 'danger', onSelect: () => setDeleteConfirmationUser(user), disabled: busy },
+                ];
 
                 return (
-                  <tr key={user.uid} className="hover:bg-slate-50/70 transition-colors">
-                    {/* Index */}
-                    <td className="py-3 px-3.5 text-center font-bold text-slate-400 text-[11px]">
-                      {page * 50 + index + 1}
-                    </td>
-
-                    {/* Account Name, Avatar & Nickname - Clicking opens the Full Profile Modal */}
-                    <td className="py-3 px-3.5">
-                      <div className="flex items-center gap-3">
-                        <UserTableAvatar
-                          avatarUrl={displayAvatar}
-                          name={cleanUserName}
-                          role={user.role}
-                        />
-                        <div>
-                          <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setViewingUser(user)}
-                              title="انقر لفتح واستعراض كامل بيانات الحساب"
-                              className="hover:text-teal-700 hover:underline cursor-pointer text-right flex items-center gap-1.5 group"
-                            >
-                              <Eye size={13} className="text-teal-600 opacity-70 group-hover:opacity-100 shrink-0" />
-                              <span>{cleanUserName}</span>
-                            </button>
-                            {user.nickname && (
-                              <span className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded font-normal">
-                                «{user.nickname}»
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
-                            <span dir="ltr">{user.phone || user.email || '—'}</span>
-                          </div>
+                  <tr key={user.uid} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3 min-w-[13rem]">
+                        <UserTableAvatar avatarUrl={displayAvatar} name={cleanUserName} role={user.role} />
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setViewingUser(user)}
+                            className="font-bold text-slate-900 hover:text-teal-700 text-right truncate max-w-[16rem] block cursor-pointer"
+                          >
+                            {cleanUserName}
+                          </button>
+                          <span className="block text-xs text-slate-500 truncate max-w-[16rem]" dir="ltr" style={{ textAlign: 'right' }}>
+                            {user.phone || user.email || 'لا توجد بيانات تواصل'}
+                          </span>
                         </div>
                       </div>
                     </td>
 
-                    {/* Role & Duty */}
-                    <td className="py-3 px-3.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                            user.role === 'courier'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : user.role === 'restaurant'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : user.role === 'admin'
-                              ? 'bg-slate-100 text-slate-800 border-slate-300'
-                              : 'bg-purple-50 text-purple-800 border-purple-200'
-                          }`}
-                        >
-                          {roleNames[user.role] || user.role}
-                        </span>
-                        {isCourier && (
-                          store ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded font-bold">
-                              <Building2 size={11} className="text-amber-700 shrink-0" />
-                              <span>مخصص: {store.name}</span>
+                    {mode === 'merchant' ? (
+                      <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{staffDutyLabel(user)}</td>
+                    ) : tab === 'couriers' ? (
+                      <>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-bold border ${
+                              approval === 'active'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : approval === 'pending'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${approval === 'active' ? 'bg-emerald-500' : approval === 'pending' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                              {approval === 'active' ? 'معتمد' : approval === 'pending' ? 'بانتظار الاعتماد' : 'موقوف'}
+                            </span>
+                            {approval === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleCourierApproval(user)}
+                                className="h-7 px-2.5 rounded-md text-xs font-bold text-teal-700 hover:bg-teal-50 border border-teal-200 cursor-pointer disabled:opacity-50"
+                              >
+                                اعتماد
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-col gap-1 text-xs whitespace-nowrap">
+                            {([['الفحص الطبي', user.drugTestStatus], ['الفيش الجنائي', user.criminalRecordStatus]] as const).map(([label, value]) => (
+                              <span key={label} className="inline-flex items-center gap-1.5 text-slate-600">
+                                <span className={`w-1.5 h-1.5 rounded-full ${value === 'passed' ? 'bg-emerald-500' : value === 'failed' ? 'bg-rose-500' : 'bg-slate-300'}`} />
+                                <span>{label}:</span>
+                                <span className={`font-bold ${value === 'passed' ? 'text-emerald-700' : value === 'failed' ? 'text-rose-700' : 'text-slate-500'}`}>
+                                  {value === 'passed' ? 'سليم' : value === 'failed' ? 'مرفوض' : 'لم يكتمل'}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 text-slate-700">
+                            {user.vehicleType === 'bicycle' ? <Bike size={14} className="text-slate-400" /> : <Car size={14} className="text-slate-400" />}
+                            <span>{user.vehicleType === 'bicycle' ? 'دراجة' : user.vehicleType === 'car' ? 'سيارة' : 'موتسيكل'}</span>
+                          </div>
+                          {user.vehiclePlate && <span className="text-xs text-slate-500">{user.vehiclePlate}</span>}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {store ? (
+                            <span className="inline-flex items-center gap-1.5 text-slate-800 font-semibold">
+                              <StoreIcon size={14} className="text-slate-400" />
+                              {store.name}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded font-bold">
-                              <Bike size={11} className="text-emerald-700 shrink-0" />
-                              <span>أسطول سنجوب الحر</span>
-                            </span>
-                          )
-                        )}
-                        {!isCourier && store && (
-                          <span className="text-[10px] text-slate-500 font-medium">
-                            · {store.name}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Drug & Criminal Clearances (KYC) */}
-                    <td className="py-3 px-3.5">
-                      {isCourier ? (
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-[10px]">
-                            <span
-                              className={`px-1.5 py-0.5 rounded border font-bold ${
-                                user.drugTestStatus === 'passed'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : user.drugTestStatus === 'failed'
-                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                  : 'bg-amber-50 text-amber-800 border-amber-200'
-                              }`}
-                            >
-                              مخدرات: {user.drugTestStatus === 'passed' ? 'سلبي معتمد ✓' : user.drugTestStatus === 'failed' ? 'إيجابي ✕' : 'قيد الفحص ⏳'}
-                            </span>
-
-                            <span
-                              className={`px-1.5 py-0.5 rounded border font-bold ${
-                                user.criminalRecordStatus === 'passed'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : user.criminalRecordStatus === 'failed'
-                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                  : 'bg-amber-50 text-amber-800 border-amber-200'
-                              }`}
-                            >
-                              فيش: {user.criminalRecordStatus === 'passed' ? 'سليم ✓' : user.criminalRecordStatus === 'failed' ? 'سوابق ✕' : 'قيد الاستخراج'}
-                            </span>
-                          </div>
-                          {user.nationalId && (
-                            <p className="text-[10px] text-slate-400 font-mono tracking-wider">
-                              ق: {user.nationalId}
-                            </p>
+                            <span className="text-slate-500">الأسطول العام</span>
                           )}
-                        </div>
-                      ) : isMerchant ? (
-                        <div className="text-[11px] text-slate-600 font-medium">
-                          {user.duty === 'manager' ? 'مسؤول المتجر المعتمد' : 'مسؤول تجهيز وتحضير'}
-                          <p className="text-[10px] text-slate-400">{user.emailVerified !== false ? 'البريد موثق ✓' : 'في انتظار التوثيق'}</p>
-                        </div>
-                      ) : (
-                        <div className="text-[11px] text-slate-500">
-                          {user.ministry ? `${user.ministry}` : '—'}
-                          {user.floorNumber && <span className="text-[10px] text-slate-400"> (دور {user.floorNumber})</span>}
-                        </div>
-                      )}
-                    </td>
+                        </td>
+                      </>
+                    ) : tab === 'stores' ? (
+                      <>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {store ? (
+                            <span className="font-semibold text-slate-800">{store.name}</span>
+                          ) : (
+                            <span className="text-amber-700 text-xs font-bold">غير مرتبط بمتجر</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{staffDutyLabel(user)}</td>
+                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatDay(user.lastSignInAt) || 'لم يدخل بعد'}</td>
+                      </>
+                    ) : tab === 'customers' ? (
+                      <>
+                        <td className="px-4 py-3 tabular-nums font-bold text-slate-800">{stats?.count || 0}</td>
+                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{stats?.last ? formatDay(stats.last) : 'لا توجد طلبات'}</td>
+                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatDay(user.createdAt) || '—'}</td>
+                      </>
+                    ) : (
+                      <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatDay(user.lastSignInAt) || 'لم يدخل بعد'}</td>
+                    )}
 
-                    {/* Vehicle / Thermal Equipment OR GPS Location */}
-                    <td className="py-3 px-3.5">
-                      {isCourier ? (
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
-                            {user.vehicleType === 'bicycle' ? <Bike size={13} className="text-teal-600" /> : <Car size={13} className="text-amber-600" />}
-                            <span>{vehicleNames[user.vehicleType || 'motorcycle'] || user.vehicleType || 'موتسيكل'}</span>
-                            {user.vehiclePlate && (
-                              <span className="text-[10px] text-slate-500 font-mono bg-slate-100 px-1 py-0.2 rounded">
-                                {user.vehiclePlate}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                            {user.hasThermalBox && (
-                              <span className="text-emerald-700 font-bold">صندوق حراري ✓</span>
-                            )}
-                            {user.hasThermalBackpack && (
-                              <span className="text-teal-700 font-bold">شنطة حرارية ✓</span>
-                            )}
-                          </div>
-                        </div>
-                      ) : user.coordinates ? (
-                        <div className="space-y-0.5">
-                          <a
-                            href={`https://maps.google.com/?q=${user.coordinates.latitude},${user.coordinates.longitude}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-800 hover:text-emerald-950 font-bold underline"
-                          >
-                            <MapPin size={12} className="text-emerald-600" />
-                            <span>
-                              {user.coordinates.latitude.toFixed(4)}, {user.coordinates.longitude.toFixed(4)}
-                            </span>
-                          </a>
-                          <p className="text-[10px] text-slate-500 max-w-[200px] truncate" title={user.locationAddress || user.currentAddress || ''}>
-                            {user.locationAddress || user.currentAddress || `نطاق: ${user.coverageRadiusKm || 8} كم · توصيل ذكي`}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">—</span>
-                      )}
-                    </td>
+                    {!(mode !== 'merchant' && tab === 'couriers') && (
+                      <td className="px-4 py-3">{statusBadge}</td>
+                    )}
 
-                    {/* Status Pill (Single Word: نشط / موقوف via Badge Token) */}
-                    <td className="px-4 py-3 align-middle text-center font-body">
-                      <Badge variant={user.disabled ? "suspended" : "active"} size="sm">
-                        {user.disabled ? "موقوف" : "نشط"}
-                      </Badge>
-                    </td>
-
-                    {/* Action Buttons: Send Login Credentials + Preview + Edit + Status Toggle + Delete */}
-                    <td className="py-3 px-3.5 text-center">
-                      <div className="flex items-center justify-center gap-1.5 flex-nowrap">
-                        {/* Send Login Credentials & Portal Link */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const userStore = stores.find(s => s.id === user.storeId || matchStoreId(s.id, user.storeId));
-                            setAccessAccount({
-                              uid: user.uid,
-                              email: user.email,
-                              role: user.role,
-                              fullName: user.fullName,
-                              phone: user.phone,
-                              password: '',
-                              storeName: userStore?.name || ''
-                            });
-                          }}
-                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-[11px] font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap"
-                          title="إرسال بيانات الدخول المعتمدة ورابط البوابة للمستخدم عبر واتساب"
-                        >
-                          <Send size={12} className="shrink-0" />
-                          <span>إرسال بيانات الدخول</span>
-                        </button>
-
-                        {/* Eye Button for Full Profile Inspection */}
-                        <button
-                          type="button"
-                          onClick={() => setViewingUser(user)}
-                          title="معاينة الملف والبيانات الكاملة"
-                          className="px-2 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[11px] font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap shadow-2xs"
-                        >
-                          <Eye size={12} />
-                          <span>معاينة</span>
-                        </button>
-
-                        {/* Edit Button */}
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => openEditForm(user)}
-                          title="تعديل بيانات الحساب"
-                          className="px-2 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+                          className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-teal-600 hover:text-teal-700 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                         >
+                          <Edit3 size={13} />
                           <span>تعديل</span>
                         </button>
-
-                        {/* Toggle Status */}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleStatus(user)}
-                          title={user.disabled ? 'تفعيل الحساب' : 'إيقاف الحساب'}
-                          className={`px-2 py-1.5 text-[11px] font-bold rounded-lg transition-colors cursor-pointer border whitespace-nowrap shadow-2xs ${
-                            user.disabled
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                          }`}
-                        >
-                          {user.disabled ? 'تفعيل' : 'إيقاف'}
-                        </button>
-
-                        {/* Delete */}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setDeleteConfirmationUser(user)}
-                          title="حذف الحساب نهائياً"
-                          className="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
-                        >
-                          <span>حذف</span>
-                        </button>
+                        <AccountRowMenu items={menuItems} label={`إجراءات أخرى لحساب ${cleanUserName}`} />
                       </div>
                     </td>
                   </tr>
@@ -1464,42 +1450,32 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           </table>
         </div>
 
-        {/* Empty State */}
         {!loading && !visibleUsers.length && (
-          <div className="p-8 text-center text-slate-400 space-y-2">
-            <Users size={32} className="mx-auto text-slate-300" />
-            <p className="font-bold text-sm text-slate-600">لا توجد حسابات أو قيود مطابقة لمعايير البحث</p>
-            <p className="text-xs">جرّب مسح نص البحث أو تغيير نوع التصفية المختار.</p>
+          <div className="px-6 py-12 text-center space-y-3">
+            <Users size={28} className="mx-auto text-slate-300" />
+            <p className="font-bold text-sm text-slate-700">{mode === 'merchant' ? 'لا يوجد أعضاء فريق مطابقون' : activeTab.empty}</p>
+            {query || statusFilter || storeFilter ? (
+              <button
+                type="button"
+                onClick={() => { setQuery(''); setStatusFilter(''); setStoreFilter(''); }}
+                className="text-sm font-bold text-teal-700 hover:underline cursor-pointer"
+              >
+                مسح البحث والتصفية
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openCreateForm(mode === 'merchant' ? undefined : activeTab.role)}
+                className="text-sm font-bold text-teal-700 hover:underline cursor-pointer"
+              >
+                {addLabel}
+              </button>
+            )}
           </div>
         )}
-
-        {/* Pagination (Image 3 Bottom Controls) */}
-        <div className="border-t border-slate-200 p-3 bg-slate-50/50 flex items-center justify-between text-xs text-slate-600">
-          <button
-            type="button"
-            disabled={page === 0 || loading}
-            onClick={() => setPage((p) => p - 1)}
-            className="flex items-center gap-1 px-3 py-1.5 border border-slate-200 bg-white rounded-lg font-bold hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-          >
-            <ChevronRight size={15} />
-            <span>الصفحة السابقة</span>
-          </button>
-
-          <span className="font-bold text-slate-700">صفحة {page + 1}</span>
-
-          <button
-            type="button"
-            disabled={!next || loading}
-            onClick={() => {
-              setCursors((c) => [...c.slice(0, page + 1), next]);
-              setPage((p) => p + 1);
-            }}
-            className="flex items-center gap-1 px-3 py-1.5 border border-slate-200 bg-white rounded-lg font-bold hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-          >
-            <span>الصفحة التالية</span>
-            <ChevronLeft size={15} />
-          </button>
-        </div>
+        {loading && !visibleUsers.length && (
+          <div className="px-6 py-12 text-center text-sm text-slate-500">جارٍ تحميل الحسابات...</div>
+        )}
       </div>
       )}
 
@@ -1666,7 +1642,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                   <span>
                     {editingUser
                       ? `تعديل بيانات المستخدم: ${editingUser.fullName || editingUser.email}`
-                      : 'إضافة مستخدم جديد'}
+                      : formRole === 'courier' ? 'إضافة مندوب جديد' : formRole === 'restaurant' ? 'إضافة حساب متجر' : formRole === 'admin' ? 'إضافة مدير' : 'إضافة عميل جديد'}
                   </span>
                 </h2>
                 <p className="text-[10px] text-slate-500 mt-0.5">
