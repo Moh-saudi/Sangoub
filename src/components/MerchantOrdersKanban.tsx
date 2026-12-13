@@ -432,7 +432,7 @@ export function MerchantOrdersKanban({
           ════════════════════════════════════════════════════════════════════════ */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-stretch">
         {/* Main Title & Store Status Card (Spans on mobile, standard card on desktop) */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs flex flex-col justify-between relative overflow-hidden group">
+        <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200/90 shadow-2xs flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 relative overflow-hidden group">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -443,7 +443,7 @@ export function MerchantOrdersKanban({
                   <h1 className="text-base sm:text-lg font-black text-slate-900 font-['Cairo'] tracking-tight">
                     استقبال وإدارة الطلبات
                   </h1>
-                  <p className="text-[11px] text-slate-500 font-medium">
+                  <p className="hidden sm:block text-[11px] text-slate-500 font-medium">
                     تابع طلبات عملائك وقم بإدارتها بسهولة
                   </p>
                 </div>
@@ -451,8 +451,8 @@ export function MerchantOrdersKanban({
             </div>
           </div>
 
-          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-700">المتجر قيد التشغيل</span>
+          <div className="sm:mt-3 sm:pt-3 sm:border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-bold text-slate-700">{userStore.isActive !== false ? 'يستقبل الطلبات' : 'متوقف مؤقتاً'}</span>
             {onToggleStoreStatus && (
               <button
                 type="button"
@@ -475,7 +475,7 @@ export function MerchantOrdersKanban({
         {/* Metric 1: طلبات جديدة */}
         <div
           onClick={() => setActiveFilter('new')}
-          className={`bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex flex-col justify-between ${
+          className={`hidden sm:flex bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex-col justify-between ${
             activeFilter === 'new' ? 'border-red-400 ring-2 ring-red-100' : 'border-slate-200/90'
           }`}
         >
@@ -496,7 +496,7 @@ export function MerchantOrdersKanban({
         {/* Metric 2: طلبات قيد المراجعة */}
         <div
           onClick={() => setActiveFilter('review')}
-          className={`bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex flex-col justify-between ${
+          className={`hidden sm:flex bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex-col justify-between ${
             activeFilter === 'review' ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-200/90'
           }`}
         >
@@ -517,7 +517,7 @@ export function MerchantOrdersKanban({
         {/* Metric 3: طلبات قيد التجهيز */}
         <div
           onClick={() => setActiveFilter('preparing')}
-          className={`bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex flex-col justify-between ${
+          className={`hidden sm:flex bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex-col justify-between ${
             activeFilter === 'preparing' ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200/90'
           }`}
         >
@@ -538,7 +538,7 @@ export function MerchantOrdersKanban({
         {/* Metric 4: طلب مكتمل / جاهز */}
         <div
           onClick={() => setActiveFilter('ready')}
-          className={`bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex flex-col justify-between ${
+          className={`hidden sm:flex bg-white rounded-2xl p-4 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex-col justify-between ${
             activeFilter === 'ready' ? 'border-emerald-400 ring-2 ring-emerald-100' : 'border-slate-200/90'
           }`}
         >
@@ -560,13 +560,13 @@ export function MerchantOrdersKanban({
       {/* ════════════════════════════════════════════════════════════════════════
           2. TOOLBAR: FILTERS PILLS, SEARCH BAR, SORT & SOUND TOGGLE
           ════════════════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="sticky top-[3.75rem] z-20 md:static bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-2.5 md:gap-3">
         {/* Right side: Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'all'
                 ? 'bg-slate-900 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -578,7 +578,7 @@ export function MerchantOrdersKanban({
           <button
             type="button"
             onClick={() => setActiveFilter('new')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'new'
                 ? 'bg-red-500 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -592,7 +592,7 @@ export function MerchantOrdersKanban({
           <button
             type="button"
             onClick={() => setActiveFilter('review')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'review'
                 ? 'bg-amber-500 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -606,7 +606,7 @@ export function MerchantOrdersKanban({
           <button
             type="button"
             onClick={() => setActiveFilter('preparing')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'preparing'
                 ? 'bg-blue-600 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -620,7 +620,7 @@ export function MerchantOrdersKanban({
           <button
             type="button"
             onClick={() => setActiveFilter('ready')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'ready'
                 ? 'bg-emerald-600 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -634,7 +634,7 @@ export function MerchantOrdersKanban({
           <button
             type="button"
             onClick={() => setActiveFilter('with_courier')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'with_courier'
                 ? 'bg-indigo-600 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -648,7 +648,7 @@ export function MerchantOrdersKanban({
           <button
             type="button"
             onClick={() => onNavigateHistory ? onNavigateHistory() : setActiveFilter('archive')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               activeFilter === 'archive'
                 ? 'bg-slate-700 text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -669,7 +669,7 @@ export function MerchantOrdersKanban({
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="بحث برقم الطلب أو اسم العميل..."
-              className="w-full h-9 pr-9 pl-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-orange-500 transition-colors"
+              className="w-full h-10 sm:h-9 pr-9 pl-3 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-orange-500 transition-colors"
             />
             {searchQuery && (
               <button
@@ -683,7 +683,7 @@ export function MerchantOrdersKanban({
           </div>
 
           {/* Sort Dropdown */}
-          <div className="relative shrink-0">
+          <div className="relative shrink-0 hidden sm:block">
             <select
               value={sortBy}
               onChange={e => setSortBy(e.target.value as SortOption)}
@@ -706,7 +706,7 @@ export function MerchantOrdersKanban({
               onRefreshOrders?.();
               showToast('تم تحديث قائمة الطلبات لحظياً ✓', 'success');
             }}
-            className="h-9 w-9 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-all cursor-pointer"
+            className="h-10 w-10 sm:h-9 sm:w-9 shrink-0 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-all cursor-pointer"
             title="تحديث البيانات لحظياً"
           >
             <RotateCw size={14} />
@@ -805,6 +805,14 @@ export function MerchantOrdersKanban({
         </div>
       ) : (
         /* The 4-Column Live Kanban Board */
+        <>
+        {activeFilter === 'all' && groupedOrders.new.length + groupedOrders.review.length + groupedOrders.preparing.length + groupedOrders.ready.length === 0 && (
+          <div className="md:hidden bg-white rounded-2xl border border-slate-200 py-10 px-4 text-center text-slate-400">
+            <Package size={28} className="mx-auto opacity-40 mb-2" />
+            <p className="text-sm font-bold text-slate-600">لا توجد طلبات حالياً</p>
+            <p className="text-xs mt-1">ستظهر الطلبات الجديدة هنا مع تنبيه صوتي.</p>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
           {/* ════ Column 1: طلبات جديدة ════ */}
           {(activeFilter === 'all' || activeFilter === 'new') && (
@@ -831,6 +839,7 @@ export function MerchantOrdersKanban({
               emptyMessage="لا توجد طلبات جديدة بانتظار التأكيد حالياً."
               advanceLabel="قبول الطلب"
               advanceIcon={<Check size={14} />}
+              hideEmptyOnPhone={activeFilter === 'all'}
               advanceBtnClass="bg-amber-500 hover:bg-amber-600 text-white"
             />
           )}
@@ -860,6 +869,7 @@ export function MerchantOrdersKanban({
               emptyMessage="لا توجد طلبات معلقة للمراجعة."
               advanceLabel="بدء التجهيز"
               advanceIcon={<Package size={14} />}
+              hideEmptyOnPhone={activeFilter === 'all'}
               advanceBtnClass="bg-slate-900 hover:bg-slate-800 text-white"
             />
           )}
@@ -889,6 +899,7 @@ export function MerchantOrdersKanban({
               emptyMessage="لا توجد طلبات جاري تحضيرها الآن."
               advanceLabel="جاهز للتوصيل"
               advanceIcon={<CheckCircle2 size={14} />}
+              hideEmptyOnPhone={activeFilter === 'all'}
               advanceBtnClass="bg-blue-600 hover:bg-blue-700 text-white"
             />
           )}
@@ -918,17 +929,19 @@ export function MerchantOrdersKanban({
               emptyMessage="لا توجد طلبات جاهزة للتسليم."
               advanceLabel="إرسال للتوصيل"
               advanceIcon={<Truck size={14} />}
+              hideEmptyOnPhone={activeFilter === 'all'}
               advanceBtnClass="bg-emerald-600 hover:bg-emerald-700 text-white"
             />
           )}
         </div>
+        </>
       )}
 
       {/* ════════════════════════════════════════════════════════════════════════
           4. FOOTER STATUS BAR & HINT
           ════════════════════════════════════════════════════════════════════════ */}
-      <div className="bg-white rounded-xl p-3 border border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-        <div className="flex items-center gap-2">
+      <div className="bg-white rounded-xl p-2.5 sm:p-3 border border-slate-200 flex flex-col md:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+        <div className="hidden md:flex items-center gap-2">
           <span className="text-[#FF5900] font-bold">ملاحظة:</span>
           <span>يمكنك سحب البطاقة لتغيير حالتها أو الضغط على «التفاصيل» للمعاينة وتعيين المندوب.</span>
         </div>
@@ -1023,6 +1036,7 @@ interface KanbanColumnProps {
   advanceLabel: string;
   advanceIcon: React.ReactNode;
   advanceBtnClass: string;
+  hideEmptyOnPhone?: boolean;
 }
 
 function KanbanColumn({
@@ -1049,13 +1063,14 @@ function KanbanColumn({
   advanceLabel,
   advanceIcon,
   advanceBtnClass,
+  hideEmptyOnPhone = false,
 }: KanbanColumnProps) {
   return (
     <div
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`flex flex-col rounded-2xl bg-slate-50/70 border transition-all ${
+      className={`${hideEmptyOnPhone && orders.length === 0 ? 'hidden md:flex' : 'flex'} flex-col rounded-2xl bg-slate-50/70 border transition-all ${
         isDragOver ? 'border-orange-400 ring-2 ring-orange-200 bg-orange-50/40' : 'border-slate-200/80'
       }`}
     >
@@ -1073,9 +1088,9 @@ function KanbanColumn({
       </div>
 
       {/* Cards List */}
-      <div className="p-2 sm:p-2.5 space-y-2.5 min-h-[460px] max-h-[calc(100vh-280px)] overflow-y-auto scrollbar-thin">
+      <div className="p-2 sm:p-2.5 space-y-2.5 md:min-h-[460px] md:max-h-[calc(100vh-280px)] md:overflow-y-auto scrollbar-thin">
         {orders.length === 0 ? (
-          <div className="h-44 flex flex-col items-center justify-center text-center p-4 text-slate-400">
+          <div className="h-28 md:h-44 flex flex-col items-center justify-center text-center p-4 text-slate-400">
             <Package size={28} className="opacity-40 mb-1.5" />
             <p className="text-xs font-medium">{emptyMessage}</p>
           </div>
@@ -1292,7 +1307,7 @@ function KanbanOrderCard({
               type="button"
               disabled={isProcessing}
               onClick={() => onAdvance(order)}
-              className={`flex-1 min-w-[110px] min-h-[34px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${advanceBtnClass}`}
+              className={`flex-1 min-w-[110px] min-h-[42px] md:min-h-[34px] px-2.5 py-1.5 rounded-lg text-sm md:text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${advanceBtnClass}`}
             >
               {isProcessing ? (
                 <RotateCw size={13} className="animate-spin" />
@@ -1308,7 +1323,7 @@ function KanbanOrderCard({
           <button
             type="button"
             onClick={() => onOpenDrawer(order)}
-            className="min-h-[34px] px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[42px] md:min-h-[34px] px-3 md:px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm md:text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             title="عرض كامل التفاصيل والأصناف"
           >
             <Eye size={13} className="text-slate-500" />
