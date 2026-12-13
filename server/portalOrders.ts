@@ -67,7 +67,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     }
     const pageSize = history ? 20 : 50;
     const { data: rows, error } = await query.order('created_at', { ascending: false }).limit(pageSize + 1);
-    if (error) throw new AdminError(503, 'تعذر تحميل مهام Supabase.');
+    if (error) throw new AdminError(503, 'تعذر تحميل المهام.');
     const orders = (rows || []).slice(0, pageSize);
     const ids = orders.map((order: any) => order.id);
     const fulfillmentsByOrder = new Map<string, any[]>();
@@ -166,13 +166,13 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     validId(input.storeId);
     if (!/^[0-9a-f-]{36}$/i.test(input.storeId)) throw new AdminError(400, 'معرّف المتجر غير صالح.');
     const { data, error } = await client.rpc('pickup_sangoub_order_store', { p_order_id: input.orderId, p_store_id: input.storeId, p_courier_id: actor.uid });
-    if (error) throw new AdminError(503, 'تعذر تأكيد الاستلام في Supabase.');
+    if (error) throw new AdminError(503, 'تعذر تأكيد الاستلام.');
     if (data?.status !== 200) throw new AdminError(Number(data?.status) || 409, data?.error === 'STORE_NOT_READY' ? 'المتجر لم يؤكد جاهزية الأصناف.' : 'تعذر تأكيد استلام نقطة التوصيل.');
     return { ok: true };
   }
   if (input.action === 'courier-depart') {
     const { data, error } = await client.rpc('depart_sangoub_order', { p_order_id: input.orderId, p_courier_id: actor.uid });
-    if (error) throw new AdminError(503, 'تعذر بدء التوصيل في Supabase.');
+    if (error) throw new AdminError(503, 'تعذر بدء التوصيل.');
     if (data?.status !== 200) throw new AdminError(Number(data?.status) || 409, 'أكد استلام الطلب من جميع المتاجر قبل بدء التوصيل.');
     return { ok: true };
   }

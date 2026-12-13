@@ -40,7 +40,7 @@ async function identify(request: Request, env: WorkerEnv) {
   const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
   const key = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
   if (!url || !key) {
-    return { error: 'إعداد التحقق من حساب Supabase غير متاح.', status: 503 };
+    return { error: 'إعداد التحقق من الحساب غير متاح.', status: 503 };
   }
 
   try {
@@ -59,7 +59,7 @@ async function identify(request: Request, env: WorkerEnv) {
     }
     return { id: user.id };
   } catch {
-    return { error: 'تعذر التحقق من حساب Supabase حاليًا.', status: 503 };
+    return { error: 'تعذر التحقق من الحساب حاليًا.', status: 503 };
   }
 }
 

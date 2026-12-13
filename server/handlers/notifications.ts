@@ -331,7 +331,7 @@ export async function sendPushToUsers(
       });
     }
   } catch (error: any) {
-    fcmError = error?.message || 'تعذر الاتصال بخدمة FCM.';
+    fcmError = error?.message || 'تعذر الاتصال بخدمة التنبيهات.';
     failureCount = devices.length - successCount;
   }
 
@@ -482,7 +482,7 @@ export default async function handler(req: any, res: any) {
         ? 'تم حفظ الإشعار في سجل المستخدمين، ولا توجد أجهزة مسجلة لاستلام Push.'
         : pushResult.successCount > 0
           ? `وصل الإشعار إلى ${pushResult.successCount} جهاز من أصل ${pushResult.deviceCount}.`
-          : 'حُفظ الإشعار في Supabase، لكن تعذر إرساله إلى أجهزة FCM.',
+          : 'حُفظ الإشعار، لكن تعذر إرساله إلى الأجهزة.',
     });
   } catch (error: any) {
     return adminError(res, error);

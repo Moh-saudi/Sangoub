@@ -49,7 +49,7 @@ export async function sharedCatalogPage(_context?: unknown, cursor?: string, sea
       if (search.trim()) query = query.or(`name.ilike.%${search.trim().replace(/[,%()]/g,' ')}%,description.ilike.%${search.trim().replace(/[,%()]/g,' ')}%`);
     }
     const {data,error} = await query;
-    if (error) throw new AdminError(503,'تعذر تحميل الكتالوج العام من Supabase.');
+    if (error) throw new AdminError(503,'تعذر تحميل الكتالوج العام.');
     const rows = data || [], eligible = rows.slice(0,50);
     const items = eligible.flatMap((row: any) => {
       try { return [kind === 'legacy' ? { ...catalogView({ ...row, option_groups: row.options },true), ...publishedDefinition({ ...row, optionGroups: row.options }) } : catalogView(row)]; }
@@ -69,7 +69,7 @@ export async function publishCatalogProduct(id: string, context: any) {
   if (error) {
     if (error.message?.includes('CATALOG_PRODUCT_NOT_FOUND')) throw new AdminError(404,'المنتج غير موجود أو مؤرشف.');
     if (error.code === '23505') throw new AdminError(409,'المنتج منشور بالفعل أو يوجد تعارض في الكتالوج.');
-    throw new AdminError(503,'تعذر نشر المنتج في كتالوج Supabase.');
+    throw new AdminError(503,'تعذر نشر المنتج في الكتالوج.');
   }
   try {
     const { data: prod } = await client.from('products').select('image_url').eq('id', id).maybeSingle();
@@ -93,7 +93,7 @@ export async function linkCatalogProduct(input: any, context: any) {
     if (error.message?.includes('CATALOG_PRODUCT_NOT_FOUND')) throw new AdminError(404,'المنتج العام غير متاح.');
     if (error.message?.includes('PRODUCT_NOT_OWNED')) throw new AdminError(403,'اختر منتجًا قائمًا من متجرك فقط.');
     if (error.code === '23505') throw new AdminError(409,'المنتج العام مرتبط بعرض آخر في متجرك.');
-    throw new AdminError(503,'تعذر ربط المنتج بمتجر Supabase.');
+    throw new AdminError(503,'تعذر ربط المنتج بالمتجر.');
   }
   return data;
 }

@@ -58,13 +58,13 @@ export async function merchantAction(input: any, context: OperationIdentity) {
         return query;
       })(),
     ]);
-    if (productsError) throw new AdminError(503, 'تعذر تحميل منتجات المتجر من Supabase.');
+    if (productsError) throw new AdminError(503, 'تعذر تحميل منتجات المتجر.');
     if (input.action === 'store-products') {
       const products = rows || [];
       return { products: products.slice(0, 100).map((row: any) => productView({ ...row, store_name: row.stores?.name })), productsNextCursor: products.length > 100 ? products[99].id : null };
     }
-    if (storeError) throw new AdminError(503, 'تعذر تحميل المتجر من Supabase.');
-    if (!store) throw new AdminError(404, 'المتجر غير موجود في Supabase.');
+    if (storeError) throw new AdminError(503, 'تعذر تحميل المتجر.');
+    if (!store) throw new AdminError(404, 'المتجر غير موجود.');
     const products = rows || [];
     return {
       stores: [storeView(store)],
@@ -79,7 +79,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
     if (!['preparing', 'ready'].includes(input.next)) throw new AdminError(400, 'مرحلة التحضير غير صالحة.');
     const { data: order, error } = await client.from('orders').select('id,status,store_id,store_ids,kitchen_status,payment_method,payment_status,payment_confirmed_at,fulfillment_version,updated_at')
       .eq('id', input.id).maybeSingle();
-    if (error) throw new AdminError(503, 'تعذر قراءة الطلب من Supabase.');
+    if (error) throw new AdminError(503, 'تعذر قراءة الطلب.');
     if (!order || order.fulfillment_version === 2) throw new AdminError(403, 'الطلب غير متاح لهذا المسار.');
     const storeIds: string[] = order.store_ids?.length ? order.store_ids : [order.store_id];
     if (!storeIds.includes(storeId)) throw new AdminError(403, 'الطلب غير متاح لهذا المسار.');
@@ -100,7 +100,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
       ? update.eq('updated_at', order.updated_at)
       : update.is('updated_at', null);
     const { data: updated, error: updateError } = await conditionalUpdate.select('id').maybeSingle();
-    if (updateError) throw new AdminError(503, 'تعذر تحديث تحضير الطلب في Supabase.');
+    if (updateError) throw new AdminError(503, 'تعذر تحديث تحضير الطلب.');
     if (!updated) throw new AdminError(409, 'تغيرت حالة الطلب. حدّث القائمة وحاول مجددًا.');
     return { ok: true, orderStatus: nextStatus } as const;
   }
@@ -111,13 +111,13 @@ export async function merchantAction(input: any, context: OperationIdentity) {
     const { error } = await client.from('stores').update({
       status: input.status, updated_at: new Date().toISOString(), stopped_at: input.status === 'closed' ? new Date().toISOString() : null,
     }).eq('id', storeId);
-    if (error) throw new AdminError(503, 'تعذر تحديث حالة المتجر في Supabase.');
+    if (error) throw new AdminError(503, 'تعذر تحديث حالة المتجر.');
     return { ok: true };
   }
 
   validId(input.id);
   const { data: product, error: productError } = await client.from('products').select('*').eq('id', input.id).eq('store_id', storeId).maybeSingle();
-  if (productError) throw new AdminError(503, 'تعذر قراءة المنتج من Supabase.');
+  if (productError) throw new AdminError(503, 'تعذر قراءة المنتج.');
   if (!product) throw new AdminError(404, 'المنتج غير موجود في متجرك.');
   if (input.action === 'save-product') throw new AdminError(409, 'اختر المنتج من الكتالوج العام بدل إنشاء نسخة جديدة.');
   const patch: Record<string, any> = { updated_at: new Date().toISOString() };
@@ -163,13 +163,13 @@ export async function merchantAction(input: any, context: OperationIdentity) {
         delete remaining[missingCol];
         continue;
       }
-      throw new AdminError(503, 'تعذر حفظ العرض في Supabase.');
+      throw new AdminError(503, 'تعذر حفظ العرض.');
     }
-    throw new AdminError(503, 'تعذر حفظ العرض في Supabase.');
+    throw new AdminError(503, 'تعذر حفظ العرض.');
   } else {
     throw new AdminError(400, 'عملية غير صالحة.');
   }
   const { error: updateError } = await client.from('products').update(patch).eq('id', input.id).eq('store_id', storeId);
-  if (updateError) throw new AdminError(503, 'تعذر حفظ تعديل المنتج في Supabase.');
+  if (updateError) throw new AdminError(503, 'تعذر حفظ تعديل المنتج.');
   return { ok: true };
 }

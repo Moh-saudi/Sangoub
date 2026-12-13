@@ -16,9 +16,40 @@ function since(iso: string): string {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   if (minutes < 1) return 'الآن';
   if (minutes < 60) return `منذ ${minutes} دقيقة`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `منذ ${hours} ساعة`;
-  return new Date(iso).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  return new Date(iso).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
+}
+
+function dayLabel(iso: string): string {
+  const day = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (day.toDateString() === today.toDateString()) return 'اليوم';
+  if (day.toDateString() === yesterday.toDateString()) return 'أمس';
+  return day.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+type Item = Row & { ids: string[] };
+
+/** Newest first; the same message recorded twice within a minute shows once. */
+function groupRows(rows: Row[]): Array<{ label: string; items: Item[] }> {
+  const items: Item[] = [];
+  for (const row of [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))) {
+    const last = items[items.length - 1];
+    if (last && last.title === row.title && last.body === row.body
+      && Math.abs(Date.parse(last.created_at) - Date.parse(row.created_at)) < 60000) {
+      last.ids.push(row.id);
+      last.is_read = last.is_read && row.is_read;
+      continue;
+    }
+    items.push({ ...row, ids: [row.id] });
+  }
+  const groups: Array<{ label: string; items: Item[] }> = [];
+  for (const item of items) {
+    const label = dayLabel(item.created_at);
+    if (groups[groups.length - 1]?.label !== label) groups.push({ label, items: [] });
+    groups[groups.length - 1].items.push(item);
+  }
+  return groups;
 }
 
 /**
@@ -32,7 +63,8 @@ export const StaffNotificationBell: React.FC<{ userId?: string; onOpen: (row: Ro
   const [failed, setFailed] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const unread = rows.filter(row => !row.is_read).length;
+  const groups = groupRows(rows);
+  const unread = groups.reduce((sum, group) => sum + group.items.filter(item => !item.is_read).length, 0);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -83,10 +115,10 @@ export const StaffNotificationBell: React.FC<{ userId?: string; onOpen: (row: Ro
     await supabase.from('notifications').update({ is_read: true }).in('id', ids);
   }
 
-  function choose(row: Row) {
+  function choose(item: Item) {
     setOpen(false);
-    void markRead(row.is_read ? [] : [row.id]);
-    onOpen(row);
+    void markRead(item.is_read ? [] : item.ids);
+    onOpen(item);
   }
 
   return (
@@ -126,28 +158,37 @@ export const StaffNotificationBell: React.FC<{ userId?: string; onOpen: (row: Ro
               </button>
             )}
           </div>
-          <ul className="max-h-[60vh] overflow-y-auto">
-            {failed && <li className="px-4 py-6 text-center text-xs text-rose-700">تعذر تحميل الإشعارات. أعد المحاولة بعد قليل.</li>}
+          <div className="max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain">
+            {failed && <p className="px-4 py-6 text-center text-xs text-rose-700">تعذر تحميل الإشعارات. أعد المحاولة بعد قليل.</p>}
             {!failed && rows.length === 0 && (
-              <li className="px-4 py-8 text-center text-xs text-slate-500">لا توجد إشعارات بعد. ستظهر هنا الطلبات الجديدة وتحديثاتها.</li>
+              <p className="px-4 py-8 text-center text-xs text-slate-500">لا توجد إشعارات بعد. ستظهر هنا الطلبات الجديدة وتحديثاتها.</p>
             )}
-            {rows.map(row => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  onClick={() => choose(row)}
-                  className={`flex w-full items-start gap-3 border-b border-slate-50 px-4 py-3 text-right hover:bg-slate-50 ${row.is_read ? '' : 'bg-orange-50/60'}`}
-                >
-                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${row.is_read ? 'bg-transparent' : 'bg-[#FF5900]'}`} aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-extrabold leading-relaxed">{row.title}</span>
-                    {row.body && <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-600">{row.body}</span>}
-                    <span className="mt-1 block text-[10px] text-slate-400">{since(row.created_at)}</span>
-                  </span>
-                </button>
-              </li>
+            {groups.map(group => (
+              <section key={group.label} aria-label={group.label}>
+                <h3 className="sticky top-0 z-10 bg-slate-50/95 px-4 py-1.5 text-[11px] font-bold text-slate-500 backdrop-blur">{group.label}</h3>
+                <ul>
+                  {group.items.map(item => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => choose(item)}
+                        className={`flex w-full items-start gap-2.5 border-b border-slate-100 px-4 py-2.5 text-right hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none ${item.is_read ? '' : 'bg-orange-50/50'}`}
+                      >
+                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.is_read ? 'bg-slate-200' : 'bg-[#FF5900]'}`} aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className={`truncate text-xs leading-relaxed ${item.is_read ? 'font-bold text-slate-700' : 'font-extrabold text-slate-900'}`}>{item.title}</span>
+                            <span className="shrink-0 text-[10px] text-slate-400">{since(item.created_at)}</span>
+                          </span>
+                          {item.body && <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-slate-500">{item.body}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         </div>
       )}
     </div>

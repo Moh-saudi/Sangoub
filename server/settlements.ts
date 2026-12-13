@@ -36,7 +36,7 @@ export async function settlementAction(input: any, context: any) {
     const { data, error } = await client.from('merchant_settlements')
       .select('id,store_id,store_name,commission_rate,allocations,gross,commission,net,reference,order_ids,actor_id,created_at')
       .order('created_at', { ascending: false }).limit(100);
-    if (error) throw new AdminError(503, 'تعذر قراءة التسويات من Supabase.');
+    if (error) throw new AdminError(503, 'تعذر قراءة التسويات.');
     return { records: (data || []).map((row: any) => ({ ...row, createdAt: row.created_at })) };
   }
 
@@ -56,7 +56,7 @@ export async function settlementAction(input: any, context: any) {
     client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,merchant_price,quantity,extra_price)')
       .in('id', input.orderIds),
   ]);
-  if (storeError || ordersError) throw new AdminError(503, 'تعذر تحميل بيانات التسوية من Supabase.');
+  if (storeError || ordersError) throw new AdminError(503, 'تعذر تحميل بيانات التسوية.');
   const rate = Number(store?.commission_rate);
   if (!store || !Number.isFinite(rate) || rate < 0 || rate > 100) throw new AdminError(409, 'سجّل نسبة التعاقد الصحيحة للمتجر قبل التسوية.');
   if ((rows || []).length !== input.orderIds.length) throw new AdminError(404, 'أحد الطلبات غير موجود.');
@@ -90,7 +90,7 @@ export async function settlementAction(input: any, context: any) {
   });
   if (error) {
     if (error.message?.includes('SETTLEMENT_ALREADY_CLAIMED') || error.code === '23505') throw new AdminError(409, 'مرجع العملية مستخدم أو تمت تسوية أحد الطلبات من قبل.');
-    throw new AdminError(503, 'تعذر حفظ التسوية في Supabase.');
+    throw new AdminError(503, 'تعذر حفظ التسوية.');
   }
   return { record: data };
 }

@@ -51,7 +51,7 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
   });
   if (authResponse.status === 401 || authResponse.status === 403) return null;
-  if (!authResponse.ok) throw new Error('تعذر التحقق من حساب Supabase.');
+  if (!authResponse.ok) throw new Error('تعذر التحقق من الحساب.');
 
   const user = await authResponse.json();
   if (typeof user?.id !== 'string') return null;
@@ -60,14 +60,14 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
   const profileResponse = await fetch(`${SUPABASE_URL}/rest/v1/profiles?${query}`, {
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
   });
-  if (!profileResponse.ok) throw new Error('تعذر قراءة ملف حساب Supabase.');
+  if (!profileResponse.ok) throw new Error('تعذر قراءة ملف الحساب.');
   const profiles = await profileResponse.json();
   const profile = Array.isArray(profiles) ? profiles[0] || null : null;
   const { data: assignments, error: assignmentError } = await supabaseAdminClient()
     .from('user_roles')
     .select('store_id,roles(name_en,name_ar)')
     .eq('user_id', user.id);
-  if (assignmentError) throw new Error('تعذر قراءة صلاحيات حساب Supabase.');
+  if (assignmentError) throw new Error('تعذر قراءة صلاحيات الحساب.');
 
   const roleAssignments = (assignments || []).flatMap((assignment: any) => {
     const roleRow = Array.isArray(assignment.roles) ? assignment.roles[0] : assignment.roles;
@@ -92,7 +92,7 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
   let courierVerification: Record<string, any> = {};
   if (role === 'courier') {
     const { data, error } = await supabaseAdminClient().from('courier_verification').select('*').eq('user_id', user.id).maybeSingle();
-    if (error && error.code !== 'PGRST205') throw new Error('تعذر قراءة اعتماد المندوب من Supabase.');
+    if (error && error.code !== 'PGRST205') throw new Error('تعذر قراءة اعتماد المندوب.');
     if (data) courierVerification = {
       nationalId: data.national_id,
       emergencyPhone: data.emergency_phone,

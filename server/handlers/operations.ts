@@ -61,7 +61,7 @@ export default async function handler(req: any, res: any) {
    let store: any = null;
    if (role === 'restaurant' && staff?.storeId) {
     const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status').eq('id',staff.storeId).maybeSingle();
-    if (error) throw new AdminError(503,'تعذر قراءة المتجر من Supabase.');
+    if (error) throw new AdminError(503,'تعذر قراءة المتجر.');
     store = data;
    }
    return res.status(200).json({uid:actor.uid,role,duty:role==='restaurant'?staff?.duty||'manager':null,storeId:staff?.storeId||null,
@@ -79,7 +79,7 @@ export default async function handler(req: any, res: any) {
    if (!/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
    const {data:order,error} = await supabaseAdminClient().from('orders')
     .select('id,status,store_id,store_ids,courier_id').eq('id',input.orderId).maybeSingle();
-   if (error) throw new AdminError(503,'تعذر قراءة الطلب من Supabase.');
+   if (error) throw new AdminError(503,'تعذر قراءة الطلب.');
    if (!order) throw new AdminError(404,'الطلب غير موجود.');
    const stores: string[] = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
    const allowed = role === 'admin'
@@ -107,7 +107,7 @@ export default async function handler(req: any, res: any) {
     client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
    ]);
    if (profilesRes.error || rolesRes.error) {
-    throw new AdminError(503, 'تعذر تحميل بيانات المناديب من Supabase.');
+    throw new AdminError(503, 'تعذر تحميل بيانات المناديب.');
    }
 
    const profileById = new Map<string, any>((profilesRes.data || []).map((p: any) => [String(p.id), p]));
@@ -218,7 +218,7 @@ export default async function handler(req: any, res: any) {
    if (order.courier_id!==actor.uid) throw new AdminError(403,'هذا الطلب غير مسند إلى حسابك.');
    if (input.active && !['assigned','picked_up','with_courier'].includes(order.status)) throw new AdminError(409,'لا يمكن تتبع هذا الطلب في حالته الحالية.');
    const {error} = await client.from('courier_locations').upsert({courier_id:actor.uid,latitude:point.latitude,longitude:point.longitude,is_online:input.active,updated_at:new Date().toISOString()},{onConflict:'courier_id'});
-   if (error) throw new AdminError(503,'تعذر حفظ موقع المندوب في Supabase.');
+   if (error) throw new AdminError(503,'تعذر حفظ موقع المندوب.');
    return res.status(200).json({ok:true});
   }
   if (input.action==='merchant-tracking') return res.status(200).json(await merchantTracking(input,context));
@@ -251,7 +251,7 @@ export default async function handler(req: any, res: any) {
    if (error) {
     if (error.message?.includes('ORDER_NOT_FOUND')) throw new AdminError(404,'الطلب غير موجود.');
     if (error.code==='23514') throw new AdminError(409,'بدأ تحضير الطلب أو تم دفعه إلكترونيًا؛ تواصل مع الدعم لمراجعته.');
-    throw new AdminError(503,'تعذر إلغاء الطلب في Supabase.');
+    throw new AdminError(503,'تعذر إلغاء الطلب.');
    }
 
    const cancellationNotice = sendCustomerOrderStage(input.orderId, 'cancelled')
@@ -266,7 +266,7 @@ export default async function handler(req: any, res: any) {
    if (role!=='admin') throw new AdminError(403,'المتابعة الشاملة للإدارة فقط.');
    if (!/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
    const {data,error} = await supabaseAdminClient().from('order_fulfillments').select('*').eq('order_id',input.orderId);
-   if (error) throw new AdminError(503,'تعذر تحميل تذاكر الطلب من Supabase.');
+   if (error) throw new AdminError(503,'تعذر تحميل تذاكر الطلب.');
    return res.status(200).json({tickets:data||[]});
   }
   if (['prepare','report-issue','resolve-issue'].includes(input.action)) {
@@ -283,7 +283,7 @@ export default async function handler(req: any, res: any) {
     if (error.code==='42501') throw new AdminError(403,'حسابك غير مصرح له بإدارة تذكرة هذا المتجر.');
     if (error.code==='40001'||error.code==='23514') throw new AdminError(409,'تغيرت حالة الطلب أو لم يعد متاحًا لهذه العملية.');
     if (error.code==='22023') throw new AdminError(400,'راجع الأصناف المؤكدة أو بيانات الملاحظة.');
-    throw new AdminError(503,'تعذر تحديث تذكرة الطلب في Supabase.');
+    throw new AdminError(503,'تعذر تحديث تذكرة الطلب.');
    }
 
    if (input.action === 'prepare') {
