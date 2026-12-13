@@ -4,7 +4,7 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { canPrepareOrder, requireOperationalAccess, type OperationIdentity } from './operations.ts';
 import { isTransferPayment } from './transferPayments.ts';
 
-export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart'];
+export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart','courier-earnings'];
 const terminalStatuses = ['delivered','cancelled'];
 const appStatus = (status: string) => status === 'assigned' ? 'ready'
   : status === 'picked_up' ? 'with_courier'
@@ -51,6 +51,11 @@ export async function portalOrders(input: any, context: OperationIdentity) {
   if (!['restaurant','courier','admin'].includes(role)) throw new AdminError(403, 'بوابة التشغيل لفريق المتجر والمندوب فقط.');
   const storeId = staff?.storeId || (role === 'admin' && typeof input.storeId === 'string' ? input.storeId : undefined);
   if ((role === 'restaurant' || role === 'admin') && !storeId) throw new AdminError(403, 'حساب المتجر غير مرتبط بفرع بعد.');
+
+  if (input.action === 'courier-earnings') {
+    if (role !== 'courier') throw new AdminError(403, 'هذه الصفحة لحساب المندوب.');
+    return courierEarnings(actor.uid);
+  }
 
   if (input.action === 'portal-active' || input.action === 'portal-history') {
     const history = input.action === 'portal-history';
@@ -100,7 +105,13 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     const items = orders.flatMap((order: any) => {
       const status = appStatus(order.status);
       const common = { id: order.id, orderNumber: order.order_number || order.id, orderStatus: status, createdAt: order.created_at, updatedAt: order.updated_at, paymentMethod: order.payment_method, paymentStatus: order.payment_status };
-      if (history) return [{ ...common, ...(role === 'courier' ? { total: Number(order.total_amount) || 0, deliveredAt: order.delivered_at } : {}) }];
+      if (history) return [{ ...common, ...(role === 'courier' ? {
+        total: Number(order.total_amount) || 0,
+        deliveryFee: Number(order.delivery_fee) || 0,
+        deliveredAt: order.delivered_at,
+        pickedUpAt: order.picked_up_at,
+        storeName: order.stores?.name || '',
+      } : {}) }];
       if (role === 'restaurant' || role === 'admin') {
         const ticket = fulfillmentsByOrder.get(order.id)?.[0];
         if (!ticket) {
@@ -177,4 +188,62 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     return { ok: true };
   }
   throw new AdminError(400, 'عملية بوابة غير معروفة.');
+}
+
+const cairoDay = (value: string | Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+
+type EarningsBucket = { count: number; cash: number; fees: number; averageMinutes: number | null };
+
+/** Delivered orders of the last 7 Cairo days, summed by day from the orders table. */
+export async function courierEarnings(courierId: string) {
+  const client = supabaseAdminClient();
+  const since = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+  const { data, error } = await client
+    .from('orders')
+    .select('id,order_number,total_amount,delivery_fee,payment_method,delivered_at,picked_up_at,stores(name)')
+    .eq('courier_id', courierId)
+    .eq('status', 'delivered')
+    .gte('delivered_at', since)
+    .order('delivered_at', { ascending: false })
+    .limit(500);
+  if (error) throw new AdminError(503, 'تعذر تحميل الأرباح.');
+  const today = cairoDay(new Date());
+  const yesterday = cairoDay(new Date(Date.now() - 24 * 3600 * 1000));
+  const weekStart = cairoDay(new Date(Date.now() - 6 * 24 * 3600 * 1000));
+  const trips = (data || []).map((order: any) => {
+    const cash = order.payment_method === 'cash' ? Number(order.total_amount) || 0 : 0;
+    const minutes = order.picked_up_at && order.delivered_at
+      ? Math.round((new Date(order.delivered_at).getTime() - new Date(order.picked_up_at).getTime()) / 60000)
+      : null;
+    return {
+      id: order.id,
+      orderNumber: order.order_number || order.id,
+      storeName: (Array.isArray(order.stores) ? order.stores[0]?.name : order.stores?.name) || '',
+      deliveredAt: order.delivered_at,
+      day: cairoDay(order.delivered_at),
+      total: Number(order.total_amount) || 0,
+      cash,
+      fee: Number(order.delivery_fee) || 0,
+      paymentMethod: order.payment_method || '',
+      minutes: minutes !== null && minutes >= 0 && minutes < 600 ? minutes : null,
+    };
+  });
+  const bucket = (from: string, to: string): EarningsBucket => {
+    const rows = trips.filter((trip) => trip.day >= from && trip.day <= to);
+    const timed = rows.filter((trip) => trip.minutes !== null);
+    return {
+      count: rows.length,
+      cash: rows.reduce((sum, trip) => sum + trip.cash, 0),
+      fees: rows.reduce((sum, trip) => sum + trip.fee, 0),
+      averageMinutes: timed.length ? Math.round(timed.reduce((sum, trip) => sum + (trip.minutes || 0), 0) / timed.length) : null,
+    };
+  };
+  return {
+    today: bucket(today, today),
+    yesterday: bucket(yesterday, yesterday),
+    week: bucket(weekStart, today),
+    days: { today, yesterday, weekStart },
+    trips: trips.filter((trip) => trip.day >= weekStart),
+  };
 }

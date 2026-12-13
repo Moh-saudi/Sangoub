@@ -242,34 +242,47 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
   if (!enabled && !error) return null;
   if (!enabled && error) {
     return (
-      <section className={panel} aria-label="الطلبات القريبة">
+      <section className={panel} aria-label="حالة العمل">
         <p role="alert" className="text-sm font-bold text-red-700">{error}</p>
       </section>
     );
   }
   return (
-    <section className={panel} aria-label="الطلبات القريبة">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold">الطلبات القريبة</h2>
-        <button type="button" className={available ? secondaryButton : actionButton} disabled={pending || hasActiveOrder}
-          aria-pressed={available} onClick={() => void toggle()}>
-          {available ? 'إيقاف التوفر' : 'متاح لاستلام الطلبات'}
-        </button>
+    <section className="space-y-3" aria-label="حالة العمل">
+      <div className={`rounded-3xl border p-4 transition-colors ${available ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="relative flex h-3 w-3 shrink-0" aria-hidden="true">
+              {available && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" />}
+              <span className={`relative inline-flex h-3 w-3 rounded-full ${available ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-black text-slate-900">{available ? 'أنت متاح للعمل' : 'أنت غير متاح الآن'}</h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {hasActiveOrder ? 'أنهِ مهمتك الحالية لتستقبل طلبات جديدة.' : available
+                  ? 'المتاجر القريبة تراك ويمكنها إرسال طلبات لك.'
+                  : 'فعّل التوفر لتظهر للمتاجر القريبة منك.'}
+              </p>
+            </div>
+          </div>
+          <button type="button" className={`${available ? secondaryButton : actionButton} shrink-0`} disabled={pending || hasActiveOrder}
+            aria-pressed={available} onClick={() => void toggle()}>
+            {pending ? 'لحظة…' : available ? 'استراحة' : 'ابدأ العمل'}
+          </button>
+        </div>
+        {notice && <p role="status" className="mt-3 text-sm font-bold text-emerald-800">{notice}</p>}
+        {error && <p role="alert" className="mt-3 text-sm font-bold text-red-700">{error}</p>}
       </div>
-      <p className="text-sm text-slate-600">
-        {hasActiveOrder ? 'يمكنك استقبال طلبات جديدة بعد إنهاء طلبك الحالي.' : available
-          ? 'موقعك يُستخدم للعثور على طلبات قريبة أثناء التوفر.'
-          : 'فعّل التوفر واسمح بتحديد موقعك حتى تصلك طلبات المتاجر القريبة.'}
-      </p>
-      {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {requests.map(request => (
-        <div key={request.id} className="space-y-2 border-t border-slate-200 pt-3">
-          <p className="font-bold">{request.storeName} · <bdi>{request.orderNumber}</bdi></p>
-          <p className="text-sm text-slate-600">طلب جاهز للاستلام</p>
-          <div className="flex flex-wrap gap-2">
+        <div key={request.id} role="alert" className="rounded-3xl border-2 border-orange-300 bg-orange-50 p-4 space-y-3">
+          <div>
+            <p className="text-xs font-bold text-orange-800">طلب توصيل جديد</p>
+            <p className="mt-1 text-base font-black text-slate-900">{request.storeName}</p>
+            <p className="text-sm text-slate-600">الطلب <bdi>#{String(request.orderNumber).slice(-6)}</bdi> جاهز للاستلام، ولديك دقيقة للرد</p>
+          </div>
+          <div className="grid grid-cols-[2fr_1fr] gap-2">
             <button type="button" className={actionButton} disabled={pending || hasActiveOrder} onClick={() => void respond(request, true)}>قبول الطلب</button>
-            <button type="button" className={secondaryButton} disabled={pending} onClick={() => void respond(request, false)}>رفض</button>
+            <button type="button" className={`${secondaryButton} bg-white`} disabled={pending} onClick={() => void respond(request, false)}>رفض</button>
           </div>
         </div>
       ))}
