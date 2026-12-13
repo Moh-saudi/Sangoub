@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bike, MapPin } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bike, Check, MapPin, RotateCw } from 'lucide-react';
 import { authenticatedApi } from '../lib/authenticatedApi';
 
 const actionButton = 'min-h-11 rounded-xl bg-[#a83800] px-4 text-sm font-bold text-white disabled:opacity-50';
@@ -78,6 +78,118 @@ export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
           </button>
         </div>
       ))}
+    </section>
+  );
+}
+
+const ASK_SECONDS = 60;
+
+/**
+ * Sends a ready order to the nearest available Sangoub courier without the
+ * merchant picking anyone: the nearest is asked first, and when a courier
+ * declines or lets the minute run out the next nearest is asked. The merchant
+ * only sees where the search stands.
+ */
+export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
+  orderId: string;
+  onAssigned?: () => void;
+  /** Shown while nobody is being asked, e.g. a way to use the store's own courier. */
+  children?: ReactNode;
+}) {
+  const [result, setResult] = useState<NearbyList>();
+  const [asking, setAsking] = useState<{ id: string; name: string; distance: number; since: number }>();
+  const [error, setError] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const tried = useRef(new Set<string>());
+  const busy = useRef(false);
+  const assignedOnce = useRef(false);
+  const askingRef = useRef(asking);
+  askingRef.current = asking;
+
+  useEffect(() => {
+    let active = true;
+    async function step() {
+      if (!active || busy.current || document.hidden) return;
+      busy.current = true;
+      try {
+        const next: NearbyList = await dispatch({ action: 'nearby-couriers', orderId });
+        if (!active) return;
+        setResult(next);
+        setError('');
+        if (next.assigned) {
+          if (!assignedOnce.current) { assignedOnce.current = true; onAssigned?.(); }
+          return;
+        }
+        if (next.pending) return;
+        // Nobody is being asked: the last one declined or the minute ran out.
+        if (askingRef.current) { tried.current.add(askingRef.current.id); setAsking(undefined); }
+        const candidates = [...next.couriers].sort((a, b) => a.distanceMeters - b.distanceMeters);
+        if (candidates.length && candidates.every(c => tried.current.has(c.id))) tried.current.clear();
+        const nearest = candidates.find(c => !tried.current.has(c.id));
+        if (!nearest || !next.enabled) return;
+        try {
+          await dispatch({ action: 'request-nearby-courier', orderId, courierId: nearest.id });
+          if (active) {
+            setAsking({ id: nearest.id, name: nearest.name || 'مندوب سنجوب', distance: nearest.distanceMeters, since: Date.now() });
+            setResult(previous => previous && { ...previous, pending: true });
+          }
+        } catch {
+          tried.current.add(nearest.id);
+        }
+      } catch (cause) {
+        if (active) setError((cause as Error).message);
+      } finally { busy.current = false; }
+    }
+    void step();
+    const poll = window.setInterval(step, 5000);
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    document.addEventListener('visibilitychange', step);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', step);
+    };
+  }, [orderId]);
+
+  if (result?.enabled === false) return null;
+  const number = new Intl.NumberFormat('ar-EG');
+  const assigned = result?.assigned;
+  const waiting = !assigned && result?.pending;
+  const left = asking ? Math.max(0, ASK_SECONDS - Math.floor((now - asking.since) / 1000)) : 0;
+  const none = result && !assigned && !waiting && result.couriers.length === 0;
+
+  const tone = assigned ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white';
+  return (
+    <section className={`rounded-2xl border p-3.5 ${tone}`} aria-label="توصيل سنجوب" aria-live="polite">
+      <div className="flex items-center gap-3">
+        <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${assigned ? 'bg-emerald-600 text-white' : 'bg-orange-50 text-[#FF5900]'}`}>
+          {assigned ? <Check size={20} aria-hidden="true" /> : <Bike size={20} aria-hidden="true" />}
+          {!assigned && <span className="absolute inset-0 rounded-full border-2 border-[#FF5900]/40 motion-safe:animate-ping" aria-hidden="true" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-black text-slate-900">
+            {assigned ? `${asking?.name || 'مندوب سنجوب'} في الطريق إليك`
+              : waiting ? (asking ? `أرسلنا الطلب إلى ${asking.name}` : 'بانتظار قبول المندوب')
+              : none ? 'لا يوجد مندوب قريب الآن'
+              : 'نبحث عن أقرب مندوب'}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600">
+            {assigned ? 'قبل المندوب الطلب، جهّزه للتسليم.'
+              : waiting ? (asking ? `على بعد ${number.format(asking.distance)} متر، ننتظر رده ${left ? `(${number.format(left)} ث)` : ''}` : 'إن لم يقبل خلال دقيقة نرسله للذي يليه.')
+              : none ? `نواصل البحث تلقائياً ضمن ${number.format(result?.radiusMeters ?? 500)} متر.`
+              : 'نرسل الطلب تلقائياً، لا تحتاج لاختيار أحد.'}
+          </p>
+        </div>
+        {!assigned && <RotateCw size={14} className="shrink-0 text-slate-400 motion-safe:animate-spin" aria-hidden="true" />}
+      </div>
+      {waiting && asking && (
+        <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+          <div className="h-full bg-[#FF5900] transition-[width] duration-1000 ease-linear" style={{ width: `${(left / ASK_SECONDS) * 100}%` }} />
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 text-xs font-bold text-red-700">{error}</p>}
+      {!assigned && !waiting && children}
     </section>
   );
 }

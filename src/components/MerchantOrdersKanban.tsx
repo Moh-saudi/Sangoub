@@ -38,7 +38,7 @@ import { supabase } from '../lib/supabase';
 import { operationsApi } from '../lib/operationsApi';
 import { matchStoreId } from '../utils/storeAssets';
 import { MerchantModal, MerchantDrawer } from './ui/MerchantModal';
-import { MerchantNearbyDispatch } from './NearbyCourierDispatch';
+import { MerchantAutoDispatch } from './NearbyCourierDispatch';
 
 export interface MerchantOrdersKanbanProps {
   orders: Order[];
@@ -356,6 +356,14 @@ export function MerchantOrdersKanban({
       setAssigningCourier(false);
     }
   }
+
+  // The open order follows the live list once a courier is really assigned,
+  // e.g. when a nearby Sangoub courier accepts it.
+  const liveSelectedOrder = useMemo(() => {
+    if (!selectedOrder) return null;
+    const live = orders.find(o => o.id === selectedOrder.id);
+    return live?.courierId && live.courierId !== '__platform__' ? live : selectedOrder;
+  }, [orders, selectedOrder]);
 
   // Drag and drop handlers
   const handleDragStart = (e: React.DragEvent, orderId: string) => {
@@ -966,21 +974,22 @@ export function MerchantOrdersKanban({
       {/* ════════════════════════════════════════════════════════════════════════
           5. THE 560px SIDE DRAWER (ORDER DETAILS & REVIEW)
           ════════════════════════════════════════════════════════════════════════ */}
-      {selectedOrder && (
+      {liveSelectedOrder && (
         <OrderDetailsDrawer
-          order={selectedOrder}
+          order={liveSelectedOrder}
+          onRefresh={onRefreshOrders}
           productsCatalogMap={productsCatalogMap}
           storeFleet={storeFleet}
           itemQuantities={itemQuantities}
           onAdjustQuantity={adjustItemQuantity}
           onClose={() => { setSelectedOrder(null); setCourierRequiredNotice(''); }}
-          onPrint={() => setPrintingOrder(selectedOrder)}
-          onAdvance={stage => handleAdvanceStage(selectedOrder, stage)}
-          onReadyForNearby={() => handleAdvanceStage(selectedOrder, 'ready', true)}
-          onAssignCourier={courierId => handleAssignCourierToOrder(selectedOrder, courierId)}
+          onPrint={() => setPrintingOrder(liveSelectedOrder)}
+          onAdvance={stage => handleAdvanceStage(liveSelectedOrder, stage)}
+          onReadyForNearby={() => handleAdvanceStage(liveSelectedOrder, 'ready', true)}
+          onAssignCourier={courierId => handleAssignCourierToOrder(liveSelectedOrder, courierId)}
           courierRequiredNotice={courierRequiredNotice}
           onClearCourierNotice={() => setCourierRequiredNotice('')}
-          isProcessing={Boolean(processingOrderIds[selectedOrder.id])}
+          isProcessing={Boolean(processingOrderIds[liveSelectedOrder.id])}
           isAssigningCourier={assigningCourier}
         />
       )}
@@ -1353,6 +1362,7 @@ interface OrderDetailsDrawerProps {
   onClearCourierNotice?: () => void;
   isProcessing: boolean;
   isAssigningCourier: boolean;
+  onRefresh?: () => void;
 }
 
 const paymentLabel = (order: Order) => {
@@ -1387,6 +1397,7 @@ export function OrderDetailsDrawer({
   onClearCourierNotice,
   isProcessing,
   isAssigningCourier,
+  onRefresh,
 }: OrderDetailsDrawerProps) {
   const status = order.orderStatus;
   const isNew = status === 'received' || status === 'pending';
@@ -1577,11 +1588,11 @@ export function OrderDetailsDrawer({
         </section>
       )}
 
-      {isReady && !awaitingPlatform && order.courierName && (
+      {!editable && !awaitingPlatform && status !== 'delivered' && order.courierName && (
         <section className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3" aria-label="المندوب">
           <Truck size={18} className="shrink-0 text-emerald-600" aria-hidden="true" />
           <p className="min-w-0 flex-1 text-sm">
-            <span className="text-slate-500">يستلمه </span>
+            <span className="text-slate-500">{isReady ? 'يستلمه ' : 'مع '}</span>
             <span className="font-black text-slate-900">{cleanCourierName(order.courierName) || order.courierName}</span>
           </p>
           {order.courierPhone && (
@@ -1591,7 +1602,24 @@ export function OrderDetailsDrawer({
         </section>
       )}
 
-      {awaitingPlatform && <MerchantNearbyDispatch key={order.id} orderId={order.id} />}
+      {awaitingPlatform && (
+        <MerchantAutoDispatch key={order.id} orderId={order.id} onAssigned={onRefresh}>
+          {storeFleet.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <p className="mb-2 text-xs font-bold text-slate-500">أو سلّمه لمندوب المتجر</p>
+              <div className="flex flex-wrap gap-2">
+                {options.filter(option => option.id !== PLATFORM).map(option => (
+                  <button key={option.id} type="button" disabled={busy} onClick={() => void onAssignCourier(option.id)}
+                    className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer flex items-center gap-1.5">
+                    <Truck size={14} className="text-slate-400" aria-hidden="true" />
+                    {option.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </MerchantAutoDispatch>
+      )}
     </MerchantDrawer>
   );
 }
