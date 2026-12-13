@@ -50,6 +50,9 @@ export default function MerchantApp() {
   const [identity, setIdentity] = useState<{ uid: string; email?: string } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [access, setAccess] = useState<"checking" | "login" | "denied" | "merchant">("checking");
+  // The auth effect below runs once per revision, so it reads the live access through a ref.
+  const accessRef = useRef(access);
+  accessRef.current = access;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -208,14 +211,14 @@ export default function MerchantApp() {
       }
 
       const uid = user.id || user.uid;
-      if (verifiedMerchantId.current === uid && access === "merchant") {
+      if (verifiedMerchantId.current === uid && accessRef.current === "merchant") {
         setIdentity({ uid, email: user.email } as any);
         return;
       }
 
       if (active) {
         setIdentity({ uid, email: user.email } as any);
-        if (access !== "merchant") {
+        if (accessRef.current !== "merchant") {
           setAccess("checking");
         }
       }
@@ -263,7 +266,7 @@ export default function MerchantApp() {
         }
       } catch (e: any) {
         if (active) {
-          if (verifiedMerchantId.current === uid && access === "merchant") {
+          if (verifiedMerchantId.current === uid && accessRef.current === "merchant") {
             // Retain active dashboard if temporary network blip
             return;
           }
@@ -300,7 +303,7 @@ export default function MerchantApp() {
         setAccess("login");
       }
     }).catch(() => {
-      if (active && access !== "merchant") setError("انقطع الاتصال بالإنترنت. يرجى التحقق من اتصال الشبكة.");
+      if (active && accessRef.current !== "merchant") setError("انقطع الاتصال بالإنترنت. يرجى التحقق من اتصال الشبكة.");
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -317,7 +320,7 @@ export default function MerchantApp() {
         return;
       }
       if (session?.user) {
-        if (verifiedMerchantId.current === session.user.id && access === "merchant") {
+        if (verifiedMerchantId.current === session.user.id && accessRef.current === "merchant") {
           setIdentity({ uid: session.user.id, email: session.user.email });
           return;
         }
