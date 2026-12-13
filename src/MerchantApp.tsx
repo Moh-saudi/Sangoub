@@ -36,6 +36,8 @@ import {
 } from "lucide-react";
 import type { Order, Product, Profile, Store } from "./types";
 import { RestaurantPortal } from "./components/RestaurantPortal";
+import { StaffNotificationBell } from "./components/StaffNotificationBell";
+import { merchantNotificationSection } from "./utils/merchantNotificationSection";
 import { customerMessage } from "./utils/customerMessage";
 
 
@@ -1140,6 +1142,14 @@ export default function MerchantApp() {
                 <img src={SANGOUB_WINK} alt="سنجوب" className="w-4 h-4 object-contain" />
                 <span className="hidden sm:inline">دعم الشركاء</span>
               </button>
+
+              <StaffNotificationBell
+                userId={identity?.uid}
+                onOpen={row => {
+                  window.history.pushState({}, "", `/merchant/${merchantNotificationSection(row)}${location.search}`);
+                  window.dispatchEvent(new PopStateEvent("popstate"));
+                }}
+              />
 
               <button
                 type="button"

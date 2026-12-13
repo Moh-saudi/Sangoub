@@ -168,6 +168,15 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
     });
   }, [userStore.id]);
 
+  // The sidebar switch and the 15-second refresh change the store's status
+  // outside this page: follow them so both places always show the same state.
+  useEffect(() => {
+    if (statusBusy) return;
+    const live = (userStore.status || 'open') as 'open' | 'busy' | 'closed';
+    setForm((prev) => (prev.status === live ? prev : { ...prev, status: live }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userStore.status]);
+
   // Fetch authoritative live row from Supabase on mount / manual sync
   const fetchFromDatabase = async (showToast = false) => {
     setSyncingDb(true);

@@ -1,0 +1,155 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+
+type Row = {
+  id: string;
+  title: string;
+  body: string | null;
+  is_read: boolean;
+  created_at: string;
+  target_screen: string | null;
+  data: Record<string, unknown> | null;
+};
+
+function since(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 1) return 'الآن';
+  if (minutes < 60) return `منذ ${minutes} دقيقة`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `منذ ${hours} ساعة`;
+  return new Date(iso).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * The bell in the store header: the account's latest notifications, newest
+ * first. Opening one marks it read and goes to its page (an order opens the
+ * orders board).
+ */
+export const StaffNotificationBell: React.FC<{ userId?: string; onOpen: (row: Row) => void }> = ({ userId, onOpen }) => {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const unread = rows.filter(row => !row.is_read).length;
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id,title,body,is_read,created_at,target_screen,data')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    setFailed(Boolean(error));
+    if (!error) setRows((data || []) as Row[]);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    void load();
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 30000);
+    const channel = supabase
+      .channel(`staff-notifications-${userId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => void load())
+      .subscribe();
+    return () => {
+      clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, load]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key === 'Escape') { setOpen(false); button.current?.focus(); }
+        return;
+      }
+      if (!panel.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+
+  async function markRead(ids: string[]) {
+    if (!ids.length) return;
+    setRows(prev => prev.map(row => ids.includes(row.id) ? { ...row, is_read: true } : row));
+    await supabase.from('notifications').update({ is_read: true }).in('id', ids);
+  }
+
+  function choose(row: Row) {
+    setOpen(false);
+    void markRead(row.is_read ? [] : [row.id]);
+    onOpen(row);
+  }
+
+  return (
+    <div className="relative">
+      <button
+        ref={button}
+        type="button"
+        onClick={() => setOpen(value => !value)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={unread ? `الإشعارات، ${unread} غير مقروءة` : 'الإشعارات'}
+        className="relative h-9 w-9 inline-flex items-center justify-center rounded-xl text-slate-200 hover:bg-slate-800 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400"
+      >
+        <Bell size={17} />
+        {unread > 0 && (
+          <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF5900] text-white text-[10px] font-black leading-[18px] text-center">
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          ref={panel}
+          dir="rtl"
+          className="absolute left-0 top-11 z-[150] w-[min(92vw,360px)] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-xl"
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <h2 className="text-sm font-extrabold">الإشعارات</h2>
+            {unread > 0 && (
+              <button
+                type="button"
+                onClick={() => void markRead(rows.filter(row => !row.is_read).map(row => row.id))}
+                className="text-xs font-bold text-[#c64700] hover:underline"
+              >
+                تعليم الكل كمقروء
+              </button>
+            )}
+          </div>
+          <ul className="max-h-[60vh] overflow-y-auto">
+            {failed && <li className="px-4 py-6 text-center text-xs text-rose-700">تعذر تحميل الإشعارات. أعد المحاولة بعد قليل.</li>}
+            {!failed && rows.length === 0 && (
+              <li className="px-4 py-8 text-center text-xs text-slate-500">لا توجد إشعارات بعد. ستظهر هنا الطلبات الجديدة وتحديثاتها.</li>
+            )}
+            {rows.map(row => (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={() => choose(row)}
+                  className={`flex w-full items-start gap-3 border-b border-slate-50 px-4 py-3 text-right hover:bg-slate-50 ${row.is_read ? '' : 'bg-orange-50/60'}`}
+                >
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${row.is_read ? 'bg-transparent' : 'bg-[#FF5900]'}`} aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-extrabold leading-relaxed">{row.title}</span>
+                    {row.body && <span className="mt-0.5 block text-[11px] leading-relaxed text-slate-600">{row.body}</span>}
+                    <span className="mt-1 block text-[10px] text-slate-400">{since(row.created_at)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+};

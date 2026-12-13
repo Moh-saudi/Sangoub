@@ -1139,6 +1139,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
             2. MAIN WORKSPACE CONTENT CANVAS
             ════════════════════════════════════════════════════════════ */}
         <div className="flex-1 w-full space-y-5 min-w-0">
+          {/* New-order alerts: shown on every page so the switch is never hidden */}
+          <OrderAlertsSwitch audience="merchant" />
           {/* Live Store Stoppage Alert Banner */}
           {userStore.status === "closed" && (
             <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs animate-in fade-in">
@@ -1171,7 +1173,6 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               ════════════════════════════════════════════════════════════════════════ */}
           {activeTab === 'dashboard' && (
             <section aria-label="لوحة التحكم والمؤشرات" className="space-y-3.5 animate-in fade-in duration-200">
-              <OrderAlertsSwitch audience="merchant" />
               {/* Sleek, Compact Dashboard Header (No giant dark billboard) */}
               <div className="bg-white rounded-xl p-3 sm:p-3.5 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="min-w-0">
@@ -1452,7 +1453,6 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           {/* PAGE: KITCHEN / KANBAN ORDERS BOARD */}
           {activeTab === "kitchen" && (
             <section aria-label="استقبال وإدارة الطلبات الحية">
-              <OrderAlertsSwitch audience="merchant" className="mb-3" />
               <MerchantOrdersKanban
                 orders={orders}
                 stores={stores}
