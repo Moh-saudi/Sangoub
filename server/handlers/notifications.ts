@@ -24,6 +24,10 @@ function chunk<T>(items: T[], size: number): T[][] {
 function notificationWebLink(screen: string, targetId?: string) {
   const path = screen === 'offers'
     ? '/offers'
+    : screen === 'merchant-orders'
+      ? '/merchant/orders'
+      : screen === 'courier-tasks'
+        ? '/courier'
     : screen === 'orders'
       ? '/my-orders'
       : screen === 'store' && targetId

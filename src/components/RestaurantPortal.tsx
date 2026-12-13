@@ -101,6 +101,7 @@ import {
   calculateTopSellingProducts,
 } from "../utils/orderCalculations.ts";
 import { ringOrderBell, unlockOrderBell, useOrderBell } from "../utils/orderBell.ts";
+import { OrderAlertsSwitch } from "./OrderAlertsSwitch.tsx";
 
 interface RestaurantPortalProps {
   preparationContent?: React.ReactNode;
@@ -1170,6 +1171,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               ════════════════════════════════════════════════════════════════════════ */}
           {activeTab === 'dashboard' && (
             <section aria-label="لوحة التحكم والمؤشرات" className="space-y-3.5 animate-in fade-in duration-200">
+              <OrderAlertsSwitch audience="merchant" />
               {/* Sleek, Compact Dashboard Header (No giant dark billboard) */}
               <div className="bg-white rounded-xl p-3 sm:p-3.5 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="min-w-0">
@@ -1450,6 +1452,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           {/* PAGE: KITCHEN / KANBAN ORDERS BOARD */}
           {activeTab === "kitchen" && (
             <section aria-label="استقبال وإدارة الطلبات الحية">
+              <OrderAlertsSwitch audience="merchant" className="mb-3" />
               <MerchantOrdersKanban
                 orders={orders}
                 stores={stores}

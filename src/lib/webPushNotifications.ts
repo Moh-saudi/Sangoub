@@ -153,8 +153,9 @@ function isFcmSupportedForHost(): boolean {
   }
 
   const host = window.location.hostname;
-  // Fallback VAPID credentials are only authorized for localhost or original capital-talabat domains
-  return host === 'localhost' || host === '127.0.0.1' || host.includes('capital-talabat');
+  // The Firebase web key accepts these hosts (checked against Firebase Installations).
+  return host === 'localhost' || host === '127.0.0.1' || host.includes('capital-talabat') ||
+    host === 'el7lm.com' || host.endsWith('.el7lm.com');
 }
 
 function markFcmUnauthorized() {
@@ -181,6 +182,10 @@ function notificationPath(data: Record<string, string>) {
   switch (data.screen) {
     case 'offers':
       return '/offers';
+    case 'merchant-orders':
+      return '/merchant/orders';
+    case 'courier-tasks':
+      return '/courier';
     case 'orders':
       return '/my-orders';
     case 'store':
@@ -325,4 +330,38 @@ export async function disableWebPushNotifications(): Promise<void> {
   } catch (err) {
     console.debug('disableWebPushNotifications silent fallback:', err);
   }
+}
+
+/**
+ * Order alerts for store and courier screens. Unlike the customer
+ * storefront, this must end with the device registered on the server, so
+ * every failure is reported in plain Arabic instead of being skipped.
+ */
+export async function enableStaffPushNotifications(): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    throw new Error(/iPhone|iPad/i.test(navigator.userAgent)
+      ? 'على آيفون: أضف لوحة التحكم إلى الشاشة الرئيسية من زر المشاركة ثم افتحها من هناك وفعّل التنبيهات.'
+      : 'هذا المتصفح لا يدعم التنبيهات. استخدم Chrome أو Edge.');
+  }
+  const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (permission !== 'granted') {
+    throw new Error('لم يُسمح بالتنبيهات. اسمح بها من إعدادات الموقع في المتصفح (رمز القفل بجوار العنوان) ثم أعد المحاولة.');
+  }
+  if (!(await isSupported().catch(() => false))) {
+    throw new Error('هذا المتصفح لا يدعم تنبيهات الطلبات. استخدم Chrome أو Edge.');
+  }
+  try {
+    localStorage.removeItem('sangoub_fcm_unauthorized');
+    sessionStorage.removeItem('sangoub_fcm_unauthorized');
+  } catch {}
+  const registration = await navigator.serviceWorker.ready;
+  let token: string;
+  try {
+    token = await getToken(firebaseMessaging(), { vapidKey, serviceWorkerRegistration: registration });
+  } catch (error) {
+    console.warn('Staff push token failed:', error);
+    throw new Error('تعذر تفعيل التنبيهات على هذا الجهاز الآن. أعد المحاولة بعد قليل.');
+  }
+  if (!token) throw new Error('تعذر تفعيل التنبيهات على هذا الجهاز الآن. أعد المحاولة بعد قليل.');
+  await authenticatedApi('/api/notifications', { action: 'register-token', token, platform: 'web' });
 }

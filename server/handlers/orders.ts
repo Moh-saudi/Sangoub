@@ -388,17 +388,26 @@ export default async function handler(req: any, res: any) {
 
     const staffNotice = (async () => {
       try {
-        const { data: staff, error } = await admin.from('user_roles')
-          .select('user_id,roles!inner(name_en)')
-          .in('store_id', order.storeIds)
-          .in('roles.name_en', ['Store Owner', 'Store Manager', 'Kitchen & Prep Staff']);
+        // Store accounts are linked through user_roles or, for most stores,
+        // through profiles.store_id; both receive the new order.
+        const [{ data: staff, error }, { data: storeProfiles, error: profileError }] = await Promise.all([
+          admin.from('user_roles')
+            .select('user_id,roles!inner(name_en)')
+            .in('store_id', order.storeIds)
+            .in('roles.name_en', ['Store Owner', 'Store Manager', 'Kitchen & Prep Staff']),
+          admin.from('profiles').select('id').eq('role', 'restaurant').in('store_id', order.storeIds),
+        ]);
         if (error) throw error;
-        const staffUids = [...new Set((staff || []).map(member => member.user_id))];
+        if (profileError) throw profileError;
+        const staffUids = [...new Set([
+          ...(staff || []).map(member => member.user_id),
+          ...(storeProfiles || []).map(profile => profile.id),
+        ])];
         await sendPushToUsers(staffUids, {
           title: `طلب جديد #${publicOrder.orderNumber}`,
-          body: 'وصلك طلب جديد. افتح شاشة المطبخ للمراجعة.',
+          body: 'وصلك طلب جديد. افتح شاشة الطلبات للمراجعة.',
           type: 'operational',
-          targetScreen: 'orders',
+          targetScreen: 'merchant-orders',
           targetId: row.id,
           data: { orderId: row.id },
         });

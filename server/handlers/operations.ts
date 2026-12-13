@@ -31,7 +31,7 @@ async function notifyCouriersOrderReady(orderId: string) {
  await sendPushToUsers(courierIds, {
   title: 'طلب جديد جاهز للتوصيل',
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
-  type: 'operational', targetScreen: 'orders', targetId: orderId,
+  type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
   data: { orderId },
  });
 }

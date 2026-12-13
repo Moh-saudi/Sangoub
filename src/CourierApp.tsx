@@ -17,6 +17,7 @@ import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { getCuratedProductImageSync } from './utils/productImageFinder';
 import './courier.css';
 import { ringOrderBell, unlockOrderBell, useOrderBell } from './utils/orderBell';
+import { OrderAlertsSwitch } from './components/OrderAlertsSwitch';
 import {
   PackageCheck,
   Bike,
@@ -1057,6 +1058,9 @@ export default function CourierApp() {
           </div>
         </div>
       </header>
+      <div className="mx-auto max-w-md px-4 pt-3">
+        <OrderAlertsSwitch audience="courier" />
+      </div>
       <div className="mx-auto max-w-md px-4 [&:empty]:hidden">
         <div className="mt-3 space-y-2 [&:empty]:hidden">
           {approvalWarning && (

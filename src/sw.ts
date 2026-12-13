@@ -78,6 +78,10 @@ const firebaseConfig = {
 const isValidValue = (v: any): boolean =>
   typeof v === 'string' && v.trim().length > 3 && v !== 'undefined' && v !== 'null';
 
+// When Firebase Messaging runs here it shows FCM notifications itself; the
+// push handler below then skips them so nothing appears twice.
+let firebaseShowsNotifications = false;
+
 // Only initialize Firebase Messaging if complete and valid Firebase configuration is provided
 if (
   isValidValue(firebaseConfig.apiKey) &&
@@ -92,6 +96,7 @@ if (
 
     // Firebase owns background push delivery and notification-click handling when configured
     getMessaging(firebaseApp);
+    firebaseShowsNotifications = true;
   } catch (err) {
     console.warn('Firebase Messaging SW initialization bypassed safely:', err);
   }
@@ -109,6 +114,7 @@ self.addEventListener('push', (event: any) => {
 
     try {
       const json = event.data.json();
+      if (firebaseShowsNotifications && json.notification) return;
       title = json.notification?.title || json.title || title;
       body = json.notification?.body || json.body || body;
       icon = json.notification?.icon || json.imageUrl || icon;
@@ -137,7 +143,11 @@ self.addEventListener('notificationclick', (event: any) => {
     event.notification.close();
     const screen = event.notification?.data?.screen || event.notification?.data?.targetScreen;
     let targetUrl = '/';
-    if (screen === 'orders' || screen === 'track') {
+    if (screen === 'merchant-orders') {
+      targetUrl = '/merchant/orders';
+    } else if (screen === 'courier-tasks') {
+      targetUrl = '/courier';
+    } else if (screen === 'orders' || screen === 'track') {
       targetUrl = '/my-orders';
     } else if (screen === 'offers' || screen === 'coupons') {
       targetUrl = '/offers';
