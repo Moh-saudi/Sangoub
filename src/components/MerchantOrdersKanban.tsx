@@ -1340,7 +1340,25 @@ interface OrderDetailsDrawerProps {
   isAssigningCourier: boolean;
 }
 
-function OrderDetailsDrawer({
+const paymentLabel = (order: Order) => {
+  const method = order.paymentMethod as string;
+  if (order.paymentStatus === 'paid') return { text: 'مدفوع', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+  if (method === 'cash') return { text: 'كاش عند التسليم', tone: 'bg-amber-50 text-amber-900 border-amber-200' };
+  if (method === 'instapay') return { text: 'إنستاباي، بانتظار التحويل', tone: 'bg-sky-50 text-sky-900 border-sky-200' };
+  if (method === 'vodafone_cash') return { text: 'فودافون كاش، بانتظار التحويل', tone: 'bg-sky-50 text-sky-900 border-sky-200' };
+  return { text: 'دفع إلكتروني', tone: 'bg-slate-50 text-slate-700 border-slate-200' };
+};
+
+/** The delivery address without placeholder parts such as "دور غير محدد". */
+const cleanAddress = (order: Order) => {
+  const raw = order.deliveryAddress
+    || [order.ministry, order.floorNumber && `دور ${order.floorNumber}`, order.roomNumber && `مكتب ${order.roomNumber}`].filter(Boolean).join(' - ');
+  return String(raw || '').split(/\s+-\s+/).map(part => part.trim()).filter(part => part && !part.includes('غير محدد')).join('، ');
+};
+
+const PLATFORM = '__platform__';
+
+export function OrderDetailsDrawer({
   order,
   productsCatalogMap,
   storeFleet,
@@ -1350,383 +1368,215 @@ function OrderDetailsDrawer({
   onPrint,
   onAdvance,
   onAssignCourier,
-  onReadyForNearby,
   courierRequiredNotice,
   onClearCourierNotice,
   isProcessing,
   isAssigningCourier,
 }: OrderDetailsDrawerProps) {
-  const [selectedCourier, setSelectedCourier] = useState(order.courierId || '');
-  const [localCourierError, setLocalCourierError] = useState('');
+  const status = order.orderStatus;
+  const isNew = status === 'received' || status === 'pending';
+  const isPreparing = status === 'preparing';
+  const isReady = status === 'ready';
+  const editable = isNew || isPreparing;
+  const awaitingPlatform = isReady && (!order.courierId || order.courierId === PLATFORM);
+  const [courier, setCourier] = useState(order.courierId || '');
+  const [localError, setLocalError] = useState('');
+  const notice = courierRequiredNotice || localError;
+  const busy = isProcessing || isAssigningCourier;
 
-  // Status Badge Helper
-  const distinctCount = order.items?.length || 0;
-  const totalPieces = (order.items || []).reduce(
-    (sum, it) => sum + (itemQuantities[it.id] !== undefined ? itemQuantities[it.id] : it.quantity || 1),
-    0
-  );
+  const quantity = (item: any) => (itemQuantities[item.id] !== undefined ? itemQuantities[item.id] : item.quantity || 1);
+  const pieces = (order.items || []).reduce((sum, item) => sum + quantity(item), 0);
+  const payment = paymentLabel(order);
+  const address = cleanAddress(order);
+  const customer = cleanCustomerName(order.profileName || '') || 'عميل سنجوب';
 
-  // Status Badge Helper
-  const statusBadge = useMemo(() => {
-    const s = order.orderStatus;
-    if (s === 'delivered') return { label: 'تم التسليم بنجاح', bg: 'bg-emerald-100 text-emerald-800' };
-    if (s === 'with_courier' || s === 'picked_up' || s === 'assigned') return { label: 'مع المندوب', bg: 'bg-indigo-100 text-indigo-800' };
-    if (s === 'ready') return { label: 'جاهز للتوصيل', bg: 'bg-emerald-100 text-emerald-800' };
-    if (s === 'preparing') return { label: 'قيد التجهيز', bg: 'bg-blue-100 text-blue-800' };
-    if (order.notes && order.notes.trim()) return { label: 'قيد المراجعة', bg: 'bg-amber-100 text-amber-800' };
-    return { label: 'طلب جديد', bg: 'bg-red-100 text-red-800' };
-  }, [order.orderStatus, order.notes]);
+  const badge = isNew ? { label: 'جديد', tone: 'bg-red-50 text-red-700' }
+    : isPreparing ? { label: 'قيد التجهيز', tone: 'bg-blue-50 text-blue-700' }
+    : isReady ? { label: 'جاهز', tone: 'bg-emerald-50 text-emerald-700' }
+    : status === 'delivered' ? { label: 'تم التسليم', tone: 'bg-emerald-50 text-emerald-700' }
+    : { label: 'مع المندوب', tone: 'bg-indigo-50 text-indigo-700' };
+
+  const options = [
+    ...storeFleet.map((c: any) => ({ id: String(c.id), name: cleanCourierName(c.name || c.full_name || '') || 'مندوب المتجر', hint: c.phone ? String(c.phone) : 'مندوب المتجر' })),
+    { id: PLATFORM, name: 'مندوب سنجوب قريب', hint: 'نرسل الطلب لأقرب مندوب متاح' },
+  ];
+  const chosen = options.find(option => option.id === courier);
+
+  async function confirmReady() {
+    if (!courier) {
+      setLocalError('اختر من سيوصّل الطلب.');
+      return;
+    }
+    await onAssignCourier(courier);
+  }
+
+  let primary: React.ReactNode;
+  if (isNew) {
+    primary = (
+      <button type="button" disabled={busy} onClick={() => void onAdvance('preparing')}
+        className="flex-1 h-12 rounded-2xl bg-[#FF5900] hover:bg-[#e04f00] text-white text-sm font-black flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+        {busy ? <RotateCw size={16} className="animate-spin" /> : <Check size={18} />}
+        <span>قبول وبدء التجهيز</span>
+      </button>
+    );
+  } else if (isPreparing) {
+    primary = (
+      <button type="button" disabled={busy} onClick={() => void confirmReady()}
+        className="flex-1 h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+        {busy ? <RotateCw size={16} className="animate-spin" /> : <CheckCircle2 size={18} />}
+        <span className="truncate">{chosen ? (chosen.id === PLATFORM ? 'جاهز، اطلب مندوب سنجوب' : `جاهز، سلّمه إلى ${chosen.name}`) : 'الطلب جاهز'}</span>
+      </button>
+    );
+  } else if (isReady) {
+    primary = (
+      <button type="button" onClick={onPrint}
+        className="flex-1 h-12 rounded-2xl bg-[#FF5900] hover:bg-[#e04f00] text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer">
+        <Printer size={18} />
+        <span>طباعة الإيصال</span>
+      </button>
+    );
+  } else {
+    primary = (
+      <button type="button" onClick={onClose}
+        className="flex-1 h-12 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer">
+        إغلاق
+      </button>
+    );
+  }
 
   return (
     <MerchantDrawer
+      mobileSheet
+      maxWidthClass="max-w-lg"
+      bodyClassName="p-4 space-y-4"
       onClose={onClose}
-      title={
-        <span className="inline-flex items-center gap-1.5">
-          <span>تفاصيل الطلب</span>
-          <span dir="ltr" className="font-mono text-slate-700">#{order.orderNumber || order.id.slice(0, 7)}</span>
-        </span>
-      }
-      icon={<ShoppingBag size={17} />}
-      headerExtra={
-        <span className={`px-2.5 py-1 rounded-lg text-xs font-bold font-['Cairo'] ${statusBadge.bg}`}>
-          {statusBadge.label}
-        </span>
-      }
+      busy={busy}
+      title={<span dir="ltr" className="font-mono">#{order.orderNumber || order.id.slice(0, 7)}</span>}
+      headerExtra={<span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${badge.tone}`}>{badge.label}</span>}
       footer={
         <>
-          {/* Once the order is ready, the next step is printing the receipt
-              that goes with the bag, so printing becomes the main button. */}
-          {order.orderStatus === 'ready' ? (
-            <button
-              type="button"
-              onClick={onPrint}
-              className="flex-1 h-10 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5900]"
-              title="طباعة إيصال الطلب لإرفاقه مع الشنطة"
-            >
-              <Printer size={16} />
-              <span>طباعة الإيصال</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onPrint}
-              className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              title="طباعة فاتورة حرارية أو تقرير POS"
-            >
-              <Printer size={15} />
-              <span>طباعة الفاتورة</span>
+          {!isReady && (
+            <button type="button" onClick={onPrint} aria-label="طباعة الإيصال" title="طباعة الإيصال"
+              className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center cursor-pointer">
+              <Printer size={18} />
             </button>
           )}
-
-          {order.orderStatus === 'received' || order.orderStatus === 'pending' ? (
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => onAdvance('preparing')}
-              className="flex-1 h-10 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {isProcessing ? <RotateCw size={14} className="animate-spin" /> : <Check size={16} />}
-              <span>قبول الطلب وبدء التجهيز</span>
-            </button>
-          ) : order.orderStatus === 'preparing' ? (
-            <button
-              type="button"
-              disabled={isProcessing || isAssigningCourier}
-              onClick={async () => {
-                if (!selectedCourier && !order.courierId) {
-                  setLocalCourierError('يرجى اختيار المندوب (حقل مطلوب) قبل تأكيد جاهزية الطلب.');
-                  return;
-                }
-                if (selectedCourier && selectedCourier !== order.courierId) {
-                  await onAssignCourier(selectedCourier);
-                  return;
-                }
-                await onAdvance('ready');
-              }}
-              className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {isProcessing || isAssigningCourier ? <RotateCw size={14} className="animate-spin" /> : <CheckCircle2 size={16} />}
-              <span>تأكيد جاهزية الطلب للتسليم</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              className={order.orderStatus === 'ready'
-                ? "h-10 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                : "flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"}
-            >
-              <span>إغلاق التفاصيل</span>
-            </button>
-          )}
+          {primary}
         </>
       }
     >
-      {/* Customer Card */}
-      <div className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center font-black">
-                  <User size={20} />
-                </div>
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900">
-                    {order.profileName || 'عميل سنجوب'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">عميل سنجوب المميز</p>
-                </div>
-              </div>
-
-              {order.phone && (
-                <a
-                  href={`tel:${order.phone}`}
-                  className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all active:scale-95"
-                >
-                  <Phone size={13} />
-                  <span>اتصال بالعميل</span>
-                </a>
-              )}
-            </div>
-
-            {/* Delivery Details */}
-            {(order.deliveryAddress || order.ministry) && (
-              <div className="pt-2 border-t border-slate-200/80 flex items-start gap-1.5 text-xs text-slate-600">
-                <MapPin size={14} className="text-slate-400 shrink-0 mt-0.5" />
-                <span>
-                  {order.deliveryAddress || `${order.ministry} ${order.floorNumber ? `- دور ${order.floorNumber}` : ''} ${order.roomNumber ? `- مكتب ${order.roomNumber}` : ''}`}
-                </span>
-              </div>
-            )}
-
-            {/* Payment Method & Status Badge */}
-            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-xs">
-              <span className="text-slate-500 font-bold">
-                السداد: {
-                  order.paymentMethod === 'cash'
-                    ? 'نقدًا كاش عند الاستلام'
-                    : (order.paymentMethod === 'card' || (order.paymentMethod as string) === 'geidea')
-                    ? 'بطاقة بنكية (فيزا / ماستركارد / ميزة) - جيديا'
-                    : order.paymentMethod === 'instapay'
-                    ? 'تحويل إنستاباي'
-                    : order.paymentMethod === 'vodafone_cash'
-                    ? 'محفظة فودافون كاش'
-                    : 'دفع إلكتروني'
-                }
-              </span>
-              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                order.paymentStatus === 'paid'
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  : order.paymentMethod === 'cash'
-                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                  : 'bg-blue-100 text-blue-800 border border-blue-200'
-              }`}>
-                {order.paymentStatus === 'paid' ? 'تم استلام المبلغ بنكياً ✓' : order.paymentMethod === 'cash' ? 'تحصيل كاش عند التسليم' : 'بانتظار التحصيل'}
-              </span>
-            </div>
-          </div>
-
-          {/* Courier Assignment Section (Visible immediately below Customer Card if preparing or ready) */}
-          {(order.orderStatus === 'preparing' || order.orderStatus === 'ready') && (
-            <div className={`bg-white rounded-2xl p-3.5 border space-y-2.5 ${(courierRequiredNotice || localCourierError) ? 'border-rose-400 ring-2 ring-rose-500/15' : 'border-slate-200'}`}>
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-black text-slate-900 font-['Cairo'] flex items-center gap-1.5">
-                  <Truck size={14} className="text-indigo-600" />
-                  <span>تعيين مندوب للتوصيل <span className="text-rose-600">*</span></span>
-                </h4>
-                {order.courierName && (
-                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                    المندوب الحالي: {order.courierName}
-                  </span>
-                )}
-              </div>
-
-              {(courierRequiredNotice || localCourierError) && (
-                <p role="alert" className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
-                  {courierRequiredNotice || localCourierError}
-                </p>
-              )}
-
-              <div className="flex items-center gap-2">
-                <select
-                  required
-                  aria-label="اختيار المندوب المطلوب"
-                  value={selectedCourier}
-                  onChange={e => {
-                    setSelectedCourier(e.target.value);
-                    setLocalCourierError('');
-                    onClearCourierNotice?.();
-                  }}
-                  className={`flex-1 h-10 px-3 text-xs bg-slate-50 border rounded-xl text-slate-800 focus:outline-none focus:border-[#FF5900] cursor-pointer ${(courierRequiredNotice || localCourierError) ? 'border-rose-400' : 'border-slate-200'}`}
-                >
-                  <option value="">اختر المندوب (مطلوب)…</option>
-                  {storeFleet.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name || c.full_name || 'مندوب'} {c.phone ? `(${c.phone})` : ''}
-                    </option>
-                  ))}
-                  <option value="__platform__">مندوب منصة سنجوب (توصيل عام)</option>
-                </select>
-
-                <button
-                  type="button"
-                  disabled={isAssigningCourier}
-                  onClick={() => {
-                    if (!selectedCourier) {
-                      setLocalCourierError('يرجى اختيار المندوب أولاً (حقل مطلوب).');
-                      return;
-                    }
-                    void onAssignCourier(selectedCourier);
-                  }}
-                  className="h-10 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                >
-                  {isAssigningCourier ? <RotateCw size={13} className="animate-spin" /> : <Send size={13} />}
-                  <span>تكليف</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {order.orderStatus === 'preparing' && order.fulfillmentVersion !== 2 && !order.courierId && (
-            <button type="button" className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 disabled:opacity-50"
-              disabled={isProcessing || isAssigningCourier} onClick={() => void onReadyForNearby()}>
-              تأكيد التجهيز للإسناد من سنجوب
-            </button>
-          )}
-          {order.orderStatus === 'ready' && (!order.courierId || order.courierId === '__platform__') && (
-            <MerchantNearbyDispatch key={order.id} orderId={order.id} />
-          )}
-
-          {/* Products List Section */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-black text-slate-900 font-['Cairo'] flex items-center gap-1.5">
-                <Layers size={14} className="text-orange-500" />
-                <span>المنتجات المطلوبة ({distinctCount})</span>
-              </h3>
-              <span className="text-[11px] font-bold text-slate-500">
-                إجمالي {totalPieces} قطعة
-              </span>
-            </div>
-
-            <div className="space-y-2">
-              {order.items?.map(item => {
-                const catProduct = productsCatalogMap.get(item.product?.id || '');
-                const img = item.product?.imageUrl || catProduct?.imageUrl || '';
-                const currentQty = itemQuantities[item.id] !== undefined ? itemQuantities[item.id] : item.quantity || 1;
-                const unitPrice = item.product?.price || 0;
-                const itemTotal = unitPrice * currentQty;
-
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-white rounded-xl p-2.5 border border-slate-200/90 shadow-2xs flex items-center justify-between gap-3"
-                  >
-                    {/* Product Image & Info */}
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                      <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
-                        {img ? (
-                          <img
-                            src={img}
-                            alt={item.product?.name}
-                            className="w-full h-full object-cover"
-                            onError={e => {
-                              (e.target as HTMLElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <Package size={20} className="text-slate-400" />
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-xs font-bold text-slate-900 line-clamp-1">
-                          {item.product?.name}
-                        </h4>
-                        <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                          سعر القطعة: {formatEGP(unitPrice)}
-                        </div>
-                        {item.notes && (
-                          <p className="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded mt-1 inline-block">
-                            ملاحظة الصنف: {item.notes}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Quantity Controls & Line Price */}
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-                        <button
-                          type="button"
-                          onClick={() => onAdjustQuantity(item.id, -1)}
-                          className="w-6 h-6 flex items-center justify-center text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
-                        >
-                          <Minus size={11} />
-                        </button>
-                        <span className="w-7 text-center text-xs font-bold text-slate-900 tabular-nums">
-                          {currentQty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onAdjustQuantity(item.id, 1)}
-                          className="w-6 h-6 flex items-center justify-center text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
-                        >
-                          <Plus size={11} />
-                        </button>
-                      </div>
-
-                      <div className="text-xs font-black text-slate-900 font-['Tajawal'] tabular-nums">
-                        {formatEGP(itemTotal)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Financial Breakdown Summary */}
-          <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/90 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span>إجمالي المنتجات ({totalPieces} قطع)</span>
-              <span className="font-bold tabular-nums">{formatEGP(order.subtotal || order.total)}</span>
-            </div>
-
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span className="flex items-center gap-1">
-                <Truck size={12} className="text-slate-400" />
-                <span>رسوم التوصيل</span>
-              </span>
-              <span className="font-bold tabular-nums">{formatEGP(order.deliveryFee || 0)}</span>
-            </div>
-
-            {(order.discount || 0) > 0 && (
-              <div className="flex items-center justify-between text-xs text-emerald-700">
-                <span>خصم العرض</span>
-                <span className="font-bold tabular-nums">- {formatEGP(order.discount)}</span>
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-black text-slate-900 font-['Cairo']">
-                الإجمالي النهائي
-              </span>
-              <span className="px-3 py-1 rounded-xl bg-emerald-100 text-emerald-900 text-sm font-black font-['Tajawal'] tabular-nums">
-                {formatEGP(order.total)}
-              </span>
-            </div>
-          </div>
-
-          {/* Customer Notes Banner */}
-          <div className="bg-amber-50/70 rounded-xl p-3 border border-amber-200/80 space-y-1">
-            <span className="text-xs font-bold text-amber-900 block">
-              ملاحظات العميل:
-            </span>
-            <p className="text-xs text-amber-950 font-medium leading-relaxed">
-              {order.notes && order.notes.trim() ? order.notes : 'لا توجد ملاحظات إضافية مسجلة من العميل لهذا الطلب.'}
+      {/* Customer: who, where, how they pay */}
+      <section className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-black text-slate-900 truncate">{customer}</p>
+          {address && (
+            <p className="mt-1 flex items-start gap-1 text-[13px] text-slate-600 leading-relaxed">
+              <MapPin size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
+              <span>{address}</span>
             </p>
+          )}
+        </div>
+        {order.phone && (
+          <a href={`tel:${order.phone}`} aria-label={`اتصال بـ ${customer}`}
+            className="h-11 w-11 shrink-0 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center active:scale-95">
+            <Phone size={18} />
+          </a>
+        )}
+      </section>
+
+      {order.notes && order.notes.trim() && (
+        <p className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[13px] font-bold text-amber-950 leading-relaxed">
+          ملاحظة العميل: {order.notes}
+        </p>
+      )}
+
+      {/* What to prepare */}
+      <section aria-label="الأصناف">
+        <div className="flex items-baseline justify-between mb-2">
+          <h3 className="text-sm font-black text-slate-900">الأصناف</h3>
+          <span className="text-xs font-bold text-slate-500 tabular-nums">{pieces} قطعة</span>
+        </div>
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+          {(order.items || []).map(item => {
+            const product = productsCatalogMap.get(item.product?.id || '');
+            const image = item.product?.imageUrl || product?.imageUrl || '';
+            const qty = quantity(item);
+            return (
+              <li key={item.id} className="flex items-center gap-3 p-2.5">
+                <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-slate-100 flex items-center justify-center">
+                  {image
+                    ? <img src={image} alt="" className="h-full w-full object-cover" onError={e => { (e.target as HTMLElement).style.display = 'none'; }} />
+                    : <Package size={18} className="text-slate-400" aria-hidden="true" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">{item.product?.name}</p>
+                  {item.notes && <p className="mt-0.5 text-xs font-bold text-amber-700">{item.notes}</p>}
+                </div>
+                {editable ? (
+                  <div className="flex shrink-0 items-center rounded-xl border border-slate-200 bg-slate-50">
+                    <button type="button" aria-label="إنقاص الكمية" onClick={() => onAdjustQuantity(item.id, -1)}
+                      className="h-9 w-9 flex items-center justify-center text-slate-600 cursor-pointer"><Minus size={14} /></button>
+                    <span className="w-7 text-center text-sm font-black tabular-nums">{qty}</span>
+                    <button type="button" aria-label="زيادة الكمية" onClick={() => onAdjustQuantity(item.id, 1)}
+                      className="h-9 w-9 flex items-center justify-center text-slate-600 cursor-pointer"><Plus size={14} /></button>
+                  </div>
+                ) : (
+                  <span className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-sm font-black tabular-nums">× {qty}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-2 flex items-center justify-between gap-2 px-1">
+          <span className={`rounded-lg border px-2 py-1 text-xs font-bold ${payment.tone}`}>{payment.text}</span>
+          <span className="text-sm font-black text-slate-900 tabular-nums">الإجمالي {formatEGP(order.total)}</span>
+        </div>
+      </section>
+
+      {/* Who delivers it: chosen while preparing, shown once ready */}
+      {isPreparing && (
+        <section aria-label="التوصيل">
+          <h3 className="mb-2 text-sm font-black text-slate-900">من سيوصّل الطلب؟</h3>
+          {notice && <p role="alert" className="mb-2 text-xs font-bold text-rose-700">{notice}</p>}
+          <div role="radiogroup" className="grid gap-2">
+            {options.map(option => {
+              const on = courier === option.id;
+              return (
+                <button key={option.id} type="button" role="radio" aria-checked={on}
+                  onClick={() => { setCourier(option.id); setLocalError(''); onClearCourierNotice?.(); }}
+                  className={`flex items-center gap-3 rounded-2xl border p-3 text-right cursor-pointer transition-colors ${
+                    on ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : notice ? 'border-rose-300 bg-white' : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}>
+                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-emerald-600' : 'border-slate-300'}`}>
+                    {on && <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-slate-900">{option.name}</span>
+                    <span className="block text-xs text-slate-500" dir={option.id === PLATFORM ? undefined : 'ltr'}>{option.hint}</span>
+                  </span>
+                  {option.id === PLATFORM ? <MapPin size={16} className="ms-auto text-slate-400" aria-hidden="true" /> : <Truck size={16} className="ms-auto text-slate-400" aria-hidden="true" />}
+                </button>
+              );
+            })}
           </div>
+        </section>
+      )}
+
+      {isReady && !awaitingPlatform && order.courierName && (
+        <section className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3" aria-label="المندوب">
+          <Truck size={18} className="shrink-0 text-emerald-600" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-sm">
+            <span className="text-slate-500">يستلمه </span>
+            <span className="font-black text-slate-900">{cleanCourierName(order.courierName) || order.courierName}</span>
+          </p>
+          {order.courierPhone && (
+            <a href={`tel:${order.courierPhone}`} aria-label="اتصال بالمندوب"
+              className="h-10 w-10 shrink-0 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center"><Phone size={16} /></a>
+          )}
+        </section>
+      )}
+
+      {awaitingPlatform && <MerchantNearbyDispatch key={order.id} orderId={order.id} />}
     </MerchantDrawer>
   );
 }
-
