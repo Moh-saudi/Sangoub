@@ -102,6 +102,7 @@ void main() {
   setUp(() {
     LaunchPopupMemory.resetRun();
     launchPopupLocation = () async => null;
+    launchPopupPrecache = (_, _) async => true;
   });
 
   testWidgets('the app home shows the dashboard popup after loading it', (

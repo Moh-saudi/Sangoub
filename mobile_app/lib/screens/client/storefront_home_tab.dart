@@ -38,6 +38,11 @@ import '../../widgets/customer_skeleton.dart';
 @visibleForTesting
 Future<LocationFix?> Function() launchPopupLocation = currentLocationIfAllowed;
 
+/// Loads the popup image before the popup opens; tests replace it.
+@visibleForTesting
+Future<bool> Function(BuildContext context, String image) launchPopupPrecache =
+    AppImage.precache;
+
 class StorefrontHomeTab extends StatefulWidget {
   const StorefrontHomeTab({
     super.key,
@@ -203,6 +208,13 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
         }
       }
       if (popup == null || !mounted) return;
+      // Load the image first so the popup opens at its final size with the
+      // picture in place, not as an empty frame that then shrinks.
+      final loaded = await launchPopupPrecache(context, '${popup['imageUrl']}');
+      if (!loaded) {
+        debugPrint('Launch popup image did not load; popup skipped.');
+        return;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!mounted || _popupKey != key || LaunchPopupMemory.shownThisRun) {
         return;

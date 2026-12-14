@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/services/delivery_service_coverage.dart';
 import '../core/services/supabase_service.dart';
@@ -105,7 +107,61 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   CatalogProvider() {
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_restoreSavedCatalog());
     unawaited(refresh());
+  }
+
+  /// The last catalog the server returned, kept on the device so the home
+  /// screen shows stores and products at once on the next opening while
+  /// the fresh copy loads.
+  static const _savedCatalogKey = 'sangoub_catalog_rows_v1';
+  bool _loadedFromServer = false;
+
+  Future<void> _restoreSavedCatalog() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final saved = preferences.getString(_savedCatalogKey);
+      if (saved == null || _disposed || _loadedFromServer) return;
+      final decoded = jsonDecode(saved);
+      if (decoded is! Map) return;
+      final stores = decoded['stores'];
+      final products = decoded['products'];
+      if (stores is! List || products is! List || stores.isEmpty) return;
+      if (_disposed || _loadedFromServer) return;
+      _applyRows(stores, products);
+      _storesLoaded = true;
+      _productsLoaded = true;
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Saved catalog could not be read: $error');
+    }
+  }
+
+  Future<void> _saveCatalog(List<dynamic> stores, List<dynamic> products) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        _savedCatalogKey,
+        jsonEncode({'stores': stores, 'products': products}),
+      );
+    } catch (error) {
+      debugPrint('Catalog could not be saved on the device: $error');
+    }
+  }
+
+  void _applyRows(List<dynamic> storeRows, List<dynamic> productRows) {
+    _stores = storeRows
+        .whereType<Map>()
+        .map((row) => StoreModel.fromMap(Map<String, dynamic>.from(row)))
+        .where(_isCustomerVisibleStore)
+        .toList();
+    _products = productRows
+        .whereType<Map>()
+        .map((row) => ProductModel.fromMap(Map<String, dynamic>.from(row)))
+        .where(_isCustomerVisibleProduct)
+        .toList();
+    _updateVisibleCatalog();
+    _scheduleOfferBoundary();
   }
 
   RealtimeChannel _subscribeToCatalog() {
@@ -196,20 +252,9 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
       ]).timeout(const Duration(seconds: 30));
       if (_disposed) return;
 
-      final stores = results[0]
-          .whereType<Map>()
-          .map((row) => StoreModel.fromMap(Map<String, dynamic>.from(row)))
-          .where(_isCustomerVisibleStore)
-          .toList();
-      final products = results[1]
-          .whereType<Map>()
-          .map((row) => ProductModel.fromMap(Map<String, dynamic>.from(row)))
-          .where(_isCustomerVisibleProduct)
-          .toList();
-      _stores = stores;
-      _products = products;
-      _updateVisibleCatalog();
-      _scheduleOfferBoundary();
+      _loadedFromServer = true;
+      _applyRows(results[0], results[1]);
+      unawaited(_saveCatalog(results[0], results[1]));
       final openStoreIds = _stores
           .where((store) => store.isOpen)
           .map((store) => store.id)
