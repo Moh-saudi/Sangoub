@@ -434,6 +434,31 @@ export default async function handler(req: any, res: any) {
       throw error;
     }
 
+    // Phones that use the app without signing in follow one topic.
+    if (audience === 'all') {
+      try {
+        await firebaseMessagingService().send({
+          topic: 'sangoub_guests',
+          notification: {
+            title: cleanTitle,
+            body: cleanBody,
+            ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
+          },
+          data: {
+            type,
+            screen: targetScreen || 'home',
+            ...(targetId ? { targetId } : {}),
+            campaignId: campaign.id,
+            audience: 'guests',
+          },
+          ...customerNotificationDelivery(type),
+        });
+        if (pushResult.fcmDeliveryStatus === 'recorded_only') pushResult = { ...pushResult, fcmDeliveryStatus: 'delivered' };
+      } catch (error: any) {
+        console.warn('Guest topic send failed:', error?.code || error?.message);
+      }
+    }
+
     const status = pushResult.fcmDeliveryStatus === 'delivered' || pushResult.fcmDeliveryStatus === 'recorded_only'
       ? pushResult.fcmDeliveryStatus === 'delivered' ? 'sent' : 'recorded_only'
       : pushResult.successCount > 0 ? 'partial' : 'failed';

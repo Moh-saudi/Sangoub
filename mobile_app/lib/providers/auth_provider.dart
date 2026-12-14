@@ -359,6 +359,7 @@ class AuthProvider with ChangeNotifier {
     _currentUser = null;
     _errorMessage = null;
     notifyListeners();
+    unawaited(NotificationService.instance.rejoinGuestAfterSignOut());
   }
 
   void updateAvatarUrl(String url) {

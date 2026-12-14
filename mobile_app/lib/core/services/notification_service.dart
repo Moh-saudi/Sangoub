@@ -24,6 +24,11 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 class NotificationService with WidgetsBindingObserver {
   NotificationService._();
+
+  /// General announcements (offers, news) for phones that have not signed in.
+  /// A signed-in phone is registered to its account instead, so it leaves
+  /// this topic and never receives the same announcement twice.
+  static const guestTopic = 'sangoub_guests';
   static final NotificationService instance = NotificationService._();
   static final _inboxUpdates = StreamController<void>.broadcast();
   static Stream<void> get inboxUpdates => _inboxUpdates.stream;
@@ -117,6 +122,39 @@ class NotificationService with WidgetsBindingObserver {
     } catch (error) {
       debugPrint('FCM initialization unavailable: ${error.runtimeType}');
     }
+    unawaited(subscribeGuest());
+  }
+
+  /// Asks for notification permission without an account and joins the
+  /// general announcements topic.
+  Future<void> subscribeGuest() async {
+    try {
+      if (SupabaseService().currentUser != null) return;
+      var settings = await _fcm.getNotificationSettings();
+      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+        settings = await _fcm.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+          settings.authorizationStatus != AuthorizationStatus.provisional) {
+        return;
+      }
+      if (SupabaseService().currentUser != null) return;
+      await _fcm.subscribeToTopic(guestTopic);
+    } catch (error) {
+      debugPrint('Guest notifications unavailable: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _leaveGuestTopic() async {
+    try {
+      await _fcm.unsubscribeFromTopic(guestTopic);
+    } catch (error) {
+      debugPrint('Guest topic leave failed: ${error.runtimeType}');
+    }
   }
 
   void attachCustomerShell(
@@ -157,6 +195,21 @@ class NotificationService with WidgetsBindingObserver {
       return;
     }
     final owner = SupabaseService().currentUser?.id;
+    if (owner == null &&
+        message.notification != null &&
+        message.data['audience'] == 'guests') {
+      await _presentBanner(
+        ForegroundNotification(
+          title: message.notification!.title ?? 'إشعارات سنجوب',
+          body: message.notification!.body ?? '',
+          tap: NotificationTap.fromData(
+            message.data,
+            messageId: message.messageId,
+          ),
+        ),
+      );
+      return;
+    }
     // Devices are registered to accounts. A delayed message for an old account
     // must not expose its contents to a guest in the foreground.
     if (owner == null || message.notification == null) return;
@@ -291,6 +344,7 @@ class NotificationService with WidgetsBindingObserver {
         expectedUserId: uid,
       );
       if (!_ownsToken(uid, epoch)) return null;
+      unawaited(_leaveGuestTopic());
       await _tokenRefreshSubscription?.cancel();
       if (!_ownsToken(uid, epoch)) return null;
       _tokenRefreshSubscription = _fcm.onTokenRefresh.listen((newToken) {
@@ -356,6 +410,9 @@ class NotificationService with WidgetsBindingObserver {
       }
     });
   }
+
+  /// After sign-out the phone goes back to guest announcements.
+  Future<void> rejoinGuestAfterSignOut() => subscribeGuest();
 
   Future<void> showOrderStageAlert({
     required String orderId,
