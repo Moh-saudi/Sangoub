@@ -238,14 +238,18 @@ const StorefrontRouter: React.FC = () => {
   useEffect(() => {
     if (!user || user.isGuest) return;
     if (Capacitor.isNativePlatform()) {
+      // The app asks once after sign-in (order updates are the point of the
+      // app) unless the customer turned notifications off in their account.
       try {
-        if (localStorage.getItem('sangoub_notifications_enabled') !== 'true') return;
+        if (localStorage.getItem('sangoub_notifications_enabled') === 'false') return;
       } catch {
         return;
       }
-      void enableWebPushNotifications().catch((error) => {
-        console.debug('Native push token sync skipped:', error);
-      });
+      void enableWebPushNotifications()
+        .then(() => { try { localStorage.setItem('sangoub_notifications_enabled', 'true'); } catch { } })
+        .catch((error) => {
+          console.debug('Native push token sync skipped:', error);
+        });
       return;
     }
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;

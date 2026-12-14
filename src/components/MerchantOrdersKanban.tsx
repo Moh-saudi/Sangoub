@@ -215,6 +215,22 @@ export function MerchantOrdersKanban({
     return groups;
   }, [storeOrders]);
 
+  // Orders the customer received today, for the delivery follow-up view.
+  const deliveredToday = useMemo(() => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    return groupedOrders.archive
+      .filter(order => order.orderStatus === 'delivered')
+      .filter(order => new Date(order.deliveredAt || order.updatedAt || order.createdAt || 0).getTime() >= start.getTime())
+      .sort((a, b) => new Date(b.deliveredAt || b.updatedAt || 0).getTime() - new Date(a.deliveredAt || a.updatedAt || 0).getTime());
+  }, [groupedOrders]);
+  const historyRequested = useRef(false);
+  useEffect(() => {
+    // Delivered orders come with the history list; load its first page once.
+    if (activeFilter !== 'with_courier' || historyRequested.current || groupedOrders.archive.length) return;
+    historyRequested.current = true;
+    onRefreshOrders?.();
+  }, [activeFilter, groupedOrders.archive.length, onRefreshOrders]);
+
   useEffect(() => {
     if (!isPhone || activeFilter !== 'all') return;
     const stages: KanbanColumnId[] = ['new', 'review', 'preparing', 'ready'];
@@ -670,8 +686,8 @@ export function MerchantOrdersKanban({
             }`}
           >
             <Truck size={13} />
-            <span>مع المندوب</span>
-            <span className="text-[10px] opacity-80">({groupedOrders.with_courier.length})</span>
+            <span>التوصيل</span>
+            <span className="text-[10px] opacity-80">({groupedOrders.with_courier.length + deliveredToday.length})</span>
           </button>
 
           <button
@@ -787,50 +803,29 @@ export function MerchantOrdersKanban({
           )}
         </div>
       ) : activeFilter === 'with_courier' ? (
-        /* With Courier View */
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <Truck size={18} className="text-indigo-600" />
-              <h2 className="text-sm font-black text-slate-900 font-['Cairo']">
-                الطلبات في طريقها للعميل مع المناديب
-              </h2>
-            </div>
-            {onNavigateRadar && (
-              <button
-                type="button"
-                onClick={onNavigateRadar}
-                className="text-xs font-bold text-orange-600 hover:text-orange-700 flex items-center gap-1 cursor-pointer"
-              >
-                <span>فتح رادار تتبع المناديب</span>
+        /* Delivery follow-up: on the way, then received by the customer today */
+        <div className="space-y-4">
+          <DeliverySection
+            title="في الطريق للعميل"
+            tone="indigo"
+            orders={filterAndSort(groupedOrders.with_courier)}
+            empty="لا توجد طلبات مع المناديب الآن."
+            onOpen={openOrderDrawer}
+            action={onNavigateRadar && (
+              <button type="button" onClick={onNavigateRadar}
+                className="text-xs font-bold text-orange-600 hover:text-orange-700 flex items-center gap-1 cursor-pointer">
+                <span>تتبع على الخريطة</span>
                 <ChevronRight size={14} className="rotate-180" />
               </button>
             )}
-          </div>
-
-          {filterAndSort(groupedOrders.with_courier).length === 0 ? (
-            <div className="py-12 text-center text-slate-400 text-xs font-medium">
-              لا توجد طلبات جارية مع المناديب حالياً.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filterAndSort(groupedOrders.with_courier).map(order => (
-                <KanbanOrderCard
-                  key={order.id}
-                  order={order}
-                  columnId="ready"
-                  productsCatalogMap={productsCatalogMap}
-                  elapsedText={formatElapsedTime(order.createdAt)}
-                  onCopyNumber={copyOrderNumber}
-                  isCopied={copiedOrderId === order.orderNumber}
-                  onOpenDrawer={openOrderDrawer}
-                  onAdvance={() => {}}
-                  isProcessing={Boolean(processingOrderIds[order.id])}
-                  onDragStart={handleDragStart}
-                />
-              ))}
-            </div>
-          )}
+          />
+          <DeliverySection
+            title="تم التسليم اليوم"
+            tone="emerald"
+            orders={deliveredToday}
+            empty="لم يُسلَّم أي طلب اليوم بعد."
+            onOpen={openOrderDrawer}
+          />
         </div>
       ) : (
         /* The 4-Column Live Kanban Board */
@@ -1036,6 +1031,80 @@ export function MerchantOrdersKanban({
         </MerchantModal>
       )}
     </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DELIVERY FOLLOW-UP
+// ─────────────────────────────────────────────────────────────────────────────
+const clock = (value?: string) => value
+  ? new Intl.DateTimeFormat('ar-EG', { hour: 'numeric', minute: '2-digit' }).format(new Date(value))
+  : '';
+
+function DeliverySection({ title, tone, orders, empty, onOpen, action }: {
+  title: string;
+  tone: 'indigo' | 'emerald';
+  orders: Order[];
+  empty: string;
+  onOpen: (order: Order) => void;
+  action?: React.ReactNode;
+}) {
+  const head = tone === 'indigo' ? 'text-indigo-900' : 'text-emerald-900';
+  const badge = tone === 'indigo' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800';
+  return (
+    <section className="bg-white rounded-2xl border border-slate-200 p-3 md:p-4" aria-label={title}>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <h2 className={`flex items-center gap-2 text-sm font-black font-['Cairo'] ${head}`}>
+          {tone === 'indigo' ? <Truck size={17} aria-hidden="true" /> : <CheckCircle2 size={17} aria-hidden="true" />}
+          {title}
+          <span className={`px-2 py-0.5 rounded-full text-xs tabular-nums ${badge}`}>{orders.length}</span>
+        </h2>
+        {action}
+      </div>
+      {orders.length === 0 ? (
+        <p className="py-6 text-center text-xs font-medium text-slate-400">{empty}</p>
+      ) : (
+        <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+          {orders.map(order => <DeliveryRow key={order.id} order={order} onOpen={onOpen} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function DeliveryRow({ order, onOpen }: { order: Order; onOpen: (order: Order) => void }) {
+  const delivered = order.orderStatus === 'delivered';
+  const pickedUp = order.orderStatus === 'picked_up' || order.orderStatus === 'with_courier';
+  const courier = order.courierName ? (cleanCourierName(order.courierName) || order.courierName) : 'مندوب سنجوب';
+  const state = delivered
+    ? { text: `استلمه العميل ${clock(order.deliveredAt || order.updatedAt)}`, tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+    : pickedUp
+    ? { text: 'المندوب في الطريق للعميل', tone: 'bg-indigo-50 text-indigo-800 border-indigo-200' }
+    : { text: 'المندوب في طريقه لاستلام الطلب', tone: 'bg-amber-50 text-amber-900 border-amber-200' };
+  return (
+    <li>
+      <div role="button" tabIndex={0} onClick={() => onOpen(order)} onKeyDown={e => { if (e.key === 'Enter') onOpen(order); }}
+        className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 cursor-pointer hover:border-slate-300">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span dir="ltr" className="font-bold text-slate-800 tabular-nums">#{order.orderNumber || order.id.slice(0, 7)}</span>
+          <span className="font-black text-slate-900 tabular-nums">{formatEGP(order.total)}</span>
+        </div>
+        <p className="text-sm font-bold text-slate-800 truncate">{cleanCustomerName(order.profileName || '') || 'عميل سنجوب'}</p>
+        <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-bold ${state.tone}`}>
+          {delivered ? <CheckCircle2 size={13} aria-hidden="true" /> : <Truck size={13} aria-hidden="true" />}
+          {state.text}
+        </span>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
+          <span className="text-slate-600 truncate">المندوب: <span className="font-bold text-slate-800">{courier}</span></span>
+          {order.courierPhone && !delivered && (
+            <a href={`tel:${order.courierPhone}`} onClick={e => e.stopPropagation()} aria-label={`اتصال بـ ${courier}`}
+              className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 flex items-center justify-center">
+              <Phone size={15} />
+            </a>
+          )}
+        </div>
+      </div>
+    </li>
   );
 }
 

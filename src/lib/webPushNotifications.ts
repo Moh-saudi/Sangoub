@@ -119,6 +119,22 @@ async function enableNativePushNotifications(): Promise<string> {
         visibility: 1,
         vibration: true,
       });
+      // The server sends order updates and offers on these two channels.
+      await PushNotifications.createChannel({
+        id: 'sangoub_orders_v1',
+        name: 'تحديثات الطلبات',
+        description: 'حالة طلبك من التجهيز حتى التسليم',
+        importance: 4,
+        visibility: 1,
+        vibration: true,
+      });
+      await PushNotifications.createChannel({
+        id: 'sangoub_offers_v1',
+        name: 'العروض',
+        description: 'عروض وخصومات سنجوب',
+        importance: 3,
+        visibility: 1,
+      });
     } catch (error) {
       // Android versions before API 26 use the system's pre-channel behavior.
       console.debug('Notification channel setup skipped:', error);
