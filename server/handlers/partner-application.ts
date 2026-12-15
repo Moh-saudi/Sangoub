@@ -39,7 +39,7 @@ export default async function handler(req: any, res: any) {
     if(error){
       if(error.message?.includes('PARTNER_APPLICATION_RATE_LIMIT'))throw new AdminError(429,'بلغت الحد اليومي لطلبات الشراكة.');
       if(error.code==='23505')return res.status(200).json({ok:true,id:input.id});
-      throw new AdminError(503,'تعذر حفظ طلب الشراكة في Supabase.');
+      throw new AdminError(503,'تعذر حفظ طلب الشراكة.');
     }
     return res.status(200).json({ok:true,id:data?.id||input.id});
   } catch(error){ return adminError(res,error); }

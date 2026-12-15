@@ -1,4 +1,5 @@
 import { authenticatedApi } from './authenticatedApi';
+import { sendOrderStageNotice } from './orderStageNotice';
 import { serverOrderWorkflow } from './apiUrl';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 import systemAccounts from '../data/systemAccounts.json';
@@ -369,7 +370,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
     if (body.action === 'store-dashboard') {
       const targetStoreId = body.storeId;
       const FAST_PRODUCT_FIELDS =
-        'id, store_id, name, name_en, description, price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
+        'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
       let storesQuery = supabase.from('stores').select('*');
       if (targetStoreId) {
         storesQuery = storesQuery.eq('id', targetStoreId);
@@ -391,7 +392,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
 
     if (body.action === 'store-products') {
       const FAST_PRODUCT_FIELDS =
-        'id, store_id, name, name_en, description, price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
+        'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
       let query = supabase.from('products').select(FAST_PRODUCT_FIELDS);
       if (body.storeId) {
         query = query.eq('store_id', body.storeId);
@@ -420,7 +421,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         for (const p of combined) {
           if (!itemMap.has(p.id)) {
             const rawImg = p.image_url || p.imageUrl;
-            const validImg = (rawImg && typeof rawImg === 'string' && (rawImg.startsWith('http') || rawImg.startsWith('data:image')))
+            const validImg = (rawImg && typeof rawImg === 'string' && (rawImg.startsWith('http') || rawImg.startsWith('/') || rawImg.startsWith('data:image')))
               ? rawImg
               : getCuratedProductImageSync(p.name);
             itemMap.set(p.id, {
@@ -444,6 +445,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       await supabase.from('orders').update({
         status: nextStatus
       }).eq('id', body.id);
+      sendOrderStageNotice(body.id);
       return { ok: true };
     }
 
@@ -476,6 +478,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         }).eq('id', body.orderId);
         if (fallbackErr) throw fallbackErr;
       }
+      sendOrderStageNotice(body.orderId);
 
       // Create notification for courier
       try {
@@ -562,6 +565,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           }
         }
 
+        sendOrderStageNotice(orderId);
         return { ok: true, status: 'with_courier' };
       }
     }
@@ -598,6 +602,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
           throw new Error('تعذر تأكيد بدء التوصيل.');
         }
 
+        sendOrderStageNotice(orderId);
         return { ok: true, status: 'with_courier' };
       }
     }

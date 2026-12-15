@@ -11,7 +11,7 @@ export async function merchantTracking(input: any, context: OperationIdentity, c
   const { data: order, error } = await client.from('orders')
     .select('id,status,courier_id,store_id,store_ids')
     .eq('id', input.orderId).maybeSingle();
-  if (error) throw new AdminError(503, 'تعذر قراءة الطلب من Supabase.');
+  if (error) throw new AdminError(503, 'تعذر قراءة الطلب.');
   if (!order || (order.store_id !== storeId && !(order.store_ids || []).includes(storeId)))
     throw new AdminError(404, 'الطلب غير متاح لهذا المتجر.');
   const orderStatus = order.status === 'assigned' || order.status === 'picked_up' ? 'with_courier'
@@ -19,7 +19,7 @@ export async function merchantTracking(input: any, context: OperationIdentity, c
   if (orderStatus !== 'with_courier' || !order.courier_id) return { orderStatus, tracking: null };
   const { data: location, error: locationError } = await client.from('courier_locations')
     .select('latitude,longitude,is_online,updated_at').eq('courier_id', order.courier_id).maybeSingle();
-  if (locationError) throw new AdminError(503, 'تعذر تحميل موقع المندوب من Supabase.');
+  if (locationError) throw new AdminError(503, 'تعذر تحميل موقع المندوب.');
   const coordinates = location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)
     && Math.abs(location.latitude) <= 90 && Math.abs(location.longitude) <= 180
     ? { latitude: location.latitude, longitude: location.longitude } : null;

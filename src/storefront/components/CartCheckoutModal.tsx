@@ -363,7 +363,7 @@ export function CartCheckoutModal({
       if (Math.abs(quoted.total - total) >= 0.01 && serverQuote?.hash !== quoted.hash) {
         // Show the customer the server's price before charging it.
         setServerQuote(quoted);
-        setError('تم تحديث الإجمالي من الخادم. راجعه ثم اضغط تأكيد الطلب.');
+        setError('تم تحديث الإجمالي. راجعه ثم اضغط تأكيد الطلب.');
         setIsSubmitting(false);
         return;
       }

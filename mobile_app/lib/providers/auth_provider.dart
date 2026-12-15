@@ -58,8 +58,7 @@ class AuthProvider with ChangeNotifier {
           fallbackMessage: 'تعذر إكمال المصادقة. ابدأ محاولة جديدة من التطبيق.',
         );
         if (error is AuthPKCEGrantCodeExchangeError) {
-          _errorMessage =
-              'انتهت محاولة تسجيل الدخول. ابدأ محاولة جديدة من التطبيق.';
+          _errorMessage = expiredProviderAttempt;
         }
         _isLoading = false;
         notifyListeners();
@@ -190,6 +189,8 @@ class AuthProvider with ChangeNotifier {
 
   static const _openFailed =
       'لم نتمكن من فتح صفحة الدخول الآن. حاول مرة أخرى أو سجّل الدخول بالبريد الإلكتروني.';
+  static const expiredProviderAttempt =
+      'انتهت محاولة الدخول السابقة. اضغط زر Google مرة واحدة وأكمل الدخول في الصفحة التي تفتح.';
   static const appleUnavailable =
       'الدخول بحساب Apple سيتوفر قريبًا. يمكنك الآن الدخول بحساب Google أو بالبريد الإلكتروني.';
 
@@ -358,6 +359,7 @@ class AuthProvider with ChangeNotifier {
     _currentUser = null;
     _errorMessage = null;
     notifyListeners();
+    unawaited(NotificationService.instance.rejoinGuestAfterSignOut());
   }
 
   void updateAvatarUrl(String url) {
@@ -406,6 +408,15 @@ class AuthProvider with ChangeNotifier {
     }
     if (message.contains('email not confirmed')) {
       return 'أكد بريدك الإلكتروني من الرسالة التي أرسلناها ثم حاول الدخول.';
+    }
+    // A Google or Apple return that belongs to an older attempt, e.g. a
+    // second tap on the button or an old browser tab finished later.
+    if (message.contains('code challenge') ||
+        message.contains('code verifier') ||
+        message.contains('bad_code_verifier') ||
+        message.contains('flow_state') ||
+        message.contains('flow state')) {
+      return expiredProviderAttempt;
     }
     if (message.contains('redirect') ||
         message.contains('provider is not enabled')) {

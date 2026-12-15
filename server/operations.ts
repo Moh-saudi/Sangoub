@@ -19,7 +19,7 @@ export async function operationIdentity(req: any): Promise<OperationBase> {
   try {
     identity = await supabaseIdentity(token);
   } catch {
-    throw new AdminError(503, 'تعذر التحقق من حساب Supabase حاليًا.');
+    throw new AdminError(503, 'تعذر التحقق من الحساب حاليًا.');
   }
   if (!identity) throw new AdminError(401, 'جلسة الدخول غير صالحة. سجل الدخول من جديد.');
   const profile = identity.profile;

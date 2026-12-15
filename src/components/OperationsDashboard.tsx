@@ -422,7 +422,7 @@ export function OperationsDashboard({ orders, stores, couriers, connected, onNav
 
       {!connected && (
         <p className="ops-warning alert alert-warning" role="status">
-          لم يُؤكّد اتصال الطلبات بالخادم. قد تكون البيانات المعروضة من آخر مزامنة.
+          لم يتأكد الاتصال بالطلبات الحية. قد تكون البيانات المعروضة من آخر مزامنة.
         </p>
       )}
     </section>

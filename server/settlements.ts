@@ -16,7 +16,17 @@ export function settlementAmounts(order: Order, storeId: string, rate: number) {
   const gross = round(netProducts + (snapshot?.additionalTax || 0));
   const basis = round(Math.max(0, netProducts - (snapshot?.includedTax || 0)));
   if (![gross, basis].every(Number.isFinite) || gross < 0) throw new AdminError(409, 'بيانات مالية غير صالحة؛ راجع الطلب.');
-  const commission = round((basis * rate) / 100);
+  // Items sold at an app price above the merchant's own price: Sangoub keeps
+  // the difference and the merchant gets their menu price. Older items with
+  // one price keep the percentage taken from the merchant's sales.
+  const markup = items.reduce((total, item) => {
+    const merchantPrice = item.product.merchantPrice;
+    return merchantPrice === undefined ? total : total + (item.product.price - merchantPrice) * item.quantity;
+  }, 0);
+  const singlePriced = items.reduce((total, item) => item.product.merchantPrice === undefined
+    ? total + (item.product.price + item.extraPrice) * item.quantity : total, 0);
+  const singleShare = itemTotal > 0 ? singlePriced / itemTotal : 0;
+  const commission = round(markup + (basis * singleShare * rate) / 100);
   return { orderId: order.id, gross, basis, commission, net: round(gross - commission), rate };
 }
 
@@ -26,7 +36,7 @@ export async function settlementAction(input: any, context: any) {
     const { data, error } = await client.from('merchant_settlements')
       .select('id,store_id,store_name,commission_rate,allocations,gross,commission,net,reference,order_ids,actor_id,created_at')
       .order('created_at', { ascending: false }).limit(100);
-    if (error) throw new AdminError(503, 'تعذر قراءة التسويات من Supabase.');
+    if (error) throw new AdminError(503, 'تعذر قراءة التسويات.');
     return { records: (data || []).map((row: any) => ({ ...row, createdAt: row.created_at })) };
   }
 
@@ -43,10 +53,10 @@ export async function settlementAction(input: any, context: any) {
 
   const [{ data: store, error: storeError }, { data: rows, error: ordersError }] = await Promise.all([
     client.from('stores').select('id,name,commission_rate').eq('id', input.storeId).maybeSingle(),
-    client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,quantity,extra_price)')
+    client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,merchant_price,quantity,extra_price)')
       .in('id', input.orderIds),
   ]);
-  if (storeError || ordersError) throw new AdminError(503, 'تعذر تحميل بيانات التسوية من Supabase.');
+  if (storeError || ordersError) throw new AdminError(503, 'تعذر تحميل بيانات التسوية.');
   const rate = Number(store?.commission_rate);
   if (!store || !Number.isFinite(rate) || rate < 0 || rate > 100) throw new AdminError(409, 'سجّل نسبة التعاقد الصحيحة للمتجر قبل التسوية.');
   if ((rows || []).length !== input.orderIds.length) throw new AdminError(404, 'أحد الطلبات غير موجود.');
@@ -57,7 +67,8 @@ export async function settlementAction(input: any, context: any) {
       subtotal: Number(row.subtotal) || 0, discount: Number(row.discount) || 0,
       items: (row.order_items || []).map((item: any) => ({
         id: item.id, quantity: Number(item.quantity) || 0, extraPrice: Number(item.extra_price) || 0,
-        selectedOptions: {}, product: { id: item.id, storeId: item.store_id, name: item.product_name, price: Number(item.price) || 0 },
+        selectedOptions: {}, product: { id: item.id, storeId: item.store_id, name: item.product_name, price: Number(item.price) || 0,
+          ...(item.merchant_price == null ? {} : { merchantPrice: Number(item.merchant_price) }) },
       })),
     } as Order;
     return settlementAmounts(order, input.storeId, rate);
@@ -79,7 +90,7 @@ export async function settlementAction(input: any, context: any) {
   });
   if (error) {
     if (error.message?.includes('SETTLEMENT_ALREADY_CLAIMED') || error.code === '23505') throw new AdminError(409, 'مرجع العملية مستخدم أو تمت تسوية أحد الطلبات من قبل.');
-    throw new AdminError(503, 'تعذر حفظ التسوية في Supabase.');
+    throw new AdminError(503, 'تعذر حفظ التسوية.');
   }
   return { record: data };
 }

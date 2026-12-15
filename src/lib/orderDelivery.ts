@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { sendOrderStageNotice } from "./orderStageNotice";
 import { apiUrl, serverOrderWorkflow } from "./apiUrl";
 import { authenticatedApi } from "./authenticatedApi";
 
@@ -82,6 +83,7 @@ export async function orderDelivery(body: { action: "code" | "deliver"; orderId:
       .eq('id', body.orderId).select('id').maybeSingle();
 
     if (updErr || !updated) throw updErr || new Error('تعذر تأكيد تسليم الطلب.');
+    sendOrderStageNotice(body.orderId);
 
     // Try optional metadata update non-blockingly (without non-existent collected_amount column)
     try {

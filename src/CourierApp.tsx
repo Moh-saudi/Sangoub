@@ -1,6 +1,6 @@
 import { supabase, signOutFromSupabase } from './lib/supabase';
 import { CourierTracking } from './components/CourierTracking';
-import { OrderMap } from './components/OrderMap';
+import { CourierEarnings, useCourierEarnings } from './components/courier/CourierEarnings';
 import { cleanCustomerName } from './utils/sanitizeName';
 import { useEffect, useRef, useState } from 'react';
 import { operationsApi } from './lib/operationsApi';
@@ -16,8 +16,11 @@ import { customerMessage } from './utils/customerMessage';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { getCuratedProductImageSync } from './utils/productImageFinder';
 import './courier.css';
+import { ringOrderBell, unlockOrderBell, useOrderBell } from './utils/orderBell';
+import { OrderAlertsSwitch } from './components/OrderAlertsSwitch';
 import {
   PackageCheck,
+  Wallet,
   Bike,
   Phone,
   Navigation,
@@ -155,8 +158,11 @@ export default function CourierApp() {
   const [currentEmail, setCurrentEmail] = useState('');
   const [revision, setRevision] = useState(0);
 
-  // Tabs: Active Tasks, History, Reports & Analytics, Captain Profile
+  // Tabs: Home (current tasks), My orders, Earnings, Account
   const [tab, setTab] = useState<'active' | 'history' | 'reports' | 'profile'>('active');
+  const earnings = useCourierEarnings(Boolean(uid));
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [tab, selectedOrderId]);
 
   const [history, setHistory] = useState<any[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -236,8 +242,6 @@ export default function CourierApp() {
   const [expandedInvoices, setExpandedInvoices] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Selected order details
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   // In-App Notifications State for Courier
   const [notifications, setNotifications] = useState<any[]>([]);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -252,6 +256,11 @@ export default function CourierApp() {
   const mutation = useRef(false);
   const generation = useRef(0);
   const feed = useActivePortalOrders(access === 'courier' ? uid : undefined);
+  // A new delivery task rings the courier's bell (different from the store's).
+  const courierBell = useOrderBell(
+    (feed.items || []).filter(order => order.orderStatus !== 'with_courier' && order.orderStatus !== 'delivered').map(order => order.id),
+    'courier',
+  );
 
   // Dynamic product image cache directly resolved from Supabase products table
   const [productImagesCache, setProductImagesCache] = useState<Record<string, string>>({});
@@ -616,6 +625,7 @@ export default function CourierApp() {
       setCollected(v => ({ ...v, [order.id]: false }));
       setTransferReferences(v => ({ ...v, [order.id]: '' }));
       await feed.refresh();
+      if (action === 'deliver') void earnings.refresh();
     } catch (error) {
       if (current === generation.current) setError(error instanceof Error && 'status' in error
         ? error.message
@@ -921,14 +931,6 @@ export default function CourierApp() {
 
   // Active Courier View — Sangoub v2 Design
   // Stats derived from live feed
-  const todayCompleted = (() => {
-    try {
-      const today = new Date().toDateString();
-      return (typeof window !== 'undefined' && localStorage.getItem(`sangoub_today_delivered_${uid}`))
-        ? parseInt(localStorage.getItem(`sangoub_today_delivered_${uid}`) || '0', 10)
-        : 0;
-    } catch { return 0; }
-  })();
   const activeOrders = feed.items.filter(o => o.orderStatus === 'with_courier').length;
   const readyOrders = feed.items.filter(o => o.orderStatus === 'ready' || o.orderStatus === 'preparing' || o.orderStatus === 'received').length;
 
@@ -944,104 +946,72 @@ export default function CourierApp() {
   return (
     <main className="courier-app-root min-h-screen bg-gray-50 pb-24" dir="rtl" style={{ fontFamily: "'Tajawal', sans-serif" }}>
 
-      {/* ═══ HEADER — dark navy ═══ */}
-      <header className="sticky top-0 z-40" style={{ background: '#101A31' }}>
-        <div className="max-w-md mx-auto px-4 py-3 flex items-center justify-between">
-          {/* Logo + Title */}
-          <div className="flex items-center gap-3">
-            <div className="relative shrink-0">
-              <img
-                src="/assets/sangoub/mascot-delivery.png"
-                alt="سنجوب كابتن"
-                className="w-11 h-11 object-contain drop-shadow-md transition-transform active:scale-95"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/brand/capital-talabat-mascot-logo-128x128.png';
-                }}
-              />
-              <span
-                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#101A31] ${!feed.online ? 'bg-rose-500' : feed.live ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                  }`}
-                title={!feed.online ? 'غير متصل' : feed.live ? 'متصل لحظياً' : 'جارٍ الاتصال'}
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-white font-black text-lg tracking-tight leading-none" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                  سنجوب
-                </h1>
-                <span className="bg-orange-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md shadow-xs leading-none">
-                  كابتن
+      {/* Header: who is signed in, connection, and today's numbers */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
+        <div className="max-w-md mx-auto px-4 pt-3 pb-2 flex items-center justify-between gap-3">
+          <button type="button" onClick={() => { setSelectedOrderId(null); setTab('profile'); }} className="flex items-center gap-3 min-w-0 text-right cursor-pointer">
+            <span className="relative shrink-0">
+              {profileData.avatarUrl ? (
+                <img src={profileData.avatarUrl} alt="" className="w-11 h-11 rounded-2xl object-cover border border-slate-200" />
+              ) : (
+                <span className="w-11 h-11 rounded-2xl bg-orange-50 text-orange-700 border border-orange-100 flex items-center justify-center font-black text-lg">
+                  {(profileData.fullName || name || 'ك').trim().charAt(0)}
                 </span>
-              </div>
-              <p className="text-white/60 text-[11px] font-medium mt-1 leading-none">
-                لوحة المندوب
-              </p>
-            </div>
-          </div>
+              )}
+              <span
+                className={`absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${!feed.online ? 'bg-rose-500' : feed.live ? 'bg-emerald-500' : 'bg-amber-400'}`}
+                title={!feed.online ? 'غير متصل' : feed.live ? 'متصل' : 'جارٍ الاتصال'}
+              />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-base font-black text-slate-900 truncate">{profileData.fullName || name || 'كابتن سنجوب'}</span>
+              <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                <span className={approvalWarning ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
+                  {approvalWarning ? 'بانتظار الاعتماد' : 'مندوب معتمد'}
+                </span>
+                <span>{profileData.vehicleType === 'bicycle' ? 'دراجة' : profileData.vehicleType === 'car' ? 'سيارة' : 'موتسيكل'}</span>
+                {profileData.vehiclePlate && <span>{profileData.vehiclePlate}</span>}
+              </span>
+            </span>
+          </button>
 
-          {/* Right actions */}
-          <div className="flex items-center gap-2">
-            {/* PWA Update */}
-            <button
-              type="button"
-              onClick={() => void triggerPwaUpdate()}
-              title="تحديث"
-              className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-            >
+          <div className="flex items-center gap-1 shrink-0">
+            <button type="button" onClick={() => void triggerPwaUpdate()} title="تحديث التطبيق" aria-label="تحديث التطبيق"
+              className="w-9 h-9 rounded-xl text-slate-500 hover:bg-slate-100 flex items-center justify-center cursor-pointer">
               <RotateCw className="w-4 h-4" />
             </button>
-
-            {/* Notification Bell */}
-            <button
-              type="button"
-              onClick={() => setIsNotificationsOpen(v => !v)}
-              className="relative p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-            >
+            <button type="button" onClick={() => setIsNotificationsOpen(v => !v)} aria-label="الإشعارات"
+              className="relative w-9 h-9 rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer">
               <Bell className="w-5 h-5" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] rounded-full bg-orange-500 text-white font-black text-[10px] flex items-center justify-center px-1 shadow-xs">
+                <span className="absolute top-0.5 right-0.5 min-w-[17px] h-[17px] rounded-full bg-orange-500 text-white font-black text-[10px] flex items-center justify-center px-1">
                   {unreadNotificationsCount > 9 ? '9+' : toEnglishDigits(unreadNotificationsCount)}
                 </span>
               )}
             </button>
-
-            {/* Logout */}
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="خروج"
-              className="p-2 rounded-xl text-white/60 hover:text-rose-400 hover:bg-white/10 transition-colors cursor-pointer"
-            >
+            <button type="button" onClick={handleLogout} title="تسجيل الخروج" aria-label="تسجيل الخروج"
+              className="w-9 h-9 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer">
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Stats Row */}
         <div className="max-w-md mx-auto px-4 pb-3 grid grid-cols-3 gap-2">
-          <div className="bg-white/10 rounded-2xl p-2.5 text-center border border-white/10">
-            <div className="text-white font-black text-lg leading-none" style={{ fontFamily: "'Cairo', sans-serif" }}>
-              {toArabicDigits(todayCompleted)}
+          {[
+            ['مهامي الآن', toArabicDigits(activeOrders + readyOrders)],
+            ['توصيلات اليوم', earnings.data ? toArabicDigits(earnings.data.today.count) : '—'],
+            ['كاش للتوريد', earnings.data ? `${toArabicDigits(Math.round(earnings.data.today.cash))} ج.م` : '—'],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl bg-slate-50 border border-slate-100 px-2 py-2 text-center">
+              <span className="block text-sm font-black text-slate-900 tabular-nums leading-none">{value}</span>
+              <span className="block mt-1 text-[11px] text-slate-500">{label}</span>
             </div>
-            <div className="text-white/60 text-[10px] mt-0.5">اليوم</div>
-            <div className="text-white/50 text-[9px]">طلبات مكتملة</div>
-          </div>
-          <div className="bg-white/10 rounded-2xl p-2.5 text-center border border-white/10">
-            <div className="text-emerald-400 font-black text-lg leading-none" style={{ fontFamily: "'Cairo', sans-serif" }}>
-              {toArabicDigits(activeOrders)}
-            </div>
-            <div className="text-white/60 text-[10px] mt-0.5">جارٍ</div>
-            <div className="text-white/50 text-[9px]">طلبات جارية</div>
-          </div>
-          <div className="bg-white/10 rounded-2xl p-2.5 text-center border border-white/10">
-            <div className="text-blue-400 font-black text-lg leading-none" style={{ fontFamily: "'Cairo', sans-serif" }}>
-              {toArabicDigits(readyOrders)}
-            </div>
-            <div className="text-white/60 text-[10px] mt-0.5">قادم</div>
-            <div className="text-white/50 text-[9px]">طلب قادم</div>
-          </div>
+          ))}
         </div>
       </header>
+      <div className="mx-auto max-w-md px-4 pt-3">
+        <OrderAlertsSwitch audience="courier" />
+      </div>
       <div className="mx-auto max-w-md px-4 [&:empty]:hidden">
         <div className="mt-3 space-y-2 [&:empty]:hidden">
           {approvalWarning && (
@@ -1052,8 +1022,10 @@ export default function CourierApp() {
               {approvalWarning}
             </div>
           )}
-          <CourierNearbyDispatch hasActiveOrder={activeOrders + readyOrders > 0} onAccepted={feed.refresh} />
-          {uid && <VoltCourierOperations courierId={uid} />}
+          <div className={tab === 'active' && !selectedOrderId ? 'space-y-2' : 'hidden'}>
+            <CourierNearbyDispatch hasActiveOrder={activeOrders + readyOrders > 0} onAccepted={feed.refresh} />
+            {uid && <VoltCourierOperations courierId={uid} />}
+          </div>
         </div>
       </div>
 
@@ -1063,7 +1035,7 @@ export default function CourierApp() {
         <nav className="sr-only" aria-label="تبويبات كابتن سنجوب">
           <button type="button" aria-pressed={tab === 'active'} onClick={() => setTab('active')}>الرئيسية</button>
           <button type="button" aria-pressed={tab === 'history'} onClick={() => { setTab('history'); if (!historyLoaded) void historyPage(true); }}>السجل</button>
-          <button type="button" aria-pressed={tab === 'reports'} onClick={() => { setTab('reports'); if (!historyLoaded) void historyPage(true); }}>التقارير</button>
+          <button type="button" aria-pressed={tab === 'reports'} onClick={() => setTab('reports')}>أرباحي</button>
           <button type="button" aria-pressed={tab === 'profile'} onClick={() => setTab('profile')}>ملفي</button>
         </nav>
 
@@ -1138,25 +1110,34 @@ export default function CourierApp() {
                     <div className="w-9" /> {/* Spacer */}
                   </div>
 
-                  {/* Status Banner */}
-                  <div className={`p-4 rounded-3xl border flex items-center justify-between gap-3 shadow-2xs ${isWithCourier
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  {/* Delivery steps */}
+                  {(() => {
+                    const step = isWithCourier ? 2 : isReady ? 1 : 0;
+                    const steps = ['تجهيز المتجر', 'الاستلام من المتجر', 'التسليم للعميل'];
+                    const hint = isWithCourier
+                      ? 'سلّم الطلب للعميل وأدخل رمز التسليم.'
                       : isReady
-                        ? 'bg-orange-50 border-orange-200 text-orange-950'
-                        : 'bg-blue-50 border-blue-200 text-blue-950'
-                    }`}>
-                    <div>
-                      <h3 className="text-sm font-black" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                        {isWithCourier ? 'في طريقه للتوصيل' : isReady ? 'جاهز للاستلام من المتجر' : 'قيد التجهيز'}
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        {distEstimate ? `متوقع الوصول خلال ${distEstimate.durationMin} دقيقة` : 'مسار التوصيل متاح الآن'}
-                      </p>
-                    </div>
-                    <div className="text-3xl shrink-0">
-                      🛵
-                    </div>
-                  </div>
+                        ? (order.received ? 'استلمت الطلب. ابدأ التوصيل للعميل.' : 'الطلب جاهز. طابق الأصناف ثم أكّد الاستلام.')
+                        : 'المتجر يجهّز الطلب الآن. سيصلك تنبيه عندما يجهز.';
+                    return (
+                      <div className="bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
+                        <ol className="grid grid-cols-3 gap-2" aria-label="مراحل التوصيل">
+                          {steps.map((label, index) => (
+                            <li key={label} aria-current={index === step ? 'step' : undefined} className="space-y-1.5">
+                              <span className={`block h-1.5 rounded-full ${index < step ? 'bg-emerald-500' : index === step ? 'bg-orange-500' : 'bg-slate-200'}`} />
+                              <span className={`block text-[11px] font-bold ${index === step ? 'text-slate-900' : index < step ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                {label}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                        <p className="text-sm font-bold text-slate-800">{hint}</p>
+                        {distEstimate && (
+                          <p className="text-xs text-slate-500">المسافة للعميل نحو {distEstimate.distanceKm} كم (حوالي {distEstimate.durationMin} دقيقة)</p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Customer Quick Call Card */}
                   <div className="bg-white rounded-3xl border border-slate-200 p-4 flex items-center justify-between gap-3 shadow-2xs">
@@ -1195,33 +1176,6 @@ export default function CourierApp() {
                           <MessageCircle className="w-4 h-4" />
                         </a>
                       )}
-                    </div>
-                  </div>
-
-                  {/* Interactive Map View */}
-                  <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-2xs">
-                    <div className="p-3 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between">
-                      <span className="text-xs font-black text-slate-800 flex items-center gap-1.5" style={{ fontFamily: "'Cairo', sans-serif" }}>
-                        <MapPin className="w-4 h-4 text-emerald-600" />
-                        <span>موقع المندوب والعميل الآن</span>
-                      </span>
-                      {distEstimate && (
-                        <span className="text-[11px] font-bold text-slate-500">
-                          {distEstimate.distanceKm} كم · ~{distEstimate.durationMin} دقيقة
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-2">
-                      <OrderMap
-                        order={{
-                          id: order.id,
-                          orderStatus: order.orderStatus,
-                          coordinates: order.coordinates,
-                          courierId: order.courierId || uid,
-                          deliveryAddress: order.deliveryAddress,
-                          ministry: order.ministry
-                        }}
-                      />
                     </div>
                   </div>
 
@@ -1538,8 +1492,8 @@ export default function CourierApp() {
                     // Status badge style per mockup
                     const statusBadge = (() => {
                       if (order.orderStatus === 'with_courier') return { cls: 'bg-emerald-100 text-emerald-800', label: 'في الطريق' };
-                      if (order.orderStatus === 'ready') return { cls: 'bg-blue-100 text-blue-800', label: 'للتجهيز' };
-                      if (order.orderStatus === 'preparing') return { cls: 'bg-amber-100 text-amber-800', label: 'جارٍ' };
+                      if (order.orderStatus === 'ready') return { cls: 'bg-orange-100 text-orange-800', label: order.received ? 'تم الاستلام' : 'جاهز للاستلام' };
+                      if (order.orderStatus === 'preparing' || order.orderStatus === 'received') return { cls: 'bg-amber-100 text-amber-800', label: 'المتجر يجهّز' };
                       if (order.orderStatus === 'delivered') return { cls: 'bg-gray-100 text-gray-600', label: 'مكتمل' };
                       return { cls: 'bg-slate-100 text-slate-700', label: order.orderStatus };
                     })();
@@ -1816,434 +1770,7 @@ export default function CourierApp() {
         )}
 
         {/* Tab 3: Courier Reports & Analytics (التقارير وسجل التوصيل والورديات) */}
-        {tab === 'reports' && (
-          <section className="space-y-4">
-            {/* Header & Filter Controls */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                    <BarChart3 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold font-heading text-slate-900">
-                      تقارير وإحصائيات كابتن التوصيل
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      متابعة الإنجاز اليومي والتحصيلات وأوقات الراحة
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!historyLoaded) void historyPage(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
-                >
-                  <RotateCw className={`w-3.5 h-3.5 text-blue-600 ${historyBusy ? 'animate-spin' : ''}`} />
-                  <span>تحديث البيانات</span>
-                </button>
-              </div>
-
-              {/* Filter 1: Period Selection */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                  تحديد الفترة الزمنية للتقرير:
-                </label>
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                  {[
-                    { id: 'today', label: 'اليوم' },
-                    { id: 'yesterday', label: 'أمس' },
-                    { id: 'week', label: 'آخر 7 أيام' },
-                    { id: 'month', label: 'هذا الشهر' },
-                    { id: 'custom', label: 'مخصصة 📅' }
-                  ].map(p => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setReportPeriod(p.id as any)}
-                      className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center ${reportPeriod === p.id
-                          ? 'bg-blue-600 text-white shadow-2xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Custom Date Range Inputs */}
-              {reportPeriod === 'custom' && (
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-500 block mb-1">من تاريخ:</span>
-                    <input
-                      type="date"
-                      value={reportStartDate}
-                      onChange={e => setReportStartDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-500 block mb-1">إلى تاريخ:</span>
-                    <input
-                      type="date"
-                      value={reportEndDate}
-                      onChange={e => setReportEndDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Filter 2: Merchant / Store Selection */}
-              {(() => {
-                const uniqueStores = Array.from(
-                  new Set(
-                    history
-                      .map(o => o.storeName || o.pickupPoints?.[0]?.name)
-                      .filter(Boolean)
-                  )
-                );
-
-                return (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                      فلترة حسب المتجر / التاجر:
-                    </label>
-                    <select
-                      value={reportStoreFilter}
-                      onChange={e => setReportStoreFilter(e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500"
-                    >
-                      <option value="all">🏪 كافة المتاجر والتجار</option>
-                      {uniqueStores.map(storeName => (
-                        <option key={storeName} value={storeName}>
-                          {storeName}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Calculations & Filtered Data */}
-            {(() => {
-              const now = new Date();
-              const filtered = history.filter(o => {
-                // Merchant filter
-                if (reportStoreFilter !== 'all') {
-                  const sName = o.storeName || o.pickupPoints?.[0]?.name;
-                  if (sName !== reportStoreFilter) return false;
-                }
-                // Date filter
-                const d = new Date(o.deliveredAt || o.updatedAt || o.createdAt);
-                if (reportPeriod === 'today') {
-                  return d.toDateString() === now.toDateString();
-                }
-                if (reportPeriod === 'yesterday') {
-                  const y = new Date(now);
-                  y.setDate(y.getDate() - 1);
-                  return d.toDateString() === y.toDateString();
-                }
-                if (reportPeriod === 'week') {
-                  const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
-                  return d >= weekAgo;
-                }
-                if (reportPeriod === 'month') {
-                  return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-                }
-                if (reportPeriod === 'custom') {
-                  const s = new Date(reportStartDate);
-                  s.setHours(0, 0, 0, 0);
-                  const e = new Date(reportEndDate);
-                  e.setHours(23, 59, 59, 999);
-                  return d >= s && d <= e;
-                }
-                return true;
-              });
-
-              const deliveredCount = filtered.length;
-              const cashCollected = filtered
-                .filter(o => o.paymentMethod === 'cash')
-                .reduce((acc, o) => acc + (o.amountToCollect ?? o.total ?? 0), 0);
-              const onlineTotal = filtered
-                .filter(o => o.paymentMethod !== 'cash')
-                .reduce((acc, o) => acc + (o.total ?? 0), 0);
-              const totalRevenue = cashCollected + onlineTotal;
-              const courierEarnings = filtered.reduce((acc, o) => acc + (o.deliveryFee || 20), 0);
-              const estimatedKm = Math.round(deliveredCount * 3.8 * 10) / 10;
-
-              // Filter Pause Logs for the period
-              const filteredPauseLogs = pauseLogs.filter(log => {
-                const d = new Date(log.startTime);
-                if (reportPeriod === 'today') return d.toDateString() === now.toDateString();
-                if (reportPeriod === 'yesterday') {
-                  const y = new Date(now);
-                  y.setDate(y.getDate() - 1);
-                  return d.toDateString() === y.toDateString();
-                }
-                if (reportPeriod === 'week') {
-                  const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
-                  return d >= weekAgo;
-                }
-                if (reportPeriod === 'month') {
-                  return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-                }
-                return true;
-              });
-
-              const totalPauseMinutes = filteredPauseLogs.reduce((acc, log) => {
-                if (log.durationMinutes) return acc + log.durationMinutes;
-                if (!log.endTime) {
-                  const start = new Date(log.startTime).getTime();
-                  return acc + Math.max(1, Math.round((Date.now() - start) / 60000));
-                }
-                return acc;
-              }, 0);
-
-              return (
-                <div className="space-y-4">
-                  {/* KPI Cards Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {/* Card 1: Delivered Orders */}
-                    <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-slate-500 mb-1">
-                        <span className="text-[11px] font-bold">الطلبات المسلّمة</span>
-                        <PackageCheck className="w-4 h-4 text-emerald-600" />
-                      </div>
-                      <div className="text-xl sm:text-2xl font-black font-mono text-slate-900">
-                        {deliveredCount}
-                      </div>
-                      <span className="text-[10px] text-emerald-700 font-bold mt-0.5 block">
-                        مكتملة بنجاح ✓
-                      </span>
-                    </div>
-
-                    {/* Card 2: Cash Collected */}
-                    <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-slate-500 mb-1">
-                        <span className="text-[11px] font-bold">كاش باليد (محصّل)</span>
-                        <Banknote className="w-4 h-4 text-emerald-600" />
-                      </div>
-                      <div className="text-lg sm:text-xl font-black font-mono text-emerald-800">
-                        {money(cashCollected)}
-                      </div>
-                      <span className="text-[10px] text-slate-500 mt-0.5 block">
-                        مبالغ نقدية للتسوية
-                      </span>
-                    </div>
-
-                    {/* Card 3: Online Payments */}
-                    <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-slate-500 mb-1">
-                        <span className="text-[11px] font-bold">مدفوع إلكترونياً</span>
-                        <Smartphone className="w-4 h-4 text-purple-600" />
-                      </div>
-                      <div className="text-lg sm:text-xl font-black font-mono text-purple-900">
-                        {money(onlineTotal)}
-                      </div>
-                      <span className="text-[10px] text-purple-700 mt-0.5 block">
-                        إنستاباي وفيزا
-                      </span>
-                    </div>
-
-                    {/* Card 4: Estimated Courier Earnings */}
-                    <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-slate-500 mb-1">
-                        <span className="text-[11px] font-bold">أتعاب وعمولة التوصيل</span>
-                        <TrendingUp className="w-4 h-4 text-orange-600" />
-                      </div>
-                      <div className="text-lg sm:text-xl font-black font-mono text-orange-600">
-                        {money(courierEarnings)}
-                      </div>
-                      <span className="text-[10px] text-orange-700 font-bold mt-0.5 block">
-                        مستحقات الكابتن
-                      </span>
-                    </div>
-
-                    {/* Card 5: Estimated Distance */}
-                    <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-slate-500 mb-1">
-                        <span className="text-[11px] font-bold">المسافة المقطوعة</span>
-                        <Navigation className="w-4 h-4 text-blue-600" />
-                      </div>
-                      <div className="text-lg sm:text-xl font-black font-mono text-blue-900">
-                        {estimatedKm} كم
-                      </div>
-                      <span className="text-[10px] text-slate-500 mt-0.5 block">
-                        تقدير مسار الرحلات
-                      </span>
-                    </div>
-
-                    {/* Card 6: Average Delivery Time */}
-                    <div className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-slate-500 mb-1">
-                        <span className="text-[11px] font-bold">متوسط وقت التوصيل</span>
-                        <Clock className="w-4 h-4 text-teal-600" />
-                      </div>
-                      <div className="text-lg sm:text-xl font-black font-mono text-teal-900">
-                        18 دقيقة
-                      </div>
-                      <span className="text-[10px] text-teal-700 font-bold mt-0.5 block">
-                        سرعة التوصيل ⚡
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Shifts & Breaks Tracking Section (أوقات الإيقاف والاستراحة) */}
-                  <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 flex-wrap gap-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
-                          <Coffee className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h3 className="text-xs sm:text-sm font-bold font-heading text-slate-900">
-                            سجل أوقات الإيقاف والاستراحة (الشفت)
-                          </h3>
-                          <p className="text-[11px] text-slate-500">
-                            توثيق فترات التوقف والراحة وإجمالي ساعات الاستراحة
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Quick Shift Status Toggle Button */}
-                      <button
-                        type="button"
-                        onClick={toggleDutyStatus}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${!isOnBreak
-                            ? 'bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          }`}
-                      >
-                        {!isOnBreak ? (
-                          <>
-                            <Pause className="w-3.5 h-3.5 text-amber-700" />
-                            <span>أخذ استراحة مؤقتة</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3.5 h-3.5 text-white" />
-                            <span>إنهاء الاستراحة واستئناف العمل</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {/* Total Pause Summary Badge */}
-                    <div className="p-3 bg-amber-50/60 border border-amber-200/80 rounded-2xl flex items-center justify-between">
-                      <span className="text-xs font-bold text-amber-950">
-                        إجمالي وقت الاستراحة في الفترة المحددة:
-                      </span>
-                      <span className="font-mono font-black text-sm text-amber-900 bg-white px-2.5 py-1 rounded-xl border border-amber-200">
-                        {totalPauseMinutes >= 60
-                          ? `${Math.floor(totalPauseMinutes / 60)} ساعة و ${totalPauseMinutes % 60} دقيقة`
-                          : `${totalPauseMinutes} دقيقة`}
-                      </span>
-                    </div>
-
-                    {/* Pause Logs Table */}
-                    {filteredPauseLogs.length === 0 ? (
-                      <p className="text-xs text-slate-400 text-center py-2">
-                        لم يتم تسجيل أي فترات توقف أو استراحة خلال هذه الفترة.
-                      </p>
-                    ) : (
-                      <div className="border border-slate-200/80 rounded-2xl overflow-hidden text-xs">
-                        <table className="w-full text-right divide-y divide-slate-100">
-                          <thead className="bg-slate-50 text-slate-600 font-bold text-[11px]">
-                            <tr>
-                              <th className="p-2.5">بداية التوقف</th>
-                              <th className="p-2.5">نهاية التوقف</th>
-                              <th className="p-2.5">المدة</th>
-                              <th className="p-2.5">الحالة</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
-                            {filteredPauseLogs.map(log => {
-                              const isOngoing = !log.endTime;
-                              return (
-                                <tr key={log.id} className="hover:bg-slate-50/80">
-                                  <td className="p-2.5 text-[11px]">
-                                    {formatTimeEnglish(log.startTime)}
-                                  </td>
-                                  <td className="p-2.5 text-[11px]">
-                                    {log.endTime
-                                      ? formatTimeEnglish(log.endTime)
-                                      : 'مستمر الآن…'}
-                                  </td>
-                                  <td className="p-2.5 font-bold font-mono text-amber-800">
-                                    {log.durationMinutes ? `${log.durationMinutes} دقيقة` : 'جارية الآن'}
-                                  </td>
-                                  <td className="p-2.5">
-                                    {isOngoing ? (
-                                      <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full animate-pulse">
-                                        في استراحة حالياً
-                                      </span>
-                                    ) : (
-                                      <span className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                                        مكتملة
-                                      </span>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Detailed Trips Breakdown List */}
-                  <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                      <h3 className="text-xs sm:text-sm font-bold font-heading text-slate-900">
-                        قائمة الطلبات المنجزة خلال الفترة ({filtered.length})
-                      </h3>
-                      <span className="font-mono font-bold text-xs text-slate-600">
-                        إجمالي: {money(totalRevenue)}
-                      </span>
-                    </div>
-
-                    {filtered.length === 0 ? (
-                      <p className="text-xs text-slate-400 text-center py-4">
-                        لا توجد طلبات مسلّمة تطابق الفلترة المحددة.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-slate-100">
-                        {filtered.map(order => (
-                          <div key={order.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono font-bold text-slate-900">
-                                  #{order.orderNumber}
-                                </span>
-                                <span className="text-[10px] text-slate-500">
-                                  {order.storeName || 'متجر سنجوب'}
-                                </span>
-                              </div>
-                              <span className="text-[10px] text-slate-400 block mt-0.5">
-                                {formatTimeEnglish(order.deliveredAt || order.updatedAt || order.createdAt)} · {order.paymentMethod === 'cash' ? 'نقداً كاش' : 'دفع إلكتروني'}
-                              </span>
-                            </div>
-                            <div className="text-left font-mono font-bold text-slate-900">
-                              {money(order.total)}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-          </section>
-        )}
+        {tab === 'reports' && <CourierEarnings earnings={earnings} />}
 
         {/* Tab 3: Captain Profile Page */}
         {tab === 'profile' && (
@@ -2286,32 +1813,6 @@ export default function CourierApp() {
                 {currentEmail}
               </p>
 
-              {/* Working Availability Switcher */}
-              <div className="inline-flex items-center gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200">
-                <span className="text-xs font-bold text-slate-700 px-2">حالة العمل:</span>
-                <button
-                  type="button"
-                  onClick={() => setDutyBreak(false)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${!isOnBreak
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-white text-slate-600'
-                    }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${!isOnBreak ? 'bg-white' : 'bg-slate-400'}`} />
-                  <span>متاح للطلبات</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDutyBreak(true)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${isOnBreak
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'bg-white text-slate-600'
-                    }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${isOnBreak ? 'bg-white' : 'bg-slate-400'}`} />
-                  <span>في استراحة</span>
-                </button>
-              </div>
             </div>
 
             {/* Notifications / Feedback */}
@@ -2730,7 +2231,7 @@ export default function CourierApp() {
           >
             <User className="w-5 h-5 shrink-0" />
             <span className="text-[11px]" style={{ fontFamily: "'Cairo', sans-serif" }}>
-              الملف الشخصي
+              حسابي
             </span>
           </button>
 
@@ -2740,16 +2241,15 @@ export default function CourierApp() {
             onClick={() => {
               setSelectedOrderId(null);
               setTab('reports');
-              if (!historyLoaded) void historyPage(true);
             }}
             className={`flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition-all cursor-pointer ${tab === 'reports'
                 ? 'text-orange-500 font-black'
                 : 'text-slate-400 hover:text-slate-700 font-bold'
               }`}
           >
-            <MoreHorizontal className="w-5 h-5 shrink-0" />
+            <Wallet className="w-5 h-5 shrink-0" />
             <span className="text-[11px]" style={{ fontFamily: "'Cairo', sans-serif" }}>
-              المزيد
+              أرباحي
             </span>
           </button>
         </div>

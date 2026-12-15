@@ -433,7 +433,7 @@ export async function searchImagesForProduct(productName: string): Promise<Image
     if (catMatches) {
       for (const c of catMatches) {
         const url = c.image_url;
-        if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('data:image')) && !seenUrls.has(url)) {
+        if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('/') || url.startsWith('data:image')) && !seenUrls.has(url)) {
           seenUrls.add(url);
           candidates.push({
             url: url,
@@ -456,7 +456,7 @@ export async function searchImagesForProduct(productName: string): Promise<Image
     if (prodMatches) {
       for (const p of prodMatches) {
         const url = p.image_url;
-        if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('data:image')) && !seenUrls.has(url)) {
+        if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('/') || url.startsWith('data:image')) && !seenUrls.has(url)) {
           seenUrls.add(url);
           candidates.push({
             url: url,
@@ -485,7 +485,7 @@ export async function searchImagesForProduct(productName: string): Promise<Image
           const isQueryMedical = normCleanName.includes('طب') || normCleanName.includes('دواء') || normCleanName.includes('علاج') || normCleanName.includes('صيدل');
           if (isProdMedical && !isQueryMedical) continue;
 
-          if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('data:image')) && !seenUrls.has(url)) {
+          if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('/') || url.startsWith('data:image')) && !seenUrls.has(url)) {
             seenUrls.add(url);
             candidates.push({
               url: url,

@@ -44,7 +44,7 @@ const sections = [
   { id: "content", label: "واجهة التطبيق والحملات", hint: "الأقسام والسلايدر والتشغيل", icon: PanelsTopLeft },
   { id: "service-zones", label: "مناطق التغطية والخريطة", hint: "تقييد نطاق التوصيل على الخريطة", icon: MapPin },
   { id: "coupons", label: "أكواد الخصم", hint: "قسائم خصم الطلبات", icon: TicketPercent },
-  { id: "users", group: "الحسابات والتشغيل", label: "سجل المناديب والتجار والمستخدمين", hint: "الاعتماد والفحص الطبي والجنائي ولوكيشن GPS", icon: UserRoundCog },
+  { id: "users", group: "الحسابات والتشغيل", label: "الحسابات", hint: "المناديب والمتاجر والعملاء والإدارة", icon: UserRoundCog },
   { id: "partners", label: "طلبات الشراكة", hint: "انضمام المتاجر والتعاقد", icon: Handshake },
   { id: "jobs", label: "طلبات التوظيف", hint: "المتقدمون والمقابلات", icon: Briefcase },
   { id: "customer-intelligence", group: "الرقابة", label: "تحليلات العملاء والأسعار", hint: "كبار العملاء (VIP) ومتابعة الأسعار ودوران المخزون", icon: Users },
@@ -306,7 +306,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
             : children
         )}
         <div className={tab === "users" ? "" : "hidden"}>
-          <UserManagement stores={stores} />
+          <UserManagement stores={stores} orders={orders} />
         </div>
         {tab === "customer-intelligence" && <CustomerAndPriceIntelligence orders={orders} stores={stores} products={products} />}
         {tab === "audit" && <AuditLog />}

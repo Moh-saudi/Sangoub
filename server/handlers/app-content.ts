@@ -33,13 +33,13 @@ function readLocalAppContent() {
 
 async function readAppContent() {
   const { data, error } = await supabaseAdminClient().from('app_content').select('content').eq('id', true).maybeSingle();
-  if (error) throw new AdminError(503, 'تعذر تحميل إعدادات الموقع من Supabase.');
+  if (error) throw new AdminError(503, 'تعذر تحميل إعدادات الموقع.');
   return data?.content || readLocalAppContent();
 }
 
 async function saveAppContent(data: any) {
   const { error } = await supabaseAdminClient().from('app_content').upsert({ id: true, content: data, updated_at: new Date().toISOString() });
-  if (error) throw new AdminError(503, 'تعذر حفظ إعدادات الموقع في Supabase.');
+  if (error) throw new AdminError(503, 'تعذر حفظ إعدادات الموقع.');
 }
 
 export default async function handler(req: any, res: any) {

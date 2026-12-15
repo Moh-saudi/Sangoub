@@ -6,6 +6,7 @@ import { PreparationTasks } from './components/PreparationTasks';
 import { LoadingState, ErrorState, EmptyState, ConnectionState } from './components/ui/DataStates';
 import { MerchantModal } from './components/ui/MerchantModal';
 import { operationsApi } from './lib/operationsApi';
+import { sendOrderStageNotice } from './lib/orderStageNotice';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { cleanCourierName, cleanCustomerName } from './utils/sanitizeName';
 import { BRAND } from './brand';
@@ -36,6 +37,10 @@ import {
 } from "lucide-react";
 import type { Order, Product, Profile, Store } from "./types";
 import { RestaurantPortal } from "./components/RestaurantPortal";
+import { StaffNotificationBell } from "./components/StaffNotificationBell";
+import { OrderSoundToggle } from "./components/OrderSoundToggle";
+import { authenticatedApi } from "./lib/authenticatedApi";
+import { merchantNotificationSection } from "./utils/merchantNotificationSection";
 import { customerMessage } from "./utils/customerMessage";
 
 
@@ -47,6 +52,9 @@ export default function MerchantApp() {
   const [identity, setIdentity] = useState<{ uid: string; email?: string } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [access, setAccess] = useState<"checking" | "login" | "denied" | "merchant">("checking");
+  // The auth effect below runs once per revision, so it reads the live access through a ref.
+  const accessRef = useRef(access);
+  accessRef.current = access;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -205,14 +213,14 @@ export default function MerchantApp() {
       }
 
       const uid = user.id || user.uid;
-      if (verifiedMerchantId.current === uid && access === "merchant") {
+      if (verifiedMerchantId.current === uid && accessRef.current === "merchant") {
         setIdentity({ uid, email: user.email } as any);
         return;
       }
 
       if (active) {
         setIdentity({ uid, email: user.email } as any);
-        if (access !== "merchant") {
+        if (accessRef.current !== "merchant") {
           setAccess("checking");
         }
       }
@@ -260,7 +268,7 @@ export default function MerchantApp() {
         }
       } catch (e: any) {
         if (active) {
-          if (verifiedMerchantId.current === uid && access === "merchant") {
+          if (verifiedMerchantId.current === uid && accessRef.current === "merchant") {
             // Retain active dashboard if temporary network blip
             return;
           }
@@ -297,7 +305,7 @@ export default function MerchantApp() {
         setAccess("login");
       }
     }).catch(() => {
-      if (active && access !== "merchant") setError("انقطع الاتصال بالإنترنت. يرجى التحقق من اتصال الشبكة.");
+      if (active && accessRef.current !== "merchant") setError("انقطع الاتصال بالإنترنت. يرجى التحقق من اتصال الشبكة.");
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -314,7 +322,7 @@ export default function MerchantApp() {
         return;
       }
       if (session?.user) {
-        if (verifiedMerchantId.current === session.user.id && access === "merchant") {
+        if (verifiedMerchantId.current === session.user.id && accessRef.current === "merchant") {
           setIdentity({ uid: session.user.id, email: session.user.email });
           return;
         }
@@ -571,8 +579,30 @@ export default function MerchantApp() {
   }
 
   async function merchantMutation(input: object) { setError(''); try { await operationsApi('operations', input); await Promise.all([refreshMerchant.current(), feed.refresh()]); } catch (e) { setError(customerMessage(e, 'تعذر حفظ التعديل.')); throw e; } }
+  function knownOrder(id: string) {
+    const feedItems = Array.isArray(feed?.items) ? feed.items : [];
+    return [...feedItems, ...(orders || []), ...(history || [])].find((o) => o.id === id);
+  }
+
+  /** Orders split into store tickets move through the server, which keeps each ticket in step with the order. */
+  async function advanceStoreStage(id: string, stage: 'preparing' | 'ready') {
+    try {
+      await authenticatedApi('/api/operations', { action: 'store-stage', orderId: id, next: stage });
+      sendOrderStageNotice(id);
+    } catch (e) {
+      // Let the board show the refusal instead of a success toast.
+      throw new Error(customerMessage(e, 'تعذر تحديث تجهيز الطلب.'));
+    } finally {
+      await Promise.all([refreshMerchant.current(), feed.refresh()]);
+    }
+  }
+
   async function handleKitchenChange(id: string, _storeId: string, stage: 'preparing' | 'ready') {
     setError('');
+    if (knownOrder(id)?.fulfillmentVersion === 2) {
+      await advanceStoreStage(id, stage);
+      return;
+    }
     const { error: sbErr } = await supabase
       .from('orders')
       .update({ status: stage, updated_at: new Date().toISOString() })
@@ -582,6 +612,9 @@ export default function MerchantApp() {
       await merchantMutation({ action: 'legacy-prepare', id, next: stage });
       return;
     }
+    // The status is already saved; send the customer (and courier) alert
+    // for the new stage. The server sends each stage once.
+    sendOrderStageNotice(id);
     try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage }); } catch { }
     await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
@@ -589,9 +622,8 @@ export default function MerchantApp() {
   async function handleAssignCourier(orderId: string, courierId: string, courierName?: string, courierPhone?: string) {
     setError('');
     const courier = couriers.find((c) => c.id === courierId);
-    const feedItems = Array.isArray(feed?.items) ? feed.items : [];
-    const allKnownOrders = [...feedItems, ...(orders || []), ...(history || [])];
-    const targetOrder = allKnownOrders.find((o) => o.id === orderId);
+    const targetOrder = knownOrder(orderId);
+    const splitTickets = targetOrder?.fulfillmentVersion === 2;
     const resolvedName = courierName || courier?.name || 'كابتن توصيل';
     const resolvedPhone = courierPhone || courier?.phone || '';
     const isPlatformFleet = courierId === '__platform__';
@@ -602,7 +634,7 @@ export default function MerchantApp() {
         ...(isPlatformFleet ? {} : { courier_id: courierId }),
         courier_name: resolvedName,
         courier_phone: resolvedPhone,
-        status: 'ready',
+        ...(splitTickets ? {} : { status: 'ready' }),
         updated_at: new Date().toISOString(),
       })
       .eq('id', orderId);
@@ -620,6 +652,11 @@ export default function MerchantApp() {
       return;
     }
 
+    if (splitTickets) {
+      await advanceStoreStage(orderId, 'ready');
+      return;
+    }
+    sendOrderStageNotice(orderId);
     try {
       await operationsApi('operations', {
         action: 'assign-courier',
@@ -682,11 +719,17 @@ export default function MerchantApp() {
 
   async function handleUpdateProductPrice(id: string, price: number) {
     const previous = products.find((p) => p.id === id);
-    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, price } : p)));
+    // The merchant edits their own price; the database adds the store's
+    // percentage to make the app price, read back here.
+    updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, merchantPrice: price } : p)));
     try {
-      const { error: sbErr } = await supabase.from('products').update({ price }).eq('id', id);
+      const { data: saved, error: sbErr } = await supabase.from('products')
+        .update({ merchant_price: price }).eq('id', id).select('price, merchant_price').maybeSingle();
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-price', id, price }); } catch { }
+      if (saved) {
+        updateProductsState((prev) => prev.map((p) => (p.id === id
+          ? { ...p, price: Number(saved.price), merchantPrice: Number(saved.merchant_price) } : p)));
+      }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -1134,6 +1177,16 @@ export default function MerchantApp() {
                 <img src={SANGOUB_WINK} alt="سنجوب" className="w-4 h-4 object-contain" />
                 <span className="hidden sm:inline">دعم الشركاء</span>
               </button>
+
+              <OrderSoundToggle kind="merchant" />
+
+              <StaffNotificationBell
+                userId={identity?.uid}
+                onOpen={row => {
+                  window.history.pushState({}, "", `/merchant/${merchantNotificationSection(row)}${location.search}`);
+                  window.dispatchEvent(new PopStateEvent("popstate"));
+                }}
+              />
 
               <button
                 type="button"

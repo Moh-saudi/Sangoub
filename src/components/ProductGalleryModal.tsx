@@ -216,7 +216,7 @@ export function ProductGalleryModal({
 
           for (const p of combined) {
             const url = p.image_url;
-            if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('data:image')) && !seenIds.has(p.id)) {
+            if (url && typeof url === 'string' && (url.startsWith('http') || url.startsWith('/') || url.startsWith('data:image')) && !seenIds.has(p.id)) {
               seenIds.add(p.id);
               validProds.push({
                 id: `prod-cat-${p.id}`,

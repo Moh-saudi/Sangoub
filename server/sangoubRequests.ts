@@ -28,7 +28,7 @@ export async function submitSangoubRequest(req: any, res: any) {
   if (error) {
    if (error.message?.includes('SANGOUB_REQUEST_CONFLICT')) throw new AdminError(409,'تغيرت بيانات الطلب؛ راجع الطلب وأعد المحاولة.');
    if (error.message?.includes('SANGOUB_REQUEST_RATE_LIMIT')) throw new AdminError(429,'بلغت الحد اليومي للطلبات. تواصل مع الدعم.');
-   throw new AdminError(503,'تعذر تسجيل الطلب في Supabase.');
+   throw new AdminError(503,'تعذر تسجيل الطلب.');
   }
   return res.status(200).json({ id: 'SNG-' + input.id.toLowerCase() });
  } catch (e) { return adminError(res,e); }
@@ -49,7 +49,7 @@ export async function adminSangoubRequests(input: any, context: { actor: { uid: 
    query = query.or(`created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${input.cursor})`);
   }
   const { data, error } = await query;
-  if (error) throw new AdminError(503,'تعذر تحميل الطلبات من Supabase.');
+  if (error) throw new AdminError(503,'تعذر تحميل الطلبات.');
   const rows = data || [], docs = rows.slice(0,25);
   return { requests: docs.map((row: any) => ({ id: row.id, kind: row.kind, name: row.name, phone: row.phone, address: row.address, office: row.office, notes: row.notes, payment: row.payment, items: row.items, totalQuantity: row.total_quantity, status: row.status, version: row.version, adminNote: row.admin_note, source: row.source, createdAt: row.created_at, updatedAt: row.updated_at })), nextCursor: rows.length > 25 ? docs.at(-1)?.id || null : null };
  }
@@ -61,7 +61,7 @@ export async function adminSangoubRequests(input: any, context: { actor: { uid: 
  if (error) {
   if (error.message?.includes('SANGOUB_REQUEST_NOT_FOUND')) throw new AdminError(404,'الطلب غير موجود.');
   if (error.message?.includes('SANGOUB_REQUEST_STALE')) throw new AdminError(409,'تغيرت حالة الطلب؛ حدّث القائمة قبل المتابعة.');
-  throw new AdminError(503,'تعذر حفظ المتابعة في Supabase.');
+  throw new AdminError(503,'تعذر حفظ المتابعة.');
  }
  return { ok: true };
 }

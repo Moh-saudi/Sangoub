@@ -55,6 +55,6 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json({ key, uploadUrl, publicUrl });
   } catch (error) {
     console.error('Avatar upload authorization failed:', error instanceof Error ? error.name : 'unknown-error');
-    return res.status(503).json({ error: 'تعذر تجهيز رفع الصورة إلى Cloudflare.' });
+    return res.status(503).json({ error: 'تعذر تجهيز رفع الصورة.' });
   }
 }

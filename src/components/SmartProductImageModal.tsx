@@ -15,6 +15,7 @@ import type { Product } from '../types';
 import { searchImagesForProduct, resolveProductCategory, type ImageCandidate } from '../utils/productImageFinder';
 import { ProductGalleryModal } from './ProductGalleryModal';
 import { MerchantModal } from './ui/MerchantModal';
+import { uploadCatalogImage, validateCatalogImage } from '../lib/catalogImages';
 
 interface SmartProductImageModalProps {
   product: Product | null;
@@ -34,6 +35,7 @@ export function SmartProductImageModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [directUrl, setDirectUrl] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -73,61 +75,29 @@ export function SmartProductImageModal({
     }
   }
 
-  async function compressImageFile(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('read_failed'));
-      reader.onload = () => {
-        const rawDataUrl = reader.result as string;
-        const img = new Image();
-        img.onerror = () => resolve(rawDataUrl);
-        img.onload = () => {
-          const maxDim = 640;
-          let { width, height } = img;
-          if (width > maxDim || height > maxDim) {
-            const ratio = Math.min(maxDim / width, maxDim / height);
-            width = Math.round(width * ratio);
-            height = Math.round(height * ratio);
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(rawDataUrl);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/webp', 0.82);
-          resolve(compressed.startsWith('data:image/webp') ? compressed : canvas.toDataURL('image/jpeg', 0.82));
-        };
-        img.src = rawDataUrl;
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setUploadError('يرجى اختيار ملف صورة مدعوم (JPG, PNG, WEBP)');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setUploadError('الحد الأقصى لحجم الصورة 5 ميجابايت');
-      return;
-    }
-
     try {
-      const dataUrl = await compressImageFile(file);
-      if (dataUrl) {
-        await handleApply(dataUrl);
-      }
-    } catch {
-      setUploadError('تعذر قراءة ملف الصورة، يرجى المحاولة مرة أخرى.');
+      validateCatalogImage(file);
+    } catch (err: any) {
+      setUploadError(err.message);
+      return;
+    }
+
+    setUploading(true);
+    setUploadError('');
+    try {
+      // Stored in R2 and linked by address, never saved as text in the
+      // product row, which would slow every menu that lists it.
+      const { url } = await uploadCatalogImage('products', product!.id, file);
+      await handleApply(url);
+    } catch (err: any) {
+      setUploadError(err?.message || 'تعذر رفع الصورة، حاول مرة أخرى.');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
     }
   }
 
@@ -143,7 +113,7 @@ export function SmartProductImageModal({
         subtitle={product.name}
         icon={<Sparkles size={16} />}
         size="3xl"
-        busy={savingUrl !== null}
+        busy={savingUrl !== null || uploading}
         footer={
           <button
             type="button"
@@ -363,17 +333,18 @@ export function SmartProductImageModal({
                 <input
                   type="file"
                   ref={fileInputRef}
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap"
+                  disabled={uploading}
+                  className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap disabled:opacity-60 disabled:cursor-wait"
                 >
                   <Upload size={14} className="text-amber-400" />
-                  <span>رفع صورة من جهازك</span>
+                  <span>{uploading ? 'جارٍ رفع الصورة…' : 'رفع صورة من جهازك'}</span>
                 </button>
               </div>
 

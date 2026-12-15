@@ -175,7 +175,10 @@ export interface Product {
   name: string;
   nameEn?: string;
   description: string;
+  /** What the customer pays: the merchant price plus the store's percentage. */
   price: number;
+  /** The merchant's own menu price; the database derives price from it. */
+  merchantPrice?: number;
   originalPrice?: number;
   categoryId?: string;
   category: string;

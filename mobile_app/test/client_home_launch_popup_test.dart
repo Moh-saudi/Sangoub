@@ -68,6 +68,7 @@ Map<String, dynamic> _content() => {
 };
 
 var popupRequests = 0;
+final popupEvents = <String>[];
 
 void main() {
   setUpAll(() async {
@@ -85,6 +86,9 @@ void main() {
       httpClient: MockClient((request) async {
         final popups = request.url.path.endsWith('/rpc/launch_popups_for_me');
         if (popups) popupRequests++;
+        if (request.url.path.endsWith('/rpc/record_launch_popup_event')) {
+          popupEvents.add(request.body);
+        }
         return http.Response(
           popups ? jsonEncode([_content()['launchPopup']]) : '[]',
           200,
@@ -135,5 +139,6 @@ void main() {
     }
     expect(find.byKey(const ValueKey('launch-popup-image')), findsOneWidget);
     expect(popupRequests, greaterThan(0));
+    expect(popupEvents.single, contains('"p_event":"view"'));
   });
 }

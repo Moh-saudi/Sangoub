@@ -1,4 +1,5 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
+import { deleteInstallations, getInstallations } from 'firebase/installations';
 import { deleteToken, getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
 import { FCM } from '@capacitor-community/fcm';
 import { Capacitor } from '@capacitor/core';
@@ -14,10 +15,26 @@ const DEFAULT_FIREBASE_CONFIG = {
   appId: '1:462331103510:web:b48e42c27667fcdee9e837',
 };
 
-const fallbackVapidKey =
-  'BCgr2RZ4AGXdevo-vMpFY6HXRSLs_shuwCjoFWy8bwFbF-7e_xB6m9w-AY87ABzE5eKotcVcI909jRBlEcorBS0';
+// The project has no Web Push key pair of its own in Firebase: FCM refuses
+// any other key ("missing required authentication credential"), so web
+// tokens use Firebase's built-in key. Passing it equals passing none.
+const vapidKey = 'BDOU99-h67HcA6JeFXHbSNMu7e2yNNu3RzoMj8TM4W88jITfq7ZmPvIM1Iv-4_l2LxQcYwhqby2xGpWwzjfAnG4';
 
-const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY || fallbackVapidKey;
+/**
+ * Browsers that subscribed with the old, refused key keep that subscription
+ * and Firebase would reuse it; drop it (and Firebase's cached token) so the
+ * next token request subscribes with the working key.
+ */
+async function dropSubscriptionWithOldKey(registration: ServiceWorkerRegistration) {
+  const subscription = await registration.pushManager.getSubscription().catch(() => null);
+  const key = subscription?.options?.applicationServerKey;
+  if (!subscription || !key) return;
+  const current = btoa(String.fromCharCode(...new Uint8Array(key))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  if (current === vapidKey) return;
+  await subscription.unsubscribe().catch(() => false);
+  await clearIndexedDbStore('firebase-messaging-database', 'firebase-messaging-store');
+}
+
 let foregroundListenerInstalled = false;
 let nativeListenersInstalled = false;
 let nativeRegistrationPromise: Promise<void> | null = null;
@@ -102,6 +119,22 @@ async function enableNativePushNotifications(): Promise<string> {
         visibility: 1,
         vibration: true,
       });
+      // The server sends order updates and offers on these two channels.
+      await PushNotifications.createChannel({
+        id: 'sangoub_orders_v1',
+        name: 'تحديثات الطلبات',
+        description: 'حالة طلبك من التجهيز حتى التسليم',
+        importance: 4,
+        visibility: 1,
+        vibration: true,
+      });
+      await PushNotifications.createChannel({
+        id: 'sangoub_offers_v1',
+        name: 'العروض',
+        description: 'عروض وخصومات سنجوب',
+        importance: 3,
+        visibility: 1,
+      });
     } catch (error) {
       // Android versions before API 26 use the system's pre-channel behavior.
       console.debug('Notification channel setup skipped:', error);
@@ -140,27 +173,23 @@ function isFcmSupportedForHost(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     if (
-      localStorage.getItem('sangoub_fcm_unauthorized') === 'true' ||
-      sessionStorage.getItem('sangoub_fcm_unauthorized') === 'true'
+      localStorage.getItem('sangoub_fcm_unauthorized_v2') === 'true' ||
+      sessionStorage.getItem('sangoub_fcm_unauthorized_v2') === 'true'
     ) {
       return false;
     }
   } catch {}
 
-  // A custom VAPID key configured specifically for this domain
-  if (Boolean(import.meta.env.VITE_FIREBASE_VAPID_KEY)) {
-    return true;
-  }
-
   const host = window.location.hostname;
-  // Fallback VAPID credentials are only authorized for localhost or original capital-talabat domains
-  return host === 'localhost' || host === '127.0.0.1' || host.includes('capital-talabat');
+  // The Firebase web key accepts these hosts (checked against Firebase Installations).
+  return host === 'localhost' || host === '127.0.0.1' || host.includes('capital-talabat') ||
+    host === 'el7lm.com' || host.endsWith('.el7lm.com');
 }
 
 function markFcmUnauthorized() {
   try {
-    localStorage.setItem('sangoub_fcm_unauthorized', 'true');
-    sessionStorage.setItem('sangoub_fcm_unauthorized', 'true');
+    localStorage.setItem('sangoub_fcm_unauthorized_v2', 'true');
+    sessionStorage.setItem('sangoub_fcm_unauthorized_v2', 'true');
   } catch {}
 }
 
@@ -181,6 +210,10 @@ function notificationPath(data: Record<string, string>) {
   switch (data.screen) {
     case 'offers':
       return '/offers';
+    case 'merchant-orders':
+      return '/merchant/orders';
+    case 'courier-tasks':
+      return '/courier';
     case 'orders':
       return '/my-orders';
     case 'store':
@@ -218,6 +251,7 @@ export async function enableWebPushNotifications(): Promise<string> {
     }
 
     const registration = await navigator.serviceWorker.ready;
+    await dropSubscriptionWithOldKey(registration);
     const messaging = firebaseMessaging();
     const token = await getToken(messaging, {
       vapidKey,
@@ -325,4 +359,98 @@ export async function disableWebPushNotifications(): Promise<void> {
   } catch (err) {
     console.debug('disableWebPushNotifications silent fallback:', err);
   }
+}
+
+/**
+ * Order alerts for store and courier screens. Unlike the customer
+ * storefront, this must end with the device registered on the server, so
+ * every failure is reported in plain Arabic instead of being skipped.
+ */
+export async function enableStaffPushNotifications(): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    throw new Error(/iPhone|iPad/i.test(navigator.userAgent)
+      ? 'على آيفون: أضف لوحة التحكم إلى الشاشة الرئيسية من زر المشاركة ثم افتحها من هناك وفعّل التنبيهات.'
+      : 'هذا المتصفح لا يدعم التنبيهات. استخدم Chrome أو Edge.');
+  }
+  const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (permission !== 'granted') {
+    throw new Error('لم يُسمح بالتنبيهات. اسمح بها من إعدادات الموقع في المتصفح (رمز القفل بجوار العنوان) ثم أعد المحاولة.');
+  }
+  if (!(await isSupported().catch(() => false))) {
+    throw new Error('هذا المتصفح لا يدعم تنبيهات الطلبات. استخدم Chrome أو Edge.');
+  }
+  try {
+    localStorage.removeItem('sangoub_fcm_unauthorized_v2');
+    sessionStorage.removeItem('sangoub_fcm_unauthorized_v2');
+  } catch {}
+  const registration = await navigator.serviceWorker.ready;
+  await dropSubscriptionWithOldKey(registration);
+  let token = '';
+  let lastError: unknown = null;
+  // A subscription left by an older version (another key or a dead push
+  // endpoint) makes the token request fail; drop it once and ask again.
+  for (let attempt = 0; attempt < 2 && !token; attempt++) {
+    try {
+      token = await getToken(firebaseMessaging(), { vapidKey, serviceWorkerRegistration: registration });
+    } catch (error) {
+      lastError = error;
+      console.warn('Staff push token failed:', error);
+      if (attempt === 0) await resetBrowserPushState(registration);
+    }
+  }
+  if (!token) throw new Error(staffPushFailureMessage(lastError));
+  await authenticatedApi('/api/notifications', { action: 'register-token', token, platform: 'web' });
+}
+
+/**
+ * Forgets this browser's Firebase registration: the stored installation (a
+ * stale one is refused by FCM as "missing required authentication
+ * credential"), its messaging token and the push subscription. The next
+ * token request then starts from a fresh, valid installation.
+ */
+async function resetBrowserPushState(registration: ServiceWorkerRegistration) {
+  const messaging = firebaseMessaging();
+  await deleteToken(messaging).catch(() => false);
+  const old = await registration.pushManager.getSubscription().catch(() => null);
+  await old?.unsubscribe().catch(() => false);
+  // Firebase's own delete calls the server with the stale credential and
+  // fails, keeping the entry; empty its stores directly instead.
+  await deleteInstallations(getInstallations(messaging.app)).catch(() => undefined);
+  await clearIndexedDbStore('firebase-installations-database', 'firebase-installations-store');
+  await clearIndexedDbStore('firebase-messaging-database', 'firebase-messaging-store');
+}
+
+function clearIndexedDbStore(database: string, store: string): Promise<void> {
+  return new Promise(resolve => {
+    try {
+      const open = indexedDB.open(database);
+      open.onerror = () => resolve();
+      open.onupgradeneeded = () => { open.transaction?.abort(); resolve(); };
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains(store)) { db.close(); resolve(); return; }
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).clear();
+        tx.oncomplete = tx.onerror = tx.onabort = () => { db.close(); resolve(); };
+      };
+    } catch { resolve(); }
+  });
+}
+
+/** Plain-Arabic reason for a failed alerts registration, with the browser's own words for support. */
+export function staffPushFailureMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  const text = raw.toLowerCase();
+  let reason = 'تعذر تفعيل التنبيهات على هذا الجهاز الآن. أعد المحاولة بعد قليل.';
+  if (text.includes('push service') || text.includes('aborterror') || text.includes('registration failed')) {
+    reason = /brave/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') || ('brave' in (typeof navigator !== 'undefined' ? navigator : {}))
+      ? 'متصفح Brave يوقف خدمة التنبيهات. فعّل «Use Google services for push messaging» من إعدادات الخصوصية فيه، أو استخدم Chrome.'
+      : 'خدمة التنبيهات في المتصفح غير متاحة الآن. جرّب Chrome أو Edge بآخر تحديث، وتأكد أن الاتصال لا يحجب خدمات Google.';
+  } else if (text.includes('permission') || text.includes('denied')) {
+    reason = 'لم يُسمح بالتنبيهات. اسمح بها من رمز القفل بجوار عنوان الموقع ثم أعد المحاولة.';
+  } else if (text.includes('network') || text.includes('failed to fetch')) {
+    reason = 'انقطع الاتصال أثناء التفعيل. تأكد من الإنترنت ثم أعد المحاولة.';
+  }
+  if (raw) console.warn('Staff alerts registration failed:', raw);
+  return reason;
 }

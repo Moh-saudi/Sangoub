@@ -100,6 +100,8 @@ import {
   generateMerchantJournalEntries,
   calculateTopSellingProducts,
 } from "../utils/orderCalculations.ts";
+import { ringOrderBell, unlockOrderBell, useOrderBell } from "../utils/orderBell.ts";
+import { OrderAlertsSwitch } from "./OrderAlertsSwitch.tsx";
 
 interface RestaurantPortalProps {
   preparationContent?: React.ReactNode;
@@ -254,33 +256,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     } catch {}
   }, [userStore?.id, userStore?.bannerUrl, userStore?.imageUrl, userStore?.logoUrl]);
 
-  function readFileAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function syncStoreImages(field: 'banner' | 'logo', file: File): Promise<string> {
     validateCatalogImage(file);
-    let finalUrl = '';
-    
-    // 1. Try Cloudflare R2 object storage first
-    try {
-      const res = await uploadCatalogImage('stores', userStore.id, file);
-      if (res?.url) finalUrl = res.url;
-    } catch (err) {
-      console.warn('R2 storage attempt notice, using high-resolution direct reader:', err);
-    }
-
-    // 2. High-speed Fallback if R2 credentials not active in local env
-    if (!finalUrl) {
-      finalUrl = await readFileAsDataUrl(file);
-    }
-
     const targetUuid = resolveSupabaseStoreUuid(userStore.id);
+    // The image is stored in R2; saving it as text in the stores table would
+    // slow every page that lists stores.
+    const { url: finalUrl } = await uploadCatalogImage('stores', targetUuid, file);
 
     if (field === 'banner') {
       setActiveBanner(finalUrl);
@@ -541,6 +522,13 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const slugs:Record<string,string>={dashboard:'dashboard',kitchen:'orders',orderHistory:'history',menu:'products',offers:'offers',inventory:'inventory',customers:'customers',accounting:'reports',payments:'payments',reviews:'reviews',settings:'settings',support:'support',radar:'tracking',storeCouriers:'couriers'};
   const sectionFromPath=()=>Object.keys(slugs).find(key=>slugs[key]===location.pathname.split('/')[2])||'dashboard';
   const [activeTab,setActiveTab]=useState(sectionFromPath);
+  // New orders ring the school bell on every page of the dashboard, every
+  // 20 seconds, until the store starts preparing them.
+  const waitingOrderIds = useMemo(
+    () => orders.filter(order => order.orderStatus === 'received' || order.orderStatus === 'pending').map(order => order.id),
+    [orders],
+  );
+  const bell = useOrderBell(waitingOrderIds, 'merchant', 20000);
   function navigateSection(key:string){setActiveTab(key);window.history.pushState({},'', '/merchant/'+slugs[key]+location.search);}
   useEffect(()=>{const changed=()=>setActiveTab(sectionFromPath());window.addEventListener('popstate',changed);return()=>window.removeEventListener('popstate',changed);},[]);
 
@@ -1005,7 +993,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           ════════════════════════════════════════════════════════════ */}
       <div className="flex flex-col md:flex-row gap-5 items-start">
         {/* 1. RIGHT SIDEBAR (Always on the right on md: 768px+) */}
-        <aside className="hidden md:block md:w-56 lg:w-60 bg-white rounded-2xl border border-slate-200 shrink-0 md:sticky md:top-16 overflow-hidden">
+        <aside className="hidden md:block md:w-56 lg:w-60 bg-white rounded-2xl border border-slate-200 shrink-0 md:sticky md:top-[4.5rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto overflow-hidden overscroll-contain">
           {/* Store Brand & Live Status */}
           <div className="p-4 bg-gradient-to-b from-slate-50 to-white border-b border-slate-100">
             <div className="flex items-center gap-3">
@@ -1079,7 +1067,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                   <span className="text-[10px] font-bold">متوقف منذ:</span>
                 </div>
-                <span className="font-mono text-xs font-black text-rose-700">
+                <span className="tabular-nums text-xs font-black text-rose-700" dir="ltr">
                   {formatElapsed(elapsedSeconds)}
                 </span>
               </div>
@@ -1114,7 +1102,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                           <span>{item.label}</span>
                         </div>
                         {Boolean(badgeCount && badgeCount > 0) && (
-                          <span className="px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black animate-pulse">
+                          <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black">
                             {badgeCount} جديد
                           </span>
                         )}
@@ -1142,6 +1130,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
             2. MAIN WORKSPACE CONTENT CANVAS
             ════════════════════════════════════════════════════════════ */}
         <div className="flex-1 w-full space-y-5 min-w-0">
+          {/* New-order alerts: shown on every page so the switch is never hidden */}
+          <OrderAlertsSwitch audience="merchant" />
           {/* Live Store Stoppage Alert Banner */}
           {userStore.status === "closed" && (
             <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs animate-in fade-in">
@@ -1154,9 +1144,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-rose-200 text-xs font-mono font-bold text-rose-800 shrink-0">
-                <span>⏱ عداد التوقف:</span>
-                <span className="text-sm font-black text-rose-600">{formatElapsed(elapsedSeconds)}</span>
+              <div className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-rose-200 text-xs font-bold text-rose-800 shrink-0">
+                <span>مدة التوقف:</span>
+                <span className="text-sm font-black text-rose-600 tabular-nums" dir="ltr">{formatElapsed(elapsedSeconds)}</span>
               </div>
             </div>
           )}
@@ -1184,7 +1174,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                     <span className="text-[10px] text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">
                       لوحة تشغيل: {userStore.name}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono hidden md:inline">
+                    <span className="text-[10px] text-slate-400 hidden md:inline">
                       • {cairoDay(new Date())}
                     </span>
                   </div>
@@ -1935,9 +1925,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                             ) : (
                               <>
                                 <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
-                                  <span className="font-mono font-black text-slate-900 text-base">
-                                    {formatEGP(prod.price)}
+                                  <span className="font-mono font-black text-slate-900 text-base" title="سعرك">
+                                    {formatEGP(prod.merchantPrice ?? prod.price)}
                                   </span>
+                                  {prod.merchantPrice !== undefined && prod.merchantPrice !== prod.price && (
+                                    <span className="text-[11px] text-slate-500">في التطبيق {formatEGP(prod.price)}</span>
+                                  )}
                                   {hasDiscount && (
                                     <del className="text-xs text-slate-400 font-mono">
                                       {formatEGP(prod.originalPrice!)}
@@ -1948,7 +1941,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                   type="button"
                                   onClick={() => {
                                     setEditingPriceId(prod.id);
-                                    setTempPrice(prod.price);
+                                    setTempPrice(prod.merchantPrice ?? prod.price);
                                   }}
                                   disabled={!canManage || !connected || prod.archived}
                                   className="h-8 px-2.5 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
@@ -2131,9 +2124,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                   </div>
                                 ) : (
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-mono font-black text-slate-900 text-sm">
-                                      {formatEGP(prod.price)}
+                                    <span className="font-mono font-black text-slate-900 text-sm" title="سعرك">
+                                      {formatEGP(prod.merchantPrice ?? prod.price)}
                                     </span>
+                                    {prod.merchantPrice !== undefined && prod.merchantPrice !== prod.price && (
+                                      <span className="text-[11px] text-slate-500">في التطبيق {formatEGP(prod.price)}</span>
+                                    )}
                                     {hasDiscount && (
                                       <>
                                         <del className="text-[11px] text-slate-400 font-mono">
@@ -2148,7 +2144,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                       type="button"
                                       onClick={() => {
                                         setEditingPriceId(prod.id);
-                                        setTempPrice(prod.price);
+                                        setTempPrice(prod.merchantPrice ?? prod.price);
                                       }}
                                       disabled={!canManage || !connected || prod.archived}
                                       className="text-slate-400 hover:text-[#FF5900] p-1.5 rounded-lg hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-40"
@@ -3298,12 +3294,15 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
         aria-label="طاقم العمل والورديات اليومية"
         className={`space-y-4 ${activeTab === "storeCouriers" ? "animate-in fade-in duration-200" : "hidden"}`}
       >
-        <UserManagement
-          stores={stores}
-          fixedStoreId={userStore.id}
-          mode="merchant"
-          orders={orders}
-        />
+        {/* Mounted only when opened: it loads accounts on mount. */}
+        {activeTab === "storeCouriers" && (
+          <UserManagement
+            stores={stores}
+            fixedStoreId={userStore.id}
+            mode="merchant"
+            orders={orders}
+          />
+        )}
       </section>
       {/* Merchant Product Offer Modal */}
       {merchantOfferProduct && (

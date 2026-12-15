@@ -226,8 +226,11 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
       }
       await memory.markShown(popup);
       if (!mounted) return;
-      if (await showLaunchPopup(context, popup) && mounted) {
-        _openCampaign(popup);
+      final id = '${popup['id']}';
+      unawaited(config.recordLaunchPopupEvent(id, 'view'));
+      if (await showLaunchPopup(context, popup)) {
+        unawaited(config.recordLaunchPopupEvent(id, 'tap'));
+        if (mounted) _openCampaign(popup);
       }
     });
   }

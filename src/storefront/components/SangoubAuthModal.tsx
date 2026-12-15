@@ -266,7 +266,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
       });
       if (oAuthError) throw oAuthError;
       if (Capacitor.isNativePlatform()) {
-        if (!data.url) throw new Error('لم يصل رابط تسجيل الدخول من Supabase.');
+        if (!data.url) throw new Error('لم يصل رابط تسجيل الدخول. أعد المحاولة.');
         await Browser.open({ url: data.url });
       }
     } catch (err: any) {

@@ -273,7 +273,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       const {data} = await supabase.auth.getSession();
       if (data.session?.user.id !== owner) return;
       setAvatarUrl(url); setIsEditingInfo(true);
-      setFeedbackMsg({type:'success',text:'تم رفع الصورة إلى Cloudflare. اضغط حفظ لتأكيد التغيير.'});
+      setFeedbackMsg({type:'success',text:'تم رفع الصورة. اضغط حفظ لتأكيد التغيير.'});
     } catch (error: any) {
       setFeedbackMsg({type:'error',text:error.message || 'تعذر رفع الصورة. أعد المحاولة.'});
     } finally { setBusy(false); e.target.value = ''; }

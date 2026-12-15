@@ -97,6 +97,20 @@ void main() {
     ]);
   });
 
+  test('popup events reach the database and never throw', () async {
+    final sent = <String>[];
+    final config = AppConfigProvider(
+      loadContent: () async => {'launchPopups': []},
+      sendPopupEvent: (id, event) async {
+        sent.add('$id:$event');
+        if (event == 'tap') throw Exception('offline');
+      },
+    );
+    await config.recordLaunchPopupEvent('welcome', 'view');
+    await config.recordLaunchPopupEvent('welcome', 'tap');
+    expect(sent, ['welcome:view', 'welcome:tap']);
+  });
+
   test('each content read moves the revision on', () async {
     final config = await _config({'launchPopups': []});
     final before = config.contentRevision;

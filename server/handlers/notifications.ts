@@ -24,6 +24,10 @@ function chunk<T>(items: T[], size: number): T[][] {
 function notificationWebLink(screen: string, targetId?: string) {
   const path = screen === 'offers'
     ? '/offers'
+    : screen === 'merchant-orders'
+      ? '/merchant/orders'
+      : screen === 'courier-tasks'
+        ? '/courier'
     : screen === 'orders'
       ? '/my-orders'
       : screen === 'store' && targetId
@@ -327,7 +331,7 @@ export async function sendPushToUsers(
       });
     }
   } catch (error: any) {
-    fcmError = error?.message || 'تعذر الاتصال بخدمة FCM.';
+    fcmError = error?.message || 'تعذر الاتصال بخدمة التنبيهات.';
     failureCount = devices.length - successCount;
   }
 
@@ -430,6 +434,31 @@ export default async function handler(req: any, res: any) {
       throw error;
     }
 
+    // Phones that use the app without signing in follow one topic.
+    if (audience === 'all') {
+      try {
+        await firebaseMessagingService().send({
+          topic: 'sangoub_guests',
+          notification: {
+            title: cleanTitle,
+            body: cleanBody,
+            ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
+          },
+          data: {
+            type,
+            screen: targetScreen || 'home',
+            ...(targetId ? { targetId } : {}),
+            campaignId: campaign.id,
+            audience: 'guests',
+          },
+          ...customerNotificationDelivery(type),
+        });
+        if (pushResult.fcmDeliveryStatus === 'recorded_only') pushResult = { ...pushResult, fcmDeliveryStatus: 'delivered' };
+      } catch (error: any) {
+        console.warn('Guest topic send failed:', error?.code || error?.message);
+      }
+    }
+
     const status = pushResult.fcmDeliveryStatus === 'delivered' || pushResult.fcmDeliveryStatus === 'recorded_only'
       ? pushResult.fcmDeliveryStatus === 'delivered' ? 'sent' : 'recorded_only'
       : pushResult.successCount > 0 ? 'partial' : 'failed';
@@ -478,7 +507,7 @@ export default async function handler(req: any, res: any) {
         ? 'تم حفظ الإشعار في سجل المستخدمين، ولا توجد أجهزة مسجلة لاستلام Push.'
         : pushResult.successCount > 0
           ? `وصل الإشعار إلى ${pushResult.successCount} جهاز من أصل ${pushResult.deviceCount}.`
-          : 'حُفظ الإشعار في Supabase، لكن تعذر إرساله إلى أجهزة FCM.',
+          : 'حُفظ الإشعار، لكن تعذر إرساله إلى الأجهزة.',
     });
   } catch (error: any) {
     return adminError(res, error);

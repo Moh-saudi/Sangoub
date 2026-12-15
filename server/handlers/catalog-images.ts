@@ -1,6 +1,6 @@
 import { PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { requireAdmin } from "../adminRequest.ts";
+import { requireCatalogImageActor } from "../adminRequest.ts";
 import { mobileCors } from "../mobileCors.ts";
 import { r2Services, imageUploadSpec, validImageKey } from "../r2.ts";
 import { supabaseAdminClient } from "../supabaseAdmin.ts";
@@ -67,8 +67,8 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   try {
-    const { actor: identity } = await requireAdmin(req);
     const input = req.body;
+    const { actor: identity } = await requireCatalogImageActor(req, input);
     if (input?.action !== "upload" && input?.action !== "delete")
       return res.status(400).json({ error: "عملية غير صالحة." });
     if (input.action === "delete" && !validImageKey(input.key))

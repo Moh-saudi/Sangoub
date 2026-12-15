@@ -9,13 +9,13 @@ import { instapayPaymentLink, isTransferPayment, readTransferReceipt, walletPaym
 import { readServiceZonesConfig } from '../../src/utils/serviceZones.ts';
 
 const fields:Record<string,string[]>={
-  products:['id','storeId','storeName','name','nameEn','description','price','originalPrice','category','categoryId','barcode','merchantPosSku','verticalId','imageType','imageUrl','imageKey','inStock','archived','badge','isPopular','optionGroups','stockQuantity','minStockAlert','maxPerOrder','catalogProductId','offerTitle','isOccasion','occasionName','offerStartDate','offerEndDate'],
+  products:['id','storeId','storeName','name','nameEn','description','price','merchantPrice','originalPrice','category','categoryId','barcode','merchantPosSku','verticalId','imageType','imageUrl','imageKey','inStock','archived','badge','isPopular','optionGroups','stockQuantity','minStockAlert','maxPerOrder','catalogProductId','offerTitle','isOccasion','occasionName','offerStartDate','offerEndDate'],
   stores:['commissionRate','taxRate','taxRegistrationNumber','pricesIncludeTax','id','name','nameEn','locationInDistrict','address','type','category','status','deliveryTime','minOrder','deliveryFee','imageUrl','bannerUrl','logoUrl','logoKey','bannerKey','imageKey','logo','banner','rating','ratingCount','updatedAt','stoppedAt','latitude','longitude','preciseAddress','coordinates'],
   coupons:['code','discountType','value','minOrder','title','description'],staff:['role','name','phone','storeId'],partnerApplications:['status'],jobApplications:['status'],
   orders:['orderStatus','courierId','courierName','courierPhone'],
 };
 const dbFields:Record<string,Record<string,string>>={
-  products:{storeId:'store_id',name:'name',nameEn:'name_en',description:'description',price:'price',originalPrice:'original_price',category:'category',categoryId:'category_id',barcode:'barcode',merchantPosSku:'merchant_pos_sku',verticalId:'vertical_id',imageType:'image_type',imageUrl:'image_url',imageKey:'image_key',inStock:'is_available',archived:'archived',badge:'badge',isPopular:'is_popular',optionGroups:'options',stockQuantity:'stock_quantity',minStockAlert:'min_stock_alert',maxPerOrder:'max_per_order',catalogProductId:'catalog_product_id',offerTitle:'offer_title',isOccasion:'is_occasion',occasionName:'occasion_name',offerStartDate:'offer_start_date',offerEndDate:'offer_end_date'},
+  products:{storeId:'store_id',name:'name',nameEn:'name_en',description:'description',price:'price',merchantPrice:'merchant_price',originalPrice:'original_price',category:'category',categoryId:'category_id',barcode:'barcode',merchantPosSku:'merchant_pos_sku',verticalId:'vertical_id',imageType:'image_type',imageUrl:'image_url',imageKey:'image_key',inStock:'is_available',archived:'archived',badge:'badge',isPopular:'is_popular',optionGroups:'options',stockQuantity:'stock_quantity',minStockAlert:'min_stock_alert',maxPerOrder:'max_per_order',catalogProductId:'catalog_product_id',offerTitle:'offer_title',isOccasion:'is_occasion',occasionName:'occasion_name',offerStartDate:'offer_start_date',offerEndDate:'offer_end_date'},
   stores:{name:'name',nameEn:'name_en',locationInDistrict:'location_in_district',address:'location_in_district',type:'type',category:'category',status:'status',deliveryTime:'delivery_time',minOrder:'min_order',deliveryFee:'delivery_fee',imageUrl:'banner',bannerUrl:'banner',banner:'banner',logoUrl:'logo',logo:'logo',commissionRate:'commission_rate',taxRate:'tax_rate',taxRegistrationNumber:'tax_number',pricesIncludeTax:'prices_include_tax',rating:'rating',ratingCount:'rating_count',updatedAt:'updated_at',latitude:'latitude',longitude:'longitude',preciseAddress:'precise_address'},
   coupons:{code:'code',discountType:'discount_type',value:'value',minOrder:'min_order',title:'title',description:'description'},
 };
@@ -24,13 +24,14 @@ const str=(v:any,max:number,required=false)=>(!required&&(v===undefined||v===nul
 const num=(v:any,max:number)=>(typeof v==='number'||(typeof v==='string'&&v.trim()!==''&&!isNaN(Number(v))))&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=max;
 function validate(type:string,id:string,d:any){
   if(type==='products'&&(!str(d.name,120,true)||!str(d.description,1000)||!num(d.price,100000)||typeof d.inStock!=='boolean'||!str(d.storeId,128,true)||!str(d.category,120,true)))bad('راجع اسم الصنف وسعره ومتجره.');
+  if(type==='products'&&d.merchantPrice!==undefined&&d.merchantPrice!==null&&!num(d.merchantPrice,100000))bad('سعر التاجر غير صالح.');
   if(type==='products'&&d.originalPrice!==undefined&&d.originalPrice!==null&&(!num(d.originalPrice,100000)||d.originalPrice<d.price))bad('السعر قبل الخصم غير صالح.');
   if(type==='products'&&d.archived===true&&d.inStock!==false)bad('المنتج المؤرشف لا يمكن إتاحته.');
   if(type==='products'&&d.stockQuantity!==undefined&&!num(d.stockQuantity,1000000))bad('الكمية بالمخزن غير صالحة.');
   if(type==='products'&&d.minStockAlert!==undefined&&!num(d.minStockAlert,10000))bad('حد التنبيه غير صالح.');
   if(type==='products'&&d.maxPerOrder!==undefined&&!num(d.maxPerOrder,1000))bad('الحد الأقصى للطلب غير صالح.');
   if(type==='products'&&d.catalogProductId!==undefined&&d.catalogProductId!==null&&!str(d.catalogProductId,128))bad('معرف الكتالوج العام غير صالح.');
-  if(type==='stores'&&d.commissionRate!==undefined&&d.commissionRate!==null&&d.commissionRate!==''&&!num(d.commissionRate,100))bad('نسبة التعاقد غير صالحة.');
+  if(type==='stores'&&d.commissionRate!==undefined&&d.commissionRate!==null&&d.commissionRate!==''&&!num(d.commissionRate,10))bad('نسبة سنجوب يجب أن تكون بين 0 و10%.');
   if(type==='stores'&&(!str(d.name,120,true)||!num(d.minOrder,100000)||!num(d.deliveryFee,1000)||!['open','closed','busy'].includes(d.status)))bad('راجع بيانات المتجر ورسومه.');
   if(type==='stores'&&((d.taxRate!==undefined&&d.taxRate!==null&&d.taxRate!==''&&!num(d.taxRate,100))||(d.pricesIncludeTax!==undefined&&typeof d.pricesIncludeTax!=='boolean')||(d.taxRegistrationNumber!==undefined&&!str(d.taxRegistrationNumber,60))))bad('راجع نسبة الضريبة ورقم تسجيل المتجر.');
   if(type==='staff'&&(!['restaurant','courier'].includes(d.role)||!str(d.name,120,true)||!str(d.phone,30)))bad('راجع دور الموظف وبياناته.');
@@ -53,7 +54,7 @@ function validate(type:string,id:string,d:any){
   }
 }
 const toApp=(type:string,row:any):any=>type==='products'?{
-  ...row,id:row.id,storeId:row.store_id,storeName:row.store_name,nameEn:row.name_en,originalPrice:row.original_price,categoryId:row.category_id,
+  ...row,id:row.id,storeId:row.store_id,storeName:row.store_name,nameEn:row.name_en,originalPrice:row.original_price,merchantPrice:row.merchant_price==null?undefined:Number(row.merchant_price),categoryId:row.category_id,
   merchantPosSku:row.merchant_pos_sku,verticalId:row.vertical_id,imageType:row.image_type,imageUrl:row.image_url,imageKey:row.image_key,
   inStock:row.is_available,isPopular:row.is_popular,optionGroups:row.options,stockQuantity:row.stock_quantity,minStockAlert:row.min_stock_alert,
   maxPerOrder:row.max_per_order,catalogProductId:row.catalog_product_id,offerTitle:row.offer_title,isOccasion:row.is_occasion,
@@ -230,7 +231,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
     if(type==='stores') return deleteStoreSafely(client,id,actor);
     if(type!=='coupons')bad('هذه البيانات تُؤرشف ولا تُحذف.');
     const {error}=await client.from('coupons').delete().eq('code',id);
-    if(error)throw new AdminError(503,'تعذر حذف القسيمة من Supabase.');
+    if(error)throw new AdminError(503,'تعذر حذف القسيمة.');
     return {ok:true};
   }
   const patch=input.data||{};
@@ -239,7 +240,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
   const {data:current,error:readError}=await client.from(type).select('*').eq(idColumn,id).maybeSingle();
   if(readError) {
     console.error('Supabase catalog read error for', type, id, readError);
-    throw new AdminError(503, `تعذر تحميل السجل من Supabase: ${readError.message || ''}`);
+    throw new AdminError(503, `تعذر تحميل السجل: ${readError.message || ''}`);
   }
   const merged={...(current?toApp(type,current):{}),...patch,id,...(type==='coupons'?{code:id}:{})};
   validate(type,id,merged);
@@ -277,13 +278,13 @@ async function supabaseCatalogMutation(input:any,actor:any){
     const {error}=await client.from(type).update(values).eq(idColumn,id);
     if(error){
       console.error('Supabase catalog update error for', type, id, error);
-      throw new AdminError(503, `تعذر حفظ التعديل في Supabase: ${error.message || ''}`);
+      throw new AdminError(503, `تعذر حفظ التعديل: ${error.message || ''}`);
     }
   }else{
     const {error}=await client.from(type).insert(values);
     if(error){
       console.error('Supabase catalog insert error for', type, id, error);
-      throw new AdminError(503, `تعذر إنشاء السجل في Supabase: ${error.message || ''}`);
+      throw new AdminError(503, `تعذر إنشاء السجل: ${error.message || ''}`);
     }
   }
   return {ok:true};
@@ -304,9 +305,9 @@ async function supabaseOrderMutation(input:any,actor:any){
       client.from('profiles').select('full_name,email,phone,role,courier_status,vehicle_type,vehicle_plate,has_thermal_box,has_thermal_backpack').eq('id',patch.courierId).maybeSingle(),
       client.from('courier_verification').select('*').eq('user_id',patch.courierId).maybeSingle(),
     ]);
-    if(userError||!user)throw new AdminError(404,'حساب المندوب غير موجود في Supabase.');
+    if(userError||!user)throw new AdminError(404,'حساب المندوب غير موجود.');
     if(rolesError||profileError||(verificationError&&verificationError.code!=='PGRST205'))throw new AdminError(503,'تعذر التحقق من اعتماد المندوب.');
-    if(!profile)throw new AdminError(409,'ملف اعتماد المندوب غير مكتمل في Supabase.');
+    if(!profile)throw new AdminError(409,'ملف اعتماد المندوب غير مكتمل.');
     const hasCourierRole=(assignments||[]).some((row:any)=>{
       const relation=Array.isArray(row.roles)?row.roles[0]:row.roles;
       return ['fleet courier','store in-house courier','courier','store_courier','مندوب توصيل','مندوب أسطول','مندوب سنجوب','مندوب متجر'].includes(String(relation?.name_en||relation?.name_ar||'').trim().toLowerCase());
@@ -333,7 +334,7 @@ async function supabaseOrderMutation(input:any,actor:any){
   if(error){
     if(error.message?.includes('ORDER_NOT_FOUND'))throw new AdminError(404,'الطلب غير موجود.');
     if(error.code==='23514')throw new AdminError(409,'تغيرت حالة الطلب أو لا تسمح قواعد التشغيل بهذا التعديل.');
-    throw new AdminError(503,'تعذر تحديث الطلب في Supabase.');
+    throw new AdminError(503,'تعذر تحديث الطلب.');
   }
   return {ok:true,order:data};
 }
@@ -347,7 +348,7 @@ export default async function handler(req:any,res:any){
       const tables:Record<string,string>={coupons:'coupons',partnerApplications:'partner_applications',jobApplications:'job_applications'};
       const table=tables[input.collection];if(!table)bad('نوع القائمة غير مدعوم.');
       const {data,error}=await supabaseAdminClient().from(table).select('*').order('created_at',{ascending:false}).limit(500);
-      if(error)throw new AdminError(503,'تعذر تحميل القائمة من Supabase.');
+      if(error)throw new AdminError(503,'تعذر تحميل القائمة.');
       const rows=(data||[]).map((row:any)=>input.collection==='coupons'?{
         code:row.code,title:row.title||row.code,description:row.description||'',discountType:row.discount_type,value:Number(row.value),minOrder:Number(row.min_order),active:row.active,
       }:input.collection==='partnerApplications'?{
@@ -361,7 +362,7 @@ export default async function handler(req:any,res:any){
       if(!['pending','contacted','approved','rejected'].includes(input.status))bad();
       const table=input.collection==='partnerApplications'?'partner_applications':'job_applications';
       const {data,error}=await supabaseAdminClient().from(table).update({status:input.status,updated_at:new Date().toISOString()}).eq('id',input.id).select('id').maybeSingle();
-      if(error)throw new AdminError(503,'تعذر تحديث الطلب في Supabase.');if(!data)throw new AdminError(404,'الطلب غير موجود.');
+      if(error)throw new AdminError(503,'تعذر تحديث الطلب.');if(!data)throw new AdminError(404,'الطلب غير موجود.');
       return res.status(200).json({ok:true,actor:actor.uid});
     }
     if(['sangoub-list','sangoub-update'].includes(input.action)){
@@ -373,7 +374,7 @@ export default async function handler(req:any,res:any){
       const allowedStore=new Set(fields.stores);if(!input.store||Object.keys(input.store).some((key:string)=>!allowedStore.has(key)))bad();
       validate('stores',input.store.id,{...input.store,status:'closed'});
       const {data,error}=await supabaseAdminClient().rpc('approve_sangoub_partner',{p_partner_id:input.id,p_store:input.store});
-      if(error){if(error.code==='23505')throw new AdminError(409,'معرّف المتجر مستخدم بالفعل.');throw new AdminError(503,'تعذر اعتماد الشريك في Supabase.');}
+      if(error){if(error.code==='23505')throw new AdminError(409,'معرّف المتجر مستخدم بالفعل.');throw new AdminError(503,'تعذر اعتماد الشريك.');}
       return res.status(200).json({...(data||{ok:true}),actor:actor.uid});
     }
     if(input.action==='catalog-publish'){
@@ -513,19 +514,19 @@ export default async function handler(req:any,res:any){
     }
     if(input.action==='contract-list'){
       const {data,error}=await client.from('stores').select('id,name,commission_rate,updated_at').order('name').limit(500);
-      if(error)throw new AdminError(503,'تعذر تحميل عقود المتاجر من Supabase.');
+      if(error)throw new AdminError(503,'تعذر تحميل عقود المتاجر.');
       return res.status(200).json({contracts:(data||[]).map((row:any)=>({id:row.id,storeId:row.id,storeName:row.name,commissionRate:Number(row.commission_rate)||0,updatedAt:row.updated_at}))});
     }
     if(['settlement-list','settlement-preview','settlement-save'].includes(input.action))return res.status(200).json(await settlementAction(input,{actor}));
     if(input.action==='session'){
       if(!['open','logout'].includes(input.event))bad();
       const {error}=await client.from('audit_logs').insert({actor_id:actor.uid,actor_email:actor.email||'',action:'admin.workspace.'+input.event,entity_type:'admins',entity_id:actor.uid,after_state:{event:input.event},source:'admin-data-api'});
-      if(error)throw new AdminError(503,'تعذر تسجيل العملية في Supabase.');
+      if(error)throw new AdminError(503,'تعذر تسجيل العملية.');
       return res.status(200).json({ok:true});
     }
     if(input.action==='audit-export'){
       const {error}=await client.from('audit_logs').insert({actor_id:actor.uid,actor_email:actor.email||'',action:'audit.export',entity_type:'audit_logs',entity_id:'export',after_state:{clientReportedCount:Number(input.count)||0,filters:input.filters||{}},source:'admin-data-api'});
-      if(error)throw new AdminError(503,'تعذر تسجيل التصدير في Supabase.');
+      if(error)throw new AdminError(503,'تعذر تسجيل التصدير.');
       return res.status(200).json({ok:true});
     }
     if(input.action==='audit'){
@@ -542,11 +543,11 @@ export default async function handler(req:any,res:any){
         const stamp=new Date(cursor.created_at).toISOString();query=query.or(`created_at.lt.${stamp},and(created_at.eq.${stamp},id.lt.${input.cursor})`);
       }
       const {data,error}=await query;
-      if(error)throw new AdminError(503,'تعذر تحميل سجل التدقيق من Supabase.');
+      if(error)throw new AdminError(503,'تعذر تحميل سجل التدقيق.');
       const rows=data||[],events=rows.slice(0,50).map((row:any)=>({id:row.id,actorUid:row.actor_id||'',actorEmail:row.actor_email||'',action:row.action,entityType:row.entity_type,entityId:row.entity_id,before:row.before_state,after:row.after_state,reason:row.reason||'',source:row.source,status:row.status,createdAt:row.created_at,changedFields:[],request:{}}));
       return res.status(200).json({events,nextCursor:rows.length>50?events.at(-1)?.id||null:null});
     }
-    throw new AdminError(400,'هذه العملية غير متاحة؛ استخدم واجهة Supabase المناسبة.');
+    throw new AdminError(400,'هذه العملية غير متاحة؛ استخدم الشاشة المناسبة.');
   }catch(error){
     return adminError(res,error);
   }

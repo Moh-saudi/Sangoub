@@ -168,6 +168,15 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
     });
   }, [userStore.id]);
 
+  // The sidebar switch and the 15-second refresh change the store's status
+  // outside this page: follow them so both places always show the same state.
+  useEffect(() => {
+    if (statusBusy) return;
+    const live = (userStore.status || 'open') as 'open' | 'busy' | 'closed';
+    setForm((prev) => (prev.status === live ? prev : { ...prev, status: live }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userStore.status]);
+
   // Fetch authoritative live row from Supabase on mount / manual sync
   const fetchFromDatabase = async (showToast = false) => {
     setSyncingDb(true);
@@ -179,10 +188,10 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
         .maybeSingle();
 
       if (error) {
-        throw new Error(error.message || 'تعذر قراءة بيانات المتجر من قاعدة البيانات');
+        throw new Error('تعذر قراءة بيانات المتجر. أعد المحاولة بعد قليل.');
       }
       if (!data) {
-        throw new Error('لم يتم العثور على سجل المتجر في قاعدة البيانات');
+        throw new Error('لم نجد بيانات هذا المتجر. تواصل مع دعم الشركاء.');
       }
 
       const dbLogo = data.logo || data.logo_url || activeLogo;
@@ -238,11 +247,11 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
       );
 
       if (showToast) {
-        showNotice('success', 'تمت المزامنة وجلب أحدث بيانات المتجر من قاعدة البيانات ✓');
+        showNotice('success', 'تم تحديث بيانات المتجر ✓');
       }
     } catch (err: any) {
       if (showToast) {
-        showNotice('error', err?.message || 'تعذر المزامنة مع قاعدة البيانات.');
+        showNotice('error', 'تعذر تحديث بيانات المتجر. أعد المحاولة بعد قليل.');
       }
     } finally {
       setSyncingDb(false);
@@ -475,7 +484,7 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
         .maybeSingle();
 
       if (sbError) {
-        throw new Error(sbError.message || 'رفضت قاعدة البيانات حفظ التعديلات. تحقق من صلاحيات الحساب.');
+        throw new Error('تعذر حفظ التعديلات. تأكد أن حسابك هو حساب مدير المتجر ثم أعد المحاولة.');
       }
 
       // Legacy Firestore mirror (non-blocking)
@@ -534,7 +543,7 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
       setPendingLogoFile(null);
       setPendingBannerFile(null);
       setLastSyncedAt(updatedRow?.updated_at || nowIso);
-      showNotice('success', 'تم حفظ جميع إعدادات المتجر ومزامنتها مع الويب وقاعدة البيانات بنجاح ✓');
+      showNotice('success', 'تم حفظ إعدادات المتجر، وستظهر على الموقع والتطبيق ✓');
       if (onRefreshStore) void onRefreshStore();
     } catch (err: any) {
       showNotice('error', err?.message || 'تعذر حفظ إعدادات المتجر.');
@@ -559,16 +568,16 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
       <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-base sm:text-lg font-black text-slate-900">إعدادات المتجر والربط مع الويب</h2>
+            <h2 className="text-base sm:text-lg font-black text-slate-900">إعدادات المتجر</h2>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              متصل بقاعدة البيانات (Supabase)
+              متصل ومحدّث
             </span>
           </div>
           <p className="text-xs text-slate-500">
             أي تعديل تحفظه هنا ينعكس مباشرة على صفحة متجرك في موقع الويب وتطبيق العملاء ولوحة المناديب.
             {lastSyncedAt && (
-              <span className="mr-2 text-[11px] text-slate-400 font-mono">
+              <span className="mr-2 text-[11px] text-slate-400">
                 • آخر مزامنة: {new Date(lastSyncedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}

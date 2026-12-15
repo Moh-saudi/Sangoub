@@ -245,7 +245,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
             <div>
               <h2 style={{ margin: 0, fontSize: "1.5rem", fontWeight: 700 }}>مركز الإشعارات الموحد</h2>
               <p style={{ margin: 0, fontSize: "0.875rem", color: "#94a3b8" }}>
-                بث التنبيهات الفورية والحملات التسويقية لتطبيقي الموبايل والويب عبر Firebase Cloud Messaging
+                إرسال التنبيهات الفورية والحملات التسويقية لتطبيق الجوال والموقع
               </p>
             </div>
           </div>
@@ -613,7 +613,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                 {sending ? (
                   <>
                     <Zap size={18} className="animate-spin" />
-                    <span>جارٍ البث عبر قنوات FCM...</span>
+                    <span>جارٍ الإرسال…</span>
                   </>
                 ) : (
                   <>

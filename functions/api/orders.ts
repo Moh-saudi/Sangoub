@@ -71,7 +71,7 @@ export async function onRequest(context: PagesRequestContext) {
     }, response);
   } catch (error) {
     console.error('Cloudflare orders adapter failed:', error instanceof Error ? error.name : 'unknown-error');
-    return json(503, { error: 'تعذر تنفيذ طلب Supabase حاليًا.' });
+    return json(503, { error: 'تعذر تنفيذ الطلب حاليًا.' });
   }
 
   return json(status, payload, headers);

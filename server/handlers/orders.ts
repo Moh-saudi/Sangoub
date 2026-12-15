@@ -119,7 +119,7 @@ export default async function handler(req: any, res: any) {
         const value = source[key];
         if (value === undefined) continue;
         if (typeof value !== 'string' || value.length > limits[key]) return res.status(400).json({ error: 'بيانات ملف غير صالحة.' });
-        if (key === 'avatarUrl' && value && (!value.startsWith('https://') || value.startsWith('data:'))) return res.status(400).json({ error: 'احفظ الصورة في Cloudflare أولًا.' });
+        if (key === 'avatarUrl' && value && (!value.startsWith('https://') || value.startsWith('data:'))) return res.status(400).json({ error: 'احفظ الصورة أولًا.' });
         profilePatch[column] = value.trim();
       }
       if (source.coordinates !== undefined) {
@@ -128,8 +128,8 @@ export default async function handler(req: any, res: any) {
           return res.status(400).json({ error: 'إحداثيات غير صالحة.' });
       }
       const { data, error } = await userSupabase.from('profiles').update(profilePatch).eq('id', actor.uid).select('id').maybeSingle();
-      if (error) return res.status(503).json({ error: 'تعذر تحديث الملف الشخصي في Supabase.' });
-      if (!data) return res.status(409).json({ error: 'ملف الحساب غير موجود في Supabase.' });
+      if (error) return res.status(503).json({ error: 'تعذر تحديث الملف الشخصي.' });
+      if (!data) return res.status(409).json({ error: 'ملف الحساب غير موجود.' });
       if (source.coordinates) {
         const { data: profile } = await userSupabase.from('profiles').select('ministry,floor_number,room_number').eq('id', actor.uid).maybeSingle();
         const { error: addressError } = await userSupabase.rpc('save_customer_address', {
@@ -158,7 +158,7 @@ export default async function handler(req: any, res: any) {
         address.coordinates = { latitude, longitude };
       }
       const { data, error } = await userSupabase.rpc('save_customer_address', { p_address: address, p_make_default: input.makeDefault === true });
-      if (error) return res.status(503).json({ error: 'تعذر حفظ العنوان في Supabase.' });
+      if (error) return res.status(503).json({ error: 'تعذر حفظ العنوان.' });
       if (input.makeDefault === true) {
         const { error: profileError } = await userSupabase.from('profiles').update({ ministry: address.fullAddress.slice(0, 120), floor_number: address.details.slice(0, 60), room_number: address.notes.slice(0, 80) }).eq('id', actor.uid);
         if (profileError) return res.status(503).json({ error: 'حُفظ العنوان، لكن تعذر تحديث العنوان الافتراضي في الملف.' });
@@ -269,13 +269,13 @@ export default async function handler(req: any, res: any) {
         const payment = await ensureOrderPayment(input.orderId, actor.email || '', actor.uid, returnToApp);
         if (payment.error) return res.status(409).json({ error: payment.error });
         return res.status(200).json(payment);
-      } catch { return res.status(503).json({ error: 'تعذر متابعة جلسة الدفع من Supabase.' }); }
+      } catch { return res.status(503).json({ error: 'تعذر متابعة جلسة الدفع.' }); }
     }
 
     if (input.action === 'order-status') {
       if (typeof input.orderId !== 'string' || !UUID.test(input.orderId)) return res.status(400).json({ error: 'مرجع الطلب غير صالح.' });
       const { data: order, error } = await userSupabase.from('orders').select(CUSTOMER_ORDER_SELECT).eq('id', input.orderId).eq('customer_id', actor.uid).maybeSingle();
-      if (error) return res.status(503).json({ error: 'تعذر تحميل الطلب من Supabase.' });
+      if (error) return res.status(503).json({ error: 'تعذر تحميل الطلب.' });
       if (!order || order.customer_id !== actor.uid) return res.status(404).json({ error: 'الطلب غير موجود.' });
       const mapped = mapSupabaseOrder(order);
       let tracking = null;
@@ -288,7 +288,7 @@ export default async function handler(req: any, res: any) {
 
     if (input.action === 'customer-orders') {
       const { data, error } = await userSupabase.from('orders').select(CUSTOMER_ORDER_SELECT).eq('customer_id', actor.uid).order('created_at', { ascending: false }).limit(100);
-      if (error) return res.status(503).json({ error: 'تعذر تحميل سجل الطلبات من Supabase.' });
+      if (error) return res.status(503).json({ error: 'تعذر تحميل سجل الطلبات.' });
       return res.status(200).json({ orders: (data || []).map(mapSupabaseOrder) });
     }
 
@@ -312,7 +312,7 @@ export default async function handler(req: any, res: any) {
     const candidateIds = [...new Set<string>(input.items.flatMap((item: any) => productCandidateIds(item.product.id)))].filter(id => UUID.test(id));
     if (!candidateIds.length) return res.status(400).json({ error: 'لا توجد أصناف صالحة في الطلب.' });
     const { data: productRows, error: productsError } = await userSupabase.from('products').select('*').in('id', candidateIds);
-    if (productsError) return res.status(503).json({ error: 'تعذر قراءة كتالوج Supabase.' });
+    if (productsError) return res.status(503).json({ error: 'تعذر قراءة الكتالوج.' });
     const products = new Map<string, any>((productRows || []).map((row: any) => [row.id, {
       id: row.id, storeId: row.store_id, name: row.name, nameEn: row.name_en || '', description: row.description || '',
       price: Number(row.price), originalPrice: row.original_price == null ? undefined : Number(row.original_price),
@@ -322,7 +322,7 @@ export default async function handler(req: any, res: any) {
 
     const storeIds = [...new Set<string>((productRows || []).map((row: any) => row.store_id).filter((id: unknown): id is string => typeof id === 'string' && UUID.test(id)))];
     const { data: storeRows, error: storesError } = await userSupabase.from('stores').select('*').in('id', storeIds);
-    if (storesError) return res.status(503).json({ error: 'تعذر قراءة المتاجر من Supabase.' });
+    if (storesError) return res.status(503).json({ error: 'تعذر قراءة المتاجر.' });
     const stores = new Map<string, any>((storeRows || []).map((row: any) => [row.id, {
       id: row.id, name: row.name, nameEn: row.name_en || '', type: row.type || '', category: row.category,
       status: row.status || 'closed', minOrder: Number(row.min_order) || 0, deliveryFee: Number(row.delivery_fee) || 0,
@@ -337,7 +337,7 @@ export default async function handler(req: any, res: any) {
     let coupon: any;
     if (input.couponCode) {
       const { data, error } = await supabaseAdminClient().from('coupons').select('*').eq('code', input.couponCode).maybeSingle();
-      if (error) return res.status(503).json({ error: 'تعذر التحقق من كود الخصم في Supabase.' });
+      if (error) return res.status(503).json({ error: 'تعذر التحقق من كود الخصم.' });
       if (data && (!data.active || (data.starts_at && new Date(data.starts_at).getTime() > Date.now()) || (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) || (data.max_uses != null && Number(data.used_count) >= Number(data.max_uses))))
         return res.status(409).json({ error: 'كود الخصم غير نشط أو انتهت صلاحيته.' });
       coupon = data ? { code: data.code, discountType: data.discount_type, value: Number(data.value), minOrder: Number(data.min_order), active: data.active } : undefined;
@@ -359,10 +359,10 @@ export default async function handler(req: any, res: any) {
       if (saveError.message?.includes('ORDER_RATE_LIMIT')) return res.status(429).json({ error: 'تجاوزت عدد الطلبات اليومي. تواصل مع الدعم.' });
       if (saveError.message?.includes('COUPON_UNAVAILABLE')) return res.status(409).json({ error: 'كود الخصم لم يعد متاحًا. أعد مراجعة السلة.' });
       console.error('Supabase order create failed:', saveError.code || 'database-error');
-      return res.status(503).json({ error: 'تعذر حفظ الطلب في Supabase.' });
+      return res.status(503).json({ error: 'تعذر حفظ الطلب.' });
     }
     const row = saved?.order;
-    if (!row?.id) return res.status(503).json({ error: 'لم يؤكد Supabase حفظ الطلب.' });
+    if (!row?.id) return res.status(503).json({ error: 'لم يتأكد حفظ الطلب. أعد المحاولة.' });
     if (!saved.created) {
       // Another submission saved this request while we were checking the cart.
       const { data: existing, error } = await userSupabase.from('orders')
@@ -388,20 +388,30 @@ export default async function handler(req: any, res: any) {
 
     const staffNotice = (async () => {
       try {
+        // The inbox rows come from the orders insert trigger
+        // (trg_notify_store_new_order); this only pushes them to devices.
+        // The lookups run one after the other: parallel subrequests next to
+        // the customer push can be cut by the Worker connection limit.
+        const { data: storeProfiles, error: profileError } = await admin.from('profiles')
+          .select('id').eq('role', 'restaurant').in('store_id', order.storeIds);
+        if (profileError) throw profileError;
         const { data: staff, error } = await admin.from('user_roles')
           .select('user_id,roles!inner(name_en)')
           .in('store_id', order.storeIds)
           .in('roles.name_en', ['Store Owner', 'Store Manager', 'Kitchen & Prep Staff']);
         if (error) throw error;
-        const staffUids = [...new Set((staff || []).map(member => member.user_id))];
+        const staffUids = [...new Set([
+          ...(storeProfiles || []).map(profile => profile.id),
+          ...(staff || []).map(member => member.user_id),
+        ])];
         await sendPushToUsers(staffUids, {
           title: `طلب جديد #${publicOrder.orderNumber}`,
-          body: 'وصلك طلب جديد. افتح شاشة المطبخ للمراجعة.',
+          body: 'وصلك طلب جديد. افتح شاشة الطلبات للمراجعة.',
           type: 'operational',
-          targetScreen: 'orders',
+          targetScreen: 'merchant-orders',
           targetId: row.id,
           data: { orderId: row.id },
-        });
+        }, { inboxAlreadyRecorded: true });
       } catch (e) {
         console.warn('Store staff notification failed:', e);
       }
@@ -424,6 +434,6 @@ export default async function handler(req: any, res: any) {
     if (error?.message === 'ORDER_RATE_LIMIT') return res.status(429).json({ error: 'تجاوزت عدد الطلبات اليومي. تواصل مع الدعم.' });
     if (error?.message === 'COUPON_UNAVAILABLE') return res.status(409).json({ error: 'كود الخصم لم يعد متاحًا. أعد مراجعة السلة.' });
     console.error('Orders API failed:', error?.code || 'request-error');
-    return res.status(503).json({ error: 'تعذر تنفيذ طلب Supabase حاليًا.' });
+    return res.status(503).json({ error: 'تعذر تنفيذ الطلب حاليًا.' });
   }
 }

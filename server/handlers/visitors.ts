@@ -20,7 +20,7 @@ export default async function handler(req: any, res: any) {
     client.from('site_visitor_totals').select('visitors,started_at,analytics_started_at').eq('id', true).maybeSingle(),
     client.from('site_visitor_days').select('day,visitors,sources,events').in('day', keys),
    ]);
-   if (totalsError || daysError) throw new AdminError(503, 'تعذر تحميل إحصائيات الزوار من Supabase.');
+   if (totalsError || daysError) throw new AdminError(503, 'تعذر تحميل إحصائيات الزوار.');
    const byDay = new Map((records || []).map((record: any) => [String(record.day).slice(0, 10), record]));
    const days = keys.map(key => {
     const record: any = byDay.get(key);
@@ -38,7 +38,7 @@ export default async function handler(req: any, res: any) {
   const { error } = await client.rpc('record_sangoub_site_visit', {
    p_hash: visitorHash, p_day: cairoVisitorDay(), p_source: input.source || 'direct', p_event: input.event || null,
   });
-  if (error) throw new AdminError(503, 'تعذر تسجيل الزيارة في Supabase.');
+  if (error) throw new AdminError(503, 'تعذر تسجيل الزيارة.');
   return res.status(200).json({ ok: true });
  } catch (error) { return adminError(res, error); }
 }

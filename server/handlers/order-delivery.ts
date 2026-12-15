@@ -42,7 +42,7 @@ export default async function handler(req: any, res: any) {
 
     if (action === 'code') {
       const { data: order, error } = await userClient.from('orders').select('id,customer_id,status').eq('id', orderId).maybeSingle();
-      if (error) return res.status(503).json({ error: 'تعذر التحقق من الطلب في Supabase.' });
+      if (error) return res.status(503).json({ error: 'تعذر التحقق من الطلب.' });
       if (!order || order.customer_id !== user.uid) return res.status(403).json({ error: 'رمز الاستلام لصاحب الطلب فقط.' });
       if (['cancelled', 'delivered'].includes(order.status)) return res.status(409).json({ error: 'رمز الاستلام غير متاح لهذا الطلب.' });
       const { data: otp, error: otpError } = await admin.rpc('get_sangoub_order_otp', { p_order_id: orderId, p_customer_id: user.uid });
@@ -62,7 +62,7 @@ export default async function handler(req: any, res: any) {
       p_order_id: orderId, p_courier_id: user.uid, p_otp: otpCode, p_collected_amount: collectedAmount,
       ...(transferReference === undefined ? {} : { p_transfer_reference: transferReference.trim() }),
     });
-    if (error) return res.status(503).json({ error: 'تعذر تأكيد التسليم من Supabase.' });
+    if (error) return res.status(503).json({ error: 'تعذر تأكيد التسليم.' });
     const status = Number(data?.status) || 503;
     if (status !== 200) return res.status(status).json({ error: deliveryErrors[data?.error] || 'تعذر تأكيد تسليم الطلب.' });
 

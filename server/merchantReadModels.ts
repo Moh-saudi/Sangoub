@@ -24,7 +24,7 @@ export async function merchantReadModel(input: any, context: any) {
       query = query.lt('created_at', cursorRow.created_at);
     }
     const { data, error } = await query;
-    if (error) throw new AdminError(503, 'تعذر قراءة تسويات المتجر من Supabase.');
+    if (error) throw new AdminError(503, 'تعذر قراءة تسويات المتجر.');
     const rows = data || [];
     return {
       items: rows.slice(0, 50).map((row: any) => ({
@@ -42,7 +42,7 @@ export async function merchantReadModel(input: any, context: any) {
     .contains('store_ids', [storeId])
     .order('created_at', { ascending: false })
     .limit(101);
-  if (error) throw new AdminError(503, 'تعذر قراءة طلبات العملاء من Supabase.');
+  if (error) throw new AdminError(503, 'تعذر قراءة طلبات العملاء.');
   const customers = new Map<string, any>();
   for (const order of (orders || []).slice(0, 100)) {
     if (!order.customer_id) continue;

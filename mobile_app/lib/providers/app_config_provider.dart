@@ -196,6 +196,24 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   /// Reads the launch popup function's answer; tests pass their own.
   final Future<Object?> Function(Map<String, dynamic> params)? loadPopups;
 
+  /// Sends a popup event to the database; tests pass their own.
+  final Future<void> Function(String popupId, String event)? sendPopupEvent;
+
+  /// Counts a view or tap of a launch popup for the dashboard. Never
+  /// throws: a lost count must not disturb the customer.
+  Future<void> recordLaunchPopupEvent(String popupId, String event) async {
+    try {
+      final sender = sendPopupEvent;
+      if (sender != null) return await sender(popupId, event);
+      await _supabase.client.rpc(
+        'record_launch_popup_event',
+        params: {'p_popup_id': popupId, 'p_event': event},
+      );
+    } catch (error) {
+      debugPrint('Launch popup event error: $error');
+    }
+  }
+
   /// The popups whose audience matches this customer, best first. The
   /// database decides, since it alone sees the customer's orders. The
   /// location is the delivery address chosen in the app, if any.
@@ -300,7 +318,7 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
     return section.first['enabled'] != false;
   }
 
-  AppConfigProvider({this.loadContent, this.loadPopups}) {
+  AppConfigProvider({this.loadContent, this.loadPopups, this.sendPopupEvent}) {
     WidgetsBinding.instance.addObserver(this);
     unawaited(refresh());
   }

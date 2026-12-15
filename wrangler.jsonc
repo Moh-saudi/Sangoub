@@ -13,6 +13,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*"]
   },
+  "vars": {
+    "APP_URL": "https://sangoub.el7lm.com",
+    "SUPABASE_URL": "https://tvnsqatkaqyubeznhnmu.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_9ORqYV9HK0AbacKtYSRZiA_K7hcJ4yI",
+    "GEIDEA_CALLBACK_URL": "https://sangoub.el7lm.com/api/geidea/callback",
+    "GEIDEA_RETURN_URL": "https://sangoub.el7lm.com/checkout/success"
+  },
   "r2_buckets": [
     {
       "binding": "CATALOG_IMAGES",

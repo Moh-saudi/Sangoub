@@ -303,7 +303,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
           created_at: nowIso,
         });
         if (sbErr) {
-          throw new Error(apiErrorMsg || sbErr.message || 'تعذر تسجيل الطلب في قاعدة البيانات حالياً.');
+          throw new Error('تعذر إرسال طلبك الآن. أعد المحاولة بعد قليل.');
         }
       }
 
