@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { operationsApi } from '../lib/operationsApi';
+import { appConfirm } from '../lib/appDialog';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { getCuratedProductImageSync, resolveProductCategory } from '../utils/productImageFinder';
 import {
@@ -293,7 +294,16 @@ export function AdminProductGalleryManager() {
   }
 
   async function handleDelete(item: GalleryItem) {
-    if (!window.confirm(`هل أنت متأكد من حذف صورة "${item.title}" نهائياً من المعرض؟`)) return;
+    const ok = await appConfirm({
+      tone: 'danger',
+      icon: 'trash',
+      eyebrow: 'حذف من المعرض',
+      title: 'حذف الصورة نهائياً من المعرض',
+      entityName: item.title,
+      description: 'هل أنت متأكد من حذف هذه الصورة نهائياً من معرض الأصناف؟',
+      confirmLabel: 'حذف نهائياً',
+    });
+    if (!ok) return;
 
     try {
       await operationsApi('app-content', {

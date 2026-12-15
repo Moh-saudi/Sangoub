@@ -9,6 +9,7 @@ import {
   type CategoryTemplateDefinition 
 } from '../constants/taxonomy';
 import { operationsApi } from '../lib/operationsApi';
+import { appAlert } from '../lib/appDialog';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { matchProductToCategory } from '../utils/categoryMatching';
 import {
@@ -84,7 +85,13 @@ export function CategoryManager({ stores = [], products = [] }: CategoryManagerP
         setTemplateFormImage(res.url);
       }
     } catch (err: any) {
-      alert(err?.message || 'تعذر رفع الصورة، تأكد من حجم الملف ونوعه.');
+      void appAlert({
+        tone: 'danger',
+        icon: 'alert',
+        eyebrow: 'خطأ في الرفع',
+        title: 'تعذر رفع صورة القسم',
+        description: err?.message || 'تعذر رفع الصورة، تأكد من حجم الملف ونوعه ثم أعد المحاولة.',
+      });
     } finally {
       setIsUploadingImage(false);
       if (e.target) e.target.value = '';
@@ -230,7 +237,13 @@ export function CategoryManager({ stores = [], products = [] }: CategoryManagerP
   const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!templateFormNameAr.trim()) {
-      alert('يرجى إدخال اسم القسم بالعربية');
+      void appAlert({
+        tone: 'warning',
+        icon: 'info',
+        eyebrow: 'حقل مطلوب',
+        title: 'اسم القسم بالعربية مطلوب',
+        description: 'يرجى إدخال اسم القسم بالعربية قبل حفظ التعديلات.',
+      });
       return;
     }
 

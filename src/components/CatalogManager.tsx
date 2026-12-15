@@ -1,4 +1,5 @@
 import { adminApi } from '../lib/adminApi';
+import { appAlert } from '../lib/appDialog';
 import { CatalogProductTable, CatalogStoreTable } from "./CatalogTables";
 import { customerMessage } from "../utils/customerMessage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1285,7 +1286,15 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
                     type="button"
                     onClick={() => {
                       if (isStoreClosed) {
-                        alert(`لا يمكن تفعيل أو إضافة عرض لمنتج تابع لمتجر مغلق (${store?.name || 'المتجر'}). يرجى فتح المتجر أولاً لاستقبال العروض والطلبات.`);
+                        void appAlert({
+                          tone: 'warning',
+                          icon: 'alert',
+                          eyebrow: 'متجر مغلق',
+                          title: 'لا يمكن إضافة عرض لمتجر مغلق',
+                          entityName: store?.name || undefined,
+                          description: 'لا يمكن تفعيل أو إضافة عرض لمنتج تابع لمتجر مغلق. يرجى فتح المتجر أولاً لاستقبال العروض والطلبات.',
+                          confirmLabel: 'حسنًا، فهمت',
+                        });
                         return;
                       }
                       setIsNewOfferPickerOpen(false);

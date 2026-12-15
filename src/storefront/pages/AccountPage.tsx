@@ -1,5 +1,6 @@
 import { uploadCustomerAvatar } from '../../lib/customerAvatar';
 import { authenticatedApi } from '../../lib/authenticatedApi';
+import { appConfirm } from '../../lib/appDialog';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
 import {
@@ -206,7 +207,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const handleDeleteCard = async (cardId: string) => {
     if (!user || user.isGuest) return;
-    if (!window.confirm('هل أنت متأكد من حذف هذه البطاقة من حسابك؟')) return;
+    const ok = await appConfirm({
+      tone: 'danger',
+      icon: 'trash',
+      eyebrow: 'البطاقات المحفوظة',
+      title: 'حذف البطاقة من حسابك',
+      description: 'هل أنت متأكد من حذف هذه البطاقة؟ يمكنك إضافتها مجدداً عند الحاجة.',
+      confirmLabel: 'حذف البطاقة',
+    });
+    if (!ok) return;
     try {
       await deleteSavedCard(user.id, cardId);
       setFeedbackMsg({ type: 'success', text: 'تم حذف البطاقة من حسابك بنجاح.' });
@@ -823,9 +832,21 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           <div className="pt-6">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (!user || user.isGuest || busy) return;
-                if (!window.confirm('هل أنت متأكد من رغبتك في حذف الحساب؟ هذا الإجراء لا يمكن التراجع عنه.')) return;
+                const ok = await appConfirm({
+                  tone: 'danger',
+                  icon: 'alert',
+                  eyebrow: 'حذف الحساب',
+                  title: 'تأكيد حذف الحساب نهائياً',
+                  description: 'هل أنت متأكد من رغبتك في حذف حسابك بالكامل من سنجوب؟',
+                  bullets: [
+                    'سيتم إغلاق الحساب وتسجيل خروجك فوراً.',
+                    'هذا الإجراء نهائي ولا يمكن التراجع عنه.',
+                  ],
+                  confirmLabel: 'نعم، احذف حسابي',
+                });
+                if (!ok) return;
                 const owner = user.id;
                 setBusy(true); setFeedbackMsg(null);
                 void deleteOwnCustomerAccount(owner).then(async () => {

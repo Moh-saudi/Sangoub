@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { operationsApi } from '../lib/operationsApi';
+import { appConfirm } from '../lib/appDialog';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { getCuratedProductImageSync, resolveProductCategory } from '../utils/productImageFinder';
 import {
@@ -456,7 +457,16 @@ export function ProductGalleryModal({
   // Handle delete custom item
   async function handleDeleteCustomItem(e: React.MouseEvent, item: GalleryItem) {
     e.stopPropagation();
-    if (!window.confirm(`هل أنت متأكد من حذف صورة "${item.title}" من المعرض؟`)) return;
+    const ok = await appConfirm({
+      tone: 'danger',
+      icon: 'trash',
+      eyebrow: 'حذف من المعرض',
+      title: 'حذف الصورة من المعرض',
+      entityName: item.title,
+      description: 'هل أنت متأكد من حذف هذه الصورة من معرض الأصناف؟',
+      confirmLabel: 'حذف الصورة',
+    });
+    if (!ok) return;
 
     try {
       await operationsApi('app-content', {

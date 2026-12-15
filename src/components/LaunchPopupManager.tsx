@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Product, Store } from '../types';
 import { operationsApi } from '../lib/operationsApi';
+import { appConfirm } from '../lib/appDialog';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { loadDeliveryCoverage } from '../lib/deliveryCoverage';
 import { supabase } from '../lib/supabase';
@@ -94,7 +95,16 @@ export function LaunchPopupManager({
   const sorted = useMemo(() => [...popups].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)), [popups]);
 
   async function remove(popup: LaunchPopup) {
-    if (!window.confirm(`حذف «${popup.title}»؟ لن تظهر للعملاء بعد الآن.`)) return;
+    const ok = await appConfirm({
+      tone: 'danger',
+      icon: 'trash',
+      eyebrow: 'حذف نافذة',
+      title: 'حذف النافذة المنبثقة',
+      entityName: popup.title,
+      description: 'هل تريد حذف هذه النافذة المنبثقة؟ لن تظهر للعملاء عند فتح التطبيق بعد الآن.',
+      confirmLabel: 'حذف النافذة',
+    });
+    if (!ok) return;
     setBusyId(popup.id);
     setError('');
     try {
