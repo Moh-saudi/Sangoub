@@ -41,6 +41,7 @@ import { StoreEditorModal } from "./StoreEditorModal";
 import { supabase } from "../lib/supabase";
 import { operationsApi } from "../lib/operationsApi";
 import { updateMerchantPaymentSettings } from "../utils/merchantPaymentSettings";
+import { ConfirmDialog, type ConfirmDialogProps } from "./common/ConfirmDialog";
 
 const input = "form-control w-full border border-slate-300 rounded-xl p-3 bg-white text-sm text-slate-900";
 const button = "rounded-xl px-4 py-2 text-sm font-bold border border-slate-200 disabled:opacity-40";
@@ -121,6 +122,20 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   const [offerStartDate, setOfferStartDate] = useState("");
   const [offerEndDate, setOfferEndDate] = useState("");
   const [offerMaxPerOrder, setOfferMaxPerOrder] = useState<number | string>(3);
+  const [confirmState, setConfirmState] = useState<Omit<ConfirmDialogProps, "open" | "busy" | "onCancel"> | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  async function runConfirmed(action: () => Promise<boolean | void>) {
+    setConfirmBusy(true);
+    try {
+      const keepOpen = await action();
+      if (keepOpen !== true) {
+        setConfirmState(null);
+      }
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -267,30 +282,34 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     }, "تم نقل الصنف إلى الأرشيف بنجاح.");
   }
 
-  async function handleDeleteProduct(product: Product) {
-    if (window.confirm(`هل أنت متأكد من حذف الصنف "${product.name}" نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`)) {
-      setLocalProducts(prev => prev.filter(p => p.id !== product.id));
-      await perform(async () => {
-        const { error } = await supabase.from("products").delete().eq("id", product.id);
-        if (error) throw error;
-        onProductDelete?.(product.id);
-      }, "تم حذف الصنف نهائياً.");
-    }
+  function handleDeleteProduct(product: Product) {
+    setConfirmState({
+      tone: 'danger',
+      icon: 'trash',
+      title: 'حذف الصنف نهائيًا',
+      entityName: product.name,
+      description: 'هل أنت متأكد من حذف هذا الصنف نهائيًا من قاعدة البيانات؟',
+      bullets: [
+        'سيتم إزالة الصنف من المنيو ونتائج البحث نهائيًا.',
+        'لا يمكن التراجع عن الحذف بعد التنفيذ.',
+      ],
+      confirmLabel: 'نعم، احذف نهائيًا',
+      onConfirm: () =>
+        runConfirmed(async () => {
+          setLocalProducts(prev => prev.filter(p => p.id !== product.id));
+          await perform(async () => {
+            const { error } = await supabase.from("products").delete().eq("id", product.id);
+            if (error) throw error;
+            onProductDelete?.(product.id);
+          }, "تم حذف الصنف نهائياً.");
+        }),
+    });
   }
 
   const isCentralStore = (id: string) =>
     id === 'a0000000-0000-0000-0000-000000000001' || id === '54a6c2f6-6c29-4177-ac65-32fadddea83d';
 
-  async function handleArchiveStore(store: Store, nextArchived: boolean) {
-    if (isCentralStore(store.id)) {
-      setError('لا يمكن أرشفة المتجر المركزي الافتراضي للمنصة.');
-      return;
-    }
-    const confirmText = nextArchived
-      ? `أرشفة متجر "${store.name}" وإخفاؤه تماماً من واجهات العملاء (الويب وتطبيق الموبايل) مع الاحتفاظ بكافة الطلبات والتسويات المالية؟`
-      : `استعادة متجر "${store.name}" من الأرشيف؟ (سيظل مغلقاً حتى تفتحه يدوياً).`;
-    if (!window.confirm(confirmText)) return;
-
+  async function executeArchiveStore(store: Store, nextArchived: boolean) {
     await perform(async () => {
       const res = await adminApi('data', {
         action: 'archive-store',
@@ -315,14 +334,35 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     }, nextArchived ? `تمت أرشفة متجر "${store.name}" وإخفاؤه عن العملاء بنجاح.` : `تمت استعادة متجر "${store.name}" من الأرشيف بنجاح.`);
   }
 
-  async function handleDeleteStore(store: Store) {
+  function handleArchiveStore(store: Store, nextArchived: boolean) {
     if (isCentralStore(store.id)) {
-      setError('لا يمكن حذف المتجر المركزي الافتراضي للمنصة.');
+      setError('لا يمكن أرشفة المتجر المركزي الافتراضي للمنصة.');
       return;
     }
-    if (!window.confirm(`هل أنت متأكد من حذف متجر "${store.name}" نهائياً من النظام؟`)) {
-      return;
-    }
+    setConfirmState({
+      tone: nextArchived ? 'warning' : 'success',
+      icon: nextArchived ? 'archive' : 'restore',
+      title: nextArchived ? 'أرشفة وإخفاء المتجر عن العملاء' : 'استعادة المتجر من الأرشيف',
+      entityName: store.name,
+      description: nextArchived
+        ? 'سيتم إغلاق المتجر وإخفاؤه تمامًا من قوائم التصفح لدى العملاء.'
+        : 'سيعود المتجر إلى قائمة المتاجر النشطة في لوحة الإدارة.',
+      bullets: nextArchived
+        ? [
+            'يختفي المتجر ومنتجاته فوريًا من الويب وتطبيق الموبايل (Flutter).',
+            'تبقى كافة الطلبات والفواتير والتسويات المالية محفوظة في السجلات.',
+            'يمكنك استعادة المتجر في أي وقت من قائمة «المتاجر المؤرشفة والمخفية».',
+          ]
+        : [
+            'يظل المتجر في حالة «مغلق» مؤقتًا حتى تضغط «فتح المتجر» يدويًا.',
+            'تظهر أصنافه للعملاء مجددًا بمجرد فتح المتجر.',
+          ],
+      confirmLabel: nextArchived ? 'تأكيد الأرشفة والإخفاء' : 'استعادة المتجر',
+      onConfirm: () => runConfirmed(() => executeArchiveStore(store, nextArchived)),
+    });
+  }
+
+  async function executeDeleteStore(store: Store): Promise<boolean | void> {
     setBusy(true);
     setError('');
     setMessage('');
@@ -343,18 +383,46 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
       const status = typeof e?.status === 'number' ? e.status : 0;
       const code = e?.fields?.code;
       if (status === 409 && code === 'STORE_HAS_HISTORY') {
-        setBusy(false);
-        if (window.confirm(`${e.message}\n\nهل تريد أرشفة متجر "${store.name}" وإخفاءه عن العملاء الآن مع الاحتفاظ بسجلاته المالية؟`)) {
-          await handleArchiveStore(store, true);
-        } else {
-          setError(e.message);
-        }
-        return;
+        setConfirmState({
+          tone: 'warning',
+          icon: 'alert',
+          title: 'لا يمكن الحذف النهائي — أرشفة المتجر بدلًا منه؟',
+          entityName: store.name,
+          description: e.message,
+          bullets: [
+            'الأرشفة تخفي المتجر ومنتجاته فوريًا من الويب وتطبيق الموبايل.',
+            'تظل الفواتير والطلبات والتسويات المالية محفوظة دون أي فقدان.',
+          ],
+          confirmLabel: 'أرشفة وإخفاء المتجر الآن',
+          onConfirm: () => runConfirmed(() => executeArchiveStore(store, true)),
+        });
+        return true;
       }
       setError(customerMessage(e, 'تعذر حذف المتجر. أعد المحاولة.'));
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleDeleteStore(store: Store) {
+    if (isCentralStore(store.id)) {
+      setError('لا يمكن حذف المتجر المركزي الافتراضي للمنصة.');
+      return;
+    }
+    setConfirmState({
+      tone: 'danger',
+      icon: 'trash',
+      title: 'حذف المتجر نهائيًا',
+      entityName: store.name,
+      description: 'هل أنت متأكد من حذف هذا المتجر نهائيًا من قاعدة البيانات؟',
+      bullets: [
+        'يُسمح بالحذف النهائي فقط للمتاجر غير المرتبطة بطلبات أو تسويات مالية.',
+        'تُحذف الأصناف المرتبطة بالمتجر وتُفك روابط الموظفين عنه.',
+        'لا يمكن التراجع عن الحذف النهائي بعد التنفيذ.',
+      ],
+      confirmLabel: 'نعم، احذف المتجر نهائيًا',
+      onConfirm: () => runConfirmed(() => executeDeleteStore(store)),
+    });
   }
 
   return <section dir="rtl" className="catalog-workspace space-y-3" aria-label="إدارة الكتالوج">
@@ -829,11 +897,20 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
       tab === "products" ? (
         <CatalogProductTable
           onPublish={product => {
-            if (window.confirm(`اعتماد تعريف «${product.name}» في الكتالوج العام ليختاره التجار؟ سيصبح تعريفه ثابتًا مع بقاء أسعار المتاجر مستقلة.`)) {
-              void perform(async () => {
-                await adminApi("data", { action: "catalog-publish", id: product.id });
-              }, "اعتمد المنتج في الكتالوج العام دون إنشاء عرض جديد.");
-            }
+            setConfirmState({
+              tone: 'primary',
+              icon: 'check',
+              title: 'اعتماد الصنف في الكتالوج العام',
+              entityName: product.name,
+              description: 'سيُعتمد تعريف هذا الصنف في الكتالوج العام ليختاره التجار، مع بقاء أسعار كل متجر مستقلة.',
+              confirmLabel: 'اعتماد بالكتالوج العام',
+              onConfirm: () =>
+                runConfirmed(async () => {
+                  await perform(async () => {
+                    await adminApi("data", { action: "catalog-publish", id: product.id });
+                  }, "اعتمد المنتج في الكتالوج العام دون إنشاء عرض جديد.");
+                }),
+            });
           }}
           products={visibleProducts}
           stores={localStores}
@@ -1001,11 +1078,20 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             <button
               disabled={busy || Boolean(product.catalogProductId)}
               onClick={() => {
-                if (window.confirm(`اعتماد «${product.name}» بالكتالوج العام؟`)) {
-                  void perform(async () => {
-                    await adminApi("data", { action: "catalog-publish", id: product.id });
-                  }, "اعتمد المنتج بالكتالوج العام.");
-                }
+                setConfirmState({
+                  tone: 'primary',
+                  icon: 'check',
+                  title: 'اعتماد الصنف في الكتالوج العام',
+                  entityName: product.name,
+                  description: 'سيتم اعتماد تعريف هذا الصنف بالكتالوج العام.',
+                  confirmLabel: 'اعتماد بالكتالوج العام',
+                  onConfirm: () =>
+                    runConfirmed(async () => {
+                      await perform(async () => {
+                        await adminApi("data", { action: "catalog-publish", id: product.id });
+                      }, "اعتمد المنتج بالكتالوج العام.");
+                    }),
+                });
               }}
               className={button}
             >
@@ -1047,18 +1133,27 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
           {mode === "offers" && Boolean(product.originalPrice && product.originalPrice > product.price) && (
             <button
               disabled={busy}
-              onClick={async () => {
+              onClick={() => {
                 const orig = product.originalPrice || product.price;
-                if (window.confirm(`هل أنت متأكد من إلغاء العرض عن "${product.name}" واستعادة السعر الأصلي (${orig} ج.م)؟`)) {
-                  await perform(async () => {
-                    await saveRecord("products", product.id, { price: orig, originalPrice: null });
-                    try {
-                      await supabase.from("products").update({ price: orig, original_price: null }).eq("id", product.id);
-                    } catch (err) {
-                      console.warn("Failed to cancel offer in Supabase:", err);
-                    }
-                  }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
-                }
+                setConfirmState({
+                  tone: 'danger',
+                  icon: 'alert',
+                  title: 'إلغاء العرض الترويجي',
+                  entityName: product.name,
+                  description: `هل أنت متأكد من إلغاء العرض عن هذا الصنف واستعادة السعر الأصلي (${formatEGP(orig)})؟`,
+                  confirmLabel: 'تأكيد إلغاء العرض',
+                  onConfirm: () =>
+                    runConfirmed(async () => {
+                      await perform(async () => {
+                        await saveRecord("products", product.id, { price: orig, originalPrice: null });
+                        try {
+                          await supabase.from("products").update({ price: orig, original_price: null }).eq("id", product.id);
+                        } catch (err) {
+                          console.warn("Failed to cancel offer in Supabase:", err);
+                        }
+                      }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
+                    }),
+                });
               }}
               className={`${button} text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200 font-bold`}
               title="إلغاء الخصم واستعادة السعر الطبيعي"
@@ -1491,19 +1586,28 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
               {Boolean(offerModalProduct.originalPrice && offerModalProduct.originalPrice > offerModalProduct.price) && (
                 <button
                   type="button"
-                  onClick={async () => {
+                  onClick={() => {
                     const orig = offerModalProduct.originalPrice || offerModalProduct.price;
-                    if (window.confirm(`هل ترغب في إلغاء العرض والعودة للسعر الأصلي (${orig} ج.م)؟`)) {
-                      await perform(async () => {
-                        await saveRecord("products", offerModalProduct.id, { price: orig, originalPrice: null });
-                        try {
-                          await supabase.from("products").update({ price: orig, original_price: null }).eq("id", offerModalProduct.id);
-                        } catch (err) {
-                          console.warn("Failed to reset offer in Supabase:", err);
-                        }
-                      }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
-                      setOfferModalProduct(null);
-                    }
+                    setConfirmState({
+                      tone: 'danger',
+                      icon: 'alert',
+                      title: 'إلغاء العرض الترويجي',
+                      entityName: offerModalProduct.name,
+                      description: `هل ترغب في إلغاء العرض والعودة للسعر الأصلي (${formatEGP(orig)})؟`,
+                      confirmLabel: 'تأكيد إلغاء العرض',
+                      onConfirm: () =>
+                        runConfirmed(async () => {
+                          await perform(async () => {
+                            await saveRecord("products", offerModalProduct.id, { price: orig, originalPrice: null });
+                            try {
+                              await supabase.from("products").update({ price: orig, original_price: null }).eq("id", offerModalProduct.id);
+                            } catch (err) {
+                              console.warn("Failed to reset offer in Supabase:", err);
+                            }
+                          }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
+                          setOfferModalProduct(null);
+                        }),
+                    });
                   }}
                   className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-bold cursor-pointer transition text-xs"
                 >
@@ -1856,6 +1960,17 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
           onProductUpdate?.({ ...localProducts.find(p => p.id === productId)!, imageUrl });
           setSmartImageProduct(null);
         }}
+      />
+    )}
+
+    {confirmState && (
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        {...confirmState}
       />
     )}
   </section>;
