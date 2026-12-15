@@ -422,6 +422,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // 3. Dynamic Admin App Content Controls (Synced with Admin App Content / CategoryManager)
   const [disabledStoreTypes, setDisabledStoreTypes] = useState<string[]>(['PHARM']);
+  const [archivedStoreIds, setArchivedStoreIds] = useState<string[]>(() => {
+    try {
+      const cached = typeof window !== 'undefined' ? localStorage.getItem('sangoub_cached_app_content') : null;
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed?.archivedStoreIds)) return parsed.archivedStoreIds;
+      }
+    } catch { }
+    return [];
+  });
   const [disabledCategories, setDisabledCategories] = useState<string[]>([
     'CAT-PHARMACY',
     'pharmacy',
@@ -520,9 +530,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [catalogError, setCatalogError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // 3.2 Dynamic Active Stores (Filtered 100% dynamically based on disabledStoreTypes)
+  // 3.2 Dynamic Active Stores (Filtered dynamically based on archived status and disabledStoreTypes)
   const stores = useMemo(() => {
+    const archivedSet = new Set(archivedStoreIds);
     return rawStores.filter((store) => {
+      if (store.archived || archivedSet.has(store.id)) return false;
       // Do NOT filter out closed or busy stores!
       // All stores with status open, busy, or closed must be visible on the platform
       // with their respective status labels (مفتوح الآن, مشغول مؤقتاً, مغلق حالياً).
@@ -541,7 +553,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       return !isStoreTypeDisabled;
     });
-  }, [rawStores, disabledStoreTypes]);
+  }, [rawStores, disabledStoreTypes, archivedStoreIds]);
 
   // 3.3 Dynamic Active Products (Filtered 100% dynamically based on disabledCategories & disabledStoreTypes & active stores)
   const products = useMemo(() => {
@@ -783,7 +795,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void loadRealCatalog();
 
     // Supabase Realtime Subscription (PostgreSQL live updates, zero Firebase)
-    const unsubscribe = subscribeToCatalog(refresh, refresh, refresh);
+    const unsubscribe = subscribeToCatalog(
+      () => {
+        refresh();
+        void refreshBanners();
+      },
+      refresh,
+      refresh
+    );
     const unobserve = observeAppForeground(() => {
       if (!loading && Date.now() - lastCatalogStart >= 10_000) refresh();
     });
@@ -863,6 +882,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         if (Array.isArray(data.disabledStoreTypes)) {
           setDisabledStoreTypes(data.disabledStoreTypes);
+        }
+        if (Array.isArray(data.archivedStoreIds)) {
+          setArchivedStoreIds(data.archivedStoreIds);
         }
         if (Array.isArray(data.disabledCategories)) {
           setDisabledCategories(data.disabledCategories);

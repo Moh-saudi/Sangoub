@@ -247,6 +247,7 @@ export async function getSupabaseStores(): Promise<Store[]> {
       imageUrl: resolvedBannerUrl,
       commissionRate: row.commission_rate != null ? Number(row.commission_rate) : undefined,
       taxRate: row.tax_rate != null ? Number(row.tax_rate) : undefined,
+      archived: Boolean(row.archived),
     };
   }) : [];
 
@@ -591,6 +592,7 @@ export function subscribeToCatalog(onStoresChange: () => void, onProductsChange:
     .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
       onProductsChange();
     })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_content' }, () => { onStoresChange(); })
     .subscribe(status => { if (status === 'SUBSCRIBED') onConnected?.(); });
 
   return () => {

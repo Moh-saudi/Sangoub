@@ -38,6 +38,7 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
 
   // Find the target store
   const store = useMemo(() => {
+    if (!storeId) return stores[0];
     const canonicalId = resolveStoreSlug(storeId);
     return stores.find(
       (s) =>
@@ -48,7 +49,7 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
         s.name === storeId ||
         s.name === decodeURIComponent(storeId) ||
         (storeId.includes('sangoub') && (s.id === 'a0000000-0000-0000-0000-000000000001' || s.name.includes('سنجوب')))
-    ) || stores[0];
+    );
   }, [stores, storeId]);
 
   // Clean, professional URL slug in address bar (e.g. /stores/sangoub-market instead of raw UUID)

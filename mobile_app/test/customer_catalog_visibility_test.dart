@@ -67,4 +67,27 @@ void main() {
     expect(mapped.categoryId, 'CAT-DRINKS');
     expect(mapped.withStoreName('متجر').categoryId, 'CAT-DRINKS');
   });
+  test('archived stores and stores listed in archivedStoreIds are hidden from customers', () {
+    const policy = CustomerCatalogVisibility(
+      archivedStoreIds: ['store-archived-by-config'],
+    );
+    expect(
+      policy.store(
+        const StoreModel(id: 'store-archived-flag', name: 'متجر قديم', status: 'closed', archived: true),
+      ),
+      false,
+    );
+    expect(
+      policy.store(
+        const StoreModel(id: 'store-archived-by-config', name: 'متجر مخفي', status: 'closed'),
+      ),
+      false,
+    );
+    expect(
+      policy.store(
+        const StoreModel(id: 'store-active', name: 'متجر نشط', status: 'closed'),
+      ),
+      true,
+    );
+  });
 }

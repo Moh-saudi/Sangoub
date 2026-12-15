@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/services/supabase_service.dart';
 
 class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
@@ -24,8 +25,10 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   };
   final List<String> _disabledCategories = [];
   final List<String> _disabledStoreTypes = [];
+  final List<String> _archivedStoreIds = [];
   List<String> get disabledCategories => List.unmodifiable(_disabledCategories);
   List<String> get disabledStoreTypes => List.unmodifiable(_disabledStoreTypes);
+  List<String> get archivedStoreIds => List.unmodifiable(_archivedStoreIds);
   Map<String, dynamic> _categoryOverrides = {};
   static const List<Map<String, String>> _categoryTemplates = [
     {
@@ -319,6 +322,20 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   static const _resumeRefreshGap = Duration(minutes: 1);
   DateTime? _lastRefresh;
   bool _disposed = false;
+  RealtimeChannel? _contentChannel;
+
+  RealtimeChannel _subscribeToAppContent() {
+    final channel = _supabase.client.channel('customer:app_content');
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.all,
+      schema: 'public',
+      table: 'app_content',
+      callback: (_) {
+        if (!_disposed && !_isLoading) unawaited(refresh());
+      },
+    );
+    return channel.subscribe();
+  }
 
   /// Dashboard changes (a new launch popup, banners) reach a customer who
   /// returns to the app, not only one who restarts it.
@@ -335,6 +352,10 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    final channel = _contentChannel;
+    if (channel != null) {
+      unawaited(_supabase.client.removeChannel(channel));
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -353,6 +374,9 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
           : <String, dynamic>{};
 
       applyContent(content);
+      if (loadContent == null && _contentChannel == null && !_disposed) {
+        _contentChannel = _subscribeToAppContent();
+      }
     } catch (error) {
       _errorMessage = 'تعذر تحميل إعدادات الصفحة الرئيسية من Supabase.';
       debugPrint('Supabase app content error: $error');
@@ -382,6 +406,13 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
         (content['disabledStoreTypes'] as List? ?? const []).map(
           (value) => value.toString(),
         ),
+      );
+    _archivedStoreIds
+      ..clear()
+      ..addAll(
+        (content['archivedStoreIds'] as List? ?? const [])
+            .map((value) => value.toString().trim())
+            .where((value) => value.isNotEmpty),
       );
     if (content['categoryOverrides'] is Map) {
       _categoryOverrides = Map<String, dynamic>.from(

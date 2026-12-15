@@ -99,6 +99,7 @@ export default async function handler(req: any, res: any) {
         },
         disabledStoreTypes: local.disabledStoreTypes || ['REST', 'CAFE', 'PHARM'],
         disabledCategories: local.disabledCategories || ['CAT-PHARMACY', 'pharmacy', 'صيدلية', 'ادوية'],
+        archivedStoreIds: Array.isArray(local.archivedStoreIds) ? local.archivedStoreIds : [],
         categoryOverrides: local.categoryOverrides || {},
         launchPopup: launchPopupList(local).find(popup => popup.audience?.segment === 'all' && activeLaunchPopup(popup)) || null,
         generatedAt: new Date().toISOString()
@@ -127,6 +128,7 @@ export default async function handler(req: any, res: any) {
         },
         disabledStoreTypes: local.disabledStoreTypes || ['REST', 'CAFE', 'PHARM'],
         disabledCategories: local.disabledCategories || ['CAT-PHARMACY', 'pharmacy', 'صيدلية', 'ادوية'],
+        archivedStoreIds: Array.isArray(local.archivedStoreIds) ? local.archivedStoreIds : [],
         categoryOverrides: local.categoryOverrides || {},
         launchPopups: launchPopupList(local),
         operationsEnabled: true,

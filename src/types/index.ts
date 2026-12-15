@@ -128,6 +128,7 @@ export interface Store {
   address?: string;
   description?: string;
   isActive?: boolean;
+  archived?: boolean;
   commercialRegister?: string;
   taxNumber?: string;
   coverageRadiusKm?: number;
