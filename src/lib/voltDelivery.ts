@@ -98,6 +98,8 @@ export function useVoltRequests(role: 'customer' | 'courier' | 'admin', identity
     authBlocked.current = false;
     let busy = false;
     let interval = 0;
+    let liveConnected = false;
+    let lastLoadedAt = 0;
     async function update() {
       if (authBlocked.current || busy || document.hidden) return;
       busy = true;
@@ -105,22 +107,34 @@ export function useVoltRequests(role: 'customer' | 'courier' | 'admin', identity
         await refresh();
       } finally {
         busy = false;
+        lastLoadedAt = Date.now();
         if (authBlocked.current && interval) {
           window.clearInterval(interval);
           interval = 0;
         }
       }
     }
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastLoadedAt >= 10_000) void update();
+    };
     void update();
-    interval = window.setInterval(update, role === 'admin' ? 12000 : 4000);
-    document.addEventListener('visibilitychange', update);
+    const pollStep = role === 'admin' ? 30_000 : 12_000;
+    interval = window.setInterval(() => {
+      if (authBlocked.current || busy || document.hidden) return;
+      const minAge = role !== 'admin' && liveConnected ? 30_000 : pollStep;
+      if (Date.now() - lastLoadedAt >= minAge) void update();
+    }, pollStep);
+    document.addEventListener('visibilitychange', onVisible);
     const channel = role === 'admin' ? null : supabase.channel(`volt:${identity}:${crypto.randomUUID()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'volt_delivery_updates', filter: `recipient_id=eq.${identity}` }, () => { void update(); })
-      .subscribe(status => { if (status === 'SUBSCRIBED') void update(); });
+      .subscribe(status => {
+        liveConnected = status === 'SUBSCRIBED';
+        if (liveConnected) void update();
+      });
     return () => {
       version.current++;
       if (interval) window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', update);
+      document.removeEventListener('visibilitychange', onVisible);
       if (channel) void supabase.removeChannel(channel);
     };
   }, [identity, role, refresh]);
@@ -224,7 +238,7 @@ export function useVoltNearbyCouriers(
     };
 
     void load();
-    const timer = window.setInterval(load, 12000);
+    const timer = window.setInterval(load, 30_000);
     const onVisibility = () => {
       if (!document.hidden) void load();
     };
@@ -287,7 +301,7 @@ export function useVoltNearbySummary(
       }
     };
     void load();
-    const timer = window.setInterval(load, 20000);
+    const timer = window.setInterval(load, 45_000);
     return () => {
       active = false;
       window.clearInterval(timer);
