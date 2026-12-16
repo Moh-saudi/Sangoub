@@ -60,7 +60,11 @@ class _Server {
         'respond-to-dispatch' => {'ok': true, 'assigned': body['accept']},
         _ => {'ok': true},
       };
-      return http.Response(jsonEncode(reply), 200);
+      return http.Response.bytes(
+        utf8.encode(jsonEncode(reply)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
     }),
   );
 
