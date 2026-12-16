@@ -6,6 +6,7 @@ import '../../core/services/courier_contact.dart';
 import '../../core/services/courier_service.dart';
 import '../../providers/courier_controller.dart';
 import '../../widgets/app_image.dart';
+import 'courier_route_map.dart';
 import 'courier_ui.dart';
 
 /// One order from pickup to handing it to the customer, as on the web
@@ -112,6 +113,11 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
                     children: [
                       _Steps(task: task),
+                      const SizedBox(height: 12),
+                      CourierRouteMap(
+                        task: task,
+                        courier: widget.controller.lastPosition,
+                      ),
                       const SizedBox(height: 12),
                       _CustomerPanel(task: task),
                       const SizedBox(height: 12),

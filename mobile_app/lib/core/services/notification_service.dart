@@ -298,6 +298,20 @@ class NotificationService with WidgetsBindingObserver {
     return _binding.sync(uid, (epoch) => _syncToken(uid, epoch));
   }
 
+  /// Whether this phone gets the account's notifications with the app
+  /// closed: allowed by the phone and registered with the server. Asks for
+  /// the permission when the phone has not asked yet. Null when unknown.
+  Future<bool?> pushReady(String uid) async {
+    try {
+      final status =
+          (await _fcm.getNotificationSettings()).authorizationStatus;
+      if (status == AuthorizationStatus.denied) return false;
+      return await syncTokenWithUser(uid) != null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> _deviceEnabled(String owner) async =>
       (await SharedPreferences.getInstance()).getBool(
         'notifications_enabled_$owner',

@@ -38,9 +38,13 @@ class CourierPickupPoint {
     required this.address,
     required this.ready,
     required this.pickedUp,
+    this.latitude,
+    this.longitude,
   });
 
   final String storeId;
+  final double? latitude;
+  final double? longitude;
   final String name;
   final String address;
 
@@ -115,6 +119,12 @@ class CourierTask {
               (status == 'ready' && stop?['issueOpen'] != true) ||
               status == 'picked_up',
           pickedUp: status == 'picked_up',
+          latitude: point['coordinates'] is Map
+              ? ((point['coordinates'] as Map)['latitude'] as num?)?.toDouble()
+              : null,
+          longitude: point['coordinates'] is Map
+              ? ((point['coordinates'] as Map)['longitude'] as num?)?.toDouble()
+              : null,
         ),
       );
     }
@@ -326,6 +336,8 @@ class CourierEarnings {
     required this.todayKey,
     required this.yesterdayKey,
     required this.trips,
+    this.month,
+    this.weekStartKey = '',
   });
 
   factory CourierEarnings.fromMap(Map<String, dynamic> map) {
@@ -334,6 +346,10 @@ class CourierEarnings {
       today: CourierEarningsBucket.fromMap(map['today']),
       yesterday: CourierEarningsBucket.fromMap(map['yesterday']),
       week: CourierEarningsBucket.fromMap(map['week']),
+      month: map['month'] is Map
+          ? CourierEarningsBucket.fromMap(map['month'])
+          : null,
+      weekStartKey: '${days['weekStart'] ?? ''}',
       todayKey: '${days['today'] ?? ''}',
       yesterdayKey: '${days['yesterday'] ?? ''}',
       trips: [
@@ -346,6 +362,10 @@ class CourierEarnings {
   final CourierEarningsBucket today;
   final CourierEarningsBucket yesterday;
   final CourierEarningsBucket week;
+
+  /// The last 30 days; missing from servers that count only a week.
+  final CourierEarningsBucket? month;
+  final String weekStartKey;
   final String todayKey;
   final String yesterdayKey;
   final List<CourierTrip> trips;

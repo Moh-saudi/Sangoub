@@ -85,7 +85,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     const allStoreIds = [...new Set<string>(orders.flatMap((order: any) => order.store_ids || [order.store_id]).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id)))];
     const storeById = new Map<string, any>();
     if (role === 'courier' && !history && allStoreIds.length) {
-      const { data, error: storesError } = await client.from('stores').select('id,name,location_in_district').in('id', allStoreIds);
+      const { data, error: storesError } = await client.from('stores').select('id,name,location_in_district,latitude,longitude').in('id', allStoreIds);
       if (storesError) throw new AdminError(503, 'تعذر تحميل نقاط الاستلام.');
       for (const store of data || []) storeById.set(store.id, store);
       const { data: tickets, error: ticketsError } = await client.from('order_fulfillments').select('*').in('order_id', ids);
@@ -159,7 +159,15 @@ export async function portalOrders(input: any, context: OperationIdentity) {
         items: (order.order_items || []).map((i: any) => itemView(i, productImgMap)), storeIds, total: Number(order.total_amount) || 0,
         amountToCollect: order.payment_method === 'cash' ? Number(order.total_amount) || 0 : 0,
         needsTransferConfirmation: isTransferPayment(order.payment_method) && ['pending', 'failed'].includes(order.payment_status),
-        pickupPoints: storeIds.map(id => ({ storeId: id, name: storeById.get(id)?.name || 'المتجر', address: storeById.get(id)?.location_in_district || 'راجع عنوان الاستلام مع الإدارة' })),
+        pickupPoints: storeIds.map(id => {
+          const store = storeById.get(id);
+          const latitude = Number(store?.latitude);
+          const longitude = Number(store?.longitude);
+          return {
+            storeId: id, name: store?.name || 'المتجر', address: store?.location_in_district || 'راجع عنوان الاستلام مع الإدارة',
+            ...(Number.isFinite(latitude) && Number.isFinite(longitude) && (latitude || longitude) ? { coordinates: { latitude, longitude } } : {}),
+          };
+        }),
         stops, received: Array.isArray(order.picked_up_store_ids) && storeIds.every(id => order.picked_up_store_ids.includes(id)),
       }];
     });
@@ -195,10 +203,10 @@ const cairoDay = (value: string | Date) =>
 
 type EarningsBucket = { count: number; cash: number; fees: number; averageMinutes: number | null };
 
-/** Delivered orders of the last 7 Cairo days, summed by day from the orders table. */
+/** Delivered orders of the last 30 Cairo days, summed by day from the orders table. */
 export async function courierEarnings(courierId: string) {
   const client = supabaseAdminClient();
-  const since = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+  const since = new Date(Date.now() - 31 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await client
     .from('orders')
     .select('id,order_number,total_amount,delivery_fee,payment_method,delivered_at,picked_up_at,stores!orders_store_id_fkey(name)')
@@ -211,6 +219,7 @@ export async function courierEarnings(courierId: string) {
   const today = cairoDay(new Date());
   const yesterday = cairoDay(new Date(Date.now() - 24 * 3600 * 1000));
   const weekStart = cairoDay(new Date(Date.now() - 6 * 24 * 3600 * 1000));
+  const monthStart = cairoDay(new Date(Date.now() - 29 * 24 * 3600 * 1000));
   const trips = (data || []).map((order: any) => {
     const cash = order.payment_method === 'cash' ? Number(order.total_amount) || 0 : 0;
     const minutes = order.picked_up_at && order.delivered_at
@@ -243,7 +252,8 @@ export async function courierEarnings(courierId: string) {
     today: bucket(today, today),
     yesterday: bucket(yesterday, yesterday),
     week: bucket(weekStart, today),
-    days: { today, yesterday, weekStart },
-    trips: trips.filter((trip) => trip.day >= weekStart),
+    month: bucket(monthStart, today),
+    days: { today, yesterday, weekStart, monthStart },
+    trips: trips.filter((trip) => trip.day >= monthStart),
   };
 }

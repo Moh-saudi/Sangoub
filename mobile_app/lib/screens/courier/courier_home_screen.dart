@@ -4,12 +4,14 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/courier_profile.dart';
 import '../../core/services/courier_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/services/volt_service.dart';
 import '../../models/volt_request.dart';
 import '../../providers/auth_provider.dart';
@@ -26,10 +28,13 @@ import 'courier_ui.dart';
 /// portal: current tasks and nearby requests, finished orders, earnings,
 /// and the account.
 class CourierHomeScreen extends StatefulWidget {
-  const CourierHomeScreen({super.key, this.controller});
+  const CourierHomeScreen({super.key, this.controller, this.pushStatus});
 
   /// Tests pass a controller with a fake server.
   final CourierController? controller;
+
+  /// Whether requests reach this phone with the app closed; tests replace it.
+  final Future<bool?> Function(String uid)? pushStatus;
 
   @override
   State<CourierHomeScreen> createState() => _CourierHomeScreenState();
@@ -57,12 +62,34 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
         );
     _controller.onNewRequest = _showRequest;
     _controller.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkPush());
+  }
+
+  /// Null until checked, or when the phone cannot tell.
+  bool? _pushReady;
+  bool _checkingPush = false;
+
+  Future<void> _checkPush({bool openSettings = false}) async {
+    if (!mounted || _checkingPush) return;
+    final uid = context.read<AuthProvider>().currentUser?.id;
+    if (uid == null) return;
+    setState(() => _checkingPush = true);
+    final check =
+        widget.pushStatus ?? NotificationService.instance.pushReady;
+    final ready = await check(uid);
+    if (!mounted) return;
+    setState(() {
+      _pushReady = ready;
+      _checkingPush = false;
+    });
+    if (ready == false && openSettings) await openAppSettings();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_controller.refreshTasks());
+      if (_pushReady == false) unawaited(_checkPush());
     }
   }
 
@@ -214,7 +241,16 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
                   child: IndexedStack(
                     index: _tab,
                     children: [
-                      _TasksTab(controller: _controller, onOpen: _openOrder),
+                      _TasksTab(
+                        controller: _controller,
+                        onOpen: _openOrder,
+                        pushBanner: _pushReady == false
+                            ? _PushBanner(
+                                checking: _checkingPush,
+                                onEnable: () => _checkPush(openSettings: true),
+                              )
+                            : null,
+                      ),
                       if (_opened.contains(1))
                         CourierHistoryTab(service: _controller.service)
                       else
@@ -449,11 +485,64 @@ class _HeaderStat extends StatelessWidget {
   );
 }
 
+class _PushBanner extends StatelessWidget {
+  const _PushBanner({required this.checking, required this.onEnable});
+
+  final bool checking;
+  final VoidCallback onEnable;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: CourierPanel(
+      key: const ValueKey('courier-push-off'),
+      color: const Color(0xFFFEF2F2),
+      borderColor: const Color(0xFFFECACA),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.notifications_off_rounded, color: CourierColors.red),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'الإشعارات متوقفة على هذا الهاتف',
+                  style: courierText(14, weight: FontWeight.w800, color: CourierColors.red),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'لن يصلك الطلب الجديد والتطبيق مقفول. فعّل إشعارات سنجوب من إعدادات الهاتف.',
+            style: courierText(12, color: CourierColors.body, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            style: courierPrimaryButton(CourierColors.red).copyWith(
+              minimumSize: const WidgetStatePropertyAll(Size.fromHeight(44)),
+            ),
+            onPressed: checking ? null : onEnable,
+            icon: const Icon(Icons.notifications_active_rounded, size: 18),
+            label: const Text('تفعيل الإشعارات'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _TasksTab extends StatelessWidget {
-  const _TasksTab({required this.controller, required this.onOpen});
+  const _TasksTab({
+    required this.controller,
+    required this.onOpen,
+    this.pushBanner,
+  });
 
   final CourierController controller;
   final ValueChanged<String> onOpen;
+  final Widget? pushBanner;
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
@@ -461,6 +550,7 @@ class _TasksTab extends StatelessWidget {
     child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
+        ?pushBanner,
         _AvailabilityCard(controller: controller),
         if (controller.voltRequests.isNotEmpty) ...[
           const SizedBox(height: 16),

@@ -297,6 +297,8 @@ void main() {
     expect(earnings.today.count, 2);
     expect(earnings.today.cash, 150);
     expect(earnings.trips.single.minutes, 18);
+    // An older server without the month total still reads.
+    expect(earnings.month, isNull);
     final page = await service.history();
     expect(page.items.single.storeName, 'صيدلية');
     expect(page.items.single.delivered, isTrue);
@@ -319,12 +321,17 @@ void main() {
         },
       ],
       'pickupPoints': [
-        {'storeId': 's1', 'name': 'كافيه'},
+        {
+          'storeId': 's1',
+          'name': 'كافيه',
+          'coordinates': {'latitude': 30.16, 'longitude': 31.62},
+        },
       ],
       'stops': [
         {'storeId': 's1', 'status': 'ready'},
       ],
     });
+    expect(task.pickupPoints.single.latitude, 30.16);
     expect(task.step, 1);
     expect(task.readyPickup?.storeId, 's1');
     expect(task.paidOnline, isTrue);
@@ -367,7 +374,12 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<AuthProvider>(
         create: (_) => _Courier(),
-        child: MaterialApp(home: CourierHomeScreen(controller: controller)),
+        child: MaterialApp(
+          home: CourierHomeScreen(
+            controller: controller,
+            pushStatus: (_) async => true,
+          ),
+        ),
       ),
     );
     await tester.runAsync(() async {
@@ -413,6 +425,33 @@ void main() {
 
     expect(server.actions('deliver').single['otpCode'], '4321');
     expect(server.actions('deliver').single['collectedAmount'], 95);
+
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
+  testWidgets('a phone without notifications is told how to turn them on', (
+    tester,
+  ) async {
+    await loadBundledTestFonts();
+    final server = _Server();
+    final controller = CourierController(service: server.service());
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>(
+        create: (_) => _Courier(),
+        child: MaterialApp(
+          home: CourierHomeScreen(
+            controller: controller,
+            pushStatus: (_) async => false,
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(controller.refreshTasks);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('courier-push-off')), findsOneWidget);
+    expect(find.text('تفعيل الإشعارات'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     controller.dispose();

@@ -4,7 +4,7 @@ import '../../core/services/courier_service.dart';
 import '../../providers/courier_controller.dart';
 import 'courier_ui.dart';
 
-enum _Period { today, yesterday, week }
+enum _Period { today, yesterday, week, month }
 
 /// "أرباحي": delivered orders, the cash to hand over, and delivery times for
 /// today, yesterday and the last seven days.
@@ -44,7 +44,8 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
                 segments: const [
                   ButtonSegment(value: _Period.today, label: Text('اليوم')),
                   ButtonSegment(value: _Period.yesterday, label: Text('أمس')),
-                  ButtonSegment(value: _Period.week, label: Text('آخر 7 أيام')),
+                  ButtonSegment(value: _Period.week, label: Text('7 أيام')),
+                  ButtonSegment(value: _Period.month, label: Text('30 يوم')),
                 ],
                 selected: {_period},
                 onSelectionChanged: (value) => setState(() => _period = value.first),
@@ -77,12 +78,15 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
       _Period.today => data.today,
       _Period.yesterday => data.yesterday,
       _Period.week => data.week,
+      _Period.month => data.month ?? data.week,
     };
     final trips = data.trips.where(
       (trip) => switch (_period) {
         _Period.today => trip.day == data.todayKey,
         _Period.yesterday => trip.day == data.yesterdayKey,
-        _Period.week => true,
+        _Period.week =>
+          data.weekStartKey.isEmpty || trip.day.compareTo(data.weekStartKey) >= 0,
+        _Period.month => true,
       },
     );
     final days = <String, List<CourierTrip>>{};
@@ -138,7 +142,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
         )
       else
         for (final entry in days.entries) ...[
-          if (_period == _Period.week)
+          if (_period == _Period.week || _period == _Period.month)
             Padding(
               padding: const EdgeInsets.only(top: 6, bottom: 6),
               child: Text(

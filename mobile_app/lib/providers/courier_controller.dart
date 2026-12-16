@@ -85,6 +85,9 @@ class CourierController extends ChangeNotifier {
   String? get error => _error;
   String? get tasksError => _tasksError;
   DateTime? get lastShared => _lastShared;
+
+  /// Where the phone was last seen while available, for the order map.
+  Position? get lastPosition => _lastPosition;
   bool get hasActiveTask => _tasks.isNotEmpty;
   CourierEarnings? get earnings => _earnings;
   String? get earningsError => _earningsError;
