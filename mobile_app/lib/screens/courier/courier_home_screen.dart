@@ -799,16 +799,43 @@ class _TaskCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              if (stores.isNotEmpty)
-                _Line(icon: Icons.storefront_rounded, text: 'من $stores'),
-              _Line(icon: Icons.location_on_rounded, text: task.address.isEmpty ? 'العنوان في التفاصيل' : task.address),
+              const SizedBox(height: 12),
+              _RouteStops(
+                from: stores.isEmpty ? 'المتجر' : stores,
+                to: task.address.isEmpty ? 'العنوان في التفاصيل' : task.address,
+                fromDone: task.received || task.onTheWay,
+              ),
               if (task.amountToCollect > 0)
+                Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: CourierColors.amberSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.payments_rounded, size: 18, color: CourierColors.amber),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('حصّل من العميل نقدًا', style: courierText(12.5, weight: FontWeight.w700, color: CourierColors.amber)),
+                      ),
+                      Text(
+                        courierMoney(task.amountToCollect),
+                        style: courierText(14, weight: FontWeight.w900, color: CourierColors.amber),
+                      ),
+                    ],
+                  ),
+                )
+              else if (task.paidOnline)
                 Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    'حصّل نقدًا ${courierMoney(task.amountToCollect)}',
-                    style: courierText(13, weight: FontWeight.w800, color: CourierColors.amber),
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.verified_rounded, size: 16, color: CourierColors.green),
+                      const SizedBox(width: 6),
+                      Text('مدفوع إلكترونيًا، لا تحصّل شيئًا', style: courierText(12, weight: FontWeight.w700, color: CourierColors.green)),
+                    ],
                   ),
                 ),
               if (thumbs.isNotEmpty) ...[
@@ -878,29 +905,61 @@ class _TaskCard extends StatelessWidget {
   }
 }
 
-class _Line extends StatelessWidget {
-  const _Line({required this.icon, required this.text});
-  final IconData icon;
-  final String text;
+/// Pickup then drop-off, joined by a line, as delivery apps show a trip.
+class _RouteStops extends StatelessWidget {
+  const _RouteStops({required this.from, required this.to, required this.fromDone});
+  final String from;
+  final String to;
+  final bool fromDone;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 4),
+  Widget build(BuildContext context) => IntrinsicHeight(
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(icon, size: 16, color: CourierColors.muted),
-        const SizedBox(width: 6),
+        SizedBox(
+          width: 20,
+          child: Column(
+            children: [
+              const SizedBox(height: 4),
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: fromDone ? CourierColors.green : Colors.white,
+                  border: Border.all(color: fromDone ? CourierColors.green : CourierColors.orange, width: 3),
+                ),
+              ),
+              Expanded(
+                child: Container(
+                  width: 2,
+                  margin: const EdgeInsets.symmetric(vertical: 3),
+                  color: CourierColors.line,
+                ),
+              ),
+              const Icon(Icons.location_on_rounded, size: 18, color: CourierColors.navy),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
         Expanded(
-          child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: courierText(13, color: CourierColors.body)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('الاستلام', style: courierText(10.5, color: CourierColors.muted)),
+              Text(from, maxLines: 1, overflow: TextOverflow.ellipsis, style: courierText(13, weight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text('التسليم', style: courierText(10.5, color: CourierColors.muted)),
+              Text(to, maxLines: 2, overflow: TextOverflow.ellipsis, style: courierText(13, weight: FontWeight.w700, color: CourierColors.body)),
+            ],
+          ),
         ),
       ],
     ),
   );
 }
 
-/// A Volt trip: a customer asks a courier to carry something from one point
-/// to another. The courier prices it, then picks it up and delivers it.
 class _VoltCard extends StatefulWidget {
   const _VoltCard({super.key, required this.trip, required this.controller});
 
