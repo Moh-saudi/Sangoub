@@ -381,7 +381,10 @@ void main() {
     expect(find.text('الرئيسية'), findsOneWidget);
     expect(find.text('أرباحي'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('courier-open-o1')));
+    final open = find.byKey(const ValueKey('courier-open-o1'));
+    await tester.ensureVisible(open);
+    await tester.pump();
+    await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('تفاصيل الطلب'), findsOneWidget);
     expect(find.text('1× قهوة'), findsOneWidget);
