@@ -1,0 +1,643 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/services/api_service.dart';
+import '../../core/services/courier_contact.dart';
+import '../../core/services/courier_service.dart';
+import '../../providers/courier_controller.dart';
+import '../../widgets/app_image.dart';
+import 'courier_route_map.dart';
+import 'courier_ui.dart';
+
+/// One order from pickup to handing it to the customer, as on the web
+/// portal's order page: the steps, the customer, the items, the money, and
+/// the one action the courier takes next.
+class CourierOrderScreen extends StatefulWidget {
+  const CourierOrderScreen({
+    super.key,
+    required this.orderId,
+    required this.controller,
+  });
+
+  final String orderId;
+  final CourierController controller;
+
+  @override
+  State<CourierOrderScreen> createState() => _CourierOrderScreenState();
+}
+
+class _CourierOrderScreenState extends State<CourierOrderScreen> {
+  final _code = TextEditingController();
+  final _reference = TextEditingController();
+  bool _itemsChecked = false;
+  bool _collected = false;
+  bool _working = false;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _reference.dispose();
+    super.dispose();
+  }
+
+  CourierTask? get _task => widget.controller.tasks
+      .where((task) => task.id == widget.orderId)
+      .firstOrNull;
+
+  Future<void> _run(
+    Future<void> Function() action,
+    String done, {
+    bool close = false,
+  }) async {
+    if (_working) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _working = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      await action();
+      messenger.showSnackBar(SnackBar(content: Text(done)));
+      await widget.controller.refreshTasks();
+      if (close && mounted) navigator.pop();
+    } on ApiRequestException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) {
+          final task = _task;
+          return Scaffold(
+            backgroundColor: CourierColors.canvas,
+            appBar: AppBar(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.white,
+              foregroundColor: CourierColors.ink,
+              centerTitle: true,
+              title: Column(
+                children: [
+                  Text('تفاصيل الطلب', style: courierText(16, weight: FontWeight.w800)),
+                  if (task != null)
+                    Text(
+                      '#${task.orderNumber}',
+                      style: courierText(12, color: CourierColors.muted),
+                    ),
+                ],
+              ),
+            ),
+            body: task == null
+                ? Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: CourierEmpty(
+                      icon: Icons.task_alt_rounded,
+                      title: 'لم يعد هذا الطلب معك',
+                      text: 'تم تسليمه أو أعادت الإدارة توزيعه. تجده في "طلباتي".',
+                      action: 'العودة للمهام',
+                      onAction: () => Navigator.of(context).pop(),
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+                    children: [
+                      _Steps(task: task),
+                      const SizedBox(height: 12),
+                      CourierRouteMap(
+                        task: task,
+                        courier: widget.controller.lastPosition,
+                      ),
+                      const SizedBox(height: 12),
+                      _CustomerPanel(task: task),
+                      const SizedBox(height: 12),
+                      _PickupPanel(task: task),
+                      const SizedBox(height: 12),
+                      _ItemsPanel(task: task),
+                      const SizedBox(height: 12),
+                      _MoneyPanel(task: task),
+                      const SizedBox(height: 16),
+                      if (_working)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else
+                        ..._actions(task),
+                    ],
+                  ),
+          );
+        },
+      ),
+    );
+  }
+
+  List<Widget> _actions(CourierTask task) {
+    if (task.onTheWay) return _deliveryActions(task);
+    if (task.received) {
+      return [
+        FilledButton.icon(
+          key: const ValueKey('courier-depart'),
+          style: courierPrimaryButton(const Color(0xFF0F766E)),
+          icon: const Icon(Icons.two_wheeler_rounded),
+          label: const Text('بدء التوصيل والانطلاق للعميل'),
+          onPressed: () => _run(
+            () => widget.controller.depart(task),
+            'بدأ التوصيل. العميل يتابعك الآن.',
+          ),
+        ),
+      ];
+    }
+    final ready = task.pickupPoints
+        .where((point) => point.ready && !point.pickedUp)
+        .toList();
+    if (ready.isEmpty) {
+      return [
+        CourierPanel(
+          color: CourierColors.amberSoft,
+          borderColor: const Color(0xFFFDE68A),
+          child: Text(
+            'المتجر يجهّز الطلب الآن. يظهر زر الاستلام هنا عندما يجهز، ويصلك تنبيه.',
+            style: courierText(13, weight: FontWeight.w700, color: CourierColors.amber),
+          ),
+        ),
+      ];
+    }
+    return [
+      _CheckLine(
+        key: const ValueKey('courier-items-checked'),
+        value: _itemsChecked,
+        color: CourierColors.orange,
+        text: 'راجعت وطابقت الأصناف والكميات عند الاستلام من المتجر',
+        onChanged: (value) => setState(() => _itemsChecked = value),
+      ),
+      const SizedBox(height: 10),
+      for (final point in ready)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: FilledButton.icon(
+            key: ValueKey('courier-pickup-${point.storeId}'),
+            style: courierPrimaryButton(),
+            icon: const Icon(Icons.inventory_2_rounded),
+            label: Text('تأكيد الاستلام من ${point.name}'),
+            onPressed: _itemsChecked
+                ? () => _run(
+                    () => widget.controller.pickUp(task, point.storeId),
+                    'تم تأكيد الاستلام من ${point.name}.',
+                  )
+                : null,
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _deliveryActions(CourierTask task) {
+    final code = _code.text.trim();
+    final reference = _reference.text.trim();
+    final ready =
+        RegExp(r'^[0-9]{4}$').hasMatch(code) &&
+        _collected &&
+        (!task.needsTransferConfirmation || reference.isNotEmpty);
+    return [
+      CourierPanel(
+        color: CourierColors.amberSoft,
+        borderColor: const Color(0xFFFDE68A),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.key_rounded, color: CourierColors.amber, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'رمز الاستلام من العميل',
+                  style: courierText(14, weight: FontWeight.w800, color: CourierColors.amber),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'اطلب من العميل الرمز المكوّن من 4 أرقام الظاهر في تطبيقه.',
+              style: courierText(12, color: CourierColors.amber),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('courier-delivery-code'),
+              controller: _code,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() {}),
+              style: courierText(26, weight: FontWeight.w900),
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: '••••',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (task.needsTransferConfirmation) ...[
+        const SizedBox(height: 10),
+        TextField(
+          key: const ValueKey('courier-transfer-reference'),
+          controller: _reference,
+          textDirection: TextDirection.ltr,
+          onChanged: (_) => setState(() => _collected = false),
+          decoration: InputDecoration(
+            labelText: 'الرقم المرجعي للتحويل',
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+      ],
+      const SizedBox(height: 10),
+      _CheckLine(
+        key: const ValueKey('courier-collected'),
+        value: _collected,
+        color: CourierColors.green,
+        text: task.isCash
+            ? 'أؤكد تحصيل ${courierMoney(task.amountToCollect)} نقدًا وتسليم الطلب'
+            : task.needsTransferConfirmation
+            ? 'أؤكد وصول كامل المبلغ لحساب المستفيد وتسليم الطلب'
+            : 'أؤكد تسليم الطلب للعميل',
+        onChanged: (value) => setState(() => _collected = value),
+      ),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        key: const ValueKey('courier-delivery-confirm'),
+        style: courierPrimaryButton(),
+        icon: const Icon(Icons.check_circle_rounded),
+        label: const Text('تأكيد التسليم'),
+        onPressed: ready
+            ? () => _run(
+                () => widget.controller.deliver(
+                  task,
+                  code: code,
+                  transferReference: task.needsTransferConfirmation ? reference : null,
+                ),
+                'تم تسليم الطلب #${task.orderNumber}. أحسنت!',
+                close: true,
+              )
+            : null,
+      ),
+    ];
+  }
+}
+
+class _Steps extends StatelessWidget {
+  const _Steps({required this.task});
+  final CourierTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['تجهيز المتجر', 'الاستلام', 'التسليم للعميل'];
+    final step = task.step;
+    final hint = task.onTheWay
+        ? 'سلّم الطلب للعميل وأدخل رمز الاستلام.'
+        : task.received
+        ? 'استلمت الطلب. ابدأ التوصيل للعميل.'
+        : step == 1
+        ? 'الطلب جاهز. طابق الأصناف ثم أكّد الاستلام.'
+        : 'المتجر يجهّز الطلب الآن.';
+    return CourierPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (var index = 0; index < labels.length; index++) ...[
+                if (index > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: index < step
+                              ? CourierColors.green
+                              : index == step
+                              ? CourierColors.orange
+                              : CourierColors.line,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        labels[index],
+                        style: courierText(
+                          11,
+                          weight: FontWeight.w800,
+                          color: index == step
+                              ? CourierColors.ink
+                              : index < step
+                              ? CourierColors.green
+                              : CourierColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(hint, style: courierText(14, weight: FontWeight.w800)),
+        ],
+      ),
+    );
+  }
+}
+
+class _CustomerPanel extends StatelessWidget {
+  const _CustomerPanel({required this.task});
+  final CourierTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = courierInternationalNumber(task.customerPhone);
+    return CourierPanel(
+      title: 'العميل',
+      icon: Icons.person_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(task.customerName, style: courierText(16, weight: FontWeight.w800)),
+          if (task.customerPhone.isNotEmpty)
+            Text(
+              task.customerPhone,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              style: courierText(13, color: CourierColors.muted),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.location_on_rounded, size: 18, color: CourierColors.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  task.address.isEmpty ? 'العنوان غير مكتمل، اتصل بالعميل.' : task.address,
+                  style: courierText(13, color: CourierColors.body, height: 1.5),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (phone != null) ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: courierSecondaryButton(),
+                    icon: const Icon(Icons.call_rounded, size: 18, color: CourierColors.blue),
+                    label: const Text('اتصال'),
+                    onPressed: () => openCourierDialer(phone),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: courierSecondaryButton(),
+                    icon: const Icon(Icons.chat_rounded, size: 18, color: CourierColors.green),
+                    label: const Text('واتساب'),
+                    onPressed: () => courierOpenWhatsApp(
+                      phone,
+                      'مرحبًا، أنا كابتن سنجوب ومعي طلبك رقم ${task.orderNumber}.',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: courierSecondaryButton(),
+                  icon: const Icon(Icons.navigation_rounded, size: 18, color: CourierColors.orange),
+                  label: const Text('الخريطة'),
+                  onPressed: () => openCourierDirections(
+                    latitude: task.latitude,
+                    longitude: task.longitude,
+                    address: task.address,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PickupPanel extends StatelessWidget {
+  const _PickupPanel({required this.task});
+  final CourierTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    if (task.pickupPoints.isEmpty) return const SizedBox.shrink();
+    return CourierPanel(
+      title: task.pickupPoints.length > 1
+          ? 'نقاط الاستلام (${task.pickupPoints.length})'
+          : 'الاستلام من',
+      icon: Icons.storefront_rounded,
+      child: Column(
+        children: [
+          for (final point in task.pickupPoints)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(point.name, style: courierText(14, weight: FontWeight.w800)),
+                        if (point.address.isNotEmpty)
+                          Text(point.address, style: courierText(12, color: CourierColors.muted)),
+                      ],
+                    ),
+                  ),
+                  point.pickedUp
+                      ? const CourierBadge('استلمت', color: CourierColors.green, background: CourierColors.greenSoft)
+                      : point.ready
+                      ? const CourierBadge('جاهز', color: CourierColors.orange, background: CourierColors.orangeSoft)
+                      : const CourierBadge('يجهّز', color: CourierColors.amber, background: CourierColors.amberSoft),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ItemsPanel extends StatelessWidget {
+  const _ItemsPanel({required this.task});
+  final CourierTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = task.items.fold<int>(0, (sum, item) => sum + item.quantity);
+    return CourierPanel(
+      title: 'المنتجات ($count قطعة)',
+      icon: Icons.shopping_bag_rounded,
+      child: Column(
+        children: [
+          for (final item in task.items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  AppImage(
+                    urlOrPath: item.imageUrl,
+                    width: 48,
+                    height: 48,
+                    borderRadius: BorderRadius.circular(12),
+                    fallbackIcon: Icons.shopping_bag_outlined,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${item.quantity}× ${item.name}',
+                          style: courierText(13, weight: FontWeight.w800),
+                        ),
+                        if (item.options.isNotEmpty)
+                          Text(
+                            item.options.join(' - '),
+                            style: courierText(11, color: CourierColors.muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (item.price > 0)
+                    Text(courierMoney(item.lineTotal), style: courierText(13, weight: FontWeight.w800)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoneyPanel extends StatelessWidget {
+  const _MoneyPanel({required this.task});
+  final CourierTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final itemsTotal = task.itemsTotal;
+    final fee = task.total - itemsTotal;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CourierPanel(
+          child: Column(
+            children: [
+              if (itemsTotal > 0) CourierRow('إجمالي المنتجات', courierMoney(itemsTotal)),
+              if (itemsTotal > 0 && fee > 0.009) CourierRow('رسوم التوصيل والخدمة', courierMoney(fee)),
+              CourierRow('طريقة الدفع', courierPaymentName(task.paymentMethod)),
+              const Divider(height: 18, color: CourierColors.line),
+              CourierRow('الإجمالي', courierMoney(task.total), strong: true, valueColor: CourierColors.green),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (task.amountToCollect > 0)
+          CourierPanel(
+            color: CourierColors.amberSoft,
+            borderColor: const Color(0xFFFDE68A),
+            child: Row(
+              children: [
+                const Icon(Icons.payments_rounded, color: CourierColors.amber),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('حصّل من العميل نقدًا', style: courierText(14, weight: FontWeight.w800, color: CourierColors.amber)),
+                ),
+                Text(courierMoney(task.amountToCollect), style: courierText(16, weight: FontWeight.w900, color: CourierColors.amber)),
+              ],
+            ),
+          )
+        else if (task.paidOnline)
+          CourierPanel(
+            color: CourierColors.blueSoft,
+            borderColor: const Color(0xFFBFDBFE),
+            child: Row(
+              children: [
+                const Icon(Icons.verified_rounded, color: CourierColors.blue),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'مدفوع بالكامل. لا تحصّل أي مبلغ من العميل.',
+                    style: courierText(13, weight: FontWeight.w800, color: CourierColors.blue),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CheckLine extends StatelessWidget {
+  const _CheckLine({
+    super.key,
+    required this.value,
+    required this.text,
+    required this.color,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final String text;
+  final Color color;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: value ? color.withValues(alpha: 0.06) : Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: value ? color : CourierColors.line),
+    ),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 14, 6),
+        child: Row(
+          children: [
+            Checkbox(
+              value: value,
+              activeColor: color,
+              onChanged: (next) => onChanged(next ?? false),
+            ),
+            Expanded(child: Text(text, style: courierText(13, weight: FontWeight.w700))),
+          ],
+        ),
+      ),
+    ),
+  );
+}

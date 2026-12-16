@@ -38,9 +38,13 @@ class CourierPickupPoint {
     required this.address,
     required this.ready,
     required this.pickedUp,
+    this.latitude,
+    this.longitude,
   });
 
   final String storeId;
+  final double? latitude;
+  final double? longitude;
   final String name;
   final String address;
 
@@ -50,10 +54,29 @@ class CourierPickupPoint {
 }
 
 class CourierOrderItem {
-  const CourierOrderItem({required this.name, required this.quantity});
+  const CourierOrderItem({
+    required this.name,
+    required this.quantity,
+    this.price = 0,
+    this.imageUrl,
+    this.options = const [],
+  });
   final String name;
   final int quantity;
+  final double price;
+  final String? imageUrl;
+
+  /// The customer's choices for this item, such as size or flavour.
+  final List<String> options;
+
+  double get lineTotal => price * quantity;
 }
+
+double _number(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse('${value ?? ''}') ?? 0;
+
+DateTime? _time(Object? value) =>
+    DateTime.tryParse('${value ?? ''}')?.toLocal();
 
 /// One order this courier carries, as the server's courier list gives it.
 class CourierTask {
@@ -69,6 +92,9 @@ class CourierTask {
     required this.items,
     required this.pickupPoints,
     required this.received,
+    this.total = 0,
+    this.paymentStatus = '',
+    this.createdAt,
     this.needsTransferConfirmation = false,
     this.latitude,
     this.longitude,
@@ -93,17 +119,32 @@ class CourierTask {
               (status == 'ready' && stop?['issueOpen'] != true) ||
               status == 'picked_up',
           pickedUp: status == 'picked_up',
+          latitude: point['coordinates'] is Map
+              ? ((point['coordinates'] as Map)['latitude'] as num?)?.toDouble()
+              : null,
+          longitude: point['coordinates'] is Map
+              ? ((point['coordinates'] as Map)['longitude'] as num?)?.toDouble()
+              : null,
         ),
       );
     }
     final items = <CourierOrderItem>[];
     for (final item in (map['items'] as List? ?? const [])) {
       if (item is! Map) continue;
-      final product = item['product'];
+      final product = item['product'] is Map ? item['product'] as Map : item;
+      final options = item['selectedOptions'];
+      final image = '${product['imageUrl'] ?? product['image_url'] ?? ''}';
       items.add(
         CourierOrderItem(
-          name: '${product is Map ? product['name'] ?? 'صنف' : 'صنف'}',
+          name: '${product['name'] ?? item['name'] ?? 'صنف'}',
           quantity: (item['quantity'] as num?)?.toInt() ?? 1,
+          price: _number(product['price'] ?? item['price']),
+          imageUrl: image.isEmpty ? null : image,
+          options: [
+            if (options is Map)
+              for (final value in options.values)
+                if ('${value ?? ''}'.trim().isNotEmpty) '$value',
+          ],
         ),
       );
     }
@@ -127,6 +168,9 @@ class CourierTask {
       items: items,
       pickupPoints: points,
       received: map['received'] == true,
+      total: _number(map['total']),
+      paymentStatus: '${map['paymentStatus'] ?? ''}',
+      createdAt: _time(map['createdAt']),
       needsTransferConfirmation: map['needsTransferConfirmation'] == true,
       latitude: coordinates is Map
           ? (coordinates['latitude'] as num?)?.toDouble()
@@ -150,6 +194,9 @@ class CourierTask {
 
   /// Every pickup point handed its part to the courier.
   final bool received;
+  final double total;
+  final String paymentStatus;
+  final DateTime? createdAt;
 
   /// Paid by bank transfer that the courier confirms with its reference.
   final bool needsTransferConfirmation;
@@ -158,6 +205,170 @@ class CourierTask {
 
   /// On the way to the customer: only delivery remains.
   bool get onTheWay => status == 'with_courier';
+
+  bool get isCash => paymentMethod == 'cash';
+
+  /// Paid before delivery, so nothing is collected at the door.
+  bool get paidOnline => !isCash && paymentStatus == 'paid';
+
+  double get itemsTotal => items.fold(0, (sum, item) => sum + item.lineTotal);
+
+  /// The store marked a part ready and the courier has not taken it yet.
+  CourierPickupPoint? get readyPickup => pickupPoints
+      .where((point) => point.ready && !point.pickedUp)
+      .firstOrNull;
+
+  /// 0: the store prepares, 1: pick up from the store, 2: hand to customer.
+  int get step => onTheWay
+      ? 2
+      : (received || readyPickup != null || status == 'ready')
+      ? 1
+      : 0;
+}
+
+/// A finished order in the courier's history.
+class CourierHistoryOrder {
+  const CourierHistoryOrder({
+    required this.id,
+    required this.orderNumber,
+    required this.status,
+    required this.storeName,
+    required this.total,
+    required this.deliveryFee,
+    required this.paymentMethod,
+    this.deliveredAt,
+  });
+
+  factory CourierHistoryOrder.fromMap(Map<String, dynamic> map) =>
+      CourierHistoryOrder(
+        id: '${map['id'] ?? ''}',
+        orderNumber: '${map['orderNumber'] ?? ''}',
+        status: '${map['orderStatus'] ?? ''}',
+        storeName: '${map['storeName'] ?? ''}',
+        total: _number(map['total']),
+        deliveryFee: _number(map['deliveryFee']),
+        paymentMethod: '${map['paymentMethod'] ?? ''}',
+        deliveredAt: _time(map['deliveredAt'] ?? map['updatedAt']),
+      );
+
+  final String id;
+  final String orderNumber;
+  final String status;
+  final String storeName;
+  final double total;
+  final double deliveryFee;
+  final String paymentMethod;
+  final DateTime? deliveredAt;
+
+  bool get delivered => status == 'delivered';
+}
+
+class CourierEarningsBucket {
+  const CourierEarningsBucket({
+    this.count = 0,
+    this.cash = 0,
+    this.fees = 0,
+    this.averageMinutes,
+  });
+
+  factory CourierEarningsBucket.fromMap(Object? value) {
+    final map = value is Map ? value : const {};
+    return CourierEarningsBucket(
+      count: (map['count'] as num?)?.toInt() ?? 0,
+      cash: _number(map['cash']),
+      fees: _number(map['fees']),
+      averageMinutes: (map['averageMinutes'] as num?)?.toInt(),
+    );
+  }
+
+  final int count;
+
+  /// Cash collected from customers, handed over to the store or Sangoub.
+  final double cash;
+  final double fees;
+  final int? averageMinutes;
+}
+
+class CourierTrip {
+  const CourierTrip({
+    required this.id,
+    required this.orderNumber,
+    required this.storeName,
+    required this.day,
+    required this.total,
+    required this.cash,
+    required this.paymentMethod,
+    this.deliveredAt,
+    this.minutes,
+  });
+
+  factory CourierTrip.fromMap(Map<String, dynamic> map) => CourierTrip(
+    id: '${map['id'] ?? ''}',
+    orderNumber: '${map['orderNumber'] ?? ''}',
+    storeName: '${map['storeName'] ?? ''}',
+    day: '${map['day'] ?? ''}',
+    total: _number(map['total']),
+    cash: _number(map['cash']),
+    paymentMethod: '${map['paymentMethod'] ?? ''}',
+    deliveredAt: _time(map['deliveredAt']),
+    minutes: (map['minutes'] as num?)?.toInt(),
+  );
+
+  final String id;
+  final String orderNumber;
+  final String storeName;
+
+  /// The Cairo calendar day, as yyyy-mm-dd.
+  final String day;
+  final double total;
+  final double cash;
+  final String paymentMethod;
+  final DateTime? deliveredAt;
+  final int? minutes;
+}
+
+/// Delivered orders of the last week, counted by the server.
+class CourierEarnings {
+  const CourierEarnings({
+    required this.today,
+    required this.yesterday,
+    required this.week,
+    required this.todayKey,
+    required this.yesterdayKey,
+    required this.trips,
+    this.month,
+    this.weekStartKey = '',
+  });
+
+  factory CourierEarnings.fromMap(Map<String, dynamic> map) {
+    final days = map['days'] is Map ? map['days'] as Map : const {};
+    return CourierEarnings(
+      today: CourierEarningsBucket.fromMap(map['today']),
+      yesterday: CourierEarningsBucket.fromMap(map['yesterday']),
+      week: CourierEarningsBucket.fromMap(map['week']),
+      month: map['month'] is Map
+          ? CourierEarningsBucket.fromMap(map['month'])
+          : null,
+      weekStartKey: '${days['weekStart'] ?? ''}',
+      todayKey: '${days['today'] ?? ''}',
+      yesterdayKey: '${days['yesterday'] ?? ''}',
+      trips: [
+        for (final trip in (map['trips'] as List? ?? const []))
+          if (trip is Map) CourierTrip.fromMap(Map<String, dynamic>.from(trip)),
+      ],
+    );
+  }
+
+  final CourierEarningsBucket today;
+  final CourierEarningsBucket yesterday;
+  final CourierEarningsBucket week;
+
+  /// The last 30 days; missing from servers that count only a week.
+  final CourierEarningsBucket? month;
+  final String weekStartKey;
+  final String todayKey;
+  final String yesterdayKey;
+  final List<CourierTrip> trips;
 }
 
 /// The courier's calls to the Sangoub server, with the signed-in session.
@@ -214,6 +425,28 @@ class CourierService {
         if (item is Map) CourierTask.fromMap(Map<String, dynamic>.from(item)),
     ];
   }
+
+  /// One page of finished orders, newest first.
+  Future<({List<CourierHistoryOrder> items, String? nextCursor})> history({
+    String? cursor,
+  }) async {
+    final data = await _operation({
+      'action': 'portal-history',
+      'cursor': ?cursor,
+    });
+    final next = '${data['nextCursor'] ?? ''}';
+    return (
+      items: [
+        for (final item in (data['items'] as List? ?? const []))
+          if (item is Map)
+            CourierHistoryOrder.fromMap(Map<String, dynamic>.from(item)),
+      ],
+      nextCursor: next.isEmpty ? null : next,
+    );
+  }
+
+  Future<CourierEarnings> earnings() async =>
+      CourierEarnings.fromMap(await _operation({'action': 'courier-earnings'}));
 
   /// Whether nearby requests are on for this account, and the open ones.
   Future<({bool enabled, List<CourierDispatchRequest> requests})>

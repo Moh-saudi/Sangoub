@@ -19,7 +19,8 @@ export type CourierEarningsData = {
   today: Bucket;
   yesterday: Bucket;
   week: Bucket;
-  days: { today: string; yesterday: string; weekStart: string };
+  month?: Bucket;
+  days: { today: string; yesterday: string; weekStart: string; monthStart?: string };
   trips: Trip[];
 };
 
@@ -59,8 +60,8 @@ export function useCourierEarnings(enabled = true) {
   return { data, loading, error, refresh };
 }
 
-type Period = 'today' | 'yesterday' | 'week';
-const periods: [Period, string][] = [['today', 'اليوم'], ['yesterday', 'أمس'], ['week', 'آخر ٧ أيام']];
+type Period = 'today' | 'yesterday' | 'week' | 'month';
+const periods: [Period, string][] = [['today', 'اليوم'], ['yesterday', 'أمس'], ['week', 'آخر ٧ أيام'], ['month', 'آخر ٣٠ يوم']];
 
 export function CourierEarnings({ earnings }: { earnings: ReturnType<typeof useCourierEarnings> }) {
   const [period, setPeriod] = useState<Period>('today');
@@ -68,7 +69,7 @@ export function CourierEarnings({ earnings }: { earnings: ReturnType<typeof useC
   const bucket = data?.[period];
   const trips = data
     ? data.trips.filter((trip) =>
-        period === 'today' ? trip.day === data.days.today : period === 'yesterday' ? trip.day === data.days.yesterday : true,
+        period === 'today' ? trip.day === data.days.today : period === 'yesterday' ? trip.day === data.days.yesterday : period === 'week' ? trip.day >= data.days.weekStart : true,
       )
     : [];
   const groups = trips.reduce<Record<string, Trip[]>>((acc, trip) => {
@@ -91,7 +92,7 @@ export function CourierEarnings({ earnings }: { earnings: ReturnType<typeof useC
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-2xl" role="group" aria-label="الفترة">
+      <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-2xl" role="group" aria-label="الفترة">
         {periods.map(([value, label]) => (
           <button
             key={value}
@@ -142,7 +143,7 @@ export function CourierEarnings({ earnings }: { earnings: ReturnType<typeof useC
             ) : (
               Object.entries(groups).map(([day, rows]) => (
                 <div key={day} className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                  {period === 'week' && (
+                  {(period === 'week' || period === 'month') && (
                     <p className="px-4 py-2 bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-600">
                       {dayLabel(day, data!.days)}، {count(rows.length)} توصيلات
                     </p>

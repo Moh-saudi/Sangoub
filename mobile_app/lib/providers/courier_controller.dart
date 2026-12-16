@@ -5,7 +5,10 @@ import 'package:flutter/material.dart' show Color;
 import 'package:geolocator/geolocator.dart';
 
 import '../core/services/api_service.dart';
+import '../core/services/courier_profile.dart';
 import '../core/services/courier_service.dart';
+import '../core/services/volt_service.dart';
+import '../models/volt_request.dart';
 
 /// The courier's working state: the orders they carry, whether they take
 /// nearby requests, and the requests waiting for an answer.
@@ -20,11 +23,20 @@ class CourierController extends ChangeNotifier {
     this.onNewRequest,
     Stream<Position> Function()? positions,
     Future<void> Function()? ensurePermission,
+    Future<List<VoltRequest>> Function()? voltTrips,
+    CourierProfileStore? profiles,
+    VoltService? volt,
   }) : _service = service ?? CourierService(),
        _positions = positions ?? _foregroundPositions,
-       _permission = ensurePermission ?? _ensurePermission;
+       _permission = ensurePermission ?? _ensurePermission,
+       _volt = volt,
+       _voltTrips = voltTrips,
+       _profiles = profiles;
 
   final CourierService _service;
+  final VoltService? _volt;
+  final Future<List<VoltRequest>> Function()? _voltTrips;
+  final CourierProfileStore? _profiles;
   final Stream<Position> Function() _positions;
   final Future<void> Function() _permission;
 
@@ -56,6 +68,12 @@ class CourierController extends ChangeNotifier {
   Timer? _tasksTimer;
   bool _disposed = false;
 
+  CourierEarnings? _earnings;
+  String? _earningsError;
+  bool _loadingEarnings = false;
+  List<VoltRequest> _voltRequests = const [];
+  CourierProfile? _profile;
+
   List<CourierTask> get tasks => _tasks;
   List<CourierDispatchRequest> get requests => _requests
       .where((request) => request.expiresAt.isAfter(DateTime.now()))
@@ -67,20 +85,106 @@ class CourierController extends ChangeNotifier {
   String? get error => _error;
   String? get tasksError => _tasksError;
   DateTime? get lastShared => _lastShared;
+
+  /// Where the phone was last seen while available, for the order map.
+  Position? get lastPosition => _lastPosition;
   bool get hasActiveTask => _tasks.isNotEmpty;
+  CourierEarnings? get earnings => _earnings;
+  String? get earningsError => _earningsError;
+  bool get loadingEarnings => _loadingEarnings;
+  List<VoltRequest> get voltRequests => _voltRequests;
+  CourierProfile? get profile => _profile;
+  CourierService get service => _service;
+
+  /// Volt trips are only for couriers working with Sangoub; tests and
+  /// accounts without them simply see none.
+  Future<List<VoltRequest>> Function()? get _voltLoader =>
+      _voltTrips ?? _volt?.courierRequests;
+
+  VoltService? get volt => _volt;
 
   void start() {
     unawaited(refreshTasks());
     unawaited(_checkInbox());
+    unawaited(refreshEarnings());
+    unawaited(refreshProfile());
     _tasksTimer ??= Timer.periodic(_tasksEvery, (_) => refreshTasks());
     _inboxTimer ??= Timer.periodic(_inboxEvery, (_) => _checkInbox());
   }
 
+  Future<void> refreshEarnings() async {
+    _loadingEarnings = true;
+    if (!_disposed) notifyListeners();
+    try {
+      final earnings = await _service.earnings();
+      if (_disposed) return;
+      _earnings = earnings;
+      _earningsError = null;
+    } on ApiRequestException catch (error) {
+      _earningsError = error.message;
+    } catch (_) {
+      _earningsError = 'تعذر تحميل الأرباح. تحقق من الإنترنت.';
+    } finally {
+      _loadingEarnings = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> refreshProfile() async {
+    final store = _profiles;
+    if (store == null) return;
+    try {
+      final profile = await store.load();
+      if (_disposed || profile == null) return;
+      _profile = profile;
+      notifyListeners();
+    } catch (_) {
+      // The header falls back to the signed-in name.
+    }
+  }
+
+  Future<void> saveProfile(CourierProfile profile) async {
+    final store = _profiles;
+    if (store == null) return;
+    await store.save(profile);
+    _profile = profile;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> refreshVolt() async {
+    final load = _voltLoader;
+    if (load == null) return;
+    try {
+      final trips = await load();
+      if (_disposed) return;
+      _voltRequests = trips
+          .where(
+            (trip) => const {
+              'requested',
+              'quoted',
+              'cart',
+              'awaiting_payment',
+              'ready',
+              'with_courier',
+            }.contains(trip.state),
+          )
+          .toList();
+      notifyListeners();
+    } catch (_) {
+      // Checked again with the next task refresh.
+    }
+  }
+
   Future<void> refreshTasks() async {
+    unawaited(refreshVolt());
     try {
       final tasks = await _service.activeTasks();
       if (_disposed) return;
+      final finished = _tasks.any(
+        (old) => !tasks.any((task) => task.id == old.id),
+      );
       _tasks = tasks;
+      if (finished) unawaited(refreshEarnings());
       _tasksError = null;
       if (_available && tasks.isNotEmpty) {
         // A courier carrying an order takes no new nearby requests.
@@ -258,12 +362,15 @@ class CourierController extends ChangeNotifier {
     CourierTask task, {
     required String code,
     String? transferReference,
-  }) => _service.deliver(
-    task.id,
-    code: code,
-    collectedAmount: task.amountToCollect,
-    transferReference: transferReference,
-  );
+  }) async {
+    await _service.deliver(
+      task.id,
+      code: code,
+      collectedAmount: task.amountToCollect,
+      transferReference: transferReference,
+    );
+    unawaited(refreshEarnings());
+  }
 
   /// Stops sharing before the courier signs out.
   Future<void> stop() async {

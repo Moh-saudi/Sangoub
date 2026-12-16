@@ -1,25 +1,42 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/services/api_service.dart';
-import '../../core/services/courier_contact.dart';
+import '../../core/services/courier_profile.dart';
 import '../../core/services/courier_service.dart';
+import '../../core/services/notification_service.dart';
+import '../../core/services/volt_service.dart';
+import '../../models/volt_request.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/courier_controller.dart';
+import '../../providers/notification_inbox_provider.dart';
+import '../../widgets/app_image.dart';
+import 'courier_earnings_tab.dart';
+import 'courier_history_tab.dart';
+import 'courier_order_screen.dart';
+import 'courier_profile_tab.dart';
+import 'courier_ui.dart';
 
-/// The app for a Sangoub courier: the orders they carry, the switch that
-/// makes them available for nearby requests, and the request itself.
+/// The app for a Sangoub courier, with the same pages as the web courier
+/// portal: current tasks and nearby requests, finished orders, earnings,
+/// and the account.
 class CourierHomeScreen extends StatefulWidget {
-  const CourierHomeScreen({super.key, this.controller});
+  const CourierHomeScreen({super.key, this.controller, this.pushStatus});
 
   /// Tests pass a controller with a fake server.
   final CourierController? controller;
+
+  /// Whether requests reach this phone with the app closed; tests replace it.
+  final Future<bool?> Function(String uid)? pushStatus;
 
   @override
   State<CourierHomeScreen> createState() => _CourierHomeScreenState();
@@ -30,20 +47,51 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
   late final CourierController _controller;
   AudioPlayer? _ring;
   bool _requestOpen = false;
+  int _tab = 0;
+
+  /// Tabs are built the first time they are opened, then kept.
+  final Set<int> _opened = {0};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = widget.controller ?? CourierController();
+    _controller =
+        widget.controller ??
+        CourierController(
+          volt: VoltService(),
+          profiles: const CourierProfileStore(),
+        );
     _controller.onNewRequest = _showRequest;
     _controller.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkPush());
+  }
+
+  /// Null until checked, or when the phone cannot tell.
+  bool? _pushReady;
+  bool _checkingPush = false;
+
+  Future<void> _checkPush({bool openSettings = false}) async {
+    if (!mounted || _checkingPush) return;
+    final uid = context.read<AuthProvider>().currentUser?.id;
+    if (uid == null) return;
+    setState(() => _checkingPush = true);
+    final check =
+        widget.pushStatus ?? NotificationService.instance.pushReady;
+    final ready = await check(uid);
+    if (!mounted) return;
+    setState(() {
+      _pushReady = ready;
+      _checkingPush = false;
+    });
+    if (ready == false && openSettings) await openAppSettings();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_controller.refreshTasks());
+      if (_pushReady == false) unawaited(_checkPush());
     }
   }
 
@@ -96,6 +144,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
           ),
         ),
       );
+      if (assigned) _select(0);
     }
     // Another request may have arrived while this one was open.
     final next = _controller.requests
@@ -105,76 +154,171 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
   }
 
   Future<void> _signOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تسجيل الخروج'),
+          content: const Text('ستتوقف عن استقبال الطلبات القريبة حتى تسجّل الدخول مرة أخرى.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إلغاء')),
+            FilledButton(
+              key: const ValueKey('courier-sign-out-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('خروج'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _controller.stop();
     if (!mounted) return;
     await context.read<AuthProvider>().signOut();
   }
 
+  void _select(int tab) => setState(() {
+    _tab = tab;
+    _opened.add(tab);
+  });
+
+  void _openOrder(String orderId) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CourierOrderScreen(orderId: orderId, controller: _controller),
+      ),
+    );
+  }
+
+  void _openNotifications() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _NotificationsSheet(
+        onOrder: (orderId) {
+          if (_controller.tasks.any((task) => task.id == orderId)) {
+            _select(0);
+            _openOrder(orderId);
+          } else {
+            _select(1);
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final name = context.watch<AuthProvider>().currentUser?.name ?? '';
+    final auth = context.watch<AuthProvider>();
+    NotificationInboxProvider? inbox;
+    try {
+      inbox = context.watch<NotificationInboxProvider>();
+    } on ProviderNotFoundException {
+      inbox = null;
+    }
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: AppColors.navy,
-          foregroundColor: Colors.white,
-          title: Text(
-            name.isEmpty ? 'مندوب سنجوب' : 'الكابتن $name',
-            style: GoogleFonts.cairo(fontWeight: FontWeight.w800, fontSize: 17),
-          ),
-          actions: [
-            IconButton(
-              key: const ValueKey('courier-sign-out'),
-              tooltip: 'تسجيل الخروج',
-              icon: const Icon(Icons.logout_rounded),
-              onPressed: _signOut,
-            ),
-          ],
-        ),
-        body: ListenableBuilder(
-          listenable: _controller,
-          builder: (context, _) => RefreshIndicator(
-            onRefresh: _controller.refreshTasks,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: CourierColors.canvas,
+          body: ListenableBuilder(
+            listenable: _controller,
+            builder: (context, _) => Column(
               children: [
-                _AvailabilityCard(controller: _controller),
-                const SizedBox(height: 16),
-                Text(
-                  'مهامي',
-                  style: GoogleFonts.cairo(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
+                _Header(
+                  controller: _controller,
+                  fallbackName: auth.currentUser?.name ?? '',
+                  unread: inbox?.unreadCount ?? 0,
+                  onNotifications: inbox == null ? null : _openNotifications,
+                  onSignOut: _signOut,
+                  onProfile: () => _select(3),
+                ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _tab,
+                    children: [
+                      _TasksTab(
+                        controller: _controller,
+                        onOpen: _openOrder,
+                        pushBanner: _pushReady == false
+                            ? _PushBanner(
+                                checking: _checkingPush,
+                                onEnable: () => _checkPush(openSettings: true),
+                              )
+                            : null,
+                      ),
+                      if (_opened.contains(1))
+                        CourierHistoryTab(service: _controller.service)
+                      else
+                        const SizedBox.shrink(),
+                      if (_opened.contains(2))
+                        CourierEarningsTab(controller: _controller)
+                      else
+                        const SizedBox.shrink(),
+                      if (!_opened.contains(3))
+                        const SizedBox.shrink()
+                      else
+                        CourierProfileTab(
+                        controller: _controller,
+                        email: auth.currentUser?.email ?? '',
+                        userId: auth.currentUser?.id,
+                        onNotifications: inbox == null ? () {} : _openNotifications,
+                        onSignOut: _signOut,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                if (_controller.loadingTasks)
-                  const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (_controller.tasksError != null &&
-                    _controller.tasks.isEmpty)
-                  _Notice(
-                    text: _controller.tasksError!,
-                    action: 'إعادة المحاولة',
-                    onAction: _controller.refreshTasks,
-                  )
-                else if (_controller.tasks.isEmpty)
-                  const _Notice(
-                    text:
-                        'لا توجد طلبات معك الآن. فعّل "متاح" لتصلك الطلبات القريبة.',
-                  )
-                else
-                  for (final task in _controller.tasks)
-                    _TaskCard(
-                      key: ValueKey('courier-task-${task.id}'),
-                      task: task,
-                      controller: _controller,
-                    ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: NavigationBarTheme(
+            data: NavigationBarThemeData(
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                (states) => GoogleFonts.cairo(
+                  fontSize: 12,
+                  fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600,
+                  color: states.contains(WidgetState.selected) ? CourierColors.orange : CourierColors.muted,
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              height: 68,
+              backgroundColor: Colors.white,
+              indicatorColor: CourierColors.orangeSoft,
+              selectedIndex: _tab,
+              onDestinationSelected: _select,
+              destinations: [
+                NavigationDestination(
+                  icon: Badge(
+                    isLabelVisible: _controller.tasks.isNotEmpty,
+                    label: Text('${_controller.tasks.length}'),
+                    backgroundColor: CourierColors.orange,
+                    child: const Icon(Icons.home_outlined),
+                  ),
+                  selectedIcon: const Icon(Icons.home_rounded, color: CourierColors.orange),
+                  label: 'الرئيسية',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.receipt_long_outlined),
+                  selectedIcon: Icon(Icons.receipt_long_rounded, color: CourierColors.orange),
+                  label: 'طلباتي',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.account_balance_wallet_outlined),
+                  selectedIcon: Icon(Icons.account_balance_wallet_rounded, color: CourierColors.orange),
+                  label: 'أرباحي',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(Icons.person_rounded, color: CourierColors.orange),
+                  label: 'حسابي',
+                ),
               ],
             ),
           ),
@@ -184,6 +328,888 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
   }
 }
 
+/// Who is signed in and today's numbers. Kept quiet so the availability
+/// panel below stays the one strong element of the screen.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.controller,
+    required this.fallbackName,
+    required this.unread,
+    required this.onNotifications,
+    required this.onSignOut,
+    required this.onProfile,
+  });
+
+  final CourierController controller;
+  final String fallbackName;
+  final int unread;
+  final VoidCallback? onNotifications;
+  final VoidCallback onSignOut;
+  final VoidCallback onProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = controller.profile;
+    final name = (profile?.fullName.isNotEmpty ?? false) ? profile!.fullName : fallbackName;
+    final today = controller.earnings?.today;
+    final approved = profile?.approved ?? true;
+    final vehicle = [
+      ?profile?.vehicleName,
+      if ((profile?.vehiclePlate ?? '').isNotEmpty) profile!.vehiclePlate,
+    ].join(' - ');
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12 ? 'صباح الخير' : (hour < 18 ? 'مساء النور' : 'مساء الخير');
+    final avatar = profile?.avatarUrl == null
+        ? Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFFF8A3D), CourierColors.orange],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              name.isEmpty ? 'ك' : name.characters.first,
+              style: courierText(19, weight: FontWeight.w900, color: Colors.white),
+            ),
+          )
+        : AppImage(
+            urlOrPath: profile!.avatarUrl,
+            width: 46,
+            height: 46,
+            borderRadius: BorderRadius.circular(23),
+            fallbackIcon: Icons.person_rounded,
+          );
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF14213D), AppColors.navy],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 6, 16),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  InkWell(
+                    onTap: onProfile,
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                          width: 2,
+                        ),
+                      ),
+                      child: avatar,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(greeting, style: courierText(12, color: Colors.white60)),
+                        Text(
+                          name.isEmpty ? 'كابتن سنجوب' : 'الكابتن $name',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: courierText(17, weight: FontWeight.w900, color: Colors.white, height: 1.3),
+                        ),
+                        Row(
+                          children: [
+                            Icon(
+                              approved ? Icons.verified_rounded : Icons.hourglass_top_rounded,
+                              size: 13,
+                              color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                [approved ? 'معتمد' : 'بانتظار الاعتماد', if (vehicle.isNotEmpty) vehicle].join('  |  '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: courierText(11.5, color: Colors.white70),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (onNotifications != null)
+                    _HeaderButton(
+                      child: IconButton(
+                        key: const ValueKey('courier-notifications'),
+                        tooltip: 'الإشعارات',
+                        onPressed: onNotifications,
+                        icon: Badge(
+                          isLabelVisible: unread > 0,
+                          label: Text(unread > 9 ? '9+' : '$unread'),
+                          backgroundColor: CourierColors.orange,
+                          child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 24),
+                        ),
+                      ),
+                    ),
+                  PopupMenuButton<String>(
+                    key: const ValueKey('courier-menu'),
+                    tooltip: 'المزيد',
+                    icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    onSelected: (value) => value == 'profile' ? onProfile() : onSignOut(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'profile',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.person_outline_rounded, size: 20, color: CourierColors.body),
+                            const SizedBox(width: 10),
+                            Text('حسابي', style: courierText(14)),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        key: const ValueKey('courier-sign-out'),
+                        value: 'sign-out',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.logout_rounded, size: 20, color: CourierColors.red),
+                            const SizedBox(width: 10),
+                            Text('تسجيل الخروج', style: courierText(14, color: CourierColors.red)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                margin: const EdgeInsetsDirectional.only(end: 10),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _HeaderStat(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'مهام الآن',
+                        value: '${controller.tasks.length + controller.voltRequests.length}',
+                      ),
+                      const _HeaderDivider(),
+                      _HeaderStat(
+                        icon: Icons.check_circle_outline_rounded,
+                        label: 'توصيلات اليوم',
+                        value: today == null ? '-' : '${today.count}',
+                      ),
+                      const _HeaderDivider(),
+                      _HeaderStat(
+                        icon: Icons.payments_outlined,
+                        label: 'كاش معك',
+                        value: today == null ? '-' : today.cash.toStringAsFixed(0),
+                        unit: 'ج.م',
+                        highlight: (today?.cash ?? 0) > 0,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 42,
+    height: 42,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.08),
+      shape: BoxShape.circle,
+    ),
+    child: child,
+  );
+}
+
+class _HeaderStat extends StatelessWidget {
+  const _HeaderStat({required this.icon, required this.label, required this.value, this.unit, this.highlight = false});
+  final IconData icon;
+  final String label;
+  final String value;
+  final String? unit;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = highlight ? const Color(0xFFFDBA74) : Colors.white;
+    return Expanded(
+      child: Column(
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: value),
+                if (unit != null)
+                  TextSpan(text: ' $unit', style: courierText(11, weight: FontWeight.w700, color: Colors.white60)),
+              ],
+            ),
+            style: courierText(21, weight: FontWeight.w900, color: accent, height: 1.15),
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: highlight ? accent : Colors.white54),
+              const SizedBox(width: 4),
+              Text(label, style: courierText(11, color: Colors.white60)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderDivider extends StatelessWidget {
+  const _HeaderDivider();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    margin: const EdgeInsets.symmetric(vertical: 4),
+    color: Colors.white.withValues(alpha: 0.12),
+  );
+}
+
+class _PushBanner extends StatelessWidget {
+  const _PushBanner({required this.checking, required this.onEnable});
+
+  final bool checking;
+  final VoidCallback onEnable;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: CourierPanel(
+      key: const ValueKey('courier-push-off'),
+      color: const Color(0xFFFEF2F2),
+      borderColor: const Color(0xFFFECACA),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.notifications_off_rounded, color: CourierColors.red),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'الإشعارات متوقفة على هذا الهاتف',
+                  style: courierText(14, weight: FontWeight.w800, color: CourierColors.red),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'لن يصلك الطلب الجديد والتطبيق مقفول. فعّل إشعارات سنجوب من إعدادات الهاتف.',
+            style: courierText(12, color: CourierColors.body, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            style: courierPrimaryButton(CourierColors.red).copyWith(
+              minimumSize: const WidgetStatePropertyAll(Size.fromHeight(44)),
+            ),
+            onPressed: checking ? null : onEnable,
+            icon: const Icon(Icons.notifications_active_rounded, size: 18),
+            label: const Text('تفعيل الإشعارات'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _TasksTab extends StatelessWidget {
+  const _TasksTab({
+    required this.controller,
+    required this.onOpen,
+    this.pushBanner,
+  });
+
+  final CourierController controller;
+  final ValueChanged<String> onOpen;
+  final Widget? pushBanner;
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: controller.refreshTasks,
+    child: ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      children: [
+        ?pushBanner,
+        _AvailabilityCard(controller: controller),
+        if (controller.voltRequests.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('طلبات توصيل فولت (${controller.voltRequests.length})', style: courierText(16, weight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          for (final trip in controller.voltRequests)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _VoltCard(key: ValueKey('volt-${trip.id}'), trip: trip, controller: controller),
+            ),
+        ],
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Text('المهام الحالية', style: courierText(16, weight: FontWeight.w800)),
+            if (controller.tasks.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              CourierBadge('${controller.tasks.length}', color: Colors.white, background: CourierColors.orange),
+            ],
+            const Spacer(),
+            IconButton(
+              tooltip: 'تحديث',
+              onPressed: controller.refreshTasks,
+              icon: const Icon(Icons.refresh_rounded, color: CourierColors.muted),
+            ),
+          ],
+        ),
+        if (controller.loadingTasks)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (controller.tasksError != null && controller.tasks.isEmpty)
+          CourierEmpty(
+            icon: Icons.wifi_off_rounded,
+            title: 'تعذر تحميل المهام',
+            text: controller.tasksError!,
+            action: 'إعادة المحاولة',
+            onAction: controller.refreshTasks,
+          )
+        else if (controller.tasks.isEmpty)
+          _Waiting(available: controller.available)
+        else
+          for (final task in controller.tasks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _TaskCard(
+                key: ValueKey('courier-task-${task.id}'),
+                task: task,
+                onOpen: () => onOpen(task.id),
+              ),
+            ),
+      ],
+    ),
+  );
+}
+
+class _TaskCard extends StatelessWidget {
+  const _TaskCard({super.key, required this.task, required this.onOpen});
+
+  final CourierTask task;
+  final VoidCallback onOpen;
+
+  ({String label, Color color, Color background}) get _status {
+    if (task.onTheWay) {
+      return (label: 'في الطريق للعميل', color: CourierColors.green, background: CourierColors.greenSoft);
+    }
+    if (task.received) {
+      return (label: 'استلمت الطلب', color: const Color(0xFF0F766E), background: const Color(0xFFF0FDFA));
+    }
+    if (task.step == 1) {
+      return (label: 'جاهز للاستلام', color: CourierColors.orange, background: CourierColors.orangeSoft);
+    }
+    return (label: 'المتجر يجهّز', color: CourierColors.amber, background: CourierColors.amberSoft);
+  }
+
+  String get _nextAction {
+    if (task.onTheWay) return 'تسليم الطلب';
+    if (task.received) return 'ابدأ التوصيل';
+    if (task.step == 1) return 'تأكيد الاستلام';
+    return 'عرض التفاصيل';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    final thumbs = task.items.take(4).toList();
+    final more = task.items.length - thumbs.length;
+    final stores = task.pickupPoints.map((point) => point.name).join('، ');
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: CourierColors.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  CourierBadge(status.label, color: status.color, background: status.background),
+                  const SizedBox(width: 8),
+                  Text('#${task.orderNumber}', style: courierText(14, weight: FontWeight.w900)),
+                  const Spacer(),
+                  if (task.createdAt != null)
+                    Text(courierElapsed(task.createdAt), style: courierText(11, color: CourierColors.muted)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(Icons.person_rounded, size: 18, color: CourierColors.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(task.customerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: courierText(15, weight: FontWeight.w800)),
+                  ),
+                  Text(
+                    courierMoney(task.total),
+                    style: courierText(16, weight: FontWeight.w900, color: CourierColors.green),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _RouteStops(
+                from: stores.isEmpty ? 'المتجر' : stores,
+                to: task.address.isEmpty ? 'العنوان في التفاصيل' : task.address,
+                fromDone: task.received || task.onTheWay,
+              ),
+              if (task.amountToCollect > 0)
+                Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: CourierColors.amberSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.payments_rounded, size: 18, color: CourierColors.amber),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('حصّل من العميل نقدًا', style: courierText(12.5, weight: FontWeight.w700, color: CourierColors.amber)),
+                      ),
+                      Text(
+                        courierMoney(task.amountToCollect),
+                        style: courierText(14, weight: FontWeight.w900, color: CourierColors.amber),
+                      ),
+                    ],
+                  ),
+                )
+              else if (task.paidOnline)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.verified_rounded, size: 16, color: CourierColors.green),
+                      const SizedBox(width: 6),
+                      Text('مدفوع إلكترونيًا، لا تحصّل شيئًا', style: courierText(12, weight: FontWeight.w700, color: CourierColors.green)),
+                    ],
+                  ),
+                ),
+              if (thumbs.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final item in thumbs)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: AppImage(
+                          urlOrPath: item.imageUrl,
+                          width: 42,
+                          height: 42,
+                          borderRadius: BorderRadius.circular(12),
+                          fallbackIcon: Icons.shopping_bag_outlined,
+                        ),
+                      ),
+                    if (more > 0)
+                      Container(
+                        width: 42,
+                        height: 42,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: CourierColors.canvas,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text('+$more', style: courierText(12, weight: FontWeight.w800)),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: courierPrimaryButton(CourierColors.navy).copyWith(
+                        minimumSize: const WidgetStatePropertyAll(Size.fromHeight(46)),
+                      ),
+                      onPressed: () => openCourierDirections(
+                        latitude: task.latitude,
+                        longitude: task.longitude,
+                        address: task.address,
+                      ),
+                      icon: const Icon(Icons.navigation_rounded, size: 18, color: CourierColors.orange),
+                      label: const Text('الملاحة'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      key: ValueKey('courier-open-${task.id}'),
+                      style: courierPrimaryButton().copyWith(
+                        minimumSize: const WidgetStatePropertyAll(Size.fromHeight(46)),
+                      ),
+                      onPressed: onOpen,
+                      child: Text(_nextAction),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pickup then drop-off, joined by a line, as delivery apps show a trip.
+class _RouteStops extends StatelessWidget {
+  const _RouteStops({required this.from, required this.to, required this.fromDone});
+  final String from;
+  final String to;
+  final bool fromDone;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          width: 20,
+          child: Column(
+            children: [
+              const SizedBox(height: 4),
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: fromDone ? CourierColors.green : Colors.white,
+                  border: Border.all(color: fromDone ? CourierColors.green : CourierColors.orange, width: 3),
+                ),
+              ),
+              Expanded(
+                child: Container(
+                  width: 2,
+                  margin: const EdgeInsets.symmetric(vertical: 3),
+                  color: CourierColors.line,
+                ),
+              ),
+              const Icon(Icons.location_on_rounded, size: 18, color: CourierColors.navy),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('الاستلام', style: courierText(10.5, color: CourierColors.muted)),
+              Text(from, maxLines: 1, overflow: TextOverflow.ellipsis, style: courierText(13, weight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text('التسليم', style: courierText(10.5, color: CourierColors.muted)),
+              Text(to, maxLines: 2, overflow: TextOverflow.ellipsis, style: courierText(13, weight: FontWeight.w700, color: CourierColors.body)),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _VoltCard extends StatefulWidget {
+  const _VoltCard({super.key, required this.trip, required this.controller});
+
+  final VoltRequest trip;
+  final CourierController controller;
+
+  @override
+  State<_VoltCard> createState() => _VoltCardState();
+}
+
+class _VoltCardState extends State<_VoltCard> {
+  final _amount = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _act(Future<void> Function(VoltService volt) action) async {
+    final volt = widget.controller.volt;
+    if (volt == null || _busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await action(volt);
+      await widget.controller.refreshVolt();
+    } on ApiRequestException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _point(String label, VoltPoint point) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.place_rounded, size: 18, color: CourierColors.orange),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: courierText(11, color: CourierColors.muted)),
+              Text(point.address, style: courierText(13, weight: FontWeight.w700)),
+            ],
+          ),
+        ),
+        if (point.hasCoordinates)
+          IconButton(
+            tooltip: 'افتح على الخريطة',
+            icon: const Icon(Icons.navigation_rounded, color: CourierColors.navy),
+            onPressed: () => openCourierDirections(latitude: point.latitude, longitude: point.longitude),
+          ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final trip = widget.trip;
+    final amount = double.tryParse(_amount.text.trim());
+    return CourierPanel(
+      title: trip.stageLabel,
+      icon: Icons.bolt_rounded,
+      trailing: trip.amount == null
+          ? null
+          : Text(courierMoney(trip.amount!), style: courierText(14, weight: FontWeight.w900, color: CourierColors.green)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _point('الاستلام', trip.pickup),
+          _point('التسليم', trip.destination),
+          if (trip.description.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: CourierColors.canvas, borderRadius: BorderRadius.circular(12)),
+              child: Text(trip.description, style: courierText(13, color: CourierColors.body)),
+            ),
+          const SizedBox(height: 10),
+          if (_busy)
+            const Center(child: CircularProgressIndicator())
+          else if (trip.state == 'requested') ...[
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'سعرك بالجنيه',
+                suffixText: 'ج.م',
+                filled: true,
+                fillColor: CourierColors.canvas,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: courierPrimaryButton().copyWith(minimumSize: const WidgetStatePropertyAll(Size.fromHeight(46))),
+                    onPressed: amount == null || amount <= 0 || amount > 10000
+                        ? null
+                        : () => _act((volt) => volt.quote(trip.id, amount)),
+                    child: const Text('أرسل عرض السعر'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  style: courierSecondaryButton().copyWith(minimumSize: const WidgetStatePropertyAll(Size(96, 46))),
+                  onPressed: () => _act((volt) => volt.decline(trip.id)),
+                  child: const Text('اعتذر'),
+                ),
+              ],
+            ),
+          ] else if (trip.state == 'ready')
+            FilledButton(
+              style: courierPrimaryButton(),
+              onPressed: () => _act((volt) => volt.pickedUp(trip.id)),
+              child: const Text('تم الاستلام'),
+            )
+          else if (trip.state == 'with_courier')
+            FilledButton(
+              style: courierPrimaryButton(CourierColors.green),
+              onPressed: () => _act((volt) => volt.delivered(trip.id)),
+              child: const Text('تم التسليم'),
+            )
+          else
+            Text('بانتظار العميل.', style: courierText(12, color: CourierColors.muted)),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationsSheet extends StatelessWidget {
+  const _NotificationsSheet({required this.onOrder});
+
+  final ValueChanged<String> onOrder;
+
+  @override
+  Widget build(BuildContext context) {
+    final inbox = context.watch<NotificationInboxProvider>();
+    final items = inbox.notifications;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.75,
+        maxChildSize: 0.95,
+        builder: (context, scroll) => Column(
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: CourierColors.line, borderRadius: BorderRadius.circular(9)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('الإشعارات', style: courierText(18, weight: FontWeight.w900)),
+                        Text(
+                          inbox.unreadCount > 0 ? '${inbox.unreadCount} إشعار جديد' : 'كل الإشعارات مقروءة',
+                          style: courierText(12, color: CourierColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (inbox.unreadCount > 0)
+                    TextButton(
+                      onPressed: () => inbox.markRead('', all: true).catchError((_) {}),
+                      child: Text('تحديد الكل كمقروء', style: courierText(12, weight: FontWeight.w800, color: CourierColors.orange)),
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: CourierColors.line),
+            Expanded(
+              child: items.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          inbox.isLoading
+                              ? 'جارٍ التحميل...'
+                              : 'لا توجد إشعارات. تصلك هنا الطلبات الجديدة وتحديثات المتاجر والإدارة.',
+                          textAlign: TextAlign.center,
+                          style: courierText(13, color: CourierColors.muted),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      controller: scroll,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1, indent: 20, endIndent: 20, color: CourierColors.line),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        return ListTile(
+                          tileColor: item.isRead ? null : CourierColors.orangeSoft.withValues(alpha: 0.5),
+                          leading: CircleAvatar(
+                            backgroundColor: item.isRead ? CourierColors.canvas : CourierColors.orange,
+                            child: Icon(
+                              item.targetId != null ? Icons.two_wheeler_rounded : Icons.notifications_rounded,
+                              color: item.isRead ? CourierColors.muted : Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(item.title, style: courierText(14, weight: item.isRead ? FontWeight.w600 : FontWeight.w800)),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (item.body.isNotEmpty) Text(item.body, style: courierText(12, color: CourierColors.body)),
+                              if (item.createdAt != null)
+                                Text(courierDateTime(item.createdAt!.toLocal()), style: courierText(11, color: CourierColors.muted)),
+                            ],
+                          ),
+                          onTap: () {
+                            if (!item.isRead) inbox.markRead(item.id).catchError((_) {});
+                            final target = item.targetId;
+                            if (target != null && target.isNotEmpty) {
+                              Navigator.of(context).pop();
+                              onOrder(target);
+                            }
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The courier's duty switch, the one strong element of the home screen:
+/// a large dark-green panel while receiving requests, and a single clear
+/// button to start when not.
 class _AvailabilityCard extends StatelessWidget {
   const _AvailabilityCard({required this.controller});
   final CourierController controller;
@@ -192,70 +1218,137 @@ class _AvailabilityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final busy = controller.hasActiveTask;
     final on = controller.available;
-    final String status;
+    final blocked = !controller.nearbyEnabled;
+    final switching = controller.switching;
+    final error = controller.error;
+
+    if (on) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF065F46),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF34D399),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(color: const Color(0xFF34D399).withValues(alpha: 0.45), blurRadius: 0, spreadRadius: 5),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text('أنت متاح للطلبات', style: courierText(19, weight: FontWeight.w900, color: Colors.white)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'يرنّ الهاتف عند أي طلب قريب، حتى والشاشة مقفلة.',
+              style: courierText(13, color: const Color(0xFFD1FAE5), height: 1.5),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(Icons.my_location_rounded, size: 15, color: Color(0xFFA7F3D0)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    controller.lastShared == null
+                        ? 'جارٍ إرسال موقعك...'
+                        : 'آخر تحديث للموقع ${courierClock(controller.lastShared!)}',
+                    key: const ValueKey('courier-last-shared'),
+                    style: courierText(12, weight: FontWeight.w700, color: const Color(0xFFA7F3D0)),
+                  ),
+                ),
+                OutlinedButton(
+                  key: const ValueKey('courier-available'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0x66FFFFFF)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    textStyle: courierText(13, weight: FontWeight.w800),
+                  ),
+                  onPressed: switching ? null : () => controller.setAvailable(false),
+                  child: switching
+                      ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('إيقاف'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    final String title;
+    final String text;
     if (busy) {
-      status = 'معك طلب الآن. تصلك الطلبات القريبة بعد تسليمه.';
-    } else if (!controller.nearbyEnabled) {
-      status = 'الطلبات القريبة متوقفة من الإدارة حاليًا.';
-    } else if (on) {
-      status =
-          'تصلك الطلبات القريبة حتى لو أقفلت الشاشة. موقعك يتحدّث كل نصف دقيقة.';
+      title = 'معك طلب الآن';
+      text = 'بعد تسليمه تستطيع استقبال طلبات جديدة.';
+    } else if (blocked) {
+      title = 'الطلبات القريبة متوقفة';
+      text = 'أوقفتها الإدارة مؤقتًا. ستصلك الطلبات التي تسندها لك الإدارة.';
     } else {
-      status = 'فعّل "متاح" لتصلك الطلبات القريبة منك.';
+      title = 'أنت غير متاح';
+      text = 'ابدأ لتصلك طلبات المتاجر القريبة منك.';
     }
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: on ? const Color(0xFFECFDF5) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: on ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
-        ),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: CourierColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  on ? 'أنت متاح' : 'غير متاح',
-                  style: GoogleFonts.cairo(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: on ? const Color(0xFF047857) : AppColors.textPrimary,
-                  ),
-                ),
+              Container(
+                width: 12,
+                height: 12,
+                decoration: const BoxDecoration(color: Color(0xFFCBD5E1), shape: BoxShape.circle),
               ),
-              if (controller.switching)
-                const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              else
-                Switch(
-                  key: const ValueKey('courier-available'),
-                  value: on,
-                  activeThumbColor: const Color(0xFF10B981),
-                  onChanged: busy || !controller.nearbyEnabled
-                      ? null
-                      : controller.setAvailable,
-                ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title, style: courierText(18, weight: FontWeight.w900))),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            status,
-            style: GoogleFonts.cairo(fontSize: 13, color: const Color(0xFF475569)),
-          ),
-          if (controller.error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              controller.error!,
-              style: GoogleFonts.cairo(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFFB91C1C),
+          const SizedBox(height: 6),
+          Text(text, style: courierText(13, color: CourierColors.muted, height: 1.5)),
+          if (!busy && !blocked) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const ValueKey('courier-available'),
+              style: courierPrimaryButton(const Color(0xFF059669)),
+              onPressed: switching ? null : () => controller.setAvailable(true),
+              icon: switching
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.power_settings_new_rounded),
+              label: Text(switching ? 'جارٍ تحديد موقعك...' : 'ابدأ استقبال الطلبات'),
+            ),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: const Color(0xFFFEF2F2), borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 18, color: CourierColors.red),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(error, style: courierText(12, weight: FontWeight.w700, color: CourierColors.red))),
+                ],
               ),
             ),
           ],
@@ -263,6 +1356,189 @@ class _AvailabilityCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the courier sees with no orders: waiting when available, and the
+/// way to start when not.
+class _Waiting extends StatefulWidget {
+  const _Waiting({required this.available});
+  final bool available;
+
+  @override
+  State<_Waiting> createState() => _WaitingState();
+}
+
+/// The Sangoub scooter waits for the next order: it floats over a moving
+/// road with a soft glow while the courier is available, and rests in grey
+/// when they are not. Tests and "remove animations" keep it still.
+class _WaitingState extends State<_Waiting> with SingleTickerProviderStateMixin {
+  static final bool _underTest = Platform.environment.containsKey('FLUTTER_TEST');
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Waiting oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    final still = _underTest || MediaQuery.of(context).disableAnimations;
+    if (widget.available && !still) {
+      if (!_motion.isAnimating) _motion.repeat();
+    } else {
+      _motion.stop();
+      _motion.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = widget.available;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      child: Column(
+        children: [
+          SizedBox(
+            width: 220,
+            height: 190,
+            child: AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) {
+                final wave = math.sin(_motion.value * 2 * math.pi);
+                final glow = available ? 0.55 + 0.25 * wave : 0.0;
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 170,
+                      height: 170,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            (available ? CourierColors.orange : CourierColors.line).withValues(alpha: available ? 0.28 * glow : 0.35),
+                            (available ? CourierColors.orange : CourierColors.line).withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 18,
+                      left: 20,
+                      right: 20,
+                      child: _Road(progress: _motion.value, active: available),
+                    ),
+                    Positioned(
+                      bottom: 26 - (available ? 4 * wave : 0),
+                      child: Opacity(
+                        opacity: available ? 1 : 0.55,
+                        child: ColorFiltered(
+                          colorFilter: available
+                              ? const ColorFilter.mode(Colors.transparent, BlendMode.dst)
+                              : const ColorFilter.matrix(<double>[
+                                  0.33, 0.33, 0.33, 0, 0,
+                                  0.33, 0.33, 0.33, 0, 0,
+                                  0.33, 0.33, 0.33, 0, 0,
+                                  0, 0, 0, 1, 0,
+                                ]),
+                          child: Image.asset(
+                            'assets/images/volt_scooter.webp',
+                            width: 138,
+                            height: 136,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => Icon(
+                              Icons.two_wheeler_rounded,
+                              size: 72,
+                              color: available ? CourierColors.orange : CourierColors.muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            available ? 'بانتظار طلب جديد' : 'لا توجد مهام الآن',
+            style: courierText(17, weight: FontWeight.w900),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            available
+                ? 'خليك قريب من المتاجر. سيرنّ الهاتف عندما يطلبك متجر قريب، وما تسنده لك الإدارة يظهر هنا مباشرة.'
+                : 'ابدأ استقبال الطلبات لتصلك طلبات المتاجر القريبة.',
+            textAlign: TextAlign.center,
+            style: courierText(13, color: CourierColors.muted, height: 1.7),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dashes that slide under the scooter so it looks on the move.
+class _Road extends StatelessWidget {
+  const _Road({required this.progress, required this.active});
+  final double progress;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 6,
+    child: CustomPaint(painter: _RoadPainter(progress: progress, active: active)),
+  );
+}
+
+class _RoadPainter extends CustomPainter {
+  _RoadPainter({required this.progress, required this.active});
+  final double progress;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final base = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final y = size.height / 2;
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), base);
+    if (!active) return;
+    const dash = 18.0;
+    const gap = 16.0;
+    final dashes = Paint()
+      ..color = CourierColors.orange.withValues(alpha: 0.7)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    // The scooter faces left, so the road runs to the right.
+    var x = -dash - gap + progress * 2 * (dash + gap);
+    while (x < size.width) {
+      final from = x.clamp(0.0, size.width);
+      final to = (x + dash).clamp(0.0, size.width);
+      if (to > from) canvas.drawLine(Offset(from, y), Offset(to, y), dashes);
+      x += dash + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RoadPainter old) => old.progress != progress || old.active != active;
 }
 
 class _NearbyRequestDialog extends StatefulWidget {
@@ -301,345 +1577,87 @@ class _NearbyRequestDialogState extends State<_NearbyRequestDialog> {
   @override
   Widget build(BuildContext context) {
     final left = _secondsLeft.clamp(0, 60);
+    final request = widget.request;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Dialog(
-        insetPadding: const EdgeInsets.all(20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'طلب توصيل قريب منك',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${widget.request.storeName} يطلبك لتوصيل الطلب #${widget.request.orderNumber}',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(fontSize: 15, color: const Color(0xFF334155)),
-              ),
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: left / 60,
-                  minHeight: 8,
-                  color: AppColors.primary,
-                  backgroundColor: const Color(0xFFFFE4D5),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'باقي $left ثانية',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(fontSize: 13, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                key: const ValueKey('courier-request-accept'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF059669),
-                  minimumSize: const Size.fromHeight(54),
-                ),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(
-                  'قبول الطلب',
-                  style: GoogleFonts.cairo(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                key: const ValueKey('courier-request-decline'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text('رفض', style: GoogleFonts.cairo(fontWeight: FontWeight.w700)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TaskCard extends StatefulWidget {
-  const _TaskCard({super.key, required this.task, required this.controller});
-  final CourierTask task;
-  final CourierController controller;
-
-  @override
-  State<_TaskCard> createState() => _TaskCardState();
-}
-
-class _TaskCardState extends State<_TaskCard> {
-  bool _working = false;
-
-  Future<void> _run(Future<void> Function() action, String done) async {
-    if (_working) return;
-    setState(() => _working = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await action();
-      messenger.showSnackBar(SnackBar(content: Text(done)));
-      await widget.controller.refreshTasks();
-    } on ApiRequestException catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.')),
-      );
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
-  Future<void> _deliver() async {
-    final result = await showModalBottomSheet<_DeliveryInput>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _DeliverySheet(task: widget.task),
-    );
-    if (result == null || !mounted) return;
-    await _run(
-      () => widget.controller.deliver(
-        widget.task,
-        code: result.code,
-        transferReference: result.transferReference,
-      ),
-      'تم تسليم الطلب #${widget.task.orderNumber}.',
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final task = widget.task;
-    final phone = courierInternationalNumber(task.customerPhone);
-    final pending = task.pickupPoints.where((point) => !point.pickedUp).toList();
-    final String step;
-    if (task.onTheWay) {
-      step = 'في الطريق للعميل: سلّمه وأدخل رمز الاستلام.';
-    } else if (task.received) {
-      step = 'استلمت الطلب. ابدأ التوصيل للعميل.';
-    } else if (pending.any((point) => point.ready)) {
-      step = 'الطلب جاهز في المتجر. طابق الأصناف ثم أكّد الاستلام.';
-    } else {
-      step = 'المتجر يجهّز الطلب. سيظهر زر الاستلام عندما يجهز.';
-    }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'طلب #${task.orderNumber}',
-                    style: GoogleFonts.cairo(fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                if (task.amountToCollect > 0)
-                  Text(
-                    'حصّل ${task.amountToCollect.toStringAsFixed(0)} ج.م',
-                    style: GoogleFonts.cairo(
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFFB45309),
-                    ),
-                  ),
-              ],
-            ),
-            Text(step, style: GoogleFonts.cairo(fontSize: 13, color: const Color(0xFF475569))),
-            const Divider(height: 20),
-            for (final point in task.pickupPoints)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '${point.pickedUp ? 'تم الاستلام من' : 'الاستلام من'} ${point.name}'
-                  '${point.address.isEmpty ? '' : ' - ${point.address}'}',
-                  style: GoogleFonts.cairo(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-              ),
-            Text(
-              'العميل: ${task.customerName}${task.address.isEmpty ? '' : ' - ${task.address}'}',
-              style: GoogleFonts.cairo(fontSize: 14),
-            ),
-            const SizedBox(height: 6),
-            for (final item in task.items)
-              Text(
-                '${item.quantity}× ${item.name}',
-                style: GoogleFonts.cairo(fontSize: 13, color: const Color(0xFF334155)),
-              ),
-            const SizedBox(height: 12),
-            if (_working)
-              const Center(child: CircularProgressIndicator())
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (phone != null)
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.call_rounded),
-                      label: const Text('اتصل بالعميل'),
-                      onPressed: () => openCourierDialer(phone),
-                    ),
-                  if (!task.onTheWay && !task.received)
-                    for (final point in pending.where((point) => point.ready))
-                      FilledButton(
-                        key: ValueKey('courier-pickup-${point.storeId}'),
-                        onPressed: () => _run(
-                          () => widget.controller.pickUp(task, point.storeId),
-                          'تم تأكيد الاستلام من ${point.name}.',
-                        ),
-                        child: Text('استلمت من ${point.name}'),
-                      ),
-                  if (!task.onTheWay && task.received)
-                    FilledButton(
-                      key: const ValueKey('courier-depart'),
-                      onPressed: () => _run(
-                        () => widget.controller.depart(task),
-                        'بدأ التوصيل. العميل يتابعك الآن.',
-                      ),
-                      child: const Text('ابدأ التوصيل للعميل'),
-                    ),
-                  if (task.onTheWay)
-                    FilledButton(
-                      key: const ValueKey('courier-deliver'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                      ),
-                      onPressed: _deliver,
-                      child: const Text('تم التسليم'),
-                    ),
-                ],
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DeliveryInput {
-  const _DeliveryInput(this.code, this.transferReference);
-  final String code;
-  final String? transferReference;
-}
-
-class _DeliverySheet extends StatefulWidget {
-  const _DeliverySheet({required this.task});
-  final CourierTask task;
-
-  @override
-  State<_DeliverySheet> createState() => _DeliverySheetState();
-}
-
-class _DeliverySheetState extends State<_DeliverySheet> {
-  final _code = TextEditingController();
-  final _reference = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _code.dispose();
-    _reference.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final code = _code.text.trim();
-    if (!RegExp(r'^[0-9]{4}$').hasMatch(code)) {
-      setState(() => _error = 'اكتب رمز الاستلام المكوّن من 4 أرقام من العميل.');
-      return;
-    }
-    final reference = _reference.text.trim();
-    if (widget.task.needsTransferConfirmation && reference.isEmpty) {
-      setState(() => _error = 'اكتب الرقم المرجعي للتحويل.');
-      return;
-    }
-    Navigator.of(context).pop(
-      _DeliveryInput(
-        code,
-        widget.task.needsTransferConfirmation ? reference : null,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final task = widget.task;
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'تسليم الطلب #${task.orderNumber}',
-              style: GoogleFonts.cairo(fontSize: 18, fontWeight: FontWeight.w800),
+            Container(
+              color: AppColors.primary,
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('طلب توصيل قريب منك', style: courierText(13, weight: FontWeight.w700, color: Colors.white70)),
+                        const SizedBox(height: 4),
+                        Text(
+                          request.storeName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: courierText(22, weight: FontWeight.w900, color: Colors.white, height: 1.3),
+                        ),
+                        if (request.orderNumber.isNotEmpty)
+                          Text('طلب #${request.orderNumber}', style: courierText(13, weight: FontWeight.w700, color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox.square(
+                    dimension: 64,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox.expand(
+                          child: CircularProgressIndicator(
+                            value: left / 60,
+                            strokeWidth: 5,
+                            color: Colors.white,
+                            backgroundColor: Colors.white24,
+                          ),
+                        ),
+                        Text('$left', style: courierText(20, weight: FontWeight.w900, color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            if (task.amountToCollect > 0)
-              Text(
-                'حصّل من العميل ${task.amountToCollect.toStringAsFixed(2)} ج.م نقدًا.',
-                style: GoogleFonts.cairo(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFFB45309),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'اقبل خلال $left ثانية، وإلا يذهب الطلب لمندوب آخر.',
+                    textAlign: TextAlign.center,
+                    style: courierText(13, color: CourierColors.muted),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: const ValueKey('courier-request-accept'),
+                    style: courierPrimaryButton(const Color(0xFF059669)).copyWith(
+                      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(58)),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: Text('قبول الطلب', style: courierText(18, weight: FontWeight.w900, color: Colors.white)),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    key: const ValueKey('courier-request-decline'),
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text('رفض', style: courierText(14, weight: FontWeight.w700, color: CourierColors.muted)),
+                  ),
+                ],
               ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('courier-delivery-code'),
-              controller: _code,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
-              decoration: const InputDecoration(
-                labelText: 'رمز الاستلام من العميل',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            if (task.needsTransferConfirmation)
-              TextField(
-                controller: _reference,
-                decoration: const InputDecoration(
-                  labelText: 'الرقم المرجعي للتحويل',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: GoogleFonts.cairo(color: const Color(0xFFB91C1C)),
-                ),
-              ),
-            const SizedBox(height: 12),
-            FilledButton(
-              key: const ValueKey('courier-delivery-confirm'),
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-              onPressed: _submit,
-              child: const Text('تأكيد التسليم'),
             ),
           ],
         ),
@@ -648,32 +1666,3 @@ class _DeliverySheetState extends State<_DeliverySheet> {
   }
 }
 
-class _Notice extends StatelessWidget {
-  const _Notice({required this.text, this.action, this.onAction});
-  final String text;
-  final String? action;
-  final Future<void> Function()? onAction;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: const Color(0xFFE2E8F0)),
-    ),
-    child: Column(
-      children: [
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: GoogleFonts.cairo(fontSize: 14, color: const Color(0xFF475569)),
-        ),
-        if (action != null && onAction != null) ...[
-          const SizedBox(height: 8),
-          TextButton(onPressed: onAction, child: Text(action!)),
-        ],
-      ],
-    ),
-  );
-}
