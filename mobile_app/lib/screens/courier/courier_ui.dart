@@ -87,7 +87,7 @@ Future<void> openCourierDirections({
   );
 }
 
-Future<void> openCourierWhatsApp(String internationalNumber, [String? text]) =>
+Future<void> courierOpenWhatsApp(String internationalNumber, [String? text]) =>
     launchUrl(
       Uri.https('wa.me', '/${internationalNumber.replaceAll('+', '')}', {
         'text': ?text,

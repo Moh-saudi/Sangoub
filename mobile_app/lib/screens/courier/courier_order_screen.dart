@@ -412,7 +412,7 @@ class _CustomerPanel extends StatelessWidget {
                     style: courierSecondaryButton(),
                     icon: const Icon(Icons.chat_rounded, size: 18, color: CourierColors.green),
                     label: const Text('واتساب'),
-                    onPressed: () => openCourierWhatsApp(
+                    onPressed: () => courierOpenWhatsApp(
                       phone,
                       'مرحبًا، أنا كابتن سنجوب ومعي طلبك رقم ${task.orderNumber}.',
                     ),

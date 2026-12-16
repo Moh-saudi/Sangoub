@@ -324,7 +324,7 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
                 title: Text('دعم كباتن سنجوب', style: courierText(14, weight: FontWeight.w700)),
                 subtitle: Text('واتساب فريق العمليات', style: courierText(12, color: CourierColors.muted)),
                 trailing: const Icon(Icons.chevron_left_rounded),
-                onTap: () => openCourierWhatsApp(courierSupportPhone, 'مرحبًا، أنا كابتن في سنجوب وأحتاج مساعدة.'),
+                onTap: () => courierOpenWhatsApp(courierSupportPhone, 'مرحبًا، أنا كابتن في سنجوب وأحتاج مساعدة.'),
               ),
               const Divider(height: 1, color: CourierColors.line),
               ListTile(
