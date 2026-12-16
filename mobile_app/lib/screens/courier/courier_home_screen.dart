@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -355,58 +357,82 @@ class _Header extends StatelessWidget {
       ?profile?.vehicleName,
       if ((profile?.vehiclePlate ?? '').isNotEmpty) profile!.vehiclePlate,
     ].join(' - ');
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12 ? 'صباح الخير' : (hour < 18 ? 'مساء النور' : 'مساء الخير');
+    final avatar = profile?.avatarUrl == null
+        ? Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFFF8A3D), CourierColors.orange],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              name.isEmpty ? 'ك' : name.characters.first,
+              style: courierText(19, weight: FontWeight.w900, color: Colors.white),
+            ),
+          )
+        : AppImage(
+            urlOrPath: profile!.avatarUrl,
+            width: 46,
+            height: 46,
+            borderRadius: BorderRadius.circular(23),
+            fallbackIcon: Icons.person_rounded,
+          );
     return Container(
-      color: AppColors.navy,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF14213D), AppColors.navy],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+      ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 6, 16),
           child: Column(
             children: [
               Row(
                 children: [
                   InkWell(
                     onTap: onProfile,
-                    borderRadius: BorderRadius.circular(14),
-                    child: profile?.avatarUrl == null
-                        ? Container(
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: CourierColors.orange,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Text(
-                              name.isEmpty ? 'ك' : name.characters.first,
-                              style: courierText(19, weight: FontWeight.w900, color: Colors.white),
-                            ),
-                          )
-                        : AppImage(
-                            urlOrPath: profile!.avatarUrl,
-                            width: 44,
-                            height: 44,
-                            borderRadius: BorderRadius.circular(14),
-                            fallbackIcon: Icons.person_rounded,
-                          ),
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                          width: 2,
+                        ),
+                      ),
+                      child: avatar,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text(greeting, style: courierText(12, color: Colors.white60)),
                         Text(
                           name.isEmpty ? 'كابتن سنجوب' : 'الكابتن $name',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: courierText(16, weight: FontWeight.w800, color: Colors.white),
+                          style: courierText(17, weight: FontWeight.w900, color: Colors.white, height: 1.3),
                         ),
-                        const SizedBox(height: 2),
                         Row(
                           children: [
                             Icon(
                               approved ? Icons.verified_rounded : Icons.hourglass_top_rounded,
-                              size: 14,
+                              size: 13,
                               color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
                             ),
                             const SizedBox(width: 4),
@@ -415,7 +441,7 @@ class _Header extends StatelessWidget {
                                 [approved ? 'معتمد' : 'بانتظار الاعتماد', if (vehicle.isNotEmpty) vehicle].join('  |  '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: courierText(12, color: Colors.white70),
+                                style: courierText(11.5, color: Colors.white70),
                               ),
                             ),
                           ],
@@ -424,45 +450,78 @@ class _Header extends StatelessWidget {
                     ),
                   ),
                   if (onNotifications != null)
-                    IconButton(
-                      key: const ValueKey('courier-notifications'),
-                      tooltip: 'الإشعارات',
-                      onPressed: onNotifications,
-                      icon: Badge(
-                        isLabelVisible: unread > 0,
-                        label: Text(unread > 9 ? '9+' : '$unread'),
-                        backgroundColor: CourierColors.orange,
-                        child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 26),
+                    _HeaderButton(
+                      child: IconButton(
+                        key: const ValueKey('courier-notifications'),
+                        tooltip: 'الإشعارات',
+                        onPressed: onNotifications,
+                        icon: Badge(
+                          isLabelVisible: unread > 0,
+                          label: Text(unread > 9 ? '9+' : '$unread'),
+                          backgroundColor: CourierColors.orange,
+                          child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 24),
+                        ),
                       ),
                     ),
                   PopupMenuButton<String>(
                     key: const ValueKey('courier-menu'),
                     tooltip: 'المزيد',
                     icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     onSelected: (value) => value == 'profile' ? onProfile() : onSignOut(),
                     itemBuilder: (_) => [
-                      PopupMenuItem(value: 'profile', child: Text('حسابي', style: courierText(14))),
+                      PopupMenuItem(
+                        value: 'profile',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.person_outline_rounded, size: 20, color: CourierColors.body),
+                            const SizedBox(width: 10),
+                            Text('حسابي', style: courierText(14)),
+                          ],
+                        ),
+                      ),
                       PopupMenuItem(
                         key: const ValueKey('courier-sign-out'),
                         value: 'sign-out',
-                        child: Text('تسجيل الخروج', style: courierText(14, color: CourierColors.red)),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.logout_rounded, size: 20, color: CourierColors.red),
+                            const SizedBox(width: 10),
+                            Text('تسجيل الخروج', style: courierText(14, color: CourierColors.red)),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
+              const SizedBox(height: 14),
+              Container(
+                margin: const EdgeInsetsDirectional.only(end: 10),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                ),
                 child: IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _HeaderStat(label: 'مهام الآن', value: '${controller.tasks.length + controller.voltRequests.length}'),
-                      const _HeaderDivider(),
-                      _HeaderStat(label: 'توصيلات اليوم', value: today == null ? '-' : '${today.count}'),
+                      _HeaderStat(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'مهام الآن',
+                        value: '${controller.tasks.length + controller.voltRequests.length}',
+                      ),
                       const _HeaderDivider(),
                       _HeaderStat(
+                        icon: Icons.check_circle_outline_rounded,
+                        label: 'توصيلات اليوم',
+                        value: today == null ? '-' : '${today.count}',
+                      ),
+                      const _HeaderDivider(),
+                      _HeaderStat(
+                        icon: Icons.payments_outlined,
                         label: 'كاش معك',
                         value: today == null ? '-' : today.cash.toStringAsFixed(0),
                         unit: 'ج.م',
@@ -480,32 +539,60 @@ class _Header extends StatelessWidget {
   }
 }
 
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 42,
+    height: 42,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.08),
+      shape: BoxShape.circle,
+    ),
+    child: child,
+  );
+}
+
 class _HeaderStat extends StatelessWidget {
-  const _HeaderStat({required this.label, required this.value, this.unit, this.highlight = false});
+  const _HeaderStat({required this.icon, required this.label, required this.value, this.unit, this.highlight = false});
+  final IconData icon;
   final String label;
   final String value;
   final String? unit;
   final bool highlight;
 
   @override
-  Widget build(BuildContext context) => Expanded(
-    child: Column(
-      children: [
-        Text.rich(
-          TextSpan(
+  Widget build(BuildContext context) {
+    final accent = highlight ? const Color(0xFFFDBA74) : Colors.white;
+    return Expanded(
+      child: Column(
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: value),
+                if (unit != null)
+                  TextSpan(text: ' $unit', style: courierText(11, weight: FontWeight.w700, color: Colors.white60)),
+              ],
+            ),
+            style: courierText(21, weight: FontWeight.w900, color: accent, height: 1.15),
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              TextSpan(text: value),
-              if (unit != null)
-                TextSpan(text: ' $unit', style: courierText(11, weight: FontWeight.w700, color: Colors.white60)),
+              Icon(icon, size: 13, color: highlight ? accent : Colors.white54),
+              const SizedBox(width: 4),
+              Text(label, style: courierText(11, color: Colors.white60)),
             ],
           ),
-          style: courierText(22, weight: FontWeight.w900, color: highlight ? const Color(0xFFFDBA74) : Colors.white, height: 1.1),
-        ),
-        const SizedBox(height: 2),
-        Text(label, style: courierText(11, color: Colors.white60)),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _HeaderDivider extends StatelessWidget {
@@ -1214,66 +1301,185 @@ class _AvailabilityCard extends StatelessWidget {
 
 /// What the courier sees with no orders: waiting when available, and the
 /// way to start when not.
-class _Waiting extends StatelessWidget {
+class _Waiting extends StatefulWidget {
   const _Waiting({required this.available});
   final bool available;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
-    child: Column(
-      children: [
-        SizedBox(
-          width: 120,
-          height: 120,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              for (final size in const [120.0, 88.0])
-                Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: (available ? CourierColors.green : CourierColors.muted).withValues(alpha: size == 120 ? 0.12 : 0.22),
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: available ? CourierColors.greenSoft : CourierColors.canvas,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: available ? const Color(0xFFA7F3D0) : CourierColors.line),
-                ),
-                child: Icon(
-                  Icons.two_wheeler_rounded,
-                  size: 28,
-                  color: available ? CourierColors.green : CourierColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          available ? 'بانتظار طلب جديد' : 'لا توجد مهام',
-          style: courierText(16, weight: FontWeight.w800),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          available
-              ? 'سيرنّ الهاتف عندما يطلبك متجر قريب. الطلبات التي تسندها لك الإدارة تظهر هنا مباشرة.'
-              : 'الطلبات التي تقبلها أو تسندها لك الإدارة تظهر هنا.',
-          textAlign: TextAlign.center,
-          style: courierText(13, color: CourierColors.muted, height: 1.6),
-        ),
-      ],
-    ),
+  State<_Waiting> createState() => _WaitingState();
+}
+
+/// The Sangoub scooter waits for the next order: it floats over a moving
+/// road with a soft glow while the courier is available, and rests in grey
+/// when they are not. Tests and "remove animations" keep it still.
+class _WaitingState extends State<_Waiting> with SingleTickerProviderStateMixin {
+  static final bool _underTest = Platform.environment.containsKey('FLUTTER_TEST');
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Waiting oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    final still = _underTest || MediaQuery.of(context).disableAnimations;
+    if (widget.available && !still) {
+      if (!_motion.isAnimating) _motion.repeat();
+    } else {
+      _motion.stop();
+      _motion.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = widget.available;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      child: Column(
+        children: [
+          SizedBox(
+            width: 220,
+            height: 190,
+            child: AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) {
+                final wave = math.sin(_motion.value * 2 * math.pi);
+                final glow = available ? 0.55 + 0.25 * wave : 0.0;
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 170,
+                      height: 170,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            (available ? CourierColors.orange : CourierColors.line).withValues(alpha: available ? 0.28 * glow : 0.35),
+                            (available ? CourierColors.orange : CourierColors.line).withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 18,
+                      left: 20,
+                      right: 20,
+                      child: _Road(progress: _motion.value, active: available),
+                    ),
+                    Positioned(
+                      bottom: 26 - (available ? 4 * wave : 0),
+                      child: Opacity(
+                        opacity: available ? 1 : 0.55,
+                        child: ColorFiltered(
+                          colorFilter: available
+                              ? const ColorFilter.mode(Colors.transparent, BlendMode.dst)
+                              : const ColorFilter.matrix(<double>[
+                                  0.33, 0.33, 0.33, 0, 0,
+                                  0.33, 0.33, 0.33, 0, 0,
+                                  0.33, 0.33, 0.33, 0, 0,
+                                  0, 0, 0, 1, 0,
+                                ]),
+                          child: Image.asset(
+                            'assets/images/volt_scooter.webp',
+                            width: 138,
+                            height: 136,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => Icon(
+                              Icons.two_wheeler_rounded,
+                              size: 72,
+                              color: available ? CourierColors.orange : CourierColors.muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            available ? 'بانتظار طلب جديد' : 'لا توجد مهام الآن',
+            style: courierText(17, weight: FontWeight.w900),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            available
+                ? 'خليك قريب من المتاجر. سيرنّ الهاتف عندما يطلبك متجر قريب، وما تسنده لك الإدارة يظهر هنا مباشرة.'
+                : 'ابدأ استقبال الطلبات لتصلك طلبات المتاجر القريبة.',
+            textAlign: TextAlign.center,
+            style: courierText(13, color: CourierColors.muted, height: 1.7),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dashes that slide under the scooter so it looks on the move.
+class _Road extends StatelessWidget {
+  const _Road({required this.progress, required this.active});
+  final double progress;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 6,
+    child: CustomPaint(painter: _RoadPainter(progress: progress, active: active)),
+  );
+}
+
+class _RoadPainter extends CustomPainter {
+  _RoadPainter({required this.progress, required this.active});
+  final double progress;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final base = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final y = size.height / 2;
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), base);
+    if (!active) return;
+    const dash = 18.0;
+    const gap = 16.0;
+    final dashes = Paint()
+      ..color = CourierColors.orange.withValues(alpha: 0.7)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    // The scooter faces left, so the road runs to the right.
+    var x = -dash - gap + progress * 2 * (dash + gap);
+    while (x < size.width) {
+      final from = x.clamp(0.0, size.width);
+      final to = (x + dash).clamp(0.0, size.width);
+      if (to > from) canvas.drawLine(Offset(from, y), Offset(to, y), dashes);
+      x += dash + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RoadPainter old) => old.progress != progress || old.active != active;
 }
 
 class _NearbyRequestDialog extends StatefulWidget {
