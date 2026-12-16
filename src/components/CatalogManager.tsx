@@ -1,4 +1,5 @@
 import { adminApi } from '../lib/adminApi';
+import { appAlert } from '../lib/appDialog';
 import { CatalogProductTable, CatalogStoreTable } from "./CatalogTables";
 import { customerMessage } from "../utils/customerMessage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -41,6 +42,7 @@ import { StoreEditorModal } from "./StoreEditorModal";
 import { supabase } from "../lib/supabase";
 import { operationsApi } from "../lib/operationsApi";
 import { updateMerchantPaymentSettings } from "../utils/merchantPaymentSettings";
+import { ConfirmDialog, type ConfirmDialogProps } from "./common/ConfirmDialog";
 
 const input = "form-control w-full border border-slate-300 rounded-xl p-3 bg-white text-sm text-slate-900";
 const button = "rounded-xl px-4 py-2 text-sm font-bold border border-slate-200 disabled:opacity-40";
@@ -66,6 +68,25 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   useEffect(() => {
     setLocalStores(stores);
   }, [stores]);
+  const [archivedStoreIds, setArchivedStoreIds] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    adminApi('data', { action: 'archived-stores' })
+      .then((res) => {
+        if (active && Array.isArray(res?.archivedStoreIds)) {
+          setArchivedStoreIds(res.archivedStoreIds);
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [stores.length]);
+  const storesWithArchive = useMemo(() => {
+    const archivedSet = new Set(archivedStoreIds);
+    return localStores.map((s) => ({
+      ...s,
+      archived: Boolean(s.archived || archivedSet.has(s.id)),
+    }));
+  }, [localStores, archivedStoreIds]);
   const [offerPicker, setOfferPicker] = useState(false);
   const [assignStoreModal, setAssignStoreModal] = useState<{ product: Product; selectedStoreId: string } | null>(null);
   const [view, setView] = useState<"table" | "cards">("table");
@@ -102,6 +123,20 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   const [offerStartDate, setOfferStartDate] = useState("");
   const [offerEndDate, setOfferEndDate] = useState("");
   const [offerMaxPerOrder, setOfferMaxPerOrder] = useState<number | string>(3);
+  const [confirmState, setConfirmState] = useState<Omit<ConfirmDialogProps, "open" | "busy" | "onCancel"> | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  async function runConfirmed(action: () => Promise<boolean | void>) {
+    setConfirmBusy(true);
+    try {
+      const keepOpen = await action();
+      if (keepOpen !== true) {
+        setConfirmState(null);
+      }
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -127,16 +162,18 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   const active = scopedProducts.filter((item) => !item.archived);
   const discounted = active.filter(hasProductOffer);
   const isStoreOpen = (storeId: string) => {
-    const st = localStores.find(s => s.id === storeId || matchStoreId(s.id, storeId));
-    return st ? st.status === "open" : true;
+    const st = storesWithArchive.find(s => s.id === storeId || matchStoreId(s.id, storeId));
+    return st ? !st.archived && st.status === "open" : true;
   };
+  const activeStoresList = storesWithArchive.filter(s => !s.archived);
+  const archivedStoresList = storesWithArchive.filter(s => s.archived);
 
   const metrics: [string, number][] = mode === "stores"
-    ? [["متاجر مسجلة", localStores.length], ["مفتوحة", localStores.filter(store => store.status === "open").length], ["مشغولة", localStores.filter(store => store.status === "busy").length], ["مغلقة", localStores.filter(store => store.status === "closed").length]]
+    ? [["متاجر مسجلة", activeStoresList.length], ["مفتوحة", activeStoresList.filter(store => store.status === "open").length], ["مشغولة", activeStoresList.filter(store => store.status === "busy").length], ["مغلقة", activeStoresList.filter(store => store.status === "closed").length]]
     : mode === "offers"
       ? (fixedStoreId 
-          ? [["عروض المتجر النشطة", discounted.length], ["ظاهرة للعملاء", availableOffers(scopedProducts, localStores).length], ["أصناف العرض غير المتاحة", discounted.filter(product => !product.inStock || !isStoreOpen(product.storeId)).length], ["إجمالي أصناف المتجر", active.length]]
-          : [["عروض على المنتجات", discounted.length], ["ظاهرة للزوار", availableOffers(products, localStores).length], ["منتجات العرض غير المتاحة", discounted.filter(product => !product.inStock || !isStoreOpen(product.storeId)).length], ["متاجر لديها عروض", new Set(discounted.map(product => product.storeId)).size]])
+          ? [["عروض المتجر النشطة", discounted.length], ["ظاهرة للعملاء", availableOffers(scopedProducts, storesWithArchive).length], ["أصناف العرض غير المتاحة", discounted.filter(product => !product.inStock || !isStoreOpen(product.storeId)).length], ["إجمالي أصناف المتجر", active.length]]
+          : [["عروض على المنتجات", discounted.length], ["ظاهرة للزوار", availableOffers(products, storesWithArchive).length], ["منتجات العرض غير المتاحة", discounted.filter(product => !product.inStock || !isStoreOpen(product.storeId)).length], ["متاجر لديها عروض", new Set(discounted.map(product => product.storeId)).size]])
       : [
           ["منتجات نشطة", active.length], 
           ["متاحة للطلب الآن", active.filter(item => item.inStock && isStoreOpen(item.storeId)).length], 
@@ -179,10 +216,13 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     return a.name.localeCompare(b.name, "ar");
   });
 
-  const visibleStores = localStores.filter((store) => {
+  const visibleStores = storesWithArchive.filter((store) => {
     const text = `${store.name} ${store.locationInDistrict || ''} ${store.type || ''}`.toLocaleLowerCase("ar");
     const matchesSearch = !search.trim() || text.includes(search.trim().toLocaleLowerCase("ar"));
-    const matchesStatus = !storeStatusFilter || store.status === storeStatusFilter;
+    const matchesStatus =
+      storeStatusFilter === "archived"
+        ? Boolean(store.archived)
+        : !store.archived && (!storeStatusFilter || store.status === storeStatusFilter);
     return matchesSearch && matchesStatus;
   });
 
@@ -243,15 +283,147 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     }, "تم نقل الصنف إلى الأرشيف بنجاح.");
   }
 
-  async function handleDeleteProduct(product: Product) {
-    if (window.confirm(`هل أنت متأكد من حذف الصنف "${product.name}" نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`)) {
-      setLocalProducts(prev => prev.filter(p => p.id !== product.id));
-      await perform(async () => {
-        const { error } = await supabase.from("products").delete().eq("id", product.id);
-        if (error) throw error;
-        onProductDelete?.(product.id);
-      }, "تم حذف الصنف نهائياً.");
+  function handleDeleteProduct(product: Product) {
+    setConfirmState({
+      tone: 'danger',
+      icon: 'trash',
+      title: 'حذف الصنف نهائيًا',
+      entityName: product.name,
+      description: 'هل أنت متأكد من حذف هذا الصنف نهائيًا من قاعدة البيانات؟',
+      bullets: [
+        'سيتم إزالة الصنف من المنيو ونتائج البحث نهائيًا.',
+        'لا يمكن التراجع عن الحذف بعد التنفيذ.',
+      ],
+      confirmLabel: 'نعم، احذف نهائيًا',
+      onConfirm: () =>
+        runConfirmed(async () => {
+          setLocalProducts(prev => prev.filter(p => p.id !== product.id));
+          await perform(async () => {
+            const { error } = await supabase.from("products").delete().eq("id", product.id);
+            if (error) throw error;
+            onProductDelete?.(product.id);
+          }, "تم حذف الصنف نهائياً.");
+        }),
+    });
+  }
+
+  const isCentralStore = (id: string) =>
+    id === 'a0000000-0000-0000-0000-000000000001' || id === '54a6c2f6-6c29-4177-ac65-32fadddea83d';
+
+  async function executeArchiveStore(store: Store, nextArchived: boolean) {
+    await perform(async () => {
+      const res = await adminApi('data', {
+        action: 'archive-store',
+        id: store.id,
+        archived: nextArchived,
+      });
+      const nextIds: string[] = Array.isArray(res?.archivedStoreIds)
+        ? res.archivedStoreIds
+        : nextArchived
+          ? Array.from(new Set([...archivedStoreIds, store.id]))
+          : archivedStoreIds.filter((entry) => entry !== store.id);
+      setArchivedStoreIds(nextIds);
+      setLocalStores((prev) =>
+        prev.map((s) =>
+          s.id === store.id
+            ? { ...s, archived: nextArchived, ...(nextArchived ? { status: 'closed' as const } : {}) }
+            : s
+        )
+      );
+      onStoreUpdate?.(nextArchived ? { ...store, status: 'closed', archived: true } : { ...store, archived: false });
+      onProductsRefresh?.();
+    }, nextArchived ? `تمت أرشفة متجر "${store.name}" وإخفاؤه عن العملاء بنجاح.` : `تمت استعادة متجر "${store.name}" من الأرشيف بنجاح.`);
+  }
+
+  function handleArchiveStore(store: Store, nextArchived: boolean) {
+    if (isCentralStore(store.id)) {
+      setError('لا يمكن أرشفة المتجر المركزي الافتراضي للمنصة.');
+      return;
     }
+    setConfirmState({
+      tone: nextArchived ? 'warning' : 'success',
+      icon: nextArchived ? 'archive' : 'restore',
+      title: nextArchived ? 'أرشفة وإخفاء المتجر عن العملاء' : 'استعادة المتجر من الأرشيف',
+      entityName: store.name,
+      description: nextArchived
+        ? 'سيتم إغلاق المتجر وإخفاؤه تمامًا من قوائم التصفح لدى العملاء.'
+        : 'سيعود المتجر إلى قائمة المتاجر النشطة في لوحة الإدارة.',
+      bullets: nextArchived
+        ? [
+            'يختفي المتجر ومنتجاته فوريًا من الويب وتطبيق الموبايل (Flutter).',
+            'تبقى كافة الطلبات والفواتير والتسويات المالية محفوظة في السجلات.',
+            'يمكنك استعادة المتجر في أي وقت من قائمة «المتاجر المؤرشفة والمخفية».',
+          ]
+        : [
+            'يظل المتجر في حالة «مغلق» مؤقتًا حتى تضغط «فتح المتجر» يدويًا.',
+            'تظهر أصنافه للعملاء مجددًا بمجرد فتح المتجر.',
+          ],
+      confirmLabel: nextArchived ? 'تأكيد الأرشفة والإخفاء' : 'استعادة المتجر',
+      onConfirm: () => runConfirmed(() => executeArchiveStore(store, nextArchived)),
+    });
+  }
+
+  async function executeDeleteStore(store: Store): Promise<boolean | void> {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await deleteRecord('stores', store.id);
+      setLocalStores((prev) => {
+        const next = prev.filter((s) => s.id !== store.id);
+        try {
+          localStorage.setItem('sangoub_admin_cached_stores_v1', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setLocalProducts((prev) => prev.filter((p) => p.storeId !== store.id && !matchStoreId(p.storeId, store.id)));
+      setArchivedStoreIds((prev) => prev.filter((id) => id !== store.id));
+      setMessage(`تم حذف متجر "${store.name}" نهائياً من النظام.`);
+      onProductsRefresh?.();
+    } catch (e: any) {
+      const status = typeof e?.status === 'number' ? e.status : 0;
+      const code = e?.fields?.code;
+      if (status === 409 && code === 'STORE_HAS_HISTORY') {
+        setConfirmState({
+          tone: 'warning',
+          icon: 'alert',
+          title: 'لا يمكن الحذف النهائي — أرشفة المتجر بدلًا منه؟',
+          entityName: store.name,
+          description: e.message,
+          bullets: [
+            'الأرشفة تخفي المتجر ومنتجاته فوريًا من الويب وتطبيق الموبايل.',
+            'تظل الفواتير والطلبات والتسويات المالية محفوظة دون أي فقدان.',
+          ],
+          confirmLabel: 'أرشفة وإخفاء المتجر الآن',
+          onConfirm: () => runConfirmed(() => executeArchiveStore(store, true)),
+        });
+        return true;
+      }
+      setError(customerMessage(e, 'تعذر حذف المتجر. أعد المحاولة.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleDeleteStore(store: Store) {
+    if (isCentralStore(store.id)) {
+      setError('لا يمكن حذف المتجر المركزي الافتراضي للمنصة.');
+      return;
+    }
+    setConfirmState({
+      tone: 'danger',
+      icon: 'trash',
+      title: 'حذف المتجر نهائيًا',
+      entityName: store.name,
+      description: 'هل أنت متأكد من حذف هذا المتجر نهائيًا من قاعدة البيانات؟',
+      bullets: [
+        'يُسمح بالحذف النهائي فقط للمتاجر غير المرتبطة بطلبات أو تسويات مالية.',
+        'تُحذف الأصناف المرتبطة بالمتجر وتُفك روابط الموظفين عنه.',
+        'لا يمكن التراجع عن الحذف النهائي بعد التنفيذ.',
+      ],
+      confirmLabel: 'نعم، احذف المتجر نهائيًا',
+      onConfirm: () => runConfirmed(() => executeDeleteStore(store)),
+    });
   }
 
   return <section dir="rtl" className="catalog-workspace space-y-3" aria-label="إدارة الكتالوج">
@@ -302,7 +474,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             {
               id: '',
               title: 'متاجر مسجلة',
-              count: localStores.length,
+              count: activeStoresList.length,
               subtitle: 'إجمالي المتاجر والشركاء',
               icon: StoreIcon,
               iconBg: 'bg-blue-50 text-blue-600 border border-blue-200/60',
@@ -311,7 +483,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             {
               id: 'open',
               title: 'متاجر مفتوحة',
-              count: localStores.filter(store => store.status === 'open').length,
+              count: activeStoresList.filter(store => store.status === 'open').length,
               subtitle: 'تستقبل طلبات العملاء حالياً',
               icon: CheckCircle2,
               iconBg: 'bg-emerald-50 text-emerald-600 border border-emerald-200/60',
@@ -320,7 +492,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             {
               id: 'busy',
               title: 'متاجر مشغولة',
-              count: localStores.filter(store => store.status === 'busy').length,
+              count: activeStoresList.filter(store => store.status === 'busy').length,
               subtitle: 'ضغط تشغيل وطلبات مرتفع',
               icon: Clock,
               iconBg: 'bg-amber-50 text-amber-600 border border-amber-200/60',
@@ -329,7 +501,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             {
               id: 'closed',
               title: 'متاجر مغلقة',
-              count: localStores.filter(store => store.status === 'closed').length,
+              count: activeStoresList.filter(store => store.status === 'closed').length,
               subtitle: 'متوقفة مؤقتاً عن الخدمة',
               icon: AlertCircle,
               iconBg: 'bg-rose-50 text-rose-600 border border-rose-200/60',
@@ -599,13 +771,30 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             onChange={(e) => setStoreStatusFilter(e.target.value)}
             className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition-colors cursor-pointer"
           >
-            <option value="">جميع الحالات ({localStores.length} متجر)</option>
-            <option value="open">🟢 المتاجر المفتوحة</option>
-            <option value="busy">⏳ المتاجر المشغولة</option>
-            <option value="closed">🔴 المتاجر المغلقة</option>
+            <option value="">جميع المتاجر النشطة ({activeStoresList.length} متجر)</option>
+            <option value="open">المتاجر المفتوحة ({activeStoresList.filter(s => s.status === 'open').length})</option>
+            <option value="busy">المتاجر المشغولة ({activeStoresList.filter(s => s.status === 'busy').length})</option>
+            <option value="closed">المتاجر المغلقة ({activeStoresList.filter(s => s.status === 'closed').length})</option>
+            <option value="archived">المتاجر المؤرشفة والمخفية ({archivedStoresList.length})</option>
           </select>
         )}
       </div>
+      {tab === "stores" && archivedStoresList.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => setStoreStatusFilter(prev => prev === 'archived' ? '' : 'archived')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              storeStatusFilter === 'archived'
+                ? 'bg-slate-800 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+            }`}
+          >
+            <Archive size={13} />
+            <span>{storeStatusFilter === 'archived' ? 'عرض المتاجر النشطة' : `المتاجر المؤرشفة والمخفية (${archivedStoresList.length})`}</span>
+          </button>
+        </div>
+      )}
 
       {/* Secondary Row: Quick Filters & Reset */}
       {tab === "products" && (
@@ -709,11 +898,20 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
       tab === "products" ? (
         <CatalogProductTable
           onPublish={product => {
-            if (window.confirm(`اعتماد تعريف «${product.name}» في الكتالوج العام ليختاره التجار؟ سيصبح تعريفه ثابتًا مع بقاء أسعار المتاجر مستقلة.`)) {
-              void perform(async () => {
-                await adminApi("data", { action: "catalog-publish", id: product.id });
-              }, "اعتمد المنتج في الكتالوج العام دون إنشاء عرض جديد.");
-            }
+            setConfirmState({
+              tone: 'primary',
+              icon: 'check',
+              title: 'اعتماد الصنف في الكتالوج العام',
+              entityName: product.name,
+              description: 'سيُعتمد تعريف هذا الصنف في الكتالوج العام ليختاره التجار، مع بقاء أسعار كل متجر مستقلة.',
+              confirmLabel: 'اعتماد بالكتالوج العام',
+              onConfirm: () =>
+                runConfirmed(async () => {
+                  await perform(async () => {
+                    await adminApi("data", { action: "catalog-publish", id: product.id });
+                  }, "اعتمد المنتج في الكتالوج العام دون إنشاء عرض جديد.");
+                }),
+            });
           }}
           products={visibleProducts}
           stores={localStores}
@@ -866,7 +1064,8 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
               }
             }, nextStatus === "closed" ? "تم إيقاف المتجر مؤقتاً بنجاح." : "تم فتح المتجر واستئناف استقبال الطلبات بنجاح.");
             }}
-            onDelete={store => { if (window.confirm(`هل أنت متأكد من حذف متجر "${store.name}" نهائياً من النظام؟`)) { perform(() => deleteRecord("stores", store.id), "تم حذف المتجر نهائياً من النظام."); } }}
+            onArchive={store => { void handleArchiveStore(store, !store.archived); }}
+            onDelete={store => { void handleDeleteStore(store); }}
           />
         </>
       )
@@ -880,11 +1079,20 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
             <button
               disabled={busy || Boolean(product.catalogProductId)}
               onClick={() => {
-                if (window.confirm(`اعتماد «${product.name}» بالكتالوج العام؟`)) {
-                  void perform(async () => {
-                    await adminApi("data", { action: "catalog-publish", id: product.id });
-                  }, "اعتمد المنتج بالكتالوج العام.");
-                }
+                setConfirmState({
+                  tone: 'primary',
+                  icon: 'check',
+                  title: 'اعتماد الصنف في الكتالوج العام',
+                  entityName: product.name,
+                  description: 'سيتم اعتماد تعريف هذا الصنف بالكتالوج العام.',
+                  confirmLabel: 'اعتماد بالكتالوج العام',
+                  onConfirm: () =>
+                    runConfirmed(async () => {
+                      await perform(async () => {
+                        await adminApi("data", { action: "catalog-publish", id: product.id });
+                      }, "اعتمد المنتج بالكتالوج العام.");
+                    }),
+                });
               }}
               className={button}
             >
@@ -926,18 +1134,27 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
           {mode === "offers" && Boolean(product.originalPrice && product.originalPrice > product.price) && (
             <button
               disabled={busy}
-              onClick={async () => {
+              onClick={() => {
                 const orig = product.originalPrice || product.price;
-                if (window.confirm(`هل أنت متأكد من إلغاء العرض عن "${product.name}" واستعادة السعر الأصلي (${orig} ج.م)؟`)) {
-                  await perform(async () => {
-                    await saveRecord("products", product.id, { price: orig, originalPrice: null });
-                    try {
-                      await supabase.from("products").update({ price: orig, original_price: null }).eq("id", product.id);
-                    } catch (err) {
-                      console.warn("Failed to cancel offer in Supabase:", err);
-                    }
-                  }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
-                }
+                setConfirmState({
+                  tone: 'danger',
+                  icon: 'alert',
+                  title: 'إلغاء العرض الترويجي',
+                  entityName: product.name,
+                  description: `هل أنت متأكد من إلغاء العرض عن هذا الصنف واستعادة السعر الأصلي (${formatEGP(orig)})؟`,
+                  confirmLabel: 'تأكيد إلغاء العرض',
+                  onConfirm: () =>
+                    runConfirmed(async () => {
+                      await perform(async () => {
+                        await saveRecord("products", product.id, { price: orig, originalPrice: null });
+                        try {
+                          await supabase.from("products").update({ price: orig, original_price: null }).eq("id", product.id);
+                        } catch (err) {
+                          console.warn("Failed to cancel offer in Supabase:", err);
+                        }
+                      }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
+                    }),
+                });
               }}
               className={`${button} text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200 font-bold`}
               title="إلغاء الخصم واستعادة السعر الطبيعي"
@@ -1012,7 +1229,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     localStorage.removeItem(stoppageKey);
   }
   if (onProductsRefresh) onProductsRefresh();
-}, store.status === "open" ? "تم إيقاف المتجر مؤقتاً بنجاح." : "تم فتح المتجر واستئناف استقبال الطلبات بنجاح.")} className={`${button} ${store.status === "open" ? "text-emerald-700" : "text-amber-700"}`}>{store.status === "open" ? "مفتوح — إغلاق مؤقت" : "مغلق أو مشغول — فتح"}</button><button disabled={busy} onClick={() => { if (window.confirm(`هل أنت متأكد من حذف متجر "${store.name}" نهائياً من النظام؟`)) { perform(() => deleteRecord("stores", store.id), "تم حذف المتجر نهائياً من النظام."); } }} className={`${button} text-red-600 hover:bg-red-50 border-red-200`}>حذف المتجر</button></div></div></article>)}{!visibleStores.length && <p className="p-8 bg-white border rounded-xl">لا توجد متاجر تطابق البحث. يمكنك إضافة متجر من الزر أعلاه.</p>}</div>}
+}, store.status === "open" ? "تم إيقاف المتجر مؤقتاً بنجاح." : "تم فتح المتجر واستئناف استقبال الطلبات بنجاح.")} className={`${button} ${store.status === "open" ? "text-emerald-700" : "text-amber-700"}`}>{store.status === "open" ? "مفتوح — إغلاق مؤقت" : "مغلق أو مشغول — فتح"}</button>{!isCentralStore(store.id) && <button disabled={busy} onClick={() => void handleArchiveStore(store, !store.archived)} className={`${button} ${store.archived ? "text-emerald-700 border-emerald-200 hover:bg-emerald-50" : "text-amber-800 border-amber-200 hover:bg-amber-50"}`}>{store.archived ? "استعادة للواجهة" : "أرشفة وإخفاء"}</button>}{!isCentralStore(store.id) && <button disabled={busy} onClick={() => void handleDeleteStore(store)} className={`${button} text-red-600 hover:bg-red-50 border-red-200`}>حذف المتجر</button>}</div></div></article>)}{!visibleStores.length && <p className="p-8 bg-white border rounded-xl">لا توجد متاجر تطابق البحث. يمكنك إضافة متجر من الزر أعلاه.</p>}</div>}
     </>}
     {tab === "products" && view === "table" && resultCount > 0 && <p className="catalog-data-note">المبيعات من الأصناف المسلّمة. التوافر يحدد إمكانية الطلب ولا يمثل كمية المخزون.</p>}
     {resultCount > pageSize && <nav className="admin-pagination catalog-pagination" aria-label="صفحات الكتالوج"><span>صفحة {currentPage + 1} من {lastPage + 1}</span><div><button className="compact-row-action btn btn-outline-secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronRight size={15} />السابق</button><button className="compact-row-action btn btn-outline-secondary" disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>التالي<ChevronLeft size={15} /></button></div></nav>}
@@ -1069,7 +1286,15 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
                     type="button"
                     onClick={() => {
                       if (isStoreClosed) {
-                        alert(`لا يمكن تفعيل أو إضافة عرض لمنتج تابع لمتجر مغلق (${store?.name || 'المتجر'}). يرجى فتح المتجر أولاً لاستقبال العروض والطلبات.`);
+                        void appAlert({
+                          tone: 'warning',
+                          icon: 'alert',
+                          eyebrow: 'متجر مغلق',
+                          title: 'لا يمكن إضافة عرض لمتجر مغلق',
+                          entityName: store?.name || undefined,
+                          description: 'لا يمكن تفعيل أو إضافة عرض لمنتج تابع لمتجر مغلق. يرجى فتح المتجر أولاً لاستقبال العروض والطلبات.',
+                          confirmLabel: 'حسنًا، فهمت',
+                        });
                         return;
                       }
                       setIsNewOfferPickerOpen(false);
@@ -1370,19 +1595,28 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
               {Boolean(offerModalProduct.originalPrice && offerModalProduct.originalPrice > offerModalProduct.price) && (
                 <button
                   type="button"
-                  onClick={async () => {
+                  onClick={() => {
                     const orig = offerModalProduct.originalPrice || offerModalProduct.price;
-                    if (window.confirm(`هل ترغب في إلغاء العرض والعودة للسعر الأصلي (${orig} ج.م)؟`)) {
-                      await perform(async () => {
-                        await saveRecord("products", offerModalProduct.id, { price: orig, originalPrice: null });
-                        try {
-                          await supabase.from("products").update({ price: orig, original_price: null }).eq("id", offerModalProduct.id);
-                        } catch (err) {
-                          console.warn("Failed to reset offer in Supabase:", err);
-                        }
-                      }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
-                      setOfferModalProduct(null);
-                    }
+                    setConfirmState({
+                      tone: 'danger',
+                      icon: 'alert',
+                      title: 'إلغاء العرض الترويجي',
+                      entityName: offerModalProduct.name,
+                      description: `هل ترغب في إلغاء العرض والعودة للسعر الأصلي (${formatEGP(orig)})؟`,
+                      confirmLabel: 'تأكيد إلغاء العرض',
+                      onConfirm: () =>
+                        runConfirmed(async () => {
+                          await perform(async () => {
+                            await saveRecord("products", offerModalProduct.id, { price: orig, originalPrice: null });
+                            try {
+                              await supabase.from("products").update({ price: orig, original_price: null }).eq("id", offerModalProduct.id);
+                            } catch (err) {
+                              console.warn("Failed to reset offer in Supabase:", err);
+                            }
+                          }, "تم إلغاء العرض بنجاح واستعادة السعر الأصلي.");
+                          setOfferModalProduct(null);
+                        }),
+                    });
                   }}
                   className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-bold cursor-pointer transition text-xs"
                 >
@@ -1735,6 +1969,17 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
           onProductUpdate?.({ ...localProducts.find(p => p.id === productId)!, imageUrl });
           setSmartImageProduct(null);
         }}
+      />
+    )}
+
+    {confirmState && (
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        {...confirmState}
       />
     )}
   </section>;

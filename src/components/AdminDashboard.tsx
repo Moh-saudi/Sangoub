@@ -2,6 +2,7 @@ import { adminOrderStatus } from "../utils/adminPresentation";
 import { OrderMap } from "./OrderMap.tsx";
 import { updateOrderRecord } from "../lib/firebase.ts";
 import { authenticatedApi } from "../lib/authenticatedApi";
+import { appConfirm, appPrompt } from "../lib/appDialog";
 import { TransferReceiptPreview } from './ui/TransferReceiptPreview';
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -320,8 +321,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ) : order.receiptUrl && (order.paymentMethod === "instapay" || order.paymentMethod === "vodafone_cash") ? (
                           <button
                             disabled={pendingOrders.includes(order.id)}
-                            onClick={() => {
-                              const reference = prompt("أدخل الرقم المرجعي بعد التحقق من التحويل في حساب المستفيد:")?.trim();
+                            onClick={async () => {
+                              const reference = (
+                                await appPrompt({
+                                  tone: "primary",
+                                  icon: "credit-card",
+                                  eyebrow: "مراجعة تحويل",
+                                  title: "اعتماد إيصال التحويل البنكي",
+                                  entityName: order.orderNumber,
+                                  description: "أدخل الرقم المرجعي الظاهر في الإيصال بعد التحقق من وصول التحويل في حساب المستفيد.",
+                                  input: {
+                                    label: "الرقم المرجعي للتحويل",
+                                    placeholder: "مثال: IPN-8472910",
+                                    required: true,
+                                    requiredMessage: "يرجى إدخال الرقم المرجعي قبل الاعتماد.",
+                                    dir: "ltr",
+                                  },
+                                  confirmLabel: "اعتماد التحويل",
+                                })
+                              )?.trim();
                               if (reference) void runOrderAction(order.id, async () => {
                                 await authenticatedApi("/api/admin-data", {
                                   action: "review-transfer-receipt", orderId: order.id, reference,
@@ -335,21 +353,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ) : order.paymentMethod === "instapay" ? (
                           <button
                             disabled={pendingOrders.includes(order.id)}
-                            onClick={() => {
-                              const refNo = prompt("أدخل الرقم المرجعي لتحويل إنستاباي أو اضغط موافق لتأكيد الاستلام:");
+                            onClick={async () => {
+                              const refNo = await appPrompt({
+                                tone: "success",
+                                icon: "check",
+                                eyebrow: "تأكيد دفع",
+                                title: "تأكيد استلام تحويل إنستاباي",
+                                entityName: order.orderNumber,
+                                description: "يمكنك إدخال الرقم المرجعي للتوثيق أو الضغط على تأكيد للاستمرار دون مرجع.",
+                                input: {
+                                  label: "الرقم المرجعي (اختياري)",
+                                  placeholder: "تحويل إنستاباي معتمد",
+                                  required: false,
+                                  dir: "auto",
+                                },
+                                confirmLabel: "تأكيد الاستلام",
+                              });
                               if (refNo !== null) {
                                 void runOrderAction(order.id, async () => {
                                   await updateOrderRecord(order.id, {
                                     paymentStatus: "paid",
                                     paymentConfirmedAt: new Date().toISOString(),
-                                    paymentReference: refNo || "تحويل إنستاباي معتمد",
+                                    paymentReference: refNo.trim() || "تحويل إنستاباي معتمد",
                                   });
                                 });
                               }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-xs transition-colors"
                           >
-                            ⚡ تأكيد تحويل InstaPay
+                            تأكيد تحويل InstaPay
                           </button>
                         ) : (
                           <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full text-[10px] font-bold border border-amber-200">
@@ -396,7 +428,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {/* Advance Status Buttons */}
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                       {pendingOrders.includes(order.id) && <span role="status" className="text-xs">جارٍ الحفظ…</span>}
-                      {!["delivered", "cancelled"].includes(order.orderStatus) && <button disabled={pendingOrders.includes(order.id)} className="text-xs border border-red-200 text-red-700 rounded-xl px-3 py-2" onClick={() => { if (window.confirm(`إلغاء الطلب ${order.orderNumber}؟`)) void runOrderAction(order.id, () => onUpdateOrderStatus(order.id, "cancelled")); }}>إلغاء الطلب</button>}
+                      {!["delivered", "cancelled"].includes(order.orderStatus) && (
+                        <button
+                          disabled={pendingOrders.includes(order.id)}
+                          className="text-xs border border-red-200 text-red-700 rounded-xl px-3 py-2 cursor-pointer"
+                          onClick={async () => {
+                            const ok = await appConfirm({
+                              tone: "danger",
+                              icon: "alert",
+                              eyebrow: "إلغاء طلب",
+                              title: "تأكيد إلغاء الطلب",
+                              entityName: order.orderNumber,
+                              description: "هل أنت متأكد من إلغاء هذا الطلب؟ سيتم إيقاف التنفيذ وتحديث حالته فوراً.",
+                              confirmLabel: "إلغاء الطلب",
+                            });
+                            if (ok) void runOrderAction(order.id, () => onUpdateOrderStatus(order.id, "cancelled"));
+                          }}
+                        >
+                          إلغاء الطلب
+                        </button>
+                      )}
                       {order.fulfillmentVersion !== 2 && order.orderStatus === "received" && (
                         <button
                           disabled={pendingOrders.includes(order.id)}

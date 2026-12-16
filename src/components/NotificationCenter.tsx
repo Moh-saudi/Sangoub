@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { apiUrl } from "../lib/apiUrl";
 import type { Store } from "../types";
 import { uploadCatalogImage } from "../lib/catalogImages";
+import { appAlert } from "../lib/appDialog";
 import {
   Bell,
   Send,
@@ -115,7 +116,13 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
         setImageUrl(res.url);
       }
     } catch (err: any) {
-      alert(err?.message || 'تعذر رفع صورة الإشعار');
+      void appAlert({
+        tone: 'danger',
+        icon: 'alert',
+        eyebrow: 'خطأ في الرفع',
+        title: 'تعذر رفع صورة الإشعار',
+        description: err?.message || 'تعذر رفع صورة الإشعار، تأكد من حجم الملف ونوعه ثم أعد المحاولة.',
+      });
     } finally {
       setIsUploadingBanner(false);
       if (e.target) e.target.value = '';

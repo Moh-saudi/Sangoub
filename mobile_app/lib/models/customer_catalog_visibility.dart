@@ -6,17 +6,23 @@ class CustomerCatalogVisibility {
   const CustomerCatalogVisibility({
     this.disabledCategories = const [],
     this.disabledStoreTypes = const [],
+    this.archivedStoreIds = const [],
   });
-  final List<String> disabledCategories, disabledStoreTypes;
+  final List<String> disabledCategories, disabledStoreTypes, archivedStoreIds;
   String _normalize(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp('[أإآ]'), 'ا');
-  bool store(StoreModel store) => !disabledStoreTypes.any(
-    (type) =>
-        type.toUpperCase() == 'PHARM' &&
-        (store.type.toLowerCase().contains('صيدل') ||
-            store.category.toLowerCase().contains('pharm') ||
-            store.name.contains('صيدل')),
-  );
+  bool store(StoreModel store) {
+    if (store.archived || archivedStoreIds.contains(store.id)) {
+      return false;
+    }
+    return !disabledStoreTypes.any(
+      (type) =>
+          type.toUpperCase() == 'PHARM' &&
+          (store.type.toLowerCase().contains('صيدل') ||
+              store.category.toLowerCase().contains('pharm') ||
+              store.name.contains('صيدل')),
+    );
+  }
   bool product(ProductModel product) {
     final category = _normalize(product.category),
         id = _normalize(product.categoryId);

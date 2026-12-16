@@ -11,6 +11,7 @@ import { BulkProductImportModal } from './BulkProductImportModal';
 import { SmartProductImageModal } from './SmartProductImageModal';
 import { exportProductsToExcel } from '../utils/excelExport';
 import { supabase, resolveSupabaseStoreUuid } from '../lib/supabase';
+import { appAlert, appConfirm } from '../lib/appDialog';
 import { saveRecord } from '../lib/firebase';
 import { uploadCatalogImage, validateCatalogImage } from '../lib/catalogImages';
 import { productCategories } from '../utils/catalogManagement';
@@ -348,7 +349,13 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       setCoverUploadMsg('تم تحديث صورة الغلاف وتطبيقها في كل أرجاء المنصة بنجاح ✓');
       setTimeout(() => setCoverUploadMsg(''), 4000);
     } catch (err: any) {
-      alert(err?.message || 'تعذر رفع صورة الغلاف');
+      void appAlert({
+        tone: 'danger',
+        icon: 'alert',
+        eyebrow: 'خطأ في الرفع',
+        title: 'تعذر رفع صورة الغلاف',
+        description: err?.message || 'تعذر رفع صورة الغلاف، تأكد من حجم الملف ونوعه ثم أعد المحاولة.',
+      });
     } finally {
       setIsUploadingCover(false);
       e.target.value = '';
@@ -365,7 +372,13 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       setCoverUploadMsg('تم تحديث شعار المتجر وتطبيقه في كل أرجاء المنصة بنجاح ✓');
       setTimeout(() => setCoverUploadMsg(''), 4000);
     } catch (err: any) {
-      alert(err?.message || 'تعذر رفع الشعار');
+      void appAlert({
+        tone: 'danger',
+        icon: 'alert',
+        eyebrow: 'خطأ في الرفع',
+        title: 'تعذر رفع شعار المتجر',
+        description: err?.message || 'تعذر رفع الشعار، تأكد من حجم الملف ونوعه ثم أعد المحاولة.',
+      });
     } finally {
       setIsUploadingLogo(false);
       e.target.value = '';
@@ -3422,7 +3435,16 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                     disabled={merchantOfferBusy}
                     onClick={async () => {
                       const orig = merchantOfferProduct.originalPrice || merchantOfferProduct.price;
-                      if (window.confirm(`هل ترغب في إلغاء العرض والعودة للسعر الأصلي (${orig} ج.م)؟`)) {
+                      const ok = await appConfirm({
+                        tone: 'warning',
+                        icon: 'restore',
+                        eyebrow: 'إلغاء الخصم',
+                        title: 'إلغاء العرض والعودة للسعر الأصلي',
+                        entityName: merchantOfferProduct.name,
+                        description: `هل ترغب في إلغاء العرض الحالي واستعادة السعر الأصلي (${orig} ج.م)؟`,
+                        confirmLabel: 'إلغاء الخصم',
+                      });
+                      if (ok) {
                         setMerchantOfferBusy(true);
                         try {
                           await supabase.from('products').update({ price: orig, original_price: null }).eq('id', merchantOfferProduct.id);

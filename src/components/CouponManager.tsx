@@ -23,6 +23,7 @@ import {
   BarChart3
 } from "lucide-react";
 import type { Coupon, Order, Store } from "../types";
+import { appConfirm } from "../lib/appDialog";
 import { operationsApi } from "../lib/operationsApi";
 import { formatEGP } from "../utils/orderCalculations";
 import { matchStoreId } from "../utils/storeAssets";
@@ -241,7 +242,16 @@ export function CouponManager({
 
   // Delete coupon
   const handleDelete = async (c: Coupon) => {
-    if (!window.confirm(`هل أنت متأكد من حذف كود الخصم "${c.code}"؟ لن تتأثر الطلبات السابقة.`)) return;
+    const ok = await appConfirm({
+      tone: "danger",
+      icon: "trash",
+      eyebrow: "حذف كوبون",
+      title: "حذف كود الخصم",
+      entityName: c.code,
+      description: "هل أنت متأكد من حذف كود الخصم هذا؟ لن تتأثر الطلبات السابقة التي استخدمته.",
+      confirmLabel: "حذف الكوبون",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const res = await operationsApi("app-content", {

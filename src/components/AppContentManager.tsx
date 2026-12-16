@@ -6,6 +6,7 @@ import {
 import type { Product, Store } from '../types';
 import { defaultCustomerHome, type CustomerHome, type Promotion } from '../types/appContent';
 import { operationsApi } from '../lib/operationsApi';
+import { appConfirm } from '../lib/appDialog';
 import { cairoDateInput, cairoInputToIso } from '../utils/cairoTime';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { DEFAULT_SANGOUB_BANNERS } from '../storefront/types/banner';
@@ -356,7 +357,15 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
 
   // Delete from Gallery
   async function deleteFromGallery(id: string) {
-    if (!window.confirm('هل تريد حذف هذه الصورة من المعرض؟')) return;
+    const ok = await appConfirm({
+      tone: 'danger',
+      icon: 'trash',
+      eyebrow: 'حذف صورة',
+      title: 'حذف الصورة من المعرض',
+      description: 'هل تريد حذف هذه الصورة من معرض الصور؟',
+      confirmLabel: 'حذف الصورة',
+    });
+    if (!ok) return;
     try {
       await operationsApi('app-content', { action: 'delete-from-gallery', id });
       setGallery(prev => prev.filter(g => g.id !== id));
@@ -714,8 +723,17 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
 
                           <button
                             type="button"
-                            onClick={() => {
-                              if (window.confirm('هل تريد حذف هذه الشريحة من السلايدر؟ (ستظل صورتها محفوظة في الجاليري دائماً).')) {
+                            onClick={async () => {
+                              const ok = await appConfirm({
+                                tone: 'danger',
+                                icon: 'trash',
+                                eyebrow: 'حذف شريحة',
+                                title: 'حذف الشريحة من السلايدر',
+                                entityName: campaign.title || undefined,
+                                description: 'هل تريد حذف هذه الشريحة من السلايدر؟ ستظل صورتها محفوظة في الجاليري دائماً.',
+                                confirmLabel: 'حذف الشريحة',
+                              });
+                              if (ok) {
                                 void perform({ action: 'delete-campaign', id: campaign.id }, 'تم حذف الشريحة بنجاح.');
                               }
                             }}
@@ -807,8 +825,17 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (window.confirm('هل تريد حذف هذه الشريحة؟')) {
+                                onClick={async () => {
+                                  const ok = await appConfirm({
+                                    tone: 'danger',
+                                    icon: 'trash',
+                                    eyebrow: 'حذف شريحة',
+                                    title: 'حذف الشريحة من السلايدر',
+                                    entityName: campaign.title || undefined,
+                                    description: 'هل تريد حذف هذه الشريحة من السلايدر؟ ستظل صورتها محفوظة في الجاليري دائماً.',
+                                    confirmLabel: 'حذف الشريحة',
+                                  });
+                                  if (ok) {
                                     void perform({ action: 'delete-campaign', id: campaign.id }, 'تم حذف الشريحة بنجاح.');
                                   }
                                 }}

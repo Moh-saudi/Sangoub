@@ -89,6 +89,7 @@ void main() async {
             ..configureVisibility(
               categories: config.disabledCategories,
               storeTypes: config.disabledStoreTypes,
+              archivedStoreIds: config.archivedStoreIds,
             ),
         ),
         ChangeNotifierProxyProvider<AuthProvider, CartProvider>(

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { appConfirm, appPrompt } from '../lib/appDialog';
 import {
   Tag,
   Search,
@@ -739,10 +740,22 @@ export function OffersManager({
 
   // Admin Rejection: Reject merchant's offer with reason
   const handleRejectOffer = async (product: Product) => {
-    const reason = window.prompt(
-      `أدخل سبب رفض العرض لـ "${product.name}" ليظهر للتاجر في لوحة التحكم الخاصة به:`,
-      'نسبة الخصم أو السعر المقترح غير متوافق مع معايير التسعير المعتمدة'
-    );
+    const reason = await appPrompt({
+      tone: 'danger',
+      icon: 'edit',
+      eyebrow: 'رفض عرض',
+      title: 'تحديد سبب رفض العرض',
+      entityName: product.name,
+      description: 'سيظهر سبب الرفض للتاجر في لوحة التحكم الخاصة به ليتمكن من التعديل وإعادة الإرسال.',
+      input: {
+        label: 'سبب رفض العرض',
+        defaultValue: 'نسبة الخصم أو السعر المقترح غير متوافق مع معايير التسعير المعتمدة',
+        multiline: true,
+        required: true,
+        requiredMessage: 'يرجى كتابة سبب واضح للرفض قبل المتابعة.',
+      },
+      confirmLabel: 'تأكيد الرفض',
+    });
     if (!reason || !reason.trim()) return;
 
     try {
@@ -902,11 +915,19 @@ export function OffersManager({
   const handleCancelOffer = async (product: Product) => {
     const isPending = product.offerStatus === 'pending_approval';
     const orig = product.originalPrice || product.price;
-    const confirmPrompt = isPending
-      ? `هل أنت متأكد من سحب وإلغاء طلب العرض الترويجي المعلق لـ "${product.name}"؟`
-      : `هل أنت متأكد من إلغاء العرض عن "${product.name}" واستعادة السعر الأصلي الطبيعي (${formatEGP(orig)})؟`;
+    const ok = await appConfirm({
+      tone: 'warning',
+      icon: isPending ? 'alert' : 'restore',
+      eyebrow: isPending ? 'سحب طلب عرض' : 'إلغاء عرض',
+      title: isPending ? 'سحب وإلغاء طلب العرض المعلق' : 'إلغاء العرض واستعادة السعر الأصلي',
+      entityName: product.name,
+      description: isPending
+        ? 'هل أنت متأكد من سحب وإلغاء طلب العرض الترويجي المعلق لهذا المنتج؟'
+        : `هل أنت متأكد من إلغاء العرض عن هذا المنتج واستعادة السعر الأصلي (${formatEGP(orig)})؟`,
+      confirmLabel: isPending ? 'سحب الطلب' : 'إلغاء العرض',
+    });
 
-    if (!window.confirm(confirmPrompt)) {
+    if (!ok) {
       return;
     }
 

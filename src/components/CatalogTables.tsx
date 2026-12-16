@@ -212,6 +212,7 @@ export function CatalogStoreTable({
   busy,
   onEdit,
   onStatus,
+  onArchive,
   onDelete,
 }: {
   stores: Store[];
@@ -219,8 +220,11 @@ export function CatalogStoreTable({
   busy: boolean;
   onEdit: (id: string) => void;
   onStatus: (store: Store) => void;
+  onArchive?: (store: Store) => void;
   onDelete?: (store: Store) => void;
 }) {
+  const isCentralStore = (id: string) =>
+    id === 'a0000000-0000-0000-0000-000000000001' || id === '54a6c2f6-6c29-4177-ac65-32fadddea83d';
   return (
     <div className="admin-table-scroll catalog-table-scroll">
       <table className="table table-hover align-middle admin-data-table catalog-data-table">
@@ -238,12 +242,12 @@ export function CatalogStoreTable({
         </thead>
         <tbody>
           {stores.map(store => (
-            <tr key={store.id}>
+            <tr key={store.id} className={store.archived ? 'bg-slate-50/75 opacity-85' : ''}>
               <td>
                 <div className="catalog-item-cell">
                   <Thumbnail url={store.logoUrl || store.imageUrl || store.bannerUrl} />
                   <div>
-                    <h2>{store.name}</h2>
+                    <h2 className={store.archived ? 'line-through text-slate-500' : ''}>{store.name}</h2>
                     <small>{store.type}</small>
                   </div>
                 </div>
@@ -252,17 +256,23 @@ export function CatalogStoreTable({
                 <span className="catalog-address">{store.locationInDistrict}</span>
               </td>
               <td>
-                <span
-                  className={`badge admin-status ${
-                    store.status === 'open'
-                      ? 'status-delivered'
-                      : store.status === 'busy'
-                      ? 'status-received'
-                      : 'status-received'
-                  }`}
-                >
-                  {store.status === 'open' ? 'مفتوح' : store.status === 'busy' ? 'مشغول' : 'مغلق'}
-                </span>
+                {store.archived ? (
+                  <span className="badge admin-status catalog-archived bg-slate-200 text-slate-700 font-bold">
+                    مؤرشف ومخفي
+                  </span>
+                ) : (
+                  <span
+                    className={`badge admin-status ${
+                      store.status === 'open'
+                        ? 'status-delivered'
+                        : store.status === 'busy'
+                        ? 'status-received'
+                        : 'status-received'
+                    }`}
+                  >
+                    {store.status === 'open' ? 'مفتوح' : store.status === 'busy' ? 'مشغول' : 'مغلق'}
+                  </span>
+                )}
               </td>
               <td>
                 {products.filter(product => !product.archived && matchStoreId(product.storeId, store.id)).length}
@@ -279,20 +289,36 @@ export function CatalogStoreTable({
                     <Pencil size={13} />
                     تعديل
                   </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => onStatus(store)}
-                    className="compact-row-action btn btn-outline-secondary"
-                  >
-                    {store.status === 'open' ? 'إغلاق مؤقت' : 'فتح المتجر'}
-                  </button>
-                  {onDelete && (
+                  {!store.archived && (
+                    <button
+                      disabled={busy}
+                      onClick={() => onStatus(store)}
+                      className="compact-row-action btn btn-outline-secondary"
+                    >
+                      {store.status === 'open' ? 'إغلاق مؤقت' : 'فتح المتجر'}
+                    </button>
+                  )}
+                  {onArchive && !isCentralStore(store.id) && (
+                    <button
+                      disabled={busy}
+                      onClick={() => onArchive(store)}
+                      className={`compact-row-action btn btn-outline-secondary ${
+                        store.archived ? 'text-emerald-700 border-emerald-200 hover:bg-emerald-50' : 'text-amber-800 border-amber-200 hover:bg-amber-50'
+                      }`}
+                      title={store.archived ? 'استعادة المتجر ليظهر للعملاء' : 'أرشفة المتجر وإخفاؤه عن العملاء مع حفظ السجلات'}
+                    >
+                      {store.archived ? <RotateCcw size={13} /> : <Archive size={13} />}
+                      {store.archived ? 'استعادة' : 'أرشفة وإخفاء'}
+                    </button>
+                  )}
+                  {onDelete && !isCentralStore(store.id) && (
                     <button
                       disabled={busy}
                       onClick={() => onDelete(store)}
                       className="compact-row-action btn btn-outline-danger text-red-600 border-red-200 hover:bg-red-50"
-                      title="حذف المتجر نهائياً"
+                      title="حذف المتجر نهائياً إذا لم يرتبط بطلبات أو تسويات"
                     >
+                      <Trash2 size={13} />
                       حذف
                     </button>
                   )}

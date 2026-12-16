@@ -68,11 +68,167 @@ const toApp=(type:string,row:any):any=>type==='products'?{
   coordinates:row.latitude!=null&&row.longitude!=null?{latitude:Number(row.latitude),longitude:Number(row.longitude)}:undefined,
 }:type==='coupons'?{...row,discountType:row.discount_type,minOrder:row.min_order}:row;
 
+const CENTRAL_STORE_IDS = new Set([
+  'a0000000-0000-0000-0000-000000000001',
+  '54a6c2f6-6c29-4177-ac65-32fadddea83d',
+]);
+const STORE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isMissingSchemaObject(error: any): boolean {
+  const code = String(error?.code || '');
+  return code === 'PGRST205' || code === 'PGRST204' || code === '42703' || code === '42P01';
+}
+
+async function readAppContentDoc(client: ReturnType<typeof supabaseAdminClient>) {
+  const { data, error } = await client.from('app_content').select('content').eq('id', true).maybeSingle();
+  if (error && !isMissingSchemaObject(error)) {
+    throw new AdminError(503, 'تعذر قراءة إعدادات الأرشفة من Supabase.');
+  }
+  const content = data?.content && typeof data.content === 'object' ? { ...data.content } : {};
+  const archivedStoreIds = Array.isArray(content.archivedStoreIds)
+    ? Array.from(new Set(content.archivedStoreIds.map((v: unknown) => String(v || '').trim()).filter(Boolean)))
+    : [];
+  return { content, archivedStoreIds };
+}
+
+async function writeArchivedStoreIds(client: ReturnType<typeof supabaseAdminClient>, archivedStoreIds: string[]) {
+  const { content } = await readAppContentDoc(client);
+  const nextContent = { ...content, archivedStoreIds };
+  const { error } = await client
+    .from('app_content')
+    .upsert({ id: true, content: nextContent, updated_at: new Date().toISOString() });
+  if (error) {
+    throw new AdminError(503, 'تعذر تحديث قائمة المتاجر المؤرشفة في Supabase.');
+  }
+  return archivedStoreIds;
+}
+
+async function deleteStoreSafely(client: ReturnType<typeof supabaseAdminClient>, id: string, actor: any) {
+  if (CENTRAL_STORE_IDS.has(id)) {
+    throw new AdminError(409, 'لا يمكن حذف المتجر المركزي الافتراضي للمنصة.');
+  }
+  const { data: storeRow, error: storeReadError } = await client
+    .from('stores')
+    .select('id,name')
+    .eq('id', id)
+    .maybeSingle();
+  if (storeReadError) throw new AdminError(503, 'تعذر التحقق من بيانات المتجر في Supabase.');
+  if (!storeRow) throw new AdminError(404, 'المتجر غير موجود أو تم حذفه مسبقًا.');
+
+  const countOrders = async () => {
+    const base = client.from('orders').select('id', { count: 'exact', head: true });
+    let res = STORE_UUID_RE.test(id)
+      ? await base.or(`store_id.eq.${id},store_ids.cs.{${id}}`)
+      : await base.eq('store_id', id);
+    if (res.error && STORE_UUID_RE.test(id) && isMissingSchemaObject(res.error)) {
+      res = await client.from('orders').select('id', { count: 'exact', head: true }).eq('store_id', id);
+    }
+    return res;
+  };
+
+  const countByStore = (table: string, selectCol = 'id') =>
+    client
+      .from(table)
+      .select(selectCol, { count: 'exact', head: true })
+      .eq('store_id', id)
+      .then(
+        (res) => res,
+        (err: any) => ({ count: 0, error: err }),
+      );
+
+  const [ordersRes, fulfillmentsRes, settlementsRes, claimsRes] = await Promise.all([
+    countOrders(),
+    countByStore('order_fulfillments', 'order_id'),
+    countByStore('merchant_settlements'),
+    countByStore('merchant_settlement_claims'),
+  ]);
+
+  if (ordersRes.error) {
+    throw new AdminError(503, 'تعذر التحقق من ارتباط المتجر بالطلبات.');
+  }
+  for (const checkRes of [fulfillmentsRes, settlementsRes, claimsRes]) {
+    if (checkRes.error && !isMissingSchemaObject(checkRes.error)) {
+      throw new AdminError(503, 'تعذر التحقق من السجلات المالية للمتجر.');
+    }
+  }
+
+  const ordersCount = (ordersRes.count || 0) + (fulfillmentsRes.error ? 0 : fulfillmentsRes.count || 0);
+  const settlementsCount =
+    (settlementsRes.error ? 0 : settlementsRes.count || 0) +
+    (claimsRes.error ? 0 : claimsRes.count || 0);
+
+  if (ordersCount > 0 || settlementsCount > 0) {
+    throw Object.assign(
+      new AdminError(
+        409,
+        'لا يمكن حذف هذا المتجر نهائيًا لوجود طلبات أو تسويات مالية مرتبطة به. استخدم «أرشفة وإخفاء» لإخفائه عن العملاء مع الحفاظ على السجلات.',
+      ),
+      {
+        fields: {
+          code: 'STORE_HAS_HISTORY',
+          ordersCount,
+          settlementsCount,
+        },
+      },
+    );
+  }
+
+  // Detach staff accounts linked to this store before deleting it
+  await client.from('profiles').update({ role: 'employee', store_id: null }).eq('store_id', id).eq('role', 'restaurant');
+  await client.from('profiles').update({ store_id: null }).eq('store_id', id);
+  await client.from('user_roles').delete().eq('store_id', id);
+  const { error: productsDelErr } = await client.from('products').delete().eq('store_id', id);
+  if (productsDelErr && productsDelErr.code === '23503') {
+    throw Object.assign(
+      new AdminError(409, 'لا يمكن حذف المتجر لأن بعض أصنافه مرتبطة بفواتير سابقة؛ استخدم «أرشفة وإخفاء».'),
+      { fields: { code: 'STORE_HAS_HISTORY' } },
+    );
+  }
+
+  const { error: deleteErr } = await client.from('stores').delete().eq('id', id);
+  if (deleteErr) {
+    if (deleteErr.code === '23503') {
+      throw Object.assign(
+        new AdminError(409, 'لا يمكن حذف المتجر لوجود سجلات مرتبطة به؛ استخدم «أرشفة وإخفاء» لإخفائه عن العملاء.'),
+        { fields: { code: 'STORE_HAS_HISTORY' } },
+      );
+    }
+    throw new AdminError(503, `تعذر حذف المتجر من Supabase (${deleteErr.code || 'STORE_DEL'}).`);
+  }
+
+  try {
+    const { archivedStoreIds } = await readAppContentDoc(client);
+    if (archivedStoreIds.includes(id)) {
+      await writeArchivedStoreIds(client, archivedStoreIds.filter((entry) => entry !== id));
+    }
+  } catch {
+    // Non-blocking cleanup after successful store deletion
+  }
+
+  try {
+    await client.from('audit_logs').insert({
+      actor_id: actor.uid,
+      actor_email: actor.email || '',
+      action: 'store.deleted',
+      entity_type: 'stores',
+      entity_id: id,
+      before_state: { name: storeRow.name },
+      after_state: null,
+      source: 'admin-data-api',
+    });
+  } catch {
+    // Audit logging is best-effort
+  }
+
+  return { ok: true, deleted: true, id };
+}
+
 async function supabaseCatalogMutation(input:any,actor:any){
   const type=input.collection,id=input.id,client=supabaseAdminClient();
   if(!['save','delete'].includes(input.action)||!['products','stores','coupons'].includes(type))bad('المجموعة غير متاحة من هذه الواجهة.');
   validId(id);
   if(input.action==='delete'){
+    if(type==='stores') return deleteStoreSafely(client,id,actor);
     if(type!=='coupons')bad('هذه البيانات تُؤرشف ولا تُحذف.');
     const {error}=await client.from('coupons').delete().eq('code',id);
     if(error)throw new AdminError(503,'تعذر حذف القسيمة.');
@@ -228,6 +384,69 @@ export default async function handler(req:any,res:any){
     if(['save','delete'].includes(input.action)&&['products','stores','coupons'].includes(input.collection)){
       const {actor}=await requireAdmin(req);
       return res.status(200).json(await supabaseCatalogMutation(input,actor));
+    }
+    if (input.action === 'archived-stores') {
+      await requireAdmin(req);
+      const client = supabaseAdminClient();
+      const { archivedStoreIds } = await readAppContentDoc(client);
+      const merged = new Set(archivedStoreIds);
+      const { data: archivedRows, error: colErr } = await client.from('stores').select('id').eq('archived', true);
+      if (!colErr && Array.isArray(archivedRows)) {
+        for (const row of archivedRows) if (row?.id) merged.add(String(row.id));
+      }
+      return res.status(200).json({ archivedStoreIds: Array.from(merged) });
+    }
+    if (input.action === 'archive-store') {
+      const { actor } = await requireAdmin(req);
+      validId(input.id);
+      if (typeof input.archived !== 'boolean') bad('حدد حالة الأرشفة.');
+      if (CENTRAL_STORE_IDS.has(input.id)) {
+        throw new AdminError(409, 'لا يمكن أرشفة المتجر المركزي الافتراضي للمنصة.');
+      }
+      const client = supabaseAdminClient();
+      const { data: storeRow, error: storeErr } = await client
+        .from('stores')
+        .select('id,name,status')
+        .eq('id', input.id)
+        .maybeSingle();
+      if (storeErr) throw new AdminError(503, 'تعذر قراءة بيانات المتجر من Supabase.');
+      if (!storeRow) throw new AdminError(404, 'المتجر غير موجود.');
+
+      const updatePayload: Record<string, any> = {
+        updated_at: new Date().toISOString(),
+        ...(input.archived ? { status: 'closed' } : {}),
+        archived: input.archived,
+      };
+      let { error: updateErr } = await client.from('stores').update(updatePayload).eq('id', input.id);
+      if (updateErr && isMissingSchemaObject(updateErr)) {
+        const { archived: _ignored, ...fallbackPayload } = updatePayload;
+        const retry = await client.from('stores').update(fallbackPayload).eq('id', input.id);
+        updateErr = retry.error;
+      }
+      if (updateErr) throw new AdminError(503, 'تعذر تحديث حالة أرشفة المتجر في Supabase.');
+
+      const { archivedStoreIds } = await readAppContentDoc(client);
+      const nextIds = input.archived
+        ? Array.from(new Set([...archivedStoreIds, input.id]))
+        : archivedStoreIds.filter((entry) => entry !== input.id);
+      await writeArchivedStoreIds(client, nextIds);
+
+      try {
+        await client.from('audit_logs').insert({
+          actor_id: actor.uid,
+          actor_email: actor.email || '',
+          action: input.archived ? 'store.archived' : 'store.restored',
+          entity_type: 'stores',
+          entity_id: input.id,
+          before_state: { name: storeRow.name, status: storeRow.status },
+          after_state: { archived: input.archived, status: input.archived ? 'closed' : storeRow.status },
+          source: 'admin-data-api',
+        });
+      } catch {
+        // Best-effort audit logging
+      }
+
+      return res.status(200).json({ ok: true, id: input.id, archived: input.archived, archivedStoreIds: nextIds });
     }
     if(input.action==='save'&&input.collection==='orders'){
       const {actor}=await requireAdmin(req);

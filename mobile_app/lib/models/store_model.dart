@@ -19,6 +19,7 @@ class StoreModel {
   final double rating;
   final int ratingCount;
   final DateTime? updatedAt;
+  final bool archived;
 
   const StoreModel({
     required this.id,
@@ -39,6 +40,7 @@ class StoreModel {
     this.rating = 0,
     this.ratingCount = 0,
     this.updatedAt,
+    this.archived = false,
   });
 
   String get normalizedStatus {
@@ -118,6 +120,7 @@ class StoreModel {
       updatedAt: DateTime.tryParse(
         (data['updated_at'] ?? data['updatedAt'] ?? '').toString(),
       ),
+      archived: data['archived'] == true,
     );
   }
 }

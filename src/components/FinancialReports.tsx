@@ -1,4 +1,5 @@
 import { adminApi } from '../lib/adminApi';
+import { appPrompt } from '../lib/appDialog';
 import React, { useState, useMemo, useEffect } from "react";
 import {
   DollarSign,
@@ -302,7 +303,7 @@ export function FinancialReports({
     };
   }, [products, stores]);
 
-  const handleSettleStore = async (storeId: string, _storeName: string) => {
+  const handleSettleStore = async (storeId: string, storeName: string) => {
     if (saving) return;
     setFinanceError('');
     setSaving(true);
@@ -313,8 +314,26 @@ export function FinancialReports({
         .map(o => o.id);
       if (!orderIds.length) throw new Error('لا توجد طلبات جديدة للتسوية في الفترة المحددة.');
       const preview = await adminApi('data', { action: 'settlement-preview', storeId, orderIds });
-      if (!confirm(`صافي التسوية ${formatEGP(preview.quote.net)}، العمولة ${formatEGP(preview.quote.commission)}. تُسجّل هذه العملية تحويلًا منفذًا خارج المنصة ولا تنفذ تحويلًا بنكيًا. هل تتابع؟`)) return;
-      const reference = prompt('اكتب مرجع التحويل الفعلي:');
+      const reference = await appPrompt({
+        tone: 'success',
+        icon: 'credit-card',
+        eyebrow: 'تسوية مالية',
+        title: 'اعتماد تسوية مستحقات المتجر',
+        entityName: storeName || undefined,
+        description: 'تُسجّل هذه العملية تحويلاً منفذاً خارج المنصة ولا تنفذ تحويلاً بنكياً تلقائياً. راجع الملخص ثم أدخل مرجع التحويل الفعلي.',
+        bullets: [
+          `صافي التسوية المستحق: ${formatEGP(preview.quote.net)}`,
+          `العمولة المستقطعة: ${formatEGP(preview.quote.commission)}`,
+          `عدد الطلبات المشمولة: ${orderIds.length} طلب`,
+        ],
+        input: {
+          label: 'مرجع التحويل الفعلي',
+          placeholder: 'رقم عملية إنستاباي / تحويل بنكي / إيصال نقدي',
+          required: true,
+          requiredMessage: 'يرجى إدخال مرجع التحويل الفعلي قبل الحفظ.',
+        },
+        confirmLabel: 'اعتماد التسوية',
+      });
       if (!reference?.trim()) return;
       await adminApi('data', {
         action: 'settlement-save',
