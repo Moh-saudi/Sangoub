@@ -106,7 +106,7 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
       ),
     );
     if (source == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = courierOverlay(context);
     try {
       final picked = await ImagePicker().pickImage(
         source: source,
@@ -124,7 +124,7 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
       );
       if (mounted) setState(() => _avatar = url);
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('تعذر رفع الصورة. أعد المحاولة.')));
+      showCourierToast(overlay, 'تعذر رفع الصورة. أعد المحاولة.', kind: CourierToastKind.error);
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -133,11 +133,11 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
   Future<void> _save() async {
     final base = _base ?? const CourierProfile();
     if (_name.text.trim().length < 2) {
-      _say('اكتب اسمك كما يظهر للعميل.');
+      _say('اكتب اسمك كما يظهر للعميل.', error: true);
       return;
     }
     if (!RegExp(r'^\+?[0-9]{10,14}$').hasMatch(_phone.text.trim())) {
-      _say('اكتب رقم هاتف صحيح ليتصل بك العميل والمتجر.');
+      _say('اكتب رقم هاتف صحيح ليتصل بك العميل والمتجر.', error: true);
       return;
     }
     setState(() => _saving = true);
@@ -157,15 +157,15 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
       );
       _say('تم حفظ بياناتك.');
     } catch (_) {
-      _say('تعذر حفظ البيانات. تحقق من الإنترنت وأعد المحاولة.');
+      _say('تعذر حفظ البيانات. تحقق من الإنترنت وأعد المحاولة.', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _say(String text) {
+  void _say(String text, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showCourierToast(courierOverlay(context), text, kind: error ? CourierToastKind.error : CourierToastKind.success);
   }
 
   InputDecoration _field(String label, {String? hint, IconData? icon}) => InputDecoration(

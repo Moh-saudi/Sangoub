@@ -3,19 +3,11 @@ import { sendOrderStageNotice } from "./orderStageNotice";
 import { apiUrl, serverOrderWorkflow } from "./apiUrl";
 import { authenticatedApi } from "./authenticatedApi";
 
-export function deriveOrderOtp(orderId: string, orderNumber?: string): string {
-  const digits = (orderNumber || '').replace(/\D/g, '');
-  if (digits.length >= 4) return digits.slice(-4);
-  const cleanId = (orderId || '').replace(/[^0-9a-f]/gi, '');
-  let hash = 0;
-  for (let i = 0; i < cleanId.length; i++) {
-    hash = (hash * 31 + cleanId.charCodeAt(i)) % 9000;
-  }
-  return String(1000 + Math.abs(hash));
-}
-
 export async function orderDelivery(body: { action: "code" | "deliver"; orderId: string; otpCode?: string; collectedAmount?: number; transferReference?: string }) {
-  if (serverOrderWorkflow || body.transferReference !== undefined) return authenticatedApi('/api/order-delivery', body);
+  // The customer's receipt code only ever comes from the server: a code
+  // worked out in the browser would not match the one the courier must enter.
+  if (body.action === "code" || serverOrderWorkflow || body.transferReference !== undefined)
+    return authenticatedApi('/api/order-delivery', body);
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token;
   const user = session?.user;
@@ -44,20 +36,6 @@ export async function orderDelivery(body: { action: "code" | "deliver"; orderId:
   }
 
   // 2. Direct Supabase Fallback
-  if (body.action === "code") {
-    // Derive deterministic OTP code safely without calling restricted tables
-    try {
-      const { data: ord } = await supabase
-        .from('orders')
-        .select('order_number')
-        .eq('id', body.orderId)
-        .maybeSingle();
-      return { otpCode: deriveOrderOtp(body.orderId, ord?.order_number) };
-    } catch {
-      return { otpCode: deriveOrderOtp(body.orderId) };
-    }
-  }
-
   if (body.action === "deliver") {
     // Fetch order details for notification and verification
     const { data: ord, error: orderError } = await supabase

@@ -46,7 +46,11 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     with WidgetsBindingObserver {
   late final CourierController _controller;
   AudioPlayer? _ring;
+  AudioPlayer? _call;
+  StreamSubscription<void>? _pushes;
+  Set<String>? _knownTasks;
   bool _requestOpen = false;
+  static final bool _underTest = Platform.environment.containsKey('FLUTTER_TEST');
   int _tab = 0;
 
   /// Tabs are built the first time they are opened, then kept.
@@ -63,6 +67,10 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
           profiles: const CourierProfileStore(),
         );
     _controller.onNewRequest = _showRequest;
+    _controller.addListener(_watchTasks);
+    // A courier push in the foreground means work changed: fetch it now
+    // instead of waiting for the next poll.
+    _pushes = NotificationService.inboxUpdates.listen((_) => unawaited(_controller.refreshTasks()));
     _controller.start();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPush());
   }
@@ -98,16 +106,42 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_watchTasks);
+    unawaited(_pushes?.cancel());
     unawaited(_ring?.dispose());
+    unawaited(_call?.dispose());
     if (widget.controller == null) _controller.dispose();
     super.dispose();
+  }
+
+  /// Plays the courier call once when an order is newly handed to the
+  /// courier (by the store, the admin or an accepted request).
+  void _watchTasks() {
+    if (_controller.loadingTasks) return;
+    final ids = {for (final task in _controller.tasks) task.id};
+    final known = _knownTasks;
+    _knownTasks = ids;
+    if (known == null || ids.difference(known).isEmpty) return;
+    unawaited(_announceTask());
+  }
+
+  Future<void> _announceTask() async {
+    unawaited(HapticFeedback.heavyImpact());
+    if (_underTest || _requestOpen) return;
+    try {
+      final player = _call ??= AudioPlayer();
+      await player.stop();
+      await player.play(AssetSource('sounds/sangoub_courier_call.wav'));
+    } catch (_) {
+      // The vibration above still tells the courier.
+    }
   }
 
   Future<void> _startRinging() async {
     try {
       final player = _ring ??= AudioPlayer();
       await player.setReleaseMode(ReleaseMode.loop);
-      await player.play(AssetSource('sounds/sangoub_chime.wav'));
+      await player.play(AssetSource('sounds/sangoub_courier_call.wav'));
     } catch (_) {
       // Vibration below still tells the courier.
     }
@@ -135,14 +169,10 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     final assigned = await _controller.respond(request, accept);
     if (!mounted) return;
     if (accept) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            assigned
-                ? 'الطلب أصبح معك. توجّه إلى ${request.storeName}.'
-                : _controller.error ?? 'لم يعد الطلب متاحًا.',
-          ),
-        ),
+      showCourierToast(
+        courierOverlay(context),
+        assigned ? 'الطلب أصبح معك. توجّه إلى ${request.storeName}.' : _controller.error ?? 'لم يعد الطلب متاحًا.',
+        kind: assigned ? CourierToastKind.success : CourierToastKind.error,
       );
       if (assigned) _select(0);
     }
@@ -713,27 +743,85 @@ class _TasksTab extends StatelessWidget {
             onAction: controller.refreshTasks,
           )
         else if (controller.tasks.isEmpty)
-          _Waiting(available: controller.available)
+          _Waiting(available: controller.available || (controller.profile?.storeCourier ?? false))
         else
-          for (final task in controller.tasks)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _TaskCard(
-                key: ValueKey('courier-task-${task.id}'),
-                task: task,
-                onOpen: () => onOpen(task.id),
-              ),
-            ),
+          _AgingTasks(tasks: controller.tasks, onOpen: onOpen),
       ],
     ),
   );
 }
 
+/// The courier's orders, oldest first. Each card warms up as it waits:
+/// amber after three minutes, red after five, so a late order stands out.
+class _AgingTasks extends StatefulWidget {
+  const _AgingTasks({required this.tasks, required this.onOpen});
+  final List<CourierTask> tasks;
+  final ValueChanged<String> onOpen;
+
+  @override
+  State<_AgingTasks> createState() => _AgingTasksState();
+}
+
+class _AgingTasksState extends State<_AgingTasks> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final tasks = [...widget.tasks]
+      ..sort((a, b) {
+        final first = a.createdAt ?? now;
+        final second = b.createdAt ?? now;
+        return first.compareTo(second);
+      });
+    return Column(
+      children: [
+        for (final task in tasks)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _TaskCard(
+              key: ValueKey('courier-task-${task.id}'),
+              task: task,
+              waited: task.createdAt == null ? null : now.difference(task.createdAt!),
+              onOpen: () => widget.onOpen(task.id),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// How urgent an order looks after waiting this long.
+({Color color, Color soft, String label}) _ageTone(Duration? waited) {
+  final minutes = waited?.inMinutes ?? 0;
+  final label = waited == null
+      ? ''
+      : (minutes < 1 ? 'الآن' : '$minutes د');
+  if (minutes >= 5) return (color: const Color(0xFFDC2626), soft: const Color(0xFFFEF2F2), label: label);
+  if (minutes >= 3) return (color: const Color(0xFFD97706), soft: const Color(0xFFFFFBEB), label: label);
+  return (color: CourierColors.green, soft: CourierColors.greenSoft, label: label);
+}
+
 class _TaskCard extends StatelessWidget {
-  const _TaskCard({super.key, required this.task, required this.onOpen});
+  const _TaskCard({super.key, required this.task, required this.onOpen, this.waited});
 
   final CourierTask task;
   final VoidCallback onOpen;
+  final Duration? waited;
 
   ({String label, Color color, Color background}) get _status {
     if (task.onTheWay) {
@@ -761,11 +849,13 @@ class _TaskCard extends StatelessWidget {
     final thumbs = task.items.take(4).toList();
     final more = task.items.length - thumbs.length;
     final stores = task.pickupPoints.map((point) => point.name).join('، ');
+    final tone = _ageTone(waited);
+    final overdue = (waited?.inMinutes ?? 0) >= 3;
     return Material(
-      color: Colors.white,
+      color: overdue ? tone.soft : Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: CourierColors.line),
+        side: BorderSide(color: overdue ? tone.color : CourierColors.line, width: overdue ? 1.6 : 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -781,8 +871,25 @@ class _TaskCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Text('#${task.orderNumber}', style: courierText(14, weight: FontWeight.w900)),
                   const Spacer(),
-                  if (task.createdAt != null)
-                    Text(courierElapsed(task.createdAt), style: courierText(11, color: CourierColors.muted)),
+                  if (tone.label.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: overdue ? tone.color : tone.soft,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.schedule_rounded, size: 13, color: overdue ? Colors.white : tone.color),
+                          const SizedBox(width: 3),
+                          Text(
+                            tone.label,
+                            style: courierText(11, weight: FontWeight.w800, color: overdue ? Colors.white : tone.color),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -984,14 +1091,14 @@ class _VoltCardState extends State<_VoltCard> {
     final volt = widget.controller.volt;
     if (volt == null || _busy) return;
     setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = courierOverlay(context);
     try {
       await action(volt);
       await widget.controller.refreshVolt();
     } on ApiRequestException catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text('$error')));
+      showCourierToast(overlay, error.message, kind: CourierToastKind.error);
+    } catch (_) {
+      showCourierToast(overlay, 'تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.', kind: CourierToastKind.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1290,9 +1397,13 @@ class _AvailabilityCard extends StatelessWidget {
       );
     }
 
+    final storeCourier = controller.profile?.storeCourier ?? false;
     final String title;
     final String text;
-    if (busy) {
+    if (storeCourier && !busy) {
+      title = 'مندوب متجر';
+      text = 'طلبات متجرك تصلك هنا مباشرة مع إشعار ورنين، ولا تحتاج تفعيل استقبال الطلبات القريبة.';
+    } else if (busy) {
       title = 'معك طلب الآن';
       text = 'بعد تسليمه تستطيع استقبال طلبات جديدة.';
     } else if (blocked) {
@@ -1317,7 +1428,10 @@ class _AvailabilityCard extends StatelessWidget {
               Container(
                 width: 12,
                 height: 12,
-                decoration: const BoxDecoration(color: Color(0xFFCBD5E1), shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: storeCourier && !busy ? const Color(0xFF34D399) : const Color(0xFFCBD5E1),
+                  shape: BoxShape.circle,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(child: Text(title, style: courierText(18, weight: FontWeight.w900))),
@@ -1325,7 +1439,7 @@ class _AvailabilityCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(text, style: courierText(13, color: CourierColors.muted, height: 1.5)),
-          if (!busy && !blocked) ...[
+          if (!busy && !blocked && !storeCourier) ...[
             const SizedBox(height: 16),
             FilledButton.icon(
               key: const ValueKey('courier-available'),
@@ -1337,7 +1451,7 @@ class _AvailabilityCard extends StatelessWidget {
               label: Text(switching ? 'جارٍ تحديد موقعك...' : 'ابدأ استقبال الطلبات'),
             ),
           ],
-          if (error != null) ...[
+          if (error != null && !storeCourier) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(10),

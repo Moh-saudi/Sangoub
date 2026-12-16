@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { OrderStatus } from '../../types';
 import { playAirportChime } from '../../utils/audioAlerts';
-import { deriveOrderOtp, orderDelivery } from '../../lib/orderDelivery';
+import { orderDelivery } from '../../lib/orderDelivery';
 import { cleanCourierName } from '../../utils/sanitizeName';
 import { KNOWN_STORE_ASSETS } from '../../lib/supabase';
 import { authenticatedApi } from '../../lib/authenticatedApi';
@@ -87,7 +87,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   const [otpCode, setOtpCode] = useState<string>('');
   const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
 
-  // Fetch or derive secret delivery OTP code for the customer
+  // Fetch the secret delivery code for the customer from the server
   useEffect(() => {
     if (!order?.orderId) return;
     let active = true;
@@ -98,9 +98,8 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
           setOtpCode(res.otpCode);
           return;
         }
-      } catch {}
-      if (active) {
-        setOtpCode(deriveOrderOtp(order!.orderId, order!.orderNumber));
+      } catch {
+        // No code is shown rather than a guessed one the courier cannot use.
       }
     }
     void loadOtp();
@@ -311,6 +310,11 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   const calculatedDeliveryFee = typeof order.deliveryFee === 'number'
     ? order.deliveryFee
     : Math.max(0, order.total - calculatedSubtotal);
+  // The platform service fee is part of the total but has no column of its
+  // own: it is what remains after products, delivery and the discount.
+  const calculatedServiceFee = typeof order.deliveryFee === 'number'
+    ? Math.max(0, Math.round((order.total - calculatedSubtotal - order.deliveryFee + (order.discount || 0)) * 100) / 100)
+    : 0;
 
   // Store name and logo resolution
   const firstStoreId = order.items?.[0]?.storeId;
@@ -692,6 +696,12 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
               <span>رسوم التوصيل:</span>
               <span className="font-mono">{formatEGP(calculatedDeliveryFee)}</span>
             </div>
+            {calculatedServiceFee > 0 && (
+              <div className="flex items-center justify-between text-slate-600">
+                <span>رسوم الخدمة:</span>
+                <span className="font-mono">{formatEGP(calculatedServiceFee)}</span>
+              </div>
+            )}
             {(order.discount ?? 0) > 0 && (
               <div className="flex items-center justify-between text-emerald-600 font-bold">
                 <span>الخصم المطبق:</span>

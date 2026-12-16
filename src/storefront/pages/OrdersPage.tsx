@@ -656,6 +656,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                         orderStatus: order.status as any,
                         itemsCount: order.items.reduce((s, i) => s + i.quantity, 0) || 1,
                         total: order.total,
+                        subtotal: Number.isFinite(Number(order.rawOrder?.subtotal)) ? Number(order.rawOrder?.subtotal) : undefined,
+                        deliveryFee: Number.isFinite(Number(order.rawOrder?.delivery_fee)) ? Number(order.rawOrder?.delivery_fee) : undefined,
+                        discount: Number(order.rawOrder?.discount) || 0,
                         destination: order.destination,
                         time: new Date(order.createdAt).toLocaleTimeString('ar-EG', {
                           hour: '2-digit',

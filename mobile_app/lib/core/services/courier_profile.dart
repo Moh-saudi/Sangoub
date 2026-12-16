@@ -16,6 +16,7 @@ class CourierProfile {
     this.hasThermalBox = false,
     this.hasThermalBackpack = false,
     this.courierStatus = '',
+    this.storeId,
   });
 
   factory CourierProfile.fromRow(Map<String, dynamic> row) {
@@ -35,6 +36,7 @@ class CourierProfile {
       hasThermalBox: row['has_thermal_box'] == true,
       hasThermalBackpack: row['has_thermal_backpack'] == true,
       courierStatus: text('courier_status'),
+      storeId: text('store_id').isEmpty ? null : text('store_id'),
     );
   }
 
@@ -48,7 +50,7 @@ class CourierProfile {
   static const columns =
       'full_name,phone,email,avatar_url,vehicle_type,vehicle_plate,'
       'vehicle_make,vehicle_model,has_thermal_box,has_thermal_backpack,'
-      'courier_status';
+      'courier_status,store_id';
 
   final String fullName;
   final String phone;
@@ -62,8 +64,13 @@ class CourierProfile {
   final bool hasThermalBackpack;
   final String courierStatus;
 
+  /// Set when the courier works for one store: that store's orders reach
+  /// them directly and nearby requests from other stores do not.
+  final String? storeId;
+
   String get vehicleName => vehicleNames[vehicleType] ?? 'موتوسيكل';
   bool get approved => courierStatus == 'active';
+  bool get storeCourier => storeId != null;
 
   /// The fields a courier may change, as the profile row names them.
   Map<String, dynamic> toUpdate() => {
@@ -100,6 +107,7 @@ class CourierProfile {
     hasThermalBox: hasThermalBox ?? this.hasThermalBox,
     hasThermalBackpack: hasThermalBackpack ?? this.hasThermalBackpack,
     courierStatus: courierStatus,
+    storeId: storeId,
   );
 }
 

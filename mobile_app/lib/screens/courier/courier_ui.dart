@@ -280,3 +280,123 @@ ButtonStyle courierSecondaryButton() => OutlinedButton.styleFrom(
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
   textStyle: GoogleFonts.cairo(fontSize: 13, fontWeight: FontWeight.w800),
 );
+
+enum CourierToastKind { success, error, info }
+
+/// A short message that pops up over the screen and leaves by itself:
+/// two seconds for good news, longer for a problem the courier must read.
+/// Its lifetime is an animation, not a timer, so nothing is left pending.
+void showCourierToast(
+  OverlayState? overlay,
+  String message, {
+  CourierToastKind kind = CourierToastKind.success,
+}) {
+  if (overlay == null || !overlay.mounted || message.trim().isEmpty) return;
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _CourierToast(
+      message: message,
+      kind: kind,
+      onDone: () {
+        if (entry.mounted) entry.remove();
+      },
+    ),
+  );
+  overlay.insert(entry);
+}
+
+/// The overlay to show a message on, taken before any await.
+OverlayState? courierOverlay(BuildContext context) =>
+    Overlay.maybeOf(context, rootOverlay: true);
+
+class _CourierToast extends StatefulWidget {
+  const _CourierToast({required this.message, required this.kind, required this.onDone});
+  final String message;
+  final CourierToastKind kind;
+  final VoidCallback onDone;
+
+  @override
+  State<_CourierToast> createState() => _CourierToastState();
+}
+
+class _CourierToastState extends State<_CourierToast> with SingleTickerProviderStateMixin {
+  late final AnimationController _life = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: widget.kind == CourierToastKind.error ? 3500 : 2000),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _life.forward().whenComplete(widget.onDone);
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color, soft) = switch (widget.kind) {
+      CourierToastKind.success => (Icons.check_circle_rounded, CourierColors.green, CourierColors.greenSoft),
+      CourierToastKind.error => (Icons.error_rounded, CourierColors.red, const Color(0xFFFEF2F2)),
+      CourierToastKind.info => (Icons.info_rounded, CourierColors.blue, CourierColors.blueSoft),
+    };
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _life,
+        builder: (context, child) {
+          final t = _life.value;
+          final shown = t < 0.12 ? t / 0.12 : (t > 0.88 ? (1 - t) / 0.12 : 1.0);
+          return Opacity(
+            opacity: shown.clamp(0.0, 1.0),
+            child: Transform.scale(scale: 0.92 + 0.08 * shown.clamp(0.0, 1.0), child: child),
+          );
+        },
+        child: SafeArea(
+          child: Align(
+            alignment: const Alignment(0, -0.15),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 32),
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: color.withValues(alpha: 0.25)),
+                    boxShadow: [
+                      BoxShadow(color: CourierColors.ink.withValues(alpha: 0.18), blurRadius: 32, offset: const Offset(0, 12)),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(color: soft, shape: BoxShape.circle),
+                        child: Icon(icon, color: color, size: 30),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        widget.message,
+                        textAlign: TextAlign.center,
+                        style: courierText(14.5, weight: FontWeight.w800, height: 1.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

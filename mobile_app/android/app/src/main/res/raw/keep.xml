@@ -1,2 +1,2 @@
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/sangoub_chime,@drawable/ic_stat_sangoub_notification" />
+    tools:keep="@raw/sangoub_chime,@raw/sangoub_courier_call,@drawable/ic_stat_sangoub_notification" />

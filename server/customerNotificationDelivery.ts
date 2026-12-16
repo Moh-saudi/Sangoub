@@ -9,14 +9,18 @@ export function canSendCustomerPush(type: string, platform: string): boolean {
   return platform !== 'ios' || !isPromotional(type);
 }
 
-export function customerNotificationDelivery(type: string): { android: AndroidConfig; apns: ApnsConfig } {
+/** Courier work (new, assigned or nearby orders) rings with its own call. */
+export const COURIER_TARGET_SCREEN = 'courier-tasks';
+
+export function customerNotificationDelivery(type: string, targetScreen?: string): { android: AndroidConfig; apns: ApnsConfig } {
   const promotional = isPromotional(type);
+  const courier = !promotional && targetScreen === COURIER_TARGET_SCREEN;
   return {
     android: {
       priority: promotional ? 'normal' : 'high',
       notification: {
-        channelId: promotional ? 'sangoub_offers_v1' : 'sangoub_orders_v1',
-        sound: 'sangoub_chime',
+        channelId: courier ? 'sangoub_courier_v1' : promotional ? 'sangoub_offers_v1' : 'sangoub_orders_v1',
+        sound: courier ? 'sangoub_courier_call' : 'sangoub_chime',
         icon: 'ic_stat_sangoub_notification',
         color: '#FF5900',
         visibility: 'private',
