@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS public.product_modifier_items (
 );
 
 -- 7. العرض الموحد للعميل والفرونت إند (Consolidated Consumer View)
-CREATE OR REPLACE VIEW public.vw_store_catalog AS
+CREATE OR REPLACE VIEW public.vw_store_catalog
+WITH (security_invoker = true) AS
 SELECT 
     o.id AS offer_id,
     o.store_id,
