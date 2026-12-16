@@ -25,6 +25,20 @@ class NotificationPresentation {
     showBadge: true,
   );
 
+  /// Courier work: a new, assigned or nearby order. Its own airport-style
+  /// call so the courier knows it is an order without looking.
+  static const courierSound = 'sangoub_courier_call';
+  static const courierChannel = AndroidNotificationChannel(
+    'sangoub_courier_v1',
+    'طلبات التوصيل للكابتن',
+    description: 'طلب جديد أو مُسند إليك أو طلب قريب منك',
+    importance: Importance.max,
+    sound: RawResourceAndroidNotificationSound(courierSound),
+    playSound: true,
+    enableVibration: true,
+    showBadge: true,
+  );
+
   static bool isPromotion(String? type) => type == 'promo' || type == 'general';
 
   static NotificationDetails details({String? type}) {

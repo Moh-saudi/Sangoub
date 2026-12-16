@@ -313,7 +313,7 @@ export async function sendPushToUsers(
           ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
         },
         data: recipientNotificationData(dataPayload, device.user_id),
-        ...customerNotificationDelivery(type),
+        ...customerNotificationDelivery(type, targetScreen),
         webpush: {
           headers: { Urgency: 'high' },
           notification: {
@@ -455,7 +455,7 @@ export default async function handler(req: any, res: any) {
             campaignId: campaign.id,
             audience: 'guests',
           },
-          ...customerNotificationDelivery(type),
+          ...customerNotificationDelivery(type, targetScreen || 'home'),
         });
         if (pushResult.fcmDeliveryStatus === 'recorded_only') pushResult = { ...pushResult, fcmDeliveryStatus: 'delivered' };
       } catch (error: any) {

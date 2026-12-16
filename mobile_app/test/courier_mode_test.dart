@@ -399,7 +399,8 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('تفاصيل الطلب'), findsOneWidget);
-    expect(find.text('1× قهوة'), findsOneWidget);
+    expect(find.text('قهوة'), findsOneWidget);
+    expect(find.text('×1'), findsOneWidget);
 
     final confirm = find.byKey(const ValueKey('courier-delivery-confirm'));
     await tester.scrollUntilVisible(

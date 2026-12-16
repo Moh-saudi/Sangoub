@@ -90,6 +90,9 @@ class NotificationService with WidgetsBindingObserver {
     await android?.createNotificationChannel(
       NotificationPresentation.offerChannel,
     );
+    await android?.createNotificationChannel(
+      NotificationPresentation.courierChannel,
+    );
     final localLaunch = await _localNotifications
         .getNotificationAppLaunchDetails();
     if (localLaunch?.didNotificationLaunchApp == true) {
@@ -230,8 +233,11 @@ class NotificationService with WidgetsBindingObserver {
       messageId: id,
       ownerId: owner,
     );
+    // Courier work rings with the courier call from the courier screen.
+    final courierWork = message.data['screen'] == 'courier-tasks';
     try {
       await _presentBanner(
+        chime: !courierWork,
         ForegroundNotification(
           title: message.notification!.title ?? 'إشعارات سنجوب',
           body: message.notification!.body ?? '',
@@ -253,9 +259,13 @@ class NotificationService with WidgetsBindingObserver {
   void openBanner(ForegroundNotification notification) =>
       _taps.add(notification.tap);
 
-  Future<void> _presentBanner(ForegroundNotification notification) async {
+  Future<void> _presentBanner(
+    ForegroundNotification notification, {
+    bool chime = true,
+  }) async {
     if (!_foreground) return;
     _foregroundBanners.add(notification);
+    if (!chime) return;
     try {
       await _chimeGate.request(ownerId: notification.tap.ownerId);
     } catch (error) {

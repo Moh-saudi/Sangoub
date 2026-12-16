@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/services/courier_contact.dart';
@@ -52,20 +53,20 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     if (_working) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _working = true);
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = courierOverlay(context);
     final navigator = Navigator.of(context);
     try {
       await action();
-      messenger.showSnackBar(SnackBar(content: Text(done)));
+      showCourierToast(overlay, done);
       await widget.controller.refreshTasks();
       if (close && mounted) navigator.pop();
     } on ApiRequestException catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      showCourierToast(overlay, error.message, kind: CourierToastKind.error);
     } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.'),
-        ),
+      showCourierToast(
+        overlay,
+        'تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.',
+        kind: CourierToastKind.error,
       );
     } finally {
       if (mounted) setState(() => _working = false);
@@ -400,25 +401,30 @@ class _CustomerPanel extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
               if (phone != null) ...[
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: courierSecondaryButton(),
-                    icon: const Icon(Icons.call_rounded, size: 18, color: CourierColors.blue),
-                    label: const Text('اتصال'),
-                    onPressed: () => openCourierDialer(phone),
+                  child: _ContactTile(
+                    key: const ValueKey('courier-call'),
+                    label: 'اتصال',
+                    icon: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: const BoxDecoration(color: Color(0xFF2563EB), shape: BoxShape.circle),
+                      child: const Icon(Icons.phone_rounded, size: 19, color: Colors.white),
+                    ),
+                    onTap: () => openCourierDialer(phone),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: courierSecondaryButton(),
-                    icon: const Icon(Icons.chat_rounded, size: 18, color: CourierColors.green),
-                    label: const Text('واتساب'),
-                    onPressed: () => courierOpenWhatsApp(
+                  child: _ContactTile(
+                    key: const ValueKey('courier-whatsapp'),
+                    label: 'واتساب',
+                    icon: SvgPicture.asset('assets/images/whatsapp.svg', width: 34, height: 34),
+                    onTap: () => courierOpenWhatsApp(
                       phone,
                       'مرحبًا، أنا كابتن سنجوب ومعي طلبك رقم ${task.orderNumber}.',
                     ),
@@ -427,11 +433,11 @@ class _CustomerPanel extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               Expanded(
-                child: OutlinedButton.icon(
-                  style: courierSecondaryButton(),
-                  icon: const Icon(Icons.navigation_rounded, size: 18, color: CourierColors.orange),
-                  label: const Text('الخريطة'),
-                  onPressed: () => openCourierDirections(
+                child: _ContactTile(
+                  key: const ValueKey('courier-maps'),
+                  label: 'خرائط جوجل',
+                  icon: SvgPicture.asset('assets/images/google_maps.svg', width: 34, height: 34),
+                  onTap: () => openCourierDirections(
                     latitude: task.latitude,
                     longitude: task.longitude,
                     address: task.address,
@@ -444,6 +450,39 @@ class _CustomerPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One contact action: the app's own logo above a one-line label.
+class _ContactTile extends StatelessWidget {
+  const _ContactTile({super.key, required this.icon, required this.label, required this.onTap});
+  final Widget icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: CourierColors.canvas,
+    borderRadius: BorderRadius.circular(16),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        child: Column(
+          children: [
+            SizedBox(height: 34, child: Center(child: icon)),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: courierText(12.5, weight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _PickupPanel extends StatelessWidget {
@@ -513,15 +552,12 @@ class _ItemsPanel extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     fallbackIcon: Icons.shopping_bag_outlined,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${item.quantity}× ${item.name}',
-                          style: courierText(13, weight: FontWeight.w800),
-                        ),
+                        Text(item.name, style: courierText(13.5, weight: FontWeight.w800)),
                         if (item.options.isNotEmpty)
                           Text(
                             item.options.join(' - '),
@@ -530,8 +566,18 @@ class _ItemsPanel extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (item.price > 0)
-                    Text(courierMoney(item.lineTotal), style: courierText(13, weight: FontWeight.w800)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: CourierColors.orangeSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '×${item.quantity}',
+                      textDirection: TextDirection.ltr,
+                      style: courierText(14, weight: FontWeight.w900, color: CourierColors.orange),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -547,19 +593,15 @@ class _MoneyPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final itemsTotal = task.itemsTotal;
-    final fee = task.total - itemsTotal;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CourierPanel(
           child: Column(
             children: [
-              if (itemsTotal > 0) CourierRow('إجمالي المنتجات', courierMoney(itemsTotal)),
-              if (itemsTotal > 0 && fee > 0.009) CourierRow('رسوم التوصيل والخدمة', courierMoney(fee)),
               CourierRow('طريقة الدفع', courierPaymentName(task.paymentMethod)),
               const Divider(height: 18, color: CourierColors.line),
-              CourierRow('الإجمالي', courierMoney(task.total), strong: true, valueColor: CourierColors.green),
+              CourierRow('إجمالي الطلب', courierMoney(task.total), strong: true, valueColor: CourierColors.green),
             ],
           ),
         ),

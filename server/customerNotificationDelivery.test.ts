@@ -25,6 +25,19 @@ test('native payload selects the installed order/promotion channel and bundled c
   }
 });
 
+test('courier work rings on the courier channel with its own call', () => {
+  const payload = customerNotificationDelivery('operational', 'courier-tasks');
+  assert.equal(payload.android.priority, 'high');
+  assert.equal(payload.android.notification?.channelId, 'sangoub_courier_v1');
+  assert.equal(payload.android.notification?.sound, 'sangoub_courier_call');
+  assert.equal(customerNotificationDelivery('promo', 'courier-tasks').android.notification?.channelId, 'sangoub_offers_v1');
+  assert.equal(customerNotificationDelivery('operational', 'orders').android.notification?.channelId, 'sangoub_orders_v1');
+  const android = readFileSync(new URL('../mobile_app/android/app/src/main/res/raw/sangoub_courier_call.wav', import.meta.url));
+  const foreground = readFileSync(new URL('../mobile_app/assets/sounds/sangoub_courier_call.wav', import.meta.url));
+  assert.deepEqual(android, foreground);
+  assert.equal(android.toString('ascii', 0, 4), 'RIFF');
+});
+
 test('recipient identity is set by the device owner and does not mutate the campaign data', () => {
   const shared = { screen: 'orders', targetId: 'order-1', userId: 'untrusted-overwrite' };
   assert.equal(recipientNotificationData(shared, 'account-a').userId, 'account-a');
