@@ -107,5 +107,6 @@ async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient
     body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله خلال دقيقة.`,
     type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
     data: { orderId, nearbyRequest: 'true' },
+    urgent: true,
   });
 }
