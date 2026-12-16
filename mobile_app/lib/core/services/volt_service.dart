@@ -86,6 +86,20 @@ class VoltService {
   Future<List<VoltRequest>> customerRequests() async =>
       VoltRequest.parseList((await _call('customer'))['requests']);
 
+  /// Trips offered to or carried by the signed-in courier.
+  Future<List<VoltRequest>> courierRequests() async =>
+      VoltRequest.parseList((await _call('courier'))['requests']);
+
+  /// The courier's price for a requested trip, in pounds.
+  Future<void> quote(String requestId, double amount) =>
+      _call('quote', {'requestId': requestId, 'amount': amount});
+  Future<void> decline(String requestId) =>
+      _call('decline', {'requestId': requestId});
+  Future<void> pickedUp(String requestId) =>
+      _call('picked-up', {'requestId': requestId});
+  Future<void> delivered(String requestId) =>
+      _call('delivered', {'requestId': requestId});
+
   Future<void> request({
     required String requestId,
     required VoltPoint pickup,

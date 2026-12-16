@@ -12,6 +12,7 @@ import 'package:sangoub_customer_app/models/user_model.dart';
 import 'package:sangoub_customer_app/providers/auth_provider.dart';
 import 'package:sangoub_customer_app/providers/courier_controller.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_home_screen.dart';
+import 'package:sangoub_customer_app/screens/courier/courier_order_screen.dart';
 
 import 'bundled_fonts.dart';
 
@@ -48,6 +49,14 @@ class _Server {
   final calls = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> tasks = [];
   List<Map<String, dynamic>> requests = [];
+  List<Map<String, dynamic>> history = [];
+  Map<String, dynamic> earnings = {
+    'today': {'count': 0, 'cash': 0, 'fees': 0, 'averageMinutes': null},
+    'yesterday': {'count': 0, 'cash': 0, 'fees': 0, 'averageMinutes': null},
+    'week': {'count': 0, 'cash': 0, 'fees': 0, 'averageMinutes': null},
+    'days': {'today': '2026-12-16', 'yesterday': '2026-12-15'},
+    'trips': [],
+  };
 
   CourierService service() => CourierService(
     token: () async => 'token',
@@ -58,6 +67,8 @@ class _Server {
         'portal-active' => {'items': tasks},
         'courier-dispatch-inbox' => {'enabled': true, 'requests': requests},
         'respond-to-dispatch' => {'ok': true, 'assigned': body['accept']},
+        'portal-history' => {'items': history, 'nextCursor': null},
+        'courier-earnings' => earnings,
         _ => {'ok': true},
       };
       return http.Response.bytes(
@@ -242,7 +253,7 @@ void main() {
       'amountToCollect': 80,
     });
     await controller.deliver(task, code: '1234');
-    expect(server.calls.last, {
+    expect(server.actions('deliver').single, {
       'action': 'deliver',
       'orderId': 'o1',
       'otpCode': '1234',
@@ -250,7 +261,79 @@ void main() {
     });
   });
 
-  testWidgets('the courier screen shows the order and confirms delivery', (
+  test('earnings and history read the server totals', () async {
+    final server = _Server()
+      ..earnings = {
+        'today': {'count': 2, 'cash': 150, 'fees': 30, 'averageMinutes': 18},
+        'yesterday': {'count': 0, 'cash': 0, 'fees': 0},
+        'week': {'count': 5, 'cash': 400, 'fees': 75, 'averageMinutes': 20},
+        'days': {'today': '2026-12-16', 'yesterday': '2026-12-15'},
+        'trips': [
+          {
+            'id': 't1',
+            'orderNumber': 'SNG-123456',
+            'storeName': 'ماركت',
+            'day': '2026-12-16',
+            'total': 150,
+            'cash': 150,
+            'paymentMethod': 'cash',
+            'minutes': 18,
+          },
+        ],
+      }
+      ..history = [
+        {
+          'id': 'h1',
+          'orderNumber': 'SNG-5',
+          'orderStatus': 'delivered',
+          'storeName': 'صيدلية',
+          'total': 90,
+          'deliveryFee': 15,
+          'paymentMethod': 'instapay',
+        },
+      ];
+    final service = server.service();
+    final earnings = await service.earnings();
+    expect(earnings.today.count, 2);
+    expect(earnings.today.cash, 150);
+    expect(earnings.trips.single.minutes, 18);
+    final page = await service.history();
+    expect(page.items.single.storeName, 'صيدلية');
+    expect(page.items.single.delivered, isTrue);
+    expect(page.nextCursor, isNull);
+  });
+
+  test('order details: steps, item prices and what is paid', () {
+    final task = CourierTask.fromMap({
+      'id': 'o1',
+      'orderNumber': 'SNG-2',
+      'orderStatus': 'ready',
+      'paymentMethod': 'card',
+      'paymentStatus': 'paid',
+      'total': 120,
+      'items': [
+        {
+          'quantity': 2,
+          'selectedOptions': {'size': 'كبير'},
+          'product': {'name': 'عصير', 'price': 50, 'imageUrl': 'https://x/y.jpg'},
+        },
+      ],
+      'pickupPoints': [
+        {'storeId': 's1', 'name': 'كافيه'},
+      ],
+      'stops': [
+        {'storeId': 's1', 'status': 'ready'},
+      ],
+    });
+    expect(task.step, 1);
+    expect(task.readyPickup?.storeId, 's1');
+    expect(task.paidOnline, isTrue);
+    expect(task.itemsTotal, 100);
+    expect(task.items.single.options, ['كبير']);
+    expect(task.items.single.imageUrl, 'https://x/y.jpg');
+  });
+
+  testWidgets('the courier app opens an order and confirms delivery', (
     tester,
   ) async {
     await loadBundledTestFonts();
@@ -262,11 +345,13 @@ void main() {
           'orderStatus': 'with_courier',
           'profileName': 'منى',
           'phone': '01012345678',
+          'paymentMethod': 'cash',
+          'total': 95,
           'amountToCollect': 95,
           'items': [
             {
               'quantity': 1,
-              'product': {'name': 'قهوة'},
+              'product': {'name': 'قهوة', 'price': 80},
             },
           ],
           'pickupPoints': [
@@ -285,24 +370,42 @@ void main() {
         child: MaterialApp(home: CourierHomeScreen(controller: controller)),
       ),
     );
-    await tester.runAsync(controller.refreshTasks);
+    await tester.runAsync(() async {
+      await controller.refreshTasks();
+      await controller.refreshEarnings();
+    });
     await tester.pump();
 
     expect(find.text('الكابتن أيمن'), findsOneWidget);
-    final title = tester.widget<AppBar>(find.byType(AppBar)).titleTextStyle;
-    expect(title?.color, Colors.white);
-    expect(find.text('طلب #SNG-7'), findsOneWidget);
+    expect(find.text('#SNG-7'), findsOneWidget);
+    expect(find.text('الرئيسية'), findsOneWidget);
+    expect(find.text('أرباحي'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('courier-open-o1')));
+    await tester.pumpAndSettle();
+    expect(find.text('تفاصيل الطلب'), findsOneWidget);
     expect(find.text('1× قهوة'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('courier-deliver')));
-    await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('courier-delivery-confirm'));
+    await tester.scrollUntilVisible(
+      confirm,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(CourierOrderScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.enterText(
       find.byKey(const ValueKey('courier-delivery-code')),
       '4321',
     );
-    await tester.tap(find.byKey(const ValueKey('courier-delivery-confirm')));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.tap(find.byKey(const ValueKey('courier-collected')));
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
     expect(server.actions('deliver').single['otpCode'], '4321');
