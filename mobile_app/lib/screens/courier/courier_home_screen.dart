@@ -120,10 +120,15 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
         appBar: AppBar(
           backgroundColor: AppColors.navy,
           foregroundColor: Colors.white,
-          title: Text(
-            name.isEmpty ? 'مندوب سنجوب' : 'الكابتن $name',
-            style: GoogleFonts.cairo(fontWeight: FontWeight.w800, fontSize: 17),
+          // The app theme draws navy titles and icons for white bars.
+          iconTheme: const IconThemeData(color: Colors.white),
+          actionsIconTheme: const IconThemeData(color: Colors.white),
+          titleTextStyle: GoogleFonts.cairo(
+            fontWeight: FontWeight.w800,
+            fontSize: 17,
+            color: Colors.white,
           ),
+          title: Text(name.isEmpty ? 'مندوب سنجوب' : 'الكابتن $name'),
           actions: [
             IconButton(
               key: const ValueKey('courier-sign-out'),
@@ -164,9 +169,10 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
                     onAction: _controller.refreshTasks,
                   )
                 else if (_controller.tasks.isEmpty)
-                  const _Notice(
-                    text:
-                        'لا توجد طلبات معك الآن. فعّل "متاح" لتصلك الطلبات القريبة.',
+                  _Notice(
+                    text: _controller.available
+                        ? 'لا توجد طلبات معك الآن. عندما يطلبك متجر قريب يرنّ الهاتف، وتظهر هنا الطلبات التي تقبلها.'
+                        : 'لا توجد طلبات معك الآن. فعّل "متاح" لتصلك الطلبات القريبة.',
                   )
                 else
                   for (final task in _controller.tasks)
@@ -248,6 +254,19 @@ class _AvailabilityCard extends StatelessWidget {
             status,
             style: GoogleFonts.cairo(fontSize: 13, color: const Color(0xFF475569)),
           ),
+          if (on && controller.lastShared != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'آخر إرسال لموقعك: ${TimeOfDay.fromDateTime(controller.lastShared!).format(context)}',
+                key: const ValueKey('courier-last-shared'),
+                style: GoogleFonts.cairo(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF047857),
+                ),
+              ),
+            ),
           if (controller.error != null) ...[
             const SizedBox(height: 8),
             Text(

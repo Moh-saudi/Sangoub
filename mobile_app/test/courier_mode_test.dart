@@ -289,6 +289,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('الكابتن أيمن'), findsOneWidget);
+    final title = tester.widget<AppBar>(find.byType(AppBar)).titleTextStyle;
+    expect(title?.color, Colors.white);
     expect(find.text('طلب #SNG-7'), findsOneWidget);
     expect(find.text('1× قهوة'), findsOneWidget);
 
