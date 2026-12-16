@@ -14,6 +14,9 @@ import 'notification_inbox_provider_test.dart' show inboxResponse;
 
 class _InboxAuth extends Fake with ChangeNotifier implements AuthProvider {
   @override
+  bool get isCourierMode => false;
+
+  @override
   UserModel? get currentUser => null;
 }
 

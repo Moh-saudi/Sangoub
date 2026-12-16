@@ -1,13 +1,28 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
 import 'package:sangoub_customer_app/core/services/courier_service.dart';
+import 'package:sangoub_customer_app/models/user_model.dart';
 import 'package:sangoub_customer_app/providers/auth_provider.dart';
 import 'package:sangoub_customer_app/providers/courier_controller.dart';
+import 'package:sangoub_customer_app/screens/courier/courier_home_screen.dart';
+
+import 'bundled_fonts.dart';
+
+class _Courier extends Fake with ChangeNotifier implements AuthProvider {
+  @override
+  bool get isCourierMode => true;
+
+  @override
+  UserModel? get currentUser =>
+      UserModel(id: 'c1', name: 'أيمن', email: 'c@x.test', phone: '');
+}
 
 String _token(Map<String, dynamic> claims) {
   String part(Object value) =>
@@ -141,9 +156,8 @@ void main() {
       onNewRequest: (request) => announced.add(request.id),
     );
     addTearDown(controller.dispose);
-    controller.start();
-    await pumpEventQueue();
-    await controller.refreshTasks();
+    await controller.checkInbox();
+    await controller.checkInbox();
     expect(announced, ['r1']);
     expect(controller.requests.single.storeName, 'ماركت');
 
@@ -230,5 +244,65 @@ void main() {
       'otpCode': '1234',
       'collectedAmount': 80.0,
     });
+  });
+
+  testWidgets('the courier screen shows the order and confirms delivery', (
+    tester,
+  ) async {
+    await loadBundledTestFonts();
+    final server = _Server()
+      ..tasks = [
+        {
+          'id': 'o1',
+          'orderNumber': 'SNG-7',
+          'orderStatus': 'with_courier',
+          'profileName': 'منى',
+          'phone': '01012345678',
+          'amountToCollect': 95,
+          'items': [
+            {
+              'quantity': 1,
+              'product': {'name': 'قهوة'},
+            },
+          ],
+          'pickupPoints': [
+            {'storeId': 's1', 'name': 'كافيه', 'address': ''},
+          ],
+          'stops': [
+            {'storeId': 's1', 'status': 'picked_up'},
+          ],
+          'received': true,
+        },
+      ];
+    final controller = CourierController(service: server.service());
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>(
+        create: (_) => _Courier(),
+        child: MaterialApp(home: CourierHomeScreen(controller: controller)),
+      ),
+    );
+    await tester.runAsync(controller.refreshTasks);
+    await tester.pump();
+
+    expect(find.text('الكابتن أيمن'), findsOneWidget);
+    expect(find.text('طلب #SNG-7'), findsOneWidget);
+    expect(find.text('1× قهوة'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('courier-deliver')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('courier-delivery-code')),
+      '4321',
+    );
+    await tester.tap(find.byKey(const ValueKey('courier-delivery-confirm')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+
+    expect(server.actions('deliver').single['otpCode'], '4321');
+    expect(server.actions('deliver').single['collectedAmount'], 95);
+
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
   });
 }

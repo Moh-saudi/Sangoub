@@ -24,6 +24,9 @@ const _shots = bool.fromEnvironment('VOLT_SHOTS');
 
 class _Guest extends Fake with ChangeNotifier implements AuthProvider {
   @override
+  bool get isCourierMode => false;
+
+  @override
   String? get authenticatedUserId => null;
 }
 

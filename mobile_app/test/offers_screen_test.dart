@@ -23,6 +23,9 @@ import 'bundled_fonts.dart';
 
 class _Guest extends Fake with ChangeNotifier implements AuthProvider {
   @override
+  bool get isCourierMode => false;
+
+  @override
   UserModel? get currentUser => null;
 }
 
