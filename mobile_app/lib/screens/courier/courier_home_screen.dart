@@ -326,7 +326,8 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
   }
 }
 
-/// Who is signed in, the connection to new requests, and today's numbers.
+/// Who is signed in and today's numbers. Kept quiet so the availability
+/// panel below stays the one strong element of the screen.
 class _Header extends StatelessWidget {
   const _Header({
     required this.controller,
@@ -349,62 +350,45 @@ class _Header extends StatelessWidget {
     final profile = controller.profile;
     final name = (profile?.fullName.isNotEmpty ?? false) ? profile!.fullName : fallbackName;
     final today = controller.earnings?.today;
-    final details = [
-      (profile?.approved ?? true) ? 'مندوب معتمد' : 'بانتظار الاعتماد',
+    final approved = profile?.approved ?? true;
+    final vehicle = [
       ?profile?.vehicleName,
       if ((profile?.vehiclePlate ?? '').isNotEmpty) profile!.vehiclePlate,
-    ].join('  ·  ');
+    ].join(' - ');
     return Container(
       color: AppColors.navy,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 8, 14),
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
           child: Column(
             children: [
               Row(
                 children: [
-                  GestureDetector(
+                  InkWell(
                     onTap: onProfile,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        profile?.avatarUrl == null
-                            ? Container(
-                                width: 46,
-                                height: 46,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Text(
-                                  name.isEmpty ? 'ك' : name.characters.first,
-                                  style: courierText(20, weight: FontWeight.w900, color: Colors.white),
-                                ),
-                              )
-                            : AppImage(
-                                urlOrPath: profile!.avatarUrl,
-                                width: 46,
-                                height: 46,
-                                borderRadius: BorderRadius.circular(16),
-                                fallbackIcon: Icons.person_rounded,
-                              ),
-                        PositionedDirectional(
-                          bottom: -2,
-                          end: -2,
-                          child: Container(
-                            width: 14,
-                            height: 14,
+                    borderRadius: BorderRadius.circular(14),
+                    child: profile?.avatarUrl == null
+                        ? Container(
+                            width: 44,
+                            height: 44,
+                            alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: controller.available ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.navy, width: 2),
+                              color: CourierColors.orange,
+                              borderRadius: BorderRadius.circular(14),
                             ),
+                            child: Text(
+                              name.isEmpty ? 'ك' : name.characters.first,
+                              style: courierText(19, weight: FontWeight.w900, color: Colors.white),
+                            ),
+                          )
+                        : AppImage(
+                            urlOrPath: profile!.avatarUrl,
+                            width: 44,
+                            height: 44,
+                            borderRadius: BorderRadius.circular(14),
+                            fallbackIcon: Icons.person_rounded,
                           ),
-                        ),
-                      ],
-                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -415,9 +399,27 @@ class _Header extends StatelessWidget {
                           name.isEmpty ? 'كابتن سنجوب' : 'الكابتن $name',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: courierText(17, weight: FontWeight.w900, color: Colors.white),
+                          style: courierText(16, weight: FontWeight.w800, color: Colors.white),
                         ),
-                        Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: courierText(12, color: Colors.white70)),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Icon(
+                              approved ? Icons.verified_rounded : Icons.hourglass_top_rounded,
+                              size: 14,
+                              color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                [approved ? 'معتمد' : 'بانتظار الاعتماد', if (vehicle.isNotEmpty) vehicle].join('  |  '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: courierText(12, color: Colors.white70),
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -430,28 +432,44 @@ class _Header extends StatelessWidget {
                         isLabelVisible: unread > 0,
                         label: Text(unread > 9 ? '9+' : '$unread'),
                         backgroundColor: CourierColors.orange,
-                        child: const Icon(Icons.notifications_rounded, color: Colors.white),
+                        child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 26),
                       ),
                     ),
-                  IconButton(
-                    key: const ValueKey('courier-sign-out'),
-                    tooltip: 'تسجيل الخروج',
-                    onPressed: onSignOut,
-                    icon: const Icon(Icons.logout_rounded, color: Colors.white70),
+                  PopupMenuButton<String>(
+                    key: const ValueKey('courier-menu'),
+                    tooltip: 'المزيد',
+                    icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                    onSelected: (value) => value == 'profile' ? onProfile() : onSignOut(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: 'profile', child: Text('حسابي', style: courierText(14))),
+                      PopupMenuItem(
+                        key: const ValueKey('courier-sign-out'),
+                        value: 'sign-out',
+                        child: Text('تسجيل الخروج', style: courierText(14, color: CourierColors.red)),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8),
-                child: Row(
-                  children: [
-                    _HeaderStat(label: 'مهامي الآن', value: '${controller.tasks.length + controller.voltRequests.length}'),
-                    const SizedBox(width: 8),
-                    _HeaderStat(label: 'توصيلات اليوم', value: today == null ? '-' : '${today.count}'),
-                    const SizedBox(width: 8),
-                    _HeaderStat(label: 'كاش للتوريد', value: today == null ? '-' : courierShortMoney(today.cash)),
-                  ],
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _HeaderStat(label: 'مهام الآن', value: '${controller.tasks.length + controller.voltRequests.length}'),
+                      const _HeaderDivider(),
+                      _HeaderStat(label: 'توصيلات اليوم', value: today == null ? '-' : '${today.count}'),
+                      const _HeaderDivider(),
+                      _HeaderStat(
+                        label: 'كاش معك',
+                        value: today == null ? '-' : today.cash.toStringAsFixed(0),
+                        unit: 'ج.م',
+                        highlight: (today?.cash ?? 0) > 0,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -463,25 +481,41 @@ class _Header extends StatelessWidget {
 }
 
 class _HeaderStat extends StatelessWidget {
-  const _HeaderStat({required this.label, required this.value});
+  const _HeaderStat({required this.label, required this.value, this.unit, this.highlight = false});
   final String label;
   final String value;
+  final String? unit;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) => Expanded(
-    child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        children: [
-          Text(value, style: courierText(16, weight: FontWeight.w900, color: Colors.white)),
-          Text(label, style: courierText(11, color: Colors.white70)),
-        ],
-      ),
+    child: Column(
+      children: [
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: value),
+              if (unit != null)
+                TextSpan(text: ' $unit', style: courierText(11, weight: FontWeight.w700, color: Colors.white60)),
+            ],
+          ),
+          style: courierText(22, weight: FontWeight.w900, color: highlight ? const Color(0xFFFDBA74) : Colors.white, height: 1.1),
+        ),
+        const SizedBox(height: 2),
+        Text(label, style: courierText(11, color: Colors.white60)),
+      ],
     ),
+  );
+}
+
+class _HeaderDivider extends StatelessWidget {
+  const _HeaderDivider();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    margin: const EdgeInsets.symmetric(vertical: 4),
+    color: Colors.white.withValues(alpha: 0.12),
   );
 }
 
@@ -562,22 +596,22 @@ class _TasksTab extends StatelessWidget {
               child: _VoltCard(key: ValueKey('volt-${trip.id}'), trip: trip, controller: controller),
             ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         Row(
           children: [
-            Text('طلباتي الحالية', style: courierText(16, weight: FontWeight.w800)),
-            const SizedBox(width: 8),
-            if (controller.tasks.isNotEmpty)
+            Text('المهام الحالية', style: courierText(16, weight: FontWeight.w800)),
+            if (controller.tasks.isNotEmpty) ...[
+              const SizedBox(width: 8),
               CourierBadge('${controller.tasks.length}', color: Colors.white, background: CourierColors.orange),
+            ],
             const Spacer(),
-            TextButton.icon(
+            IconButton(
+              tooltip: 'تحديث',
               onPressed: controller.refreshTasks,
-              icon: const Icon(Icons.refresh_rounded, size: 18, color: CourierColors.orange),
-              label: Text('تحديث', style: courierText(13, weight: FontWeight.w800)),
+              icon: const Icon(Icons.refresh_rounded, color: CourierColors.muted),
             ),
           ],
         ),
-        const SizedBox(height: 4),
         if (controller.loadingTasks)
           const Padding(
             padding: EdgeInsets.all(32),
@@ -592,13 +626,7 @@ class _TasksTab extends StatelessWidget {
             onAction: controller.refreshTasks,
           )
         else if (controller.tasks.isEmpty)
-          CourierEmpty(
-            icon: Icons.inventory_2_rounded,
-            title: 'لا توجد مهام الآن',
-            text: controller.available
-                ? 'أنت متاح. عندما يطلبك متجر قريب يرنّ الهاتف، وتظهر هنا الطلبات التي تقبلها أو تسندها لك الإدارة.'
-                : 'فعّل "متاح" لتصلك الطلبات القريبة. الطلبات التي تسندها لك الإدارة تظهر هنا أيضًا.',
-          )
+          _Waiting(available: controller.available)
         else
           for (final task in controller.tasks)
             Padding(
@@ -1033,6 +1061,9 @@ class _NotificationsSheet extends StatelessWidget {
   }
 }
 
+/// The courier's duty switch, the one strong element of the home screen:
+/// a large dark-green panel while receiving requests, and a single clear
+/// button to start when not.
 class _AvailabilityCard extends StatelessWidget {
   const _AvailabilityCard({required this.controller});
   final CourierController controller;
@@ -1041,83 +1072,137 @@ class _AvailabilityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final busy = controller.hasActiveTask;
     final on = controller.available;
-    final String status;
+    final blocked = !controller.nearbyEnabled;
+    final switching = controller.switching;
+    final error = controller.error;
+
+    if (on) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF065F46),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF34D399),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(color: const Color(0xFF34D399).withValues(alpha: 0.45), blurRadius: 0, spreadRadius: 5),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text('أنت متاح للطلبات', style: courierText(19, weight: FontWeight.w900, color: Colors.white)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'يرنّ الهاتف عند أي طلب قريب، حتى والشاشة مقفلة.',
+              style: courierText(13, color: const Color(0xFFD1FAE5), height: 1.5),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(Icons.my_location_rounded, size: 15, color: Color(0xFFA7F3D0)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    controller.lastShared == null
+                        ? 'جارٍ إرسال موقعك...'
+                        : 'آخر تحديث للموقع ${courierClock(controller.lastShared!)}',
+                    key: const ValueKey('courier-last-shared'),
+                    style: courierText(12, weight: FontWeight.w700, color: const Color(0xFFA7F3D0)),
+                  ),
+                ),
+                OutlinedButton(
+                  key: const ValueKey('courier-available'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0x66FFFFFF)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    textStyle: courierText(13, weight: FontWeight.w800),
+                  ),
+                  onPressed: switching ? null : () => controller.setAvailable(false),
+                  child: switching
+                      ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('إيقاف'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    final String title;
+    final String text;
     if (busy) {
-      status = 'معك طلب الآن. تصلك الطلبات القريبة بعد تسليمه.';
-    } else if (!controller.nearbyEnabled) {
-      status = 'الطلبات القريبة متوقفة من الإدارة حاليًا.';
-    } else if (on) {
-      status =
-          'تصلك الطلبات القريبة حتى لو أقفلت الشاشة. موقعك يتحدّث كل نصف دقيقة.';
+      title = 'معك طلب الآن';
+      text = 'بعد تسليمه تستطيع استقبال طلبات جديدة.';
+    } else if (blocked) {
+      title = 'الطلبات القريبة متوقفة';
+      text = 'أوقفتها الإدارة مؤقتًا. ستصلك الطلبات التي تسندها لك الإدارة.';
     } else {
-      status = 'فعّل "متاح" لتصلك الطلبات القريبة منك.';
+      title = 'أنت غير متاح';
+      text = 'ابدأ لتصلك طلبات المتاجر القريبة منك.';
     }
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: on ? const Color(0xFFECFDF5) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: on ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
-        ),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: CourierColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  on ? 'أنت متاح' : 'غير متاح',
-                  style: GoogleFonts.cairo(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: on ? const Color(0xFF047857) : AppColors.textPrimary,
-                  ),
-                ),
+              Container(
+                width: 12,
+                height: 12,
+                decoration: const BoxDecoration(color: Color(0xFFCBD5E1), shape: BoxShape.circle),
               ),
-              if (controller.switching)
-                const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              else
-                Switch(
-                  key: const ValueKey('courier-available'),
-                  value: on,
-                  activeThumbColor: const Color(0xFF10B981),
-                  onChanged: busy || !controller.nearbyEnabled
-                      ? null
-                      : controller.setAvailable,
-                ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title, style: courierText(18, weight: FontWeight.w900))),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            status,
-            style: GoogleFonts.cairo(fontSize: 13, color: const Color(0xFF475569)),
-          ),
-          if (on && controller.lastShared != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'آخر إرسال لموقعك: ${TimeOfDay.fromDateTime(controller.lastShared!).format(context)}',
-                key: const ValueKey('courier-last-shared'),
-                style: GoogleFonts.cairo(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF047857),
-                ),
-              ),
+          const SizedBox(height: 6),
+          Text(text, style: courierText(13, color: CourierColors.muted, height: 1.5)),
+          if (!busy && !blocked) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const ValueKey('courier-available'),
+              style: courierPrimaryButton(const Color(0xFF059669)),
+              onPressed: switching ? null : () => controller.setAvailable(true),
+              icon: switching
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.power_settings_new_rounded),
+              label: Text(switching ? 'جارٍ تحديد موقعك...' : 'ابدأ استقبال الطلبات'),
             ),
-          if (controller.error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              controller.error!,
-              style: GoogleFonts.cairo(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFFB91C1C),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: const Color(0xFFFEF2F2), borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 18, color: CourierColors.red),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(error, style: courierText(12, weight: FontWeight.w700, color: CourierColors.red))),
+                ],
               ),
             ),
           ],
@@ -1125,6 +1210,70 @@ class _AvailabilityCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the courier sees with no orders: waiting when available, and the
+/// way to start when not.
+class _Waiting extends StatelessWidget {
+  const _Waiting({required this.available});
+  final bool available;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
+    child: Column(
+      children: [
+        SizedBox(
+          width: 120,
+          height: 120,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              for (final size in const [120.0, 88.0])
+                Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: (available ? CourierColors.green : CourierColors.muted).withValues(alpha: size == 120 ? 0.12 : 0.22),
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: available ? CourierColors.greenSoft : CourierColors.canvas,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: available ? const Color(0xFFA7F3D0) : CourierColors.line),
+                ),
+                child: Icon(
+                  Icons.two_wheeler_rounded,
+                  size: 28,
+                  color: available ? CourierColors.green : CourierColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          available ? 'بانتظار طلب جديد' : 'لا توجد مهام',
+          style: courierText(16, weight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          available
+              ? 'سيرنّ الهاتف عندما يطلبك متجر قريب. الطلبات التي تسندها لك الإدارة تظهر هنا مباشرة.'
+              : 'الطلبات التي تقبلها أو تسندها لك الإدارة تظهر هنا.',
+          textAlign: TextAlign.center,
+          style: courierText(13, color: CourierColors.muted, height: 1.6),
+        ),
+      ],
+    ),
+  );
 }
 
 class _NearbyRequestDialog extends StatefulWidget {
@@ -1163,72 +1312,89 @@ class _NearbyRequestDialogState extends State<_NearbyRequestDialog> {
   @override
   Widget build(BuildContext context) {
     final left = _secondsLeft.clamp(0, 60);
+    final request = widget.request;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Dialog(
-        insetPadding: const EdgeInsets.all(20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'طلب توصيل قريب منك',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.textPrimary,
-                ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: AppColors.primary,
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('طلب توصيل قريب منك', style: courierText(13, weight: FontWeight.w700, color: Colors.white70)),
+                        const SizedBox(height: 4),
+                        Text(
+                          request.storeName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: courierText(22, weight: FontWeight.w900, color: Colors.white, height: 1.3),
+                        ),
+                        if (request.orderNumber.isNotEmpty)
+                          Text('طلب #${request.orderNumber}', style: courierText(13, weight: FontWeight.w700, color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox.square(
+                    dimension: 64,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox.expand(
+                          child: CircularProgressIndicator(
+                            value: left / 60,
+                            strokeWidth: 5,
+                            color: Colors.white,
+                            backgroundColor: Colors.white24,
+                          ),
+                        ),
+                        Text('$left', style: courierText(20, weight: FontWeight.w900, color: Colors.white)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                '${widget.request.storeName} يطلبك لتوصيل الطلب #${widget.request.orderNumber}',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(fontSize: 15, color: const Color(0xFF334155)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'اقبل خلال $left ثانية، وإلا يذهب الطلب لمندوب آخر.',
+                    textAlign: TextAlign.center,
+                    style: courierText(13, color: CourierColors.muted),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: const ValueKey('courier-request-accept'),
+                    style: courierPrimaryButton(const Color(0xFF059669)).copyWith(
+                      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(58)),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: Text('قبول الطلب', style: courierText(18, weight: FontWeight.w900, color: Colors.white)),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    key: const ValueKey('courier-request-decline'),
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text('رفض', style: courierText(14, weight: FontWeight.w700, color: CourierColors.muted)),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: left / 60,
-                  minHeight: 8,
-                  color: AppColors.primary,
-                  backgroundColor: const Color(0xFFFFE4D5),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'باقي $left ثانية',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(fontSize: 13, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                key: const ValueKey('courier-request-accept'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF059669),
-                  minimumSize: const Size.fromHeight(54),
-                ),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(
-                  'قبول الطلب',
-                  style: GoogleFonts.cairo(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                key: const ValueKey('courier-request-decline'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text('رفض', style: GoogleFonts.cairo(fontWeight: FontWeight.w700)),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
