@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:sangoub/core/services/courier_service.dart';
-import 'package:sangoub/providers/auth_provider.dart';
-import 'package:sangoub/providers/courier_controller.dart';
+import 'package:sangoub_customer_app/core/services/courier_service.dart';
+import 'package:sangoub_customer_app/providers/auth_provider.dart';
+import 'package:sangoub_customer_app/providers/courier_controller.dart';
 
 String _token(Map<String, dynamic> claims) {
   String part(Object value) =>
