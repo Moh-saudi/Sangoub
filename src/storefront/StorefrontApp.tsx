@@ -31,6 +31,8 @@ import { LAUNCH_CONFIG } from '../config/launchConfig';
 import { enableWebPushNotifications } from '../lib/webPushNotifications';
 import { supabase } from '../lib/supabase';
 import { useVisitorCounter } from '../utils/useVisitorCounter';
+import { getStoreSlug, resolveStoreSlug } from '../utils/storeAssets';
+import { DEFAULT_SITE_ORIGIN } from '../../server/seo';
 
 /**
  * Hook to detect viewport width changes in real time
@@ -56,7 +58,7 @@ const StorefrontRouter: React.FC = () => {
   // Automatically track real-time website visits for analytics dashboard
   useVisitorCounter();
 
-  const { currentPath, navigate, cartItems, serviceArea, catalogError, user, isNotificationsModalOpen, setIsNotificationsModalOpen } = useStore();
+  const { currentPath, navigate, cartItems, serviceArea, catalogError, user, stores, isNotificationsModalOpen, setIsNotificationsModalOpen } = useStore();
   const [areaModalOpen, setAreaModalOpen] = useState(false);
   const [cartModalOpen, setCartModalOpen] = useState(false);
   const [voltScreen, setVoltScreen] = useState<VoltScreen | null>(null);
@@ -177,8 +179,68 @@ const StorefrontRouter: React.FC = () => {
   const currentProductId = isSingleProduct ? decodeURIComponent(currentPath.replace(/^\/(products|product)\//, '').replace(/\/$/, '')) : '';
 
   useEffect(() => {
-    document.title = 'سنجوب | Sangoub';
-  }, []);
+    const cleanPath = currentPath === '/' ? '/' : currentPath.replace(/\/+$/, '') || '/';
+    let title = 'سنجوب | توصيل طلبات وسوبرماركت ومطاعم العاصمة الإدارية الجديدة - Sangoub';
+    let description =
+      'سنجوب للتوصيل الذكي في العاصمة الإدارية الجديدة: اطلب من السوبرماركت والمطاعم والصيدليات مع توصيل سريع إلى الحي الحكومي، R3، R5، زهرة العاصمة، مدينة بدر، حدائق العاصمة، وكمبوند نور.';
+    let canonical = `${DEFAULT_SITE_ORIGIN}/`;
+
+    if (isSingleStore && currentStoreId) {
+      const canonicalId = resolveStoreSlug(currentStoreId);
+      const matched = stores.find(
+        (s) =>
+          s.id === canonicalId ||
+          s.id === currentStoreId ||
+          getStoreSlug(s) === currentStoreId ||
+          s.name === currentStoreId ||
+          (currentStoreId.includes('sangoub') && (s.id === 'a0000000-0000-0000-0000-000000000001' || s.name.includes('سنجوب')))
+      );
+      if (matched) {
+        const slug = getStoreSlug(matched);
+        title = `${matched.name} - توصيل سريع في العاصمة الإدارية الجديدة | سنجوب`;
+        description = `اطلب أونلاين من ${matched.name} مع توصيل سريع إلى باب منزلك في العاصمة الإدارية الجديدة والحي الحكومي وR3 وR5 وزهرة العاصمة وبدر عبر سنجوب.`;
+        canonical = `${DEFAULT_SITE_ORIGIN}/stores/${encodeURIComponent(slug)}`;
+      } else {
+        title = 'متاجر ومطاعم وصيدليات العاصمة الإدارية الجديدة | سنجوب - Sangoub';
+        canonical = `${DEFAULT_SITE_ORIGIN}/stores`;
+      }
+    } else if (isStoresList) {
+      title = 'متاجر ومطاعم وصيدليات العاصمة الإدارية الجديدة | سنجوب - Sangoub';
+      description =
+        'تصفح جميع السوبرماركت والمطاعم والصيدليات المتاحة للتوصيل الفوري عبر سنجوب في العاصمة الإدارية الجديدة، الحي الحكومي، R3، R5، زهرة العاصمة، مدينة بدر، وحدائق العاصمة.';
+      canonical = `${DEFAULT_SITE_ORIGIN}/stores`;
+    } else if (isCareersPage) {
+      title = 'وظائف سنجوب في العاصمة الإدارية الجديدة وبدر | التوظيف';
+      description =
+        'انضم إلى فريق سنجوب: مطلوب مناديب توصيل، محاسبين، مبيعات، علاقات تجار، مشرفي مناطق، وتحضير منتجات في العاصمة الإدارية الجديدة وبدر وزهرة العاصمة.';
+      canonical = `${DEFAULT_SITE_ORIGIN}/careers`;
+    } else if (isPrivacyPage) {
+      title = 'سياسة الخصوصية | سنجوب - Sangoub';
+      canonical = `${DEFAULT_SITE_ORIGIN}/privacy`;
+    } else if (isTermsPage) {
+      title = 'الشروط والأحكام | سنجوب - Sangoub';
+      canonical = `${DEFAULT_SITE_ORIGIN}/terms`;
+    } else if (isOrdersPage) {
+      title = 'طلباتي | سنجوب - Sangoub';
+      canonical = `${DEFAULT_SITE_ORIGIN}/my-orders`;
+    } else if (isAccountPage) {
+      title = 'حسابي | سنجوب - Sangoub';
+      canonical = `${DEFAULT_SITE_ORIGIN}/account`;
+    } else if (isSingleProduct) {
+      title = 'تفاصيل المنتج | سنجوب - Sangoub';
+      canonical = `${DEFAULT_SITE_ORIGIN}${cleanPath}`;
+    }
+
+    document.title = title;
+    const descMeta = document.querySelector('meta[name="description"]');
+    if (descMeta) {
+      descMeta.setAttribute('content', description);
+    }
+    const canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (canonicalLink) {
+      canonicalLink.setAttribute('href', canonical);
+    }
+  }, [currentPath, currentStoreId, isStoresList, isSingleStore, isSingleProduct, isCareersPage, isPrivacyPage, isTermsPage, isOrdersPage, isAccountPage, stores]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
