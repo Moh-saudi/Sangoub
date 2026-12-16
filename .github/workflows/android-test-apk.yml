@@ -24,13 +24,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            mobile_app/android/**/*.gradle*
+            mobile_app/android/gradle/wrapper/gradle-wrapper.properties
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.44.6'
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --profile --target-platform android-arm64,android-x64
+      # Maven Central sometimes refuses shared CI machines with "Too Many
+      # Requests"; wait and try again before failing.
+      - run: |
+          for attempt in 1 2 3; do
+            flutter build apk --profile --target-platform android-arm64,android-x64 && exit 0
+            echo "Build attempt $attempt failed; retrying in 60 seconds."
+            sleep 60
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: sangoub-test-apk
