@@ -1,12 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { merchantReadModel } from './merchantReadModels.ts';
-import { sharedCatalogPage, linkCatalogProduct } from './sharedCatalog.ts';
+import { sharedCatalogPage, linkCatalogProduct, catalogDefinition } from './sharedCatalog.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import { canPrepareOrder, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export const merchantActions = [
   'store-dashboard', 'store-products', 'shared-catalog', 'store-customers', 'store-payments',
-  'link-catalog-product', 'set-product-archived', 'save-product', 'set-product-stock',
+  'link-catalog-product', 'create-merchant-product', 'set-product-image',
+  'set-product-archived', 'save-product', 'set-product-stock',
   'set-product-inventory', 'set-product-price', 'set-product-offer', 'set-store-status', 'legacy-prepare',
 ];
 
@@ -42,7 +44,25 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   validId(storeId);
 
   if (input.action === 'store-customers' || input.action === 'store-payments') return merchantReadModel(input, context);
-  if (input.action === 'shared-catalog') return sharedCatalogPage(undefined, input.cursor, input.query || '');
+  if (input.action === 'shared-catalog') {
+    let storeType = typeof input.storeType === 'string' ? input.storeType : undefined;
+    let storeCategory = typeof input.storeCategory === 'string' ? input.storeCategory : undefined;
+    if (!input.includeAll && (!storeType && !storeCategory)) {
+      try {
+        const { data: st } = await supabaseAdminClient().from('stores').select('type, category').eq('id', storeId).maybeSingle();
+        if (st) {
+          storeType = st.type || undefined;
+          storeCategory = st.category || undefined;
+        }
+      } catch {}
+    }
+    return sharedCatalogPage(undefined, input.cursor, input.query || '', {
+      storeType,
+      storeCategory,
+      category: typeof input.category === 'string' ? input.category : undefined,
+      includeAll: Boolean(input.includeAll),
+    });
+  }
   if (input.action === 'link-catalog-product') return linkCatalogProduct(input, context);
 
   const client = supabaseAdminClient();
@@ -106,6 +126,95 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   }
 
   if (role !== 'admin' && staff?.duty !== 'manager') throw new AdminError(403, 'تعديل المنيو والمتجر متاح لمدير المتجر فقط.');
+  if (input.action === 'create-merchant-product') {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (name.length < 2 || name.length > 120) throw new AdminError(400, 'اسم المنتج يجب أن يكون بين حرفين و120 حرفًا.');
+    const nameEn = typeof input.nameEn === 'string' ? input.nameEn.trim().slice(0, 120) : '';
+    const category = typeof input.category === 'string' && input.category.trim() ? input.category.trim().slice(0, 120) : 'أصناف متنوعة';
+    const description = typeof input.description === 'string' ? input.description.trim().slice(0, 1000) : '';
+    const rawPrice = Number(input.merchantPrice ?? input.price);
+    if (!Number.isFinite(rawPrice) || rawPrice < 0 || rawPrice > 100000) throw new AdminError(400, 'أدخل سعر بيع صالح للمنتج.');
+    const merchantPrice = Math.round(rawPrice * 100) / 100;
+    const barcode = typeof input.barcode === 'string' ? input.barcode.trim().slice(0, 80) : '';
+    const rawStock = input.stockQuantity === undefined ? 50 : Number(input.stockQuantity);
+    if (!Number.isFinite(rawStock) || rawStock < 0 || rawStock > 1000000) throw new AdminError(400, 'الكمية المتوفرة غير صالحة.');
+    const rawMax = input.maxPerOrder === undefined ? 20 : Number(input.maxPerOrder);
+    if (!Number.isFinite(rawMax) || rawMax < 1 || rawMax > 1000) throw new AdminError(400, 'الحد الأقصى للطلب غير صالح.');
+    const inStock = input.inStock !== false;
+
+    let imageUrl = '';
+    if (typeof input.imageUrl === 'string' && input.imageUrl.trim()) {
+      const candidate = input.imageUrl.trim();
+      if (candidate.length > 500 || (!candidate.startsWith('https://') && !candidate.startsWith('http://') && !candidate.startsWith('/'))) {
+        throw new AdminError(400, 'رابط صورة المنتج غير صالح.');
+      }
+      imageUrl = candidate;
+    }
+
+    let optionGroups: any[] = [];
+    if (Array.isArray(input.optionGroups) && input.optionGroups.length > 0) {
+      optionGroups = catalogDefinition({ optionGroups: input.optionGroups }).optionGroups || [];
+    }
+
+    const { data: existingDup } = await client
+      .from('products')
+      .select('id, name')
+      .eq('store_id', storeId)
+      .eq('archived', false)
+      .ilike('name', name)
+      .limit(10);
+    if (Array.isArray(existingDup) && existingDup.some((row: any) => String(row.name || '').trim().toLowerCase() === name.toLowerCase())) {
+      throw new AdminError(409, 'يوجد منتج بنفس الاسم بالفعل في متجرك.');
+    }
+
+    const { data: storeRow } = await client.from('stores').select('name').eq('id', storeId).maybeSingle();
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const { data: inserted, error: insertError } = await client
+      .from('products')
+      .insert({
+        id,
+        store_id: storeId,
+        name,
+        name_en: nameEn,
+        description,
+        merchant_price: merchantPrice,
+        price: merchantPrice,
+        category,
+        barcode,
+        stock_quantity: Math.floor(rawStock),
+        max_per_order: Math.floor(rawMax),
+        is_available: inStock,
+        archived: false,
+        image_url: imageUrl,
+        options: optionGroups,
+        updated_at: now,
+      })
+      .select('*')
+      .single();
+
+    if (insertError || !inserted) {
+      throw new AdminError(503, 'تعذر إضافة المنتج الجديد. تأكد من الحقول وحاول مجددًا.');
+    }
+
+    try {
+      await client.from('audit_logs').insert({
+        actor_id: actor?.uid || null,
+        actor_email: actor?.email || '',
+        action: 'merchant-create-product',
+        entity_type: 'products',
+        entity_id: id,
+        after_state: { storeId, name, category, merchantPrice },
+        source: 'merchant-portal',
+        status: 'success',
+      });
+    } catch {}
+
+    return {
+      ok: true,
+      product: productView({ ...inserted, store_name: storeRow?.name || '' }),
+    };
+  }
   if (input.action === 'set-store-status') {
     if (!['open', 'closed', 'busy'].includes(input.status)) throw new AdminError(400, 'حالة متجر غير صالحة.');
     const { error } = await client.from('stores').update({
@@ -137,6 +246,15 @@ export async function merchantAction(input: any, context: OperationIdentity) {
       patch[target] = Math.floor(value);
     }
     if (typeof input.inStock === 'boolean') patch.is_available = input.inStock;
+  } else if (input.action === 'set-product-image') {
+    const candidate = typeof input.imageUrl === 'string' ? input.imageUrl.trim() : '';
+    if (!candidate || candidate.length > 500 || (!candidate.startsWith('https://') && !candidate.startsWith('http://') && !candidate.startsWith('/'))) {
+      throw new AdminError(400, 'رابط الصورة غير صالح.');
+    }
+    patch.image_url = candidate;
+    if (typeof input.imageKey === 'string' && input.imageKey.trim()) {
+      patch.image_key = input.imageKey.trim().slice(0, 300);
+    }
   } else if (input.action === 'set-product-price') {
     if (!Number.isFinite(input.price) || input.price < 0 || input.price > 100000) throw new AdminError(400, 'سعر غير صالح.');
     // The merchant's own price; the database derives the app price.
@@ -171,5 +289,8 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   }
   const { error: updateError } = await client.from('products').update(patch).eq('id', input.id).eq('store_id', storeId);
   if (updateError) throw new AdminError(503, 'تعذر حفظ تعديل المنتج.');
+  if (input.action === 'set-product-image') {
+    return { ok: true, imageUrl: patch.image_url };
+  }
   return { ok: true };
 }
