@@ -35,11 +35,15 @@ jobs:
           cache: true
       - run: flutter pub get
       # Maven Central sometimes refuses shared CI machines with "Too Many
-      # Requests"; wait and try again before failing.
+      # Requests", and an interrupted NDK download leaves a broken folder;
+      # clear any half-installed NDK, wait and try again before failing.
       - run: |
           for attempt in 1 2 3; do
             flutter build apk --profile --target-platform android-arm64,android-x64 && exit 0
             echo "Build attempt $attempt failed; retrying in 60 seconds."
+            for ndk in "$ANDROID_HOME"/ndk/*/; do
+              [ -f "${ndk}source.properties" ] || rm -rf "$ndk"
+            done
             sleep 60
           done
           exit 1
