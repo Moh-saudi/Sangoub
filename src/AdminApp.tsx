@@ -258,20 +258,21 @@ export default function AdminApp() {
       setJobs(collections[2].items || []);
     };
     void loadApplications();
+    let lastFocusRefresh = Date.now();
     const onFocusOrVisible = () => {
-      if (active && !document.hidden) {
-        void loadApplications();
-        loadAdminCatalog();
-      }
+      if (!active || document.hidden) return;
+      if (Date.now() - lastFocusRefresh < 60_000) return;
+      lastFocusRefresh = Date.now();
+      void loadApplications();
+      loadAdminCatalog();
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     const applicationsTimer = window.setInterval(() => {
       if (!document.hidden) {
         void loadApplications();
-        loadAdminCatalog();
       }
-    }, 20000);
+    }, 300_000);
 
     const jobChannel = supabase
       .channel('admin:job_applications')

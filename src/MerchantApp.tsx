@@ -347,10 +347,11 @@ export default function MerchantApp() {
       setProducts([]);
       setCatalogLoading(true);
     }
-    if (access !== 'merchant' || !profile) return; let active = true, inflight = false;
+    if (access !== 'merchant' || !profile) return; let active = true, inflight = false, lastLoadAt = 0;
     const load = async () => {
       if (inflight) return;
       inflight = true;
+      lastLoadAt = Date.now();
       try {
         const currentStoreId = resolveSupabaseStoreUuid(profile.storeId);
         const targetStoreUuid = resolveSupabaseStoreUuid(currentStoreId);
@@ -461,7 +462,7 @@ export default function MerchantApp() {
     };
     refreshMerchant.current = load; void load();
     const unsubCatalog = subscribeToCatalog(() => { if (active) void load(); }, () => { if (active) void load(); });
-    const onFocusOrVisible = () => { if (active && !document.hidden) void load(); };
+    const onFocusOrVisible = () => { if (active && !document.hidden && Date.now() - lastLoadAt >= 60_000) void load(); };
     const onStoreUpdated = (evt: Event) => {
       const detail = (evt as CustomEvent)?.detail;
       if (!detail?.storeId && !detail?.targetUuid) return;
@@ -481,7 +482,7 @@ export default function MerchantApp() {
     window.addEventListener('sangoub:store_updated', onStoreUpdated);
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
-    const timer = setInterval(() => { if (!document.hidden) void load(); }, 15000);
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 180_000);
     return () => {
       active = false;
       clearInterval(timer);

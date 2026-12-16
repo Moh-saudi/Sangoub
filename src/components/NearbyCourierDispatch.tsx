@@ -33,7 +33,7 @@ export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
       } finally { loading = false; }
     }
     void load();
-    const interval = window.setInterval(load, 8000);
+    const interval = window.setInterval(load, 20_000);
     document.addEventListener('visibilitychange', load);
     return () => {
       active = false;
@@ -293,7 +293,7 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
       } finally { loading = false; }
     }
     void load();
-    interval = window.setInterval(load, 8000);
+    interval = window.setInterval(load, 20_000);
     document.addEventListener('visibilitychange', load);
     return () => {
       active = false;

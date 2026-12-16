@@ -77,7 +77,8 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
     let active = true,
       inflight = false,
       again = false,
-      liveConnected = false;
+      liveConnected = false,
+      lastLoadedAt = 0;
     let queued: ReturnType<typeof setTimeout> | undefined;
     const targetStoreUuid = storeId ? resolveSupabaseStoreUuid(storeId) : undefined;
     const load = async () => {
@@ -158,6 +159,7 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
         }
       } finally {
         inflight = false;
+        lastLoadedAt = Date.now();
         if (active) {
           setLoading(false);
           if (again) {
@@ -190,15 +192,17 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
       if (navigator.onLine) void load();else setLive(false);
     };
     const visible = () => {
-      if (!document.hidden) void load();
+      if (!document.hidden && Date.now() - lastLoadedAt >= 15_000) void load();
     };
     window.addEventListener('online', reconnect);
     window.addEventListener('offline', reconnect);
     document.addEventListener('visibilitychange', visible);
-    // Auto-refresh active portal orders every 8 seconds for responsive merchant dispatch
+    // Safety-net polling: light when Realtime is subscribed, faster only if Realtime is disconnected
     const timer = setInterval(() => {
-      if (!document.hidden && navigator.onLine) void load();
-    }, 8000);
+      if (document.hidden || !navigator.onLine) return;
+      const minAge = liveConnected ? 60_000 : 15_000;
+      if (Date.now() - lastLoadedAt >= minAge) void load();
+    }, 15_000);
     return () => {
       active = false;
       void supabase.removeChannel(channel);

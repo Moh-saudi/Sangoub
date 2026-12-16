@@ -80,13 +80,27 @@ export const StaffNotificationBell: React.FC<{ userId?: string; onOpen: (row: Ro
 
   useEffect(() => {
     if (!userId) return;
-    void load();
-    const timer = setInterval(() => { if (!document.hidden) void load(); }, 30000);
+    let active = true;
+    let liveConnected = false;
+    let lastLoadedAt = Date.now();
+    const refreshBell = async () => {
+      lastLoadedAt = Date.now();
+      await load();
+    };
+    void refreshBell();
+    const timer = setInterval(() => {
+      if (!active || document.hidden) return;
+      const minAge = liveConnected ? 180_000 : 60_000;
+      if (Date.now() - lastLoadedAt >= minAge) void refreshBell();
+    }, 60_000);
     const channel = supabase
       .channel(`staff-notifications-${userId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => void load())
-      .subscribe();
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => void refreshBell())
+      .subscribe((status) => {
+        liveConnected = status === 'SUBSCRIBED';
+      });
     return () => {
+      active = false;
       clearInterval(timer);
       void supabase.removeChannel(channel);
     };

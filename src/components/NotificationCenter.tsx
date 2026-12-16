@@ -142,7 +142,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
   useEffect(() => {
     let active=true,inflight=false;
     const load=async()=>{if(inflight)return;inflight=true;try{const data=await authenticatedApi('/api/notifications',{action:'list'});if(active)setHistory(data.notifications);}catch(e){if(active)setFeedback({success:false,message:e instanceof Error?e.message:'تعذر تحميل سجل الإشعارات.'});}finally{inflight=false;}};
-    void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)};
+    void load();const timer=setInterval(()=>{if(!document.hidden)void load()},60000);return()=>{active=false;clearInterval(timer)};
   }, []);
 
   const handleApplyTemplate = (tmpl: (typeof TEMPLATES)[number]) => {

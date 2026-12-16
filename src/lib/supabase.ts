@@ -655,6 +655,8 @@ export function subscribeToAdminOrders(
   let active = true;
   let loading = false;
   let queued = false;
+  let liveConnected = false;
+  let lastLoadedAt = 0;
   const load = async () => {
     if (!active) return;
     if (loading) { queued = true; return; }
@@ -755,6 +757,7 @@ export function subscribeToAdminOrders(
       if (active) onError(error instanceof Error ? error : new Error('تعذر تحميل الطلبات من الخادم.'));
     } finally {
       loading = false;
+      lastLoadedAt = Date.now();
       if (queued && active) { queued = false; void load(); }
     }
   };
@@ -767,8 +770,15 @@ export function subscribeToAdminOrders(
       }
       void load();
     })
-    .subscribe(status => onConnection?.(status === 'SUBSCRIBED'));
-  const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 30000);
+    .subscribe(status => {
+      liveConnected = status === 'SUBSCRIBED';
+      onConnection?.(liveConnected);
+    });
+  const timer = window.setInterval(() => {
+    if (document.hidden) return;
+    const minAge = liveConnected ? 120_000 : 30_000;
+    if (Date.now() - lastLoadedAt >= minAge) void load();
+  }, 30_000);
   return () => { active = false; window.clearInterval(timer); void supabase.removeChannel(channel); onConnection?.(false); };
 }
 
