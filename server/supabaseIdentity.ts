@@ -22,6 +22,19 @@ const roleDefinitions: Record<string, { role: string; duty?: string }> = {
   customer: { role: 'employee' },
 };
 
+/** How this session was opened: 'password', 'oauth', 'otp'... from the
+ * token's own claims, which a refreshed token keeps from the first sign-in. */
+function tokenAuthMethod(token: string): string {
+  try {
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    const methods = Array.isArray(claims.amr) ? claims.amr : [];
+    const first = methods.find((entry: any) => typeof entry?.method === 'string');
+    return first ? String(first.method) : '';
+  } catch {
+    return '';
+  }
+}
+
 function tokenIssuedAt(token: string): number {
   try {
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
@@ -38,6 +51,7 @@ export interface SupabaseIdentity {
     email_verified: boolean;
     phone_number: string;
     auth_time: number;
+    auth_method: string;
     name: string;
     role: string;
     store_id?: string;
@@ -118,6 +132,7 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
       email_verified: Boolean(user.email_confirmed_at),
       phone_number: typeof user.phone === 'string' && user.phone_confirmed_at ? user.phone : '',
       auth_time: tokenIssuedAt(token),
+      auth_method: tokenAuthMethod(token),
       name: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '',
       role,
       ...(storeId ? { store_id: storeId } : {}),

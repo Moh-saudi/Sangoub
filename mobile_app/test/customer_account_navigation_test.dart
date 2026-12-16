@@ -58,6 +58,9 @@ class _SignedInCustomer extends Fake
     with ChangeNotifier
     implements AuthProvider {
   @override
+  bool get isCourierMode => false;
+
+  @override
   UserModel currentUser = UserModel(
     id: 'local-account',
     name: 'عميل الاختبار',

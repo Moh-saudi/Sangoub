@@ -209,6 +209,9 @@ export interface PushOptions {
   imageUrl?: string | null;
   campaignId?: string;
   data?: Record<string, string>;
+  /** Stays on the screen, vibrates and replaces itself, for requests the
+   * recipient must answer within a minute (in the browser). */
+  urgent?: boolean;
 }
 
 export async function sendCustomerOrderStage(
@@ -316,7 +319,8 @@ export async function sendPushToUsers(
           notification: {
             icon: `${appOrigin}/brand/sangoub-mark-white-256.png`,
             badge: `${appOrigin}/brand/sangoub-mark-white-64.png`,
-            tag: options.campaignId ? `sangoub-${options.campaignId}` : `sangoub-${Date.now()}`,
+            tag: options.campaignId ? `sangoub-${options.campaignId}` : options.urgent && targetId ? `sangoub-urgent-${targetId}` : `sangoub-${Date.now()}`,
+            ...(options.urgent ? { requireInteraction: true, renotify: true, vibrate: [400, 150, 400, 150, 400] } : {}),
             ...(cleanImageUrl ? { image: cleanImageUrl } : {}),
           },
           fcmOptions: { link: notificationWebLink(targetScreen, targetId) },

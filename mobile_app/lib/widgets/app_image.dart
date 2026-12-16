@@ -75,24 +75,13 @@ class AppImage extends StatelessWidget {
     double? logicalWidth,
   ) {
     final avif = uri.path.toLowerCase().endsWith('.avif');
+    final url = _sizedUrl(context, uri, logicalWidth);
+    final cacheWidth = _cacheWidth(context, logicalWidth);
     final legacyProduct =
         uri.origin == Uri.parse(CloudflareR2Service.publicSiteOrigin).origin &&
         uri.path.startsWith('/products/');
-    // Bucket nearby sizes so equivalent cards share one decoded cache entry.
-    final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
-    final cacheWidth =
-        logicalWidth != null && logicalWidth.isFinite && logicalWidth > 0
-        ? (logicalWidth * pixelRatio / 64).ceil() * 64
-        : null;
-    final url = ImageUrlOptimizer.forWidth(uri, cacheWidth).toString();
     return _buildImage(
-      avif
-          ? CachedNetworkAvifImageProvider(url)
-          : ResizeImage.resizeIfNeeded(
-              cacheWidth,
-              null,
-              CachedNetworkImageProvider(url),
-            ),
+      _networkProvider(uri, url, cacheWidth),
       (context, error, stackTrace) {
         // Both providers share the original disk entry for older mislabeled
         // AVIF files, so the fallback does not re-download the image.
@@ -109,6 +98,71 @@ class AppImage extends StatelessWidget {
         return _buildFallback(context);
       },
     );
+  }
+
+  /// Bucket nearby sizes so equivalent cards share one decoded cache entry.
+  static int? _cacheWidth(BuildContext context, double? logicalWidth) {
+    final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
+    return logicalWidth != null && logicalWidth.isFinite && logicalWidth > 0
+        ? (logicalWidth * pixelRatio / 64).ceil() * 64
+        : null;
+  }
+
+  static String _sizedUrl(BuildContext context, Uri uri, double? logicalWidth) =>
+      ImageUrlOptimizer.forWidth(
+        uri,
+        _cacheWidth(context, logicalWidth),
+      ).toString();
+
+  static ImageProvider _networkProvider(Uri uri, String url, int? cacheWidth) =>
+      uri.path.toLowerCase().endsWith('.avif')
+      ? CachedNetworkAvifImageProvider(url)
+      : ResizeImage.resizeIfNeeded(
+          cacheWidth,
+          null,
+          CachedNetworkImageProvider(url),
+        );
+
+  /// Loads a network image into memory at the size an [AppImage] without an
+  /// explicit width draws it, so a widget shown afterwards paints it in its
+  /// first frame instead of a placeholder. Returns false when the image
+  /// cannot be loaded within [timeout].
+  static Future<bool> precache(
+    BuildContext context,
+    String? urlOrPath, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final image = urlOrPath?.trim() ?? '';
+    if (image.isEmpty || image.startsWith('data:')) return image.isNotEmpty;
+    final resolved = image.startsWith('http://') ||
+            image.startsWith('https://') ||
+            image.startsWith('assets/')
+        ? image
+        : CloudflareR2Service.getMediaUrl(image);
+    final ImageProvider provider;
+    if (resolved.startsWith('assets/')) {
+      provider = AssetImage(resolved);
+    } else {
+      final uri = Uri.tryParse(resolved);
+      if (uri == null || !uri.hasAuthority || uri.host.isEmpty) return false;
+      final logicalWidth = MediaQuery.maybeSizeOf(context)?.width;
+      provider = _networkProvider(
+        uri,
+        _sizedUrl(context, uri, logicalWidth),
+        _cacheWidth(context, logicalWidth),
+      );
+    }
+    var failed = false;
+    try {
+      await precacheImage(
+        provider,
+        context,
+        onError: (_, _) => failed = true,
+      ).timeout(timeout);
+    } catch (_) {
+      return false;
+    }
+    return !failed;
   }
 
   Widget _buildImage(ImageProvider image, ImageErrorWidgetBuilder onError) =>

@@ -55,6 +55,7 @@ extension UserRoleExtension on UserRole {
       case 'chef':
         return UserRole.restaurant;
       case 'courier':
+      case 'store_courier':
       case 'captain':
         return UserRole.courier;
       case 'admin':
@@ -78,6 +79,8 @@ class UserModel {
   final double walletBalance;
   final String? avatarUrl;
   final String? storeId; // للشيف / مسؤول المتجر
+  /// 'active' once the administration approved this courier account.
+  final String? courierStatus;
   final Map<String, double>? coordinates;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -94,6 +97,7 @@ class UserModel {
     this.walletBalance = 0.0,
     this.avatarUrl,
     this.storeId,
+    this.courierStatus,
     this.coordinates,
     this.createdAt,
     this.updatedAt,
@@ -134,6 +138,7 @@ class UserModel {
       walletBalance: walletBalance ?? this.walletBalance,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       storeId: storeId ?? this.storeId,
+      courierStatus: courierStatus,
       coordinates: coordinates ?? this.coordinates,
       createdAt: createdAt,
       updatedAt: updatedAt,

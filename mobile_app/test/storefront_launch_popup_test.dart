@@ -65,6 +65,7 @@ void main() {
   setUp(() {
     LaunchPopupMemory.resetRun();
     launchPopupLocation = () async => null;
+    launchPopupPrecache = (_, _) async => true;
   });
 
   testWidgets('the home screen shows the saved dashboard popup', (
@@ -99,5 +100,35 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('launch-popup-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('launch-popup-image')), findsNothing);
+  });
+
+  testWidgets('a popup whose image cannot load is not shown', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    launchPopupPrecache = (_, _) async => false;
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppConfigProvider>(create: (_) => _Config()),
+          ChangeNotifierProvider<CatalogProvider>(create: (_) => _Catalog()),
+          ChangeNotifierProvider(create: (_) => CartProvider()),
+          ChangeNotifierProvider(create: (_) => FavoritesProvider()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: StorefrontHomeTab(
+              isVisible: true,
+              onOpenStore: (_) {},
+              onSeeStores: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('launch-popup-image')), findsNothing);
+    expect(LaunchPopupMemory.shownThisRun, isFalse);
   });
 }

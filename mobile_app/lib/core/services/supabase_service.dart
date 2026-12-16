@@ -36,6 +36,11 @@ class SupabaseService {
   User? get currentUser => client.auth.currentUser;
   bool get isAuthenticated => currentUser != null;
 
+  static String? _nonEmpty(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
   Future<UserModel?> getUserProfile(String uid) async {
     if (client.auth.currentUser?.id != uid) {
       throw const AuthException('غير مصرح بقراءة ملف هذا الحساب.');
@@ -68,6 +73,8 @@ class SupabaseService {
       floor: profileText('floor_number', 'floor_number'),
       officeNumber: profileText('room_number', 'room_number'),
       walletBalance: (data['wallet_balance'] as num?)?.toDouble() ?? 0,
+      storeId: _nonEmpty(data['store_id']),
+      courierStatus: data['courier_status']?.toString(),
       avatarUrl: metadata['avatar_removed'] == true
           ? null
           : (data['avatar_url'] ?? metadata['avatar_url'])?.toString(),

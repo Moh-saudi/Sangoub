@@ -7,6 +7,9 @@ import 'package:sangoub_customer_app/screens/auth/password_recovery_screen.dart'
 import 'bundled_fonts.dart';
 
 class _RecoveryAuth extends Fake with ChangeNotifier implements AuthProvider {
+  @override
+  bool get isCourierMode => false;
+
   final saved = <String>[];
   int cancellations = 0;
 

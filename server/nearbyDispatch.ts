@@ -2,6 +2,7 @@ import { AdminError } from './adminRequest.ts';
 import { advanceStoreTicket } from './storeTicket.ts';
 import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
+import { sendPushToUsers } from './handlers/notifications.ts';
 
 export const nearbyDispatchActions = [
   'nearby-dispatch-settings', 'save-nearby-dispatch-settings',
@@ -90,5 +91,22 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     const [status, message] = errors[data.error] ?? [409, 'الإسناد غير متاح حاليًا.'];
     throw new AdminError(status, message);
   }
+  if (action === 'request-nearby-courier' && data?.pending) {
+    // The courier has a minute to answer: tell their phone too, so the
+    // request is seen with the screen locked or the app in the background.
+    await notifyNearbyRequest(client, args.p_order_id as string, args.p_courier_id as string)
+      .catch(error => console.warn('Nearby dispatch notification failed:', error));
+  }
   return data;
+}
+
+async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient>, orderId: string, courierId: string) {
+  const { data: order } = await client.from('orders').select('order_number,restaurant_name').eq('id', orderId).maybeSingle();
+  await sendPushToUsers([courierId], {
+    title: `طلب توصيل قريب منك #${order?.order_number || orderId.slice(0, 8)}`,
+    body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله خلال دقيقة.`,
+    type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
+    data: { orderId, nearbyRequest: 'true' },
+    urgent: true,
+  });
 }

@@ -89,9 +89,48 @@ class AuthProvider with ChangeNotifier {
   String? get authenticatedUserId =>
       isRecoveringPassword ? null : _supabase.currentUser?.id;
 
-  /// The customer app never routes store/courier/admin accounts to staff UIs.
-  UserRole get currentRole => UserRole.employee;
-  bool get isCustomer => isAuthenticated;
+  /// The app opens the courier screens only for a courier account the
+  /// administration created and approved, signed in with its email and
+  /// password. Any other account, including a Google or Apple sign-in to a
+  /// courier's address, is a customer. The server applies the same rule.
+  bool get isCourierMode {
+    final user = _currentUser;
+    if (!isAuthenticated || user == null) return false;
+    if (user.role != UserRole.courier || user.courierStatus != 'active') {
+      return false;
+    }
+    return sessionAuthMethod(
+          _supabase.client.auth.currentSession?.accessToken,
+        ) ==
+        'password';
+  }
+
+  /// The first sign-in method in the session token ('password', 'oauth',
+  /// 'otp'...), or null when the token cannot be read.
+  @visibleForTesting
+  static String? sessionAuthMethod(String? accessToken) {
+    final parts = accessToken?.split('.') ?? const <String>[];
+    if (parts.length < 2) return null;
+    try {
+      final claims = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      );
+      final methods = claims is Map ? claims['amr'] : null;
+      if (methods is! List) return null;
+      for (final entry in methods) {
+        if (entry is Map && entry['method'] is String) {
+          return entry['method'] as String;
+        }
+      }
+    } catch (_) {
+      // An unreadable token never opens the courier screens.
+    }
+    return null;
+  }
+
+  UserRole get currentRole =>
+      isCourierMode ? UserRole.courier : UserRole.employee;
+  bool get isCustomer => isAuthenticated && !isCourierMode;
 
   Future<void> reloadUserSession() async {
     if (isRecoveringPassword) return;

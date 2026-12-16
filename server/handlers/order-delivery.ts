@@ -51,6 +51,8 @@ export default async function handler(req: any, res: any) {
     }
 
     if (user.role !== 'courier') return res.status(403).json({ error: 'التسليم متاح لحساب المندوب المعتمد فقط.' });
+    if (user.auth_method && user.auth_method !== 'password')
+      return res.status(403).json({ error: 'حساب المندوب يدخل بالبريد وكلمة السر التي أنشأتها الإدارة فقط.' });
     const approvalError = courierApprovalError({ courierStatus: identity.profile?.courier_status }, identity.profile);
     if (approvalError) return res.status(403).json({ error: approvalError });
     if (typeof otpCode !== 'string' || !/^[0-9]{4}$/.test(otpCode) || typeof collectedAmount !== 'number' || !Number.isFinite(collectedAmount) || collectedAmount < 0)
