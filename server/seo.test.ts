@@ -57,12 +57,18 @@ test('buildRobotsTxt allows storefront and disallows operational/private routes'
   assert.match(txt, /^Sitemap: https:\/\/sangoub\.el7lm\.com\/sitemap\.xml$/m);
 });
 
-test('buildSitemapXml renders valid XML with active store slugs, deduplication, and no archived stores', () => {
+test('buildSitemapXml renders valid XML with area landing pages, offers, active store slugs, deduplication, and no archived stores', () => {
   const xml = buildSitemapXml(SAMPLE_STORES, 'https://sangoub.el7lm.com/', '2026-12-16T12:00:00.000Z');
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(xml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
   assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/</loc>'));
   assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/stores</loc>'));
+  assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/offers</loc>'));
+  assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/delivery/new-capital</loc>'));
+  assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/delivery/government-district</loc>'));
+  assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/delivery/zahret-al-asema</loc>'));
+  assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/delivery/r3-r5</loc>'));
+  assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/delivery/badr-capital-gardens</loc>'));
   assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/careers</loc>'));
   assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/stores/sangoub-market</loc>'));
   assert.ok(xml.includes('<loc>https://sangoub.el7lm.com/stores/41acb372-8c5e-442e-b8a2-5583f5635e12</loc>'));
@@ -72,15 +78,37 @@ test('buildSitemapXml renders valid XML with active store slugs, deduplication, 
   assert.equal(sangoubOccurrences.length, 1);
 });
 
-test('resolveSeoMeta produces rich home metadata & New Capital areaServed + Google Play app', () => {
+test('resolveSeoMeta produces Sangoub Capital brand metadata, FAQPage JSON-LD & Google Play app', () => {
   const meta = resolveSeoMeta('/', 'https://sangoub.el7lm.com', SAMPLE_STORES);
   assert.equal(meta.isNoIndex, false);
   assert.equal(meta.canonical, 'https://sangoub.el7lm.com/');
-  assert.ok(meta.title.includes('العاصمة الإدارية الجديدة'));
+  assert.ok(meta.title.includes('سنجوب توصيل العاصمة'));
   const serialized = JSON.stringify(meta.jsonLd);
-  assert.ok(serialized.includes('العاصمة الإدارية الجديدة'));
+  assert.ok(serialized.includes('سنجوب توصيل العاصمة'));
   assert.ok(serialized.includes('الحي الحكومي'));
+  assert.ok(serialized.includes('زهرة العاصمة'));
+  assert.ok(serialized.includes('FAQPage'));
   assert.ok(serialized.includes('https://play.google.com/store/apps/details?id=com.el7lm.sangoub'));
+});
+
+test('resolveSeoMeta handles /delivery/* area landing pages and /offers with FAQPage JSON-LD', () => {
+  const govMeta = resolveSeoMeta('/delivery/government-district', 'https://sangoub.el7lm.com', SAMPLE_STORES);
+  assert.equal(govMeta.isNoIndex, false);
+  assert.equal(govMeta.canonical, 'https://sangoub.el7lm.com/delivery/government-district');
+  assert.ok(govMeta.title.includes('الحي الحكومي'));
+  assert.ok(govMeta.title.includes('موظفي'));
+  assert.ok(JSON.stringify(govMeta.jsonLd).includes('FAQPage'));
+
+  const zahretMeta = resolveSeoMeta('/delivery/zahret-al-asema', 'https://sangoub.el7lm.com', SAMPLE_STORES);
+  assert.equal(zahretMeta.isNoIndex, false);
+  assert.equal(zahretMeta.canonical, 'https://sangoub.el7lm.com/delivery/zahret-al-asema');
+  assert.ok(zahretMeta.title.includes('زهرة العاصمة'));
+  assert.ok(JSON.stringify(zahretMeta.jsonLd).includes('FAQPage'));
+
+  const offersMeta = resolveSeoMeta('/offers', 'https://sangoub.el7lm.com', SAMPLE_STORES);
+  assert.equal(offersMeta.isNoIndex, false);
+  assert.equal(offersMeta.canonical, 'https://sangoub.el7lm.com/offers');
+  assert.ok(offersMeta.title.includes('عروض'));
 });
 
 test('resolveSeoMeta resolves store slug, careers, and marks admin/merchant routes noindex', () => {
@@ -92,7 +120,7 @@ test('resolveSeoMeta resolves store slug, careers, and marks admin/merchant rout
 
   const careersMeta = resolveSeoMeta('/careers', 'https://sangoub.el7lm.com', SAMPLE_STORES);
   assert.equal(careersMeta.canonical, 'https://sangoub.el7lm.com/careers');
-  assert.ok(careersMeta.title.includes('وظائف سنجوب'));
+  assert.ok(careersMeta.title.includes('وظائف'));
 
   const adminMeta = resolveSeoMeta('/admin/orders', 'https://sangoub.el7lm.com', SAMPLE_STORES);
   assert.equal(adminMeta.isNoIndex, true);

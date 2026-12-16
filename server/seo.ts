@@ -1,3 +1,11 @@
+import {
+  BRAND_SEO_NAME,
+  HOME_SEO_FAQS,
+  SEO_AREA_PAGES,
+  getSeoAreaBySlug,
+  type SeoAreaPage,
+  type SeoFaqItem,
+} from '../src/constants/seoAreas.ts';
 import { getStoreSlug, resolveStoreSlug } from '../src/utils/storeAssets.ts';
 
 export const DEFAULT_SITE_ORIGIN = 'https://sangoub.el7lm.com';
@@ -5,6 +13,7 @@ export const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=co
 
 export const SERVICE_AREAS = [
   'العاصمة الإدارية الجديدة',
+  'العاصمة الادارية',
   'الحي الحكومي',
   'الحي السكني R3',
   'الحي السكني R5',
@@ -16,7 +25,7 @@ export const SERVICE_AREAS = [
 ] as const;
 
 export const DEFAULT_KEYWORDS =
-  'سنجوب, توصيل العاصمة الإدارية الجديدة, طلبات العاصمة الإدارية, سوبرماركت العاصمة الإدارية, صيدلية العاصمة الإدارية, توصيل الحي الحكومي, توصيل R3, توصيل R5, زهرة العاصمة, مدينة بدر, حدائق العاصمة, كمبوند نور, Sangoub';
+  'سنجوب توصيل العاصمة, توصيل العاصمة الادارية, توصيل العاصمة الإدارية الجديدة, دليفري العاصمة الادارية, توصيل الحي الحكومي, مطاعم الحي الحكومي, فطار موظفين الحي الحكومي, غداء موظفي الوزارات, توصيل زهرة العاصمة, دليفري زهرة العاصمة, سكن موظفي العاصمة الادارية, توصيل R3, توصيل R5, توصيل مدينة بدر, توصيل حدائق العاصمة, كمبوند نور, سنجوب, Sangoub';
 
 export interface PublicStoreSeoRow {
   id: string;
@@ -125,6 +134,20 @@ function toAbsoluteUrl(urlOrPath: string | null | undefined, origin: string): st
   return `${origin}${raw.startsWith('/') ? raw : `/${raw}`}`;
 }
 
+function buildFaqSchemaNode(faqs: readonly SeoFaqItem[]): Record<string, unknown> {
+  return {
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
+  };
+}
+
 export function buildRobotsTxt(origin: string = DEFAULT_SITE_ORIGIN): string {
   const cleanOrigin = normalizeSiteOrigin(origin);
   return [
@@ -208,6 +231,13 @@ export function buildSitemapXml(
   }> = [
     { loc: `${cleanOrigin}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
     { loc: `${cleanOrigin}/stores`, lastmod: today, changefreq: 'daily', priority: '0.9' },
+    { loc: `${cleanOrigin}/offers`, lastmod: today, changefreq: 'daily', priority: '0.85' },
+    ...SEO_AREA_PAGES.map((area) => ({
+      loc: `${cleanOrigin}${area.path}`,
+      lastmod: today,
+      changefreq: 'weekly',
+      priority: '0.9',
+    })),
     { loc: `${cleanOrigin}/careers`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
     { loc: `${cleanOrigin}/privacy`, lastmod: today, changefreq: 'monthly', priority: '0.3' },
     { loc: `${cleanOrigin}/terms`, lastmod: today, changefreq: 'monthly', priority: '0.3' },
@@ -259,8 +289,14 @@ function buildHomeJsonLd(origin: string): Record<string, unknown> {
       {
         '@type': 'Organization',
         '@id': `${origin}/#organization`,
-        name: 'سنجوب | Sangoub',
-        alternateName: 'Sangoub',
+        name: BRAND_SEO_NAME,
+        alternateName: [
+          'سنجوب',
+          'توصيل العاصمة',
+          'توصيل العاصمة الإدارية',
+          'سنجوب العاصمة الإدارية',
+          'Sangoub',
+        ],
         url: `${origin}/`,
         logo: logoUrl,
         sameAs: [GOOGLE_PLAY_URL],
@@ -269,7 +305,7 @@ function buildHomeJsonLd(origin: string): Record<string, unknown> {
         '@type': 'WebSite',
         '@id': `${origin}/#website`,
         url: `${origin}/`,
-        name: 'سنجوب | Sangoub',
+        name: `${BRAND_SEO_NAME} | Sangoub`,
         inLanguage: 'ar-EG',
         publisher: { '@id': `${origin}/#organization` },
         potentialAction: {
@@ -281,7 +317,7 @@ function buildHomeJsonLd(origin: string): Record<string, unknown> {
       {
         '@type': 'LocalBusiness',
         '@id': `${origin}/#localbusiness`,
-        name: 'سنجوب للتوصيل الذكي - العاصمة الإدارية الجديدة',
+        name: `${BRAND_SEO_NAME} - توصيل العاصمة الإدارية الجديدة`,
         url: `${origin}/`,
         image: logoUrl,
         priceRange: '$$',
@@ -303,7 +339,7 @@ function buildHomeJsonLd(origin: string): Record<string, unknown> {
       },
       {
         '@type': 'MobileApplication',
-        name: 'سنجوب | Sangoub',
+        name: `${BRAND_SEO_NAME} | Sangoub`,
         operatingSystem: 'ANDROID',
         applicationCategory: 'ShoppingApplication',
         installUrl: GOOGLE_PLAY_URL,
@@ -312,6 +348,47 @@ function buildHomeJsonLd(origin: string): Record<string, unknown> {
           price: '0',
           priceCurrency: 'EGP',
         },
+      },
+      buildFaqSchemaNode(HOME_SEO_FAQS),
+    ],
+  };
+}
+
+function buildAreaJsonLd(area: SeoAreaPage, origin: string): Record<string, unknown> {
+  const logoUrl = `${origin}/brand/sangoub-mark-white-256.png`;
+  const pageUrl = `${origin}${area.path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Service',
+        '@id': `${pageUrl}#service`,
+        name: area.h1,
+        description: area.description,
+        serviceType: 'توصيل طلبات وسوبرماركت ومطاعم وصيدليات ومندوب فوري',
+        provider: {
+          '@type': 'LocalBusiness',
+          name: BRAND_SEO_NAME,
+          url: `${origin}/`,
+          image: logoUrl,
+          geo: {
+            '@type': 'GeoCoordinates',
+            latitude: area.geo.lat,
+            longitude: area.geo.lng,
+          },
+        },
+        areaServed: area.areaNames.map((name) => ({
+          '@type': 'Place',
+          name,
+        })),
+      },
+      buildFaqSchemaNode(area.faqs),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: BRAND_SEO_NAME, item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: area.shortLabel, item: pageUrl },
+        ],
       },
     ],
   };
@@ -355,13 +432,13 @@ export function resolveSeoMeta(
   );
   if (isPrivate) {
     return {
-      title: 'سنجوب | بوابة التشغيل',
+      title: `${BRAND_SEO_NAME} | بوابة التشغيل`,
       description: 'لوحة التشغيل الداخلية لمنصة سنجوب.',
       keywords: DEFAULT_KEYWORDS,
       canonical: `${cleanOrigin}${cleanPath}`,
       robots: 'noindex, nofollow',
       isNoIndex: true,
-      ogTitle: 'سنجوب | بوابة التشغيل',
+      ogTitle: `${BRAND_SEO_NAME} | بوابة التشغيل`,
       ogDescription: 'لوحة التشغيل الداخلية لمنصة سنجوب.',
       ogType: 'website',
       ogImage: defaultImage,
@@ -369,15 +446,72 @@ export function resolveSeoMeta(
     };
   }
 
-  if (cleanPath === '/careers') {
-    const title = 'وظائف سنجوب في العاصمة الإدارية الجديدة وبدر | التوظيف';
+  if (cleanPath === '/delivery' || cleanPath.startsWith('/delivery/')) {
+    const slug = cleanPath === '/delivery' ? 'new-capital' : cleanPath.slice('/delivery/'.length);
+    const area = getSeoAreaBySlug(slug) || SEO_AREA_PAGES[0];
+    const canonical = `${cleanOrigin}${area.path}`;
+    return {
+      title: area.title,
+      description: area.description,
+      keywords: area.keywords,
+      canonical,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+      isNoIndex: false,
+      ogTitle: area.title,
+      ogDescription: area.description,
+      ogType: 'website',
+      ogImage: defaultImage,
+      jsonLd: buildAreaJsonLd(area, cleanOrigin),
+    };
+  }
+
+  if (cleanPath === '/offers') {
+    const title = `عروض وخصومات العاصمة الإدارية وزهرة العاصمة | ${BRAND_SEO_NAME}`;
     const description =
-      'انضم إلى فريق سنجوب: مطلوب مناديب توصيل، محاسبين، مبيعات، علاقات تجار، مشرفي مناطق، وتحضير منتجات في العاصمة الإدارية الجديدة، زهرة العاصمة، بدر، وحدائق العاصمة.';
+      'أحدث عروض وخصومات السوبرماركت والمطاعم والصيدليات في العاصمة الإدارية الجديدة، الحي الحكومي، زهرة العاصمة، بدر، وحدائق العاصمة مع توصيل سريع من سنجوب.';
+    const canonical = `${cleanOrigin}/offers`;
+    return {
+      title,
+      description,
+      keywords: `عروض العاصمة الادارية, خصومات سنجوب, عروض الحي الحكومي, عروض زهرة العاصمة, ${DEFAULT_KEYWORDS}`,
+      canonical,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1',
+      isNoIndex: false,
+      ogTitle: title,
+      ogDescription: description,
+      ogType: 'website',
+      ogImage: defaultImage,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'CollectionPage',
+            name: title,
+            description,
+            url: canonical,
+            inLanguage: 'ar-EG',
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: BRAND_SEO_NAME, item: `${cleanOrigin}/` },
+              { '@type': 'ListItem', position: 2, name: 'العروض والخصومات', item: canonical },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (cleanPath === '/careers') {
+    const title = `وظائف العاصمة الإدارية وبدر وزهرة العاصمة | ${BRAND_SEO_NAME}`;
+    const description =
+      'انضم إلى فريق سنجوب توصيل العاصمة: مطلوب مناديب توصيل، محاسبين، مبيعات، علاقات تجار، مشرفي مناطق، وتحضير منتجات في العاصمة الإدارية الجديدة، الحي الحكومي، زهرة العاصمة، بدر، وحدائق العاصمة.';
     return {
       title,
       description,
       keywords:
-        'وظائف سنجوب, وظائف توصيل العاصمة الإدارية, وظائف مدينة بدر, وظائف حدائق العاصمة, مندوب توصيل العاصمة الإدارية',
+        'وظائف سنجوب, وظائف توصيل العاصمة الإدارية, وظائف مدينة بدر, وظائف حدائق العاصمة, مندوب توصيل العاصمة الإدارية, وظائف زهرة العاصمة',
       canonical: `${cleanOrigin}/careers`,
       robots: 'index, follow, max-image-preview:large, max-snippet:-1',
       isNoIndex: false,
@@ -398,7 +532,7 @@ export function resolveSeoMeta(
           {
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'سنجوب', item: `${cleanOrigin}/` },
+              { '@type': 'ListItem', position: 1, name: BRAND_SEO_NAME, item: `${cleanOrigin}/` },
               { '@type': 'ListItem', position: 2, name: 'الوظائف', item: `${cleanOrigin}/careers` },
             ],
           },
@@ -408,8 +542,8 @@ export function resolveSeoMeta(
   }
 
   if (cleanPath === '/privacy' || cleanPath === '/policies/privacy' || cleanPath === '/privacy.html') {
-    const title = 'سياسة الخصوصية | سنجوب - Sangoub';
-    const description = 'سياسة الخصوصية وحماية بيانات العملاء والشركاء في منصة سنجوب للتوصيل الذكي.';
+    const title = `سياسة الخصوصية | ${BRAND_SEO_NAME}`;
+    const description = 'سياسة الخصوصية وحماية بيانات العملاء والشركاء في منصة سنجوب توصيل العاصمة.';
     return {
       title,
       description,
@@ -426,8 +560,8 @@ export function resolveSeoMeta(
   }
 
   if (cleanPath === '/terms' || cleanPath === '/policies/terms' || cleanPath === '/terms.html') {
-    const title = 'الشروط والأحكام | سنجوب - Sangoub';
-    const description = 'الشروط والأحكام المنظمة لاستخدام منصة وتطبيق سنجوب للتوصيل الذكي.';
+    const title = `الشروط والأحكام | ${BRAND_SEO_NAME}`;
+    const description = 'الشروط والأحكام المنظمة لاستخدام منصة وتطبيق سنجوب توصيل العاصمة.';
     return {
       title,
       description,
@@ -455,8 +589,8 @@ export function resolveSeoMeta(
         store.location_in_district?.trim() ||
         store.precise_address?.trim() ||
         'العاصمة الإدارية الجديدة';
-      const title = `${store.name} - توصيل سريع في ${areaLabel} | سنجوب`;
-      const description = `اطلب أونلاين من ${store.name} (${categoryLabel}) مع توصيل سريع إلى باب منزلك في ${areaLabel} والحي الحكومي وR3 وR5 وزهرة العاصمة وبدر عبر سنجوب.`;
+      const title = `${store.name} - توصيل سريع في ${areaLabel} | ${BRAND_SEO_NAME}`;
+      const description = `اطلب أونلاين من ${store.name} (${categoryLabel}) مع توصيل سريع إلى باب منزلك أو مكتبك في ${areaLabel} والحي الحكومي وR3 وR5 وزهرة العاصمة وبدر عبر سنجوب توصيل العاصمة.`;
       const ogImage = toAbsoluteUrl(
         store.banner_url || store.banner || store.logo_url || store.logo,
         cleanOrigin
@@ -502,7 +636,7 @@ export function resolveSeoMeta(
             {
               '@type': 'BreadcrumbList',
               itemListElement: [
-                { '@type': 'ListItem', position: 1, name: 'سنجوب', item: `${cleanOrigin}/` },
+                { '@type': 'ListItem', position: 1, name: BRAND_SEO_NAME, item: `${cleanOrigin}/` },
                 { '@type': 'ListItem', position: 2, name: 'المتاجر', item: `${cleanOrigin}/stores` },
                 { '@type': 'ListItem', position: 3, name: store.name, item: canonical },
               ],
@@ -515,9 +649,9 @@ export function resolveSeoMeta(
 
   if (cleanPath === '/stores' || cleanPath.startsWith('/stores/')) {
     const activeStores = stores.filter((s) => !s.archived && s.id && s.name);
-    const title = 'متاجر ومطاعم وصيدليات العاصمة الإدارية الجديدة | سنجوب - Sangoub';
+    const title = `متاجر ومطاعم وصيدليات العاصمة الإدارية والحي الحكومي | ${BRAND_SEO_NAME}`;
     const description =
-      'تصفح جميع السوبرماركت والمطاعم والصيدليات المتاحة للتوصيل الفوري عبر سنجوب في العاصمة الإدارية الجديدة، الحي الحكومي، R3، R5، زهرة العاصمة، مدينة بدر، وحدائق العاصمة.';
+      'تصفح جميع السوبرماركت والمطاعم والصيدليات المتاحة للتوصيل الفوري عبر سنجوب توصيل العاصمة في العاصمة الإدارية الجديدة، الحي الحكومي، R3، R5، زهرة العاصمة، مدينة بدر، وحدائق العاصمة.';
     const canonical = `${cleanOrigin}/stores`;
 
     return {
@@ -553,7 +687,7 @@ export function resolveSeoMeta(
           {
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'سنجوب', item: `${cleanOrigin}/` },
+              { '@type': 'ListItem', position: 1, name: BRAND_SEO_NAME, item: `${cleanOrigin}/` },
               { '@type': 'ListItem', position: 2, name: 'المتاجر', item: canonical },
             ],
           },
@@ -562,9 +696,10 @@ export function resolveSeoMeta(
     };
   }
 
-  const homeTitle = 'سنجوب | توصيل طلبات وسوبرماركت ومطاعم العاصمة الإدارية الجديدة - Sangoub';
+  const homeTitle =
+    'سنجوب توصيل العاصمة | توصيل العاصمة الإدارية والحي الحكومي وزهرة العاصمة وبدر';
   const homeDescription =
-    'سنجوب للتوصيل الذكي في العاصمة الإدارية الجديدة: اطلب من السوبرماركت والمطاعم والصيدليات مع توصيل سريع إلى الحي الحكومي، R3، R5، زهرة العاصمة، مدينة بدر، حدائق العاصمة، وكمبوند نور.';
+    'سنجوب توصيل العاصمة الإدارية الجديدة — أسرع دليفري وتوصيل طلبات لموظفي الحي الحكومي والوزارات، وسكان زهرة العاصمة، R3، R5، مدينة بدر، وحدائق العاصمة. مطاعم، فطار وغداء للموظفين، سوبرماركت، صيدليات، ومندوب توصيل فوري.';
 
   return {
     title: homeTitle,
