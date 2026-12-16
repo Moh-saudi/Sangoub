@@ -6,7 +6,7 @@ import {MerchantRecords} from './MerchantRecords';
 import {MerchantPaymentsStatement} from './MerchantPaymentsStatement';
 import { MerchantSettings } from './MerchantSettings';
 import {BRAND} from '../brand';
-import { MerchantCatalogPicker } from './MerchantCatalogPicker';
+import { MerchantCatalogPicker, type CreateMerchantProductInput } from './MerchantCatalogPicker';
 import { BulkProductImportModal } from './BulkProductImportModal';
 import { SmartProductImageModal } from './SmartProductImageModal';
 import { exportProductsToExcel } from '../utils/excelExport';
@@ -127,6 +127,7 @@ interface RestaurantPortalProps {
   onUpdateProductInventory?: (productId: string, updates: { stockQuantity?: number; minStockAlert?: number; maxPerOrder?: number; inStock?: boolean }) => Promise<void>;
   onUpdateProductPrice: (productId: string, newPrice: number) => Promise<void>;
   onLinkProduct: (catalogId: string, price: number, existingProductId?:string) => Promise<void>;
+  onCreateProduct?: (input: CreateMerchantProductInput, imageFile?: File | null) => Promise<Product | void>;
   onArchiveProduct: (id: string, archived: boolean) => Promise<void>;
   onUpdateProductImage?: (productId: string, imageUrl: string) => Promise<void>;
   onProductUpdate?: (updatedProduct: Product) => void;
@@ -159,7 +160,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   onUpdateProductStock,
   onUpdateProductInventory,
   onUpdateProductPrice,
-  onLinkProduct, onArchiveProduct, onUpdateProductImage, onProductUpdate, productsNextCursor, onLoadMoreProducts, productsLoading,
+  onLinkProduct, onCreateProduct, onArchiveProduct, onUpdateProductImage, onProductUpdate, productsNextCursor, onLoadMoreProducts, productsLoading,
   onToggleStoreStatus,
   feedOnline,
   feedLive,
@@ -1786,7 +1787,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               {activeTab === 'menu' && isAddingItem && canManage && (
                 <MerchantCatalogPicker
                   products={storeProducts}
+                  store={userStore}
                   onLink={onLinkProduct}
+                  onCreateProduct={onCreateProduct}
                   onClose={() => setIsAddingItem(false)}
                 />
               )}
@@ -1813,7 +1816,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                       ? "لا توجد أصناف تطابق التصفية الحالية؛ جرّب مسح البحث أو تغيير التصنيف."
                       : inventoryView === 'archived'
                         ? "لا توجد أصناف مؤرشفة حالياً."
-                        : "لا توجد أصناف في هذه القائمة. أضف منتجات من الكتالوج العام أو ملف Excel."
+                        : "لا توجد أصناف في هذه القائمة. أضف منتجات من الكتالوج العام أو أنشئ منتجًا جديدًا أو ارفع ملف Excel."
                   }
                 />
               )}

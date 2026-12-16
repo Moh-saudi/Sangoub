@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
+import {
+  isCategoryAllowedForStore,
+  normalizeStoreVertical,
+} from '../src/utils/catalogFiltering.ts';
+
+export { isCategoryAllowedForStore, normalizeStoreVertical };
 
 const definitionFields = ['name','description','category','imageType','imageUrl','optionGroups'] as const;
 export const catalogOfferKey = (storeId: string, catalogId: string) => createHash('sha256').update(storeId+'\0'+catalogId).digest('hex');
@@ -31,12 +37,44 @@ const catalogView = (row: any, legacy = false) => ({
   imageType: row.image_type || '', imageUrl: row.image_url || '', optionGroups: row.option_groups || [], legacy,
 });
 
-export async function sharedCatalogPage(_context?: unknown, cursor?: string, search = '') {
+export interface SharedCatalogOptions {
+  storeType?: string;
+  storeCategory?: string;
+  category?: string;
+  includeAll?: boolean;
+}
+
+export async function sharedCatalogPage(
+  _context?: unknown,
+  cursor?: string,
+  search = '',
+  options?: SharedCatalogOptions,
+) {
   if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 180)) throw new AdminError(400,'مؤشر غير صالح.');
   if (typeof search !== 'string' || search.length > 120) throw new AdminError(400,'بحث غير صالح.');
   let source = 'catalog', after = '';
   if (cursor) { const split = cursor.indexOf(':'); source = cursor.slice(0,split); after = cursor.slice(split+1); if (!['catalog','legacy'].includes(source)) throw new AdminError(400,'مؤشر غير صالح.'); if (after) validId(after); }
   const client = supabaseAdminClient();
+  const hasFilter = Boolean(
+    (!options?.includeAll && (options?.storeType || options?.storeCategory)) ||
+    options?.category?.trim(),
+  );
+  const categoryFilter = options?.category?.trim().toLowerCase() || '';
+
+  const matchesOptions = (item: any) => {
+    if (!options?.includeAll && (options?.storeType || options?.storeCategory)) {
+      if (!isCategoryAllowedForStore(item.category, options.storeType, options.storeCategory)) {
+        return false;
+      }
+    }
+    if (categoryFilter) {
+      if (String(item.category || '').trim().toLowerCase() !== categoryFilter) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const read = async (kind: string, position: string) => {
     let query: any;
     if (kind === 'catalog') {
@@ -52,14 +90,37 @@ export async function sharedCatalogPage(_context?: unknown, cursor?: string, sea
     if (error) throw new AdminError(503,'تعذر تحميل الكتالوج العام.');
     const rows = data || [], eligible = rows.slice(0,50);
     const items = eligible.flatMap((row: any) => {
-      try { return [kind === 'legacy' ? { ...catalogView({ ...row, option_groups: row.options },true), ...publishedDefinition({ ...row, optionGroups: row.options }) } : catalogView(row)]; }
-      catch { return []; }
+      try {
+        const mapped = kind === 'legacy'
+          ? { ...catalogView({ ...row, option_groups: row.options },true), ...publishedDefinition({ ...row, optionGroups: row.options }) }
+          : catalogView(row);
+        return matchesOptions(mapped) ? [mapped] : [];
+      } catch { return []; }
     });
     return {items,nextCursor: rows.length > 50 ? kind+':'+eligible.at(-1)!.id : kind === 'catalog' ? 'legacy:' : null};
   };
-  const result = await read(source,after);
-  if (source === 'catalog' && result.nextCursor === 'legacy:') { const legacy = await read('legacy',''); return {items:[...result.items,...legacy.items],nextCursor:legacy.nextCursor}; }
-  return result;
+
+  const collected: any[] = [];
+  let currentSource = source;
+  let currentAfter = after;
+  let nextCursor: string | null = null;
+  const maxHops = hasFilter ? 4 : 2;
+
+  for (let hop = 0; hop < maxHops; hop++) {
+    const page = await read(currentSource, currentAfter);
+    collected.push(...page.items);
+    nextCursor = page.nextCursor;
+
+    if (!nextCursor) break;
+    if (collected.length >= 24 && nextCursor !== 'legacy:') break;
+    if (!hasFilter && nextCursor !== 'legacy:') break;
+
+    const split = nextCursor.indexOf(':');
+    currentSource = nextCursor.slice(0, split);
+    currentAfter = nextCursor.slice(split + 1);
+  }
+
+  return { items: collected, nextCursor };
 }
 
 export async function publishCatalogProduct(id: string, context: any) {

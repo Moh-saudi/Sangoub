@@ -7,6 +7,7 @@ import { defaultCustomerHome } from '../types/appContent';
 import { DEFAULT_SANGOUB_BANNERS } from '../storefront/types/banner';
 import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import { getCuratedProductImageSync } from '../utils/productImageFinder';
+import { isCategoryAllowedForStore } from '../utils/catalogFiltering';
 import { deleteLaunchPopupFrom, launchPopupList, saveLaunchPopupInto } from './launchPopupRules';
 
 function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
@@ -81,6 +82,7 @@ const serverOrderActions = new Set([
   'profile', 'list', 'portal-active', 'portal-history', 'prepare', 'legacy-prepare', 'report-issue',
   'resolve-issue', 'inspect', 'courier-pickup', 'pickup', 'courier-depart', 'depart',
   'courier-location', 'merchant-tracking', 'cancel',
+  'shared-catalog', 'link-catalog-product', 'create-merchant-product', 'set-product-image',
 ]);
 
 export async function operationsApi(endpoint: 'operations' | 'app-content', body: any) {
@@ -403,13 +405,16 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
 
     if (body.action === 'shared-catalog') {
       try {
-        let catQuery = supabase.from('catalog_products').select('*').limit(60);
+        const hasActivityFilter = Boolean(!body.includeAll && (body.storeType || body.storeCategory));
+        const rawLimit = hasActivityFilter ? 140 : 60;
+
+        let catQuery = supabase.from('catalog_products').select('*').limit(rawLimit);
         if (body.query) {
           catQuery = catQuery.ilike('name', `%${body.query}%`);
         }
         const { data: catData } = await catQuery;
 
-        let prodQuery = supabase.from('products').select('*').limit(60);
+        let prodQuery = supabase.from('products').select('*').limit(rawLimit);
         if (body.query) {
           prodQuery = prodQuery.ilike('name', `%${body.query}%`);
         }
@@ -419,6 +424,12 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         const itemMap = new Map<string, any>();
 
         for (const p of combined) {
+          if (hasActivityFilter && !isCategoryAllowedForStore(p.category, body.storeType, body.storeCategory)) {
+            continue;
+          }
+          if (body.category && String(p.category || '').trim() !== String(body.category).trim()) {
+            continue;
+          }
           if (!itemMap.has(p.id)) {
             const rawImg = p.image_url || p.imageUrl;
             const validImg = (rawImg && typeof rawImg === 'string' && (rawImg.startsWith('http') || rawImg.startsWith('/') || rawImg.startsWith('data:image')))
@@ -437,6 +448,10 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         console.warn('[operationsApi] shared-catalog query error:', err);
         return { items: [], nextCursor: null };
       }
+    }
+
+    if (body.action === 'create-merchant-product' || body.action === 'set-product-image' || body.action === 'link-catalog-product') {
+      return await authenticatedApi('/api/' + endpoint, body);
     }
 
     if (body.action === 'legacy-prepare' && body.id) {

@@ -6,6 +6,8 @@ import { PreparationTasks } from './components/PreparationTasks';
 import { LoadingState, ErrorState, EmptyState, ConnectionState } from './components/ui/DataStates';
 import { MerchantModal } from './components/ui/MerchantModal';
 import { operationsApi } from './lib/operationsApi';
+import { uploadCatalogImage } from './lib/catalogImages';
+import type { CreateMerchantProductInput } from './components/MerchantCatalogPicker';
 import { sendOrderStageNotice } from './lib/orderStageNotice';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { cleanCourierName, cleanCustomerName } from './utils/sanitizeName';
@@ -743,6 +745,39 @@ export default function MerchantApp() {
     await merchantMutation({ action: 'link-catalog-product', catalogProductId, price, ...(existingProductId ? { existingProductId } : {}) });
   }
 
+  async function handleCreateProduct(
+    input: CreateMerchantProductInput,
+    imageFile?: File | null,
+  ): Promise<Product | void> {
+    setError('');
+    const targetStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+    const result = await operationsApi('operations', {
+      action: 'create-merchant-product',
+      ...(targetStoreId ? { storeId: targetStoreId } : {}),
+      ...input,
+    });
+    let created: Product | undefined = result?.product;
+    if (imageFile && created?.id) {
+      const uploaded = await uploadCatalogImage('products', created.id, imageFile);
+      await operationsApi('operations', {
+        action: 'set-product-image',
+        ...(targetStoreId ? { storeId: targetStoreId } : {}),
+        id: created.id,
+        imageUrl: uploaded.url,
+        imageKey: uploaded.key,
+      });
+      created = { ...created, imageUrl: uploaded.url };
+    }
+    if (created) {
+      updateProductsState((prev) => [
+        created!,
+        ...prev.filter((p) => p.id !== created!.id),
+      ]);
+    }
+    void refreshMerchant.current();
+    return created;
+  }
+
   async function handleArchiveProduct(id: string, archived: boolean) {
     const previous = products.find((p) => p.id === id);
     updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, archived, inStock: !archived } : p)));
@@ -1239,6 +1274,7 @@ export default function MerchantApp() {
               productsLoading={catalogLoading}
               onLoadMoreProducts={() => { if (catalogLoading) return; catalogPages.current++; setCatalogLoading(true); void refreshMerchant.current(); }}
               onLinkProduct={handleLinkProduct}
+              onCreateProduct={handleCreateProduct}
               onArchiveProduct={handleArchiveProduct}
               onUpdateProductImage={handleUpdateProductImage}
               onProductUpdate={handleProductUpdated}
