@@ -48,6 +48,10 @@ export type OperationIdentity = OperationBase;
 export function requireOperationalAccess(context: OperationIdentity) {
  if (!context.verified) throw new AdminError(403, 'أكد بريدك الإلكتروني أو هاتفك أولًا ثم سجل الدخول.');
  if(context.role==='courier'){const error=courierApprovalError(context.staff,context.profile);if(error)throw new AdminError(403,error);}
+ // Courier accounts are made by the administration with an email and a
+ // password; a Google or Apple sign-in to the same address stays a customer.
+ if (context.role === 'courier' && context.actor.auth_method && context.actor.auth_method !== 'password')
+  throw new AdminError(403, 'حساب المندوب يدخل بالبريد وكلمة السر التي أنشأتها الإدارة فقط.');
  if (!['admin', 'restaurant', 'courier'].includes(context.role)) throw new AdminError(403, 'الحساب غير مخصص للتحضير أو التوصيل.');
 }
 export function canPrepareOrder(order: any) {
