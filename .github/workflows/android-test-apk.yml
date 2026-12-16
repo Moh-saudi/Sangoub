@@ -1,0 +1,38 @@
+name: Android test APK
+# An installable APK for the emulator and test phones, built from the work
+# branch. It is signed with the debug key, so it never replaces a Google
+# Play install: uninstall the Play app first. Not for Google Play.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['mobile_app/**', '.github/workflows/android-test-apk.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-test-apk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --profile --target-platform android-arm64,android-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sangoub-test-apk
+          path: mobile_app/build/app/outputs/flutter-apk/app-profile.apk
+          retention-days: 7
