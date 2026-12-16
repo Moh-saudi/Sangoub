@@ -934,6 +934,27 @@ class _TaskCard extends StatelessWidget {
                     ],
                   ),
                 )
+              else if (task.needsTransferConfirmation)
+                Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: CourierColors.blueSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.receipt_long_rounded, size: 18, color: CourierColors.blue),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${courierPaymentName(task.paymentMethod)}: اطلب رقم التحويل عند التسليم',
+                          style: courierText(12.5, weight: FontWeight.w700, color: CourierColors.blue),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
               else if (task.paidOnline)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

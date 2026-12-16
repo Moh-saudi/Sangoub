@@ -57,9 +57,15 @@ export interface MerchantOrdersKanbanProps {
   onRefreshOrders?: () => void;
 }
 
-/** An electronic payment that is not confirmed yet: the store may not start it. */
+/** Instapay and Vodafone Cash are collected by Sangoub, never by the store. */
+const sangoubCollects = (order: Order) =>
+  ['instapay', 'vodafone_cash'].includes(order.paymentMethod as string);
+
+/** A card payment the customer has not finished yet: the store may not start it.
+ *  Transfers are prepared at once; Sangoub settles them with the customer. */
 const awaitingPayment = (order: Order) =>
-  order.fulfillmentVersion === 2 && (order.paymentMethod as string) !== 'cash' && order.paymentStatus !== 'paid';
+  order.fulfillmentVersion === 2 && (order.paymentMethod as string) !== 'cash'
+  && !sangoubCollects(order) && order.paymentStatus !== 'paid';
 
 type KanbanColumnId = 'new' | 'review' | 'preparing' | 'ready';
 type FilterTabId = 'all' | 'new' | 'review' | 'preparing' | 'ready' | 'with_courier' | 'archive';
@@ -1477,11 +1483,9 @@ interface OrderDetailsDrawerProps {
 
 const paymentLabel = (order: Order) => {
   const method = order.paymentMethod as string;
-  if (order.paymentStatus === 'paid') return { text: 'مدفوع', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
   if (method === 'cash') return { text: 'كاش عند التسليم', tone: 'bg-amber-50 text-amber-900 border-amber-200' };
-  if (method === 'instapay') return { text: 'إنستاباي، بانتظار التحويل', tone: 'bg-sky-50 text-sky-900 border-sky-200' };
-  if (method === 'vodafone_cash') return { text: 'فودافون كاش، بانتظار التحويل', tone: 'bg-sky-50 text-sky-900 border-sky-200' };
-  return { text: 'دفع إلكتروني', tone: 'bg-slate-50 text-slate-700 border-slate-200' };
+  if (order.paymentStatus === 'paid' || sangoubCollects(order)) return { text: 'مدفوع عبر سنجوب', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+  return { text: 'بانتظار الدفع الإلكتروني', tone: 'bg-sky-50 text-sky-900 border-sky-200' };
 };
 
 /** The delivery address without placeholder parts such as "دور غير محدد". */

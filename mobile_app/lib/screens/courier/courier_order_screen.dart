@@ -621,6 +621,24 @@ class _MoneyPanel extends StatelessWidget {
               ],
             ),
           )
+        else if (task.needsTransferConfirmation)
+          CourierPanel(
+            color: CourierColors.blueSoft,
+            borderColor: const Color(0xFFBFDBFE),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.receipt_long_rounded, color: CourierColors.blue),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'لم تتأكد سنجوب من التحويل بعد. لا تحصّل نقدًا: اطلب من العميل رقم عملية التحويل واكتبه عند التسليم.',
+                    style: courierText(13, weight: FontWeight.w800, color: CourierColors.blue, height: 1.6),
+                  ),
+                ),
+              ],
+            ),
+          )
         else if (task.paidOnline)
           CourierPanel(
             color: CourierColors.blueSoft,
