@@ -1,0 +1,280 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'api_service.dart';
+import 'supabase_service.dart';
+
+/// A nearby store asking this courier to carry one of its orders. The
+/// courier answers before [expiresAt] or the store moves to the next one.
+class CourierDispatchRequest {
+  const CourierDispatchRequest({
+    required this.id,
+    required this.storeName,
+    required this.orderNumber,
+    required this.expiresAt,
+  });
+
+  factory CourierDispatchRequest.fromMap(Map<String, dynamic> map) =>
+      CourierDispatchRequest(
+        id: '${map['id'] ?? ''}',
+        storeName: '${map['storeName'] ?? 'متجر قريب'}',
+        orderNumber: '${map['orderNumber'] ?? ''}',
+        expiresAt:
+            DateTime.tryParse('${map['expiresAt'] ?? ''}')?.toLocal() ??
+            DateTime.now(),
+      );
+
+  final String id;
+  final String storeName;
+  final String orderNumber;
+  final DateTime expiresAt;
+}
+
+class CourierPickupPoint {
+  const CourierPickupPoint({
+    required this.storeId,
+    required this.name,
+    required this.address,
+    required this.ready,
+    required this.pickedUp,
+  });
+
+  final String storeId;
+  final String name;
+  final String address;
+
+  /// The store marked its part ready for the courier.
+  final bool ready;
+  final bool pickedUp;
+}
+
+class CourierOrderItem {
+  const CourierOrderItem({required this.name, required this.quantity});
+  final String name;
+  final int quantity;
+}
+
+/// One order this courier carries, as the server's courier list gives it.
+class CourierTask {
+  const CourierTask({
+    required this.id,
+    required this.orderNumber,
+    required this.status,
+    required this.customerName,
+    required this.customerPhone,
+    required this.address,
+    required this.amountToCollect,
+    required this.paymentMethod,
+    required this.items,
+    required this.pickupPoints,
+    required this.received,
+    this.needsTransferConfirmation = false,
+    this.latitude,
+    this.longitude,
+  });
+
+  factory CourierTask.fromMap(Map<String, dynamic> map) {
+    final stops = <String, Map>{};
+    for (final stop in (map['stops'] as List? ?? const [])) {
+      if (stop is Map) stops['${stop['storeId']}'] = stop;
+    }
+    final points = <CourierPickupPoint>[];
+    for (final point in (map['pickupPoints'] as List? ?? const [])) {
+      if (point is! Map) continue;
+      final stop = stops['${point['storeId']}'];
+      final status = '${stop?['status'] ?? ''}';
+      points.add(
+        CourierPickupPoint(
+          storeId: '${point['storeId'] ?? ''}',
+          name: '${point['name'] ?? 'المتجر'}',
+          address: '${point['address'] ?? ''}',
+          ready:
+              (status == 'ready' && stop?['issueOpen'] != true) ||
+              status == 'picked_up',
+          pickedUp: status == 'picked_up',
+        ),
+      );
+    }
+    final items = <CourierOrderItem>[];
+    for (final item in (map['items'] as List? ?? const [])) {
+      if (item is! Map) continue;
+      final product = item['product'];
+      items.add(
+        CourierOrderItem(
+          name: '${product is Map ? product['name'] ?? 'صنف' : 'صنف'}',
+          quantity: (item['quantity'] as num?)?.toInt() ?? 1,
+        ),
+      );
+    }
+    final coordinates = map['coordinates'];
+    final address = [
+      map['ministry'],
+      if ('${map['floorNumber'] ?? ''}'.isNotEmpty) 'دور ${map['floorNumber']}',
+      if ('${map['roomNumber'] ?? ''}'.isNotEmpty) 'مكتب ${map['roomNumber']}',
+    ].where((part) => '${part ?? ''}'.trim().isNotEmpty).join('، ');
+    return CourierTask(
+      id: '${map['id'] ?? ''}',
+      orderNumber: '${map['orderNumber'] ?? ''}',
+      status: '${map['orderStatus'] ?? ''}',
+      customerName: '${map['profileName'] ?? ''}'.trim().isEmpty
+          ? 'عميل سنجوب'
+          : '${map['profileName']}',
+      customerPhone: '${map['phone'] ?? ''}',
+      address: address,
+      amountToCollect: (map['amountToCollect'] as num?)?.toDouble() ?? 0,
+      paymentMethod: '${map['paymentMethod'] ?? 'cash'}',
+      items: items,
+      pickupPoints: points,
+      received: map['received'] == true,
+      needsTransferConfirmation: map['needsTransferConfirmation'] == true,
+      latitude: coordinates is Map
+          ? (coordinates['latitude'] as num?)?.toDouble()
+          : null,
+      longitude: coordinates is Map
+          ? (coordinates['longitude'] as num?)?.toDouble()
+          : null,
+    );
+  }
+
+  final String id;
+  final String orderNumber;
+  final String status;
+  final String customerName;
+  final String customerPhone;
+  final String address;
+  final double amountToCollect;
+  final String paymentMethod;
+  final List<CourierOrderItem> items;
+  final List<CourierPickupPoint> pickupPoints;
+
+  /// Every pickup point handed its part to the courier.
+  final bool received;
+
+  /// Paid by bank transfer that the courier confirms with its reference.
+  final bool needsTransferConfirmation;
+  final double? latitude;
+  final double? longitude;
+
+  /// On the way to the customer: only delivery remains.
+  bool get onTheWay => status == 'with_courier';
+}
+
+/// The courier's calls to the Sangoub server, with the signed-in session.
+class CourierService {
+  CourierService({http.Client? client, Future<String?> Function()? token})
+    : _client = client ?? http.Client(),
+      _token =
+          token ??
+          (() async =>
+              SupabaseService().client.auth.currentSession?.accessToken);
+
+  final http.Client _client;
+  final Future<String?> Function() _token;
+
+  Future<Map<String, dynamic>> _post(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final token = await _token();
+    if (token == null) {
+      throw const ApiRequestException('انتهت جلسة الدخول. سجّل الدخول مرة أخرى.');
+    }
+    final response = await _client
+        .post(
+          Uri.parse('${ApiService.baseUrl}$path'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 20));
+    Map<String, dynamic> data;
+    try {
+      data = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    } catch (_) {
+      throw const ApiRequestException('تعذر قراءة رد الخادم. جرّب مرة أخرى.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiRequestException(
+        data['error']?.toString() ?? 'تعذر تنفيذ الطلب (${response.statusCode}).',
+      );
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _operation(Map<String, dynamic> body) =>
+      _post('/api/operations', body);
+
+  Future<List<CourierTask>> activeTasks() async {
+    final data = await _operation({'action': 'portal-active'});
+    return [
+      for (final item in (data['items'] as List? ?? const []))
+        if (item is Map) CourierTask.fromMap(Map<String, dynamic>.from(item)),
+    ];
+  }
+
+  /// Whether nearby requests are on for this account, and the open ones.
+  Future<({bool enabled, List<CourierDispatchRequest> requests})>
+  dispatchInbox() async {
+    final data = await _operation({'action': 'courier-dispatch-inbox'});
+    return (
+      enabled: data['enabled'] == true,
+      requests: [
+        for (final item in (data['requests'] as List? ?? const []))
+          if (item is Map)
+            CourierDispatchRequest.fromMap(Map<String, dynamic>.from(item)),
+      ],
+    );
+  }
+
+  Future<void> setAvailable({
+    required bool available,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+  }) => _operation({
+    'action': 'courier-availability',
+    'available': available,
+    if (available)
+      'coordinates': {
+        'latitude': latitude,
+        'longitude': longitude,
+        'accuracy': accuracy,
+      },
+  });
+
+  /// Returns true when the order is now this courier's.
+  Future<bool> respond(String requestId, {required bool accept}) async {
+    final data = await _operation({
+      'action': 'respond-to-dispatch',
+      'requestId': requestId,
+      'accept': accept,
+    });
+    return data['assigned'] == true;
+  }
+
+  Future<void> pickUp(String orderId, String storeId) => _operation({
+    'action': 'pickup',
+    'orderId': orderId,
+    'storeId': storeId,
+    'confirmed': true,
+  });
+
+  Future<void> depart(String orderId) =>
+      _operation({'action': 'depart', 'orderId': orderId});
+
+  Future<void> deliver(
+    String orderId, {
+    required String code,
+    required double collectedAmount,
+    String? transferReference,
+  }) => _post('/api/order-delivery', {
+    'action': 'deliver',
+    'orderId': orderId,
+    'otpCode': code,
+    'collectedAmount': collectedAmount,
+    'transferReference': ?transferReference,
+  });
+}

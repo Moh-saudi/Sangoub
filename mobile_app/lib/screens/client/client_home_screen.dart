@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+import '../courier/courier_home_screen.dart';
 import '../../widgets/customer_reorder_rail.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
@@ -250,10 +251,13 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = Provider.of<AuthProvider>(context);
+    // An approved courier signed in with the administration's email and
+    // password works from the courier screens; everyone else shops.
+    if (auth.isCourierMode) return const CourierHomeScreen();
     final cart = Provider.of<CartProvider>(context);
     final orders = context.read<OrdersProvider>();
     final catalog = context.read<CatalogProvider>();
-    final auth = Provider.of<AuthProvider>(context);
 
     final customerId = auth.currentUser?.id;
     if (auth.isAuthenticated &&

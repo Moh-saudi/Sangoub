@@ -220,6 +220,8 @@ class NotificationService with WidgetsBindingObserver {
     if (message.data['userId'] is String && message.data['userId'] != owner) {
       return;
     }
+    // The courier screen rings and shows nearby requests itself.
+    if (message.data['nearbyRequest'] == 'true') return;
     final id = message.messageId;
     if (id != null && !_delivered.add(id)) return;
     if (_delivered.length > 64) _delivered.remove(_delivered.first);
