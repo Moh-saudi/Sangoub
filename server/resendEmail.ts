@@ -9,7 +9,7 @@ export function isResendConfigured(apiKey?: string): boolean {
 
 export function getResendFromAddress(from?: string): string {
   const resolved = (from ?? process.env.RESEND_FROM_EMAIL ?? '').trim();
-  return resolved || 'سنجوب لتكنولوجيا التوصيل <notifications@sangoub.el7lm.com>';
+  return resolved || 'Sangoub <sangoub@el7lm.com>';
 }
 
 export function normalizeValidEmail(value?: string | null): string | null {
