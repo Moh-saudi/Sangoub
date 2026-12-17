@@ -27,10 +27,14 @@ import { OrdersPage } from './pages/OrdersPage';
 import { AccountPage } from './pages/AccountPage';
 import { LegalPolicyPage } from './pages/LegalPolicyPage';
 import { CareersPage } from './pages/CareersPage';
+import { AreaLandingPage } from './pages/AreaLandingPage';
+import { BRAND_SEO_NAME, SEO_AREA_PAGES, getSeoAreaBySlug } from '../constants/seoAreas';
 import { LAUNCH_CONFIG } from '../config/launchConfig';
 import { enableWebPushNotifications } from '../lib/webPushNotifications';
 import { supabase } from '../lib/supabase';
 import { useVisitorCounter } from '../utils/useVisitorCounter';
+import { getStoreSlug, resolveStoreSlug } from '../utils/storeAssets';
+import { DEFAULT_SITE_ORIGIN } from '../../server/seo';
 
 /**
  * Hook to detect viewport width changes in real time
@@ -56,7 +60,7 @@ const StorefrontRouter: React.FC = () => {
   // Automatically track real-time website visits for analytics dashboard
   useVisitorCounter();
 
-  const { currentPath, navigate, cartItems, serviceArea, catalogError, user, isNotificationsModalOpen, setIsNotificationsModalOpen } = useStore();
+  const { currentPath, navigate, cartItems, serviceArea, catalogError, user, stores, isNotificationsModalOpen, setIsNotificationsModalOpen } = useStore();
   const [areaModalOpen, setAreaModalOpen] = useState(false);
   const [cartModalOpen, setCartModalOpen] = useState(false);
   const [voltScreen, setVoltScreen] = useState<VoltScreen | null>(null);
@@ -172,13 +176,88 @@ const StorefrontRouter: React.FC = () => {
   const isTermsPage = currentPath === '/terms' || currentPath === '/policies/terms';
   const isPrivacyPage = currentPath === '/privacy' || currentPath === '/policies/privacy';
   const isCareersPage = currentPath === '/careers';
+  const isOffersPage = currentPath === '/offers';
+  const isAreaLandingPage = currentPath === '/delivery' || currentPath.startsWith('/delivery/');
+  const currentAreaSlug = isAreaLandingPage
+    ? decodeURIComponent(currentPath.replace(/^\/delivery\/?/, '').replace(/\/$/, '')) || 'new-capital'
+    : '';
   const isLegalPage = isTermsPage || isPrivacyPage || isCareersPage;
   const currentStoreId = isSingleStore ? decodeURIComponent(currentPath.replace(/^\/stores\//, '').replace(/\/$/, '')) : '';
   const currentProductId = isSingleProduct ? decodeURIComponent(currentPath.replace(/^\/(products|product)\//, '').replace(/\/$/, '')) : '';
 
   useEffect(() => {
-    document.title = 'سنجوب | Sangoub';
-  }, []);
+    const cleanPath = currentPath === '/' ? '/' : currentPath.replace(/\/+$/, '') || '/';
+    let title = 'سنجوب توصيل العاصمة | توصيل العاصمة الإدارية والحي الحكومي وزهرة العاصمة وبدر';
+    let description =
+      'سنجوب توصيل العاصمة الإدارية الجديدة — أسرع دليفري وتوصيل طلبات لموظفي الحي الحكومي والوزارات، وسكان زهرة العاصمة، R3، R5، مدينة بدر، وحدائق العاصمة.';
+    let canonical = `${DEFAULT_SITE_ORIGIN}/`;
+
+    if (isAreaLandingPage) {
+      const area = getSeoAreaBySlug(currentAreaSlug) || SEO_AREA_PAGES[0];
+      title = area.title;
+      description = area.description;
+      canonical = `${DEFAULT_SITE_ORIGIN}${area.path}`;
+    } else if (isOffersPage) {
+      title = `عروض وخصومات العاصمة الإدارية وزهرة العاصمة | ${BRAND_SEO_NAME}`;
+      description =
+        'أحدث عروض وخصومات السوبرماركت والمطاعم والصيدليات في العاصمة الإدارية الجديدة والحي الحكومي وزهرة العاصمة وبدر عبر سنجوب.';
+      canonical = `${DEFAULT_SITE_ORIGIN}/offers`;
+    } else if (isSingleStore && currentStoreId) {
+      const canonicalId = resolveStoreSlug(currentStoreId);
+      const matched = stores.find(
+        (s) =>
+          s.id === canonicalId ||
+          s.id === currentStoreId ||
+          getStoreSlug(s) === currentStoreId ||
+          s.name === currentStoreId ||
+          (currentStoreId.includes('sangoub') && (s.id === 'a0000000-0000-0000-0000-000000000001' || s.name.includes('سنجوب')))
+      );
+      if (matched) {
+        const slug = getStoreSlug(matched);
+        title = `${matched.name} - توصيل سريع في العاصمة الإدارية الجديدة | ${BRAND_SEO_NAME}`;
+        description = `اطلب أونلاين من ${matched.name} مع توصيل سريع إلى باب منزلك أو مكتبك في العاصمة الإدارية الجديدة والحي الحكومي وR3 وR5 وزهرة العاصمة وبدر عبر ${BRAND_SEO_NAME}.`;
+        canonical = `${DEFAULT_SITE_ORIGIN}/stores/${encodeURIComponent(slug)}`;
+      } else {
+        title = `متاجر ومطاعم وصيدليات العاصمة الإدارية والحي الحكومي | ${BRAND_SEO_NAME}`;
+        canonical = `${DEFAULT_SITE_ORIGIN}/stores`;
+      }
+    } else if (isStoresList) {
+      title = `متاجر ومطاعم وصيدليات العاصمة الإدارية والحي الحكومي | ${BRAND_SEO_NAME}`;
+      description =
+        'تصفح جميع السوبرماركت والمطاعم والصيدليات المتاحة للتوصيل الفوري عبر سنجوب توصيل العاصمة في العاصمة الإدارية الجديدة، الحي الحكومي، R3، R5، زهرة العاصمة، مدينة بدر، وحدائق العاصمة.';
+      canonical = `${DEFAULT_SITE_ORIGIN}/stores`;
+    } else if (isCareersPage) {
+      title = `وظائف العاصمة الإدارية وبدر وزهرة العاصمة | ${BRAND_SEO_NAME}`;
+      description =
+        'انضم إلى فريق سنجوب توصيل العاصمة: مطلوب مناديب توصيل، محاسبين، مبيعات، علاقات تجار، مشرفي مناطق، وتحضير منتجات في العاصمة الإدارية الجديدة وبدر وزهرة العاصمة.';
+      canonical = `${DEFAULT_SITE_ORIGIN}/careers`;
+    } else if (isPrivacyPage) {
+      title = `سياسة الخصوصية | ${BRAND_SEO_NAME}`;
+      canonical = `${DEFAULT_SITE_ORIGIN}/privacy`;
+    } else if (isTermsPage) {
+      title = `الشروط والأحكام | ${BRAND_SEO_NAME}`;
+      canonical = `${DEFAULT_SITE_ORIGIN}/terms`;
+    } else if (isOrdersPage) {
+      title = `طلباتي | ${BRAND_SEO_NAME}`;
+      canonical = `${DEFAULT_SITE_ORIGIN}/my-orders`;
+    } else if (isAccountPage) {
+      title = `حسابي | ${BRAND_SEO_NAME}`;
+      canonical = `${DEFAULT_SITE_ORIGIN}/account`;
+    } else if (isSingleProduct) {
+      title = `تفاصيل المنتج | ${BRAND_SEO_NAME}`;
+      canonical = `${DEFAULT_SITE_ORIGIN}${cleanPath}`;
+    }
+
+    document.title = title;
+    const descMeta = document.querySelector('meta[name="description"]');
+    if (descMeta) {
+      descMeta.setAttribute('content', description);
+    }
+    const canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (canonicalLink) {
+      canonicalLink.setAttribute('href', canonical);
+    }
+  }, [currentPath, currentStoreId, currentAreaSlug, isStoresList, isSingleStore, isSingleProduct, isCareersPage, isOffersPage, isAreaLandingPage, isPrivacyPage, isTermsPage, isOrdersPage, isAccountPage, stores]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -278,7 +357,7 @@ const StorefrontRouter: React.FC = () => {
     setTrackingModalOpen(true);
   };
 
-  const useMobileStorefront = isMobile && !isCareersPage && !isLegalPage;
+  const useMobileStorefront = isMobile && !isCareersPage && !isLegalPage && !isAreaLandingPage;
   const voltWidget = voltOnWeb && !isLegalPage && (
     <>
       {!voltHidden && !voltScreen && !cartModalOpen && !registerModalOpen && !areaModalOpen && !trackingModalOpen && !isNotificationsModalOpen && (
@@ -367,6 +446,12 @@ const StorefrontRouter: React.FC = () => {
               />
             ) : isCareersPage ? (
               <CareersPage onBackToHome={() => navigate('/')} />
+            ) : isAreaLandingPage ? (
+              <AreaLandingPage
+                slug={currentAreaSlug}
+                onBackToHome={() => navigate('/')}
+                onOpenAreaModal={() => setAreaModalOpen(true)}
+              />
             ) : isLegalPage ? (
               <LegalPolicyPage
                 initialTab={isPrivacyPage ? 'privacy' : 'terms'}

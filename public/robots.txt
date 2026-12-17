@@ -1,0 +1,25 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin
+Disallow: /admin/
+Disallow: /merchant
+Disallow: /merchant/
+Disallow: /courier
+Disallow: /courier/
+Disallow: /kitchen
+Disallow: /kitchen/
+Disallow: /api/
+Disallow: /checkout/
+Disallow: /cart
+Disallow: /account
+Disallow: /profile
+Disallow: /settings
+Disallow: /addresses
+Disallow: /orders
+Disallow: /my-orders
+Disallow: /track
+Disallow: /login
+Disallow: /register
+
+Sitemap: https://sangoub.el7lm.com/sitemap.xml

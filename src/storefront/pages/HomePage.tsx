@@ -10,6 +10,7 @@ import { CategoryRail } from '../components/CategoryRail';
 import { formatEGP } from '../../utils/orderCalculations';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
 import { getStoreLogo, matchStoreId, isProductOrderableNow } from '../../utils/storeAssets';
+import { BRAND_SEO_NAME, SEO_AREA_PAGES } from '../../constants/seoAreas';
 import type { Product } from '../../types';
 import {
   matchProductToCategory,
@@ -41,7 +42,8 @@ import {
   Zap,
   ShoppingBag,
   ChevronLeft,
-  Sandwich
+  Sandwich,
+  MapPin
 } from 'lucide-react';
 
 interface HomePageProps {
@@ -682,6 +684,39 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAreaModal }) => {
               return null;
           }
         })}
+
+        {/* Local SEO Service Zones Directory */}
+        <section
+          aria-label="مناطق توصيل سنجوب في العاصمة الإدارية"
+          className="mt-8 rounded-2xl bg-white border border-[#E5E7EB] p-4 sm:p-5 shadow-2xs"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div>
+              <h1 className="text-sm sm:text-base font-black text-[#15323E]">
+                {BRAND_SEO_NAME} — توصيل العاصمة الإدارية والحي الحكومي وزهرة العاصمة وبدر
+              </h1>
+              <p className="text-xs text-[#6B7280] mt-0.5 leading-relaxed">
+                أسرع خدمة توصيل فطار وغداء لموظفي الوزارات بالحي الحكومي، وسوبرماركت ومطاعم وصيدليات لسكان زهرة العاصمة، R3، R5، مدينة بدر، وحدائق العاصمة.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {SEO_AREA_PAGES.map((area) => (
+              <a
+                key={area.slug}
+                href={area.path}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(area.path);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] hover:border-[#FF5900] hover:text-[#FF5900] px-3 py-1.5 text-xs font-bold text-[#374151] transition-colors"
+              >
+                <MapPin size={13} aria-hidden="true" />
+                <span>توصيل {area.shortLabel}</span>
+              </a>
+            ))}
+          </div>
+        </section>
 
       </div>
 

@@ -17,6 +17,14 @@ import { onRequest as osm } from './functions/api/osm/[action].ts';
 import { onRequest as partnerApplication } from './functions/api/partner-application.ts';
 import { onRequest as jobApplication } from './functions/api/job-application.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  fetchActiveStoresForSeo,
+  injectSeoIntoHtml,
+  normalizeSiteOrigin,
+  resolveSeoMeta,
+} from './server/seo.ts';
 import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
 
@@ -25,6 +33,9 @@ type Env = {
   CATALOG_IMAGES: Parameters<typeof catalogImages>[0]['env']['CATALOG_IMAGES'];
   SANGOUB_GEIDEA_ENABLED?: string;
   PAYMENT_RECEIPTS?: TransferReceiptBucket;
+  APP_URL?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
 };
 
 type Execution = { waitUntil(task: Promise<unknown>): void };
@@ -53,40 +64,80 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/user-avatar', userAvatar],
 ]);
 
+function withNoIndexHeader(response: Response): Response {
+  const res = new Response(response.body, response);
+  res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return res;
+}
+
 export default {
   async fetch(request: Request, env: Env, execution?: Execution): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
+    const origin = normalizeSiteOrigin(env.APP_URL || url.origin);
+
     if (pathname === '/api/osm/search' || pathname === '/api/osm/route') {
       const { ASSETS, CATALOG_IMAGES, ...osmEnv } = env;
       const response = await osm({ request, env: osmEnv, params: { action: pathname.slice('/api/osm/'.length) } });
-      return withSecurityHeaders(response);
+      return withSecurityHeaders(withNoIndexHeader(response));
     }
     if (pathname === '/api/gemini/read-list' || pathname === '/api/gemini/list-voice' || pathname === '/api/gemini/speak') {
       const response = await gemini({ request, env, params: { action: pathname.slice('/api/gemini/'.length) } });
-      return withSecurityHeaders(response);
+      return withSecurityHeaders(withNoIndexHeader(response));
     }
     const handler = apiRoutes.get(pathname);
     if (handler) {
       const response = await handler({ request, env, waitUntil: execution?.waitUntil.bind(execution) });
-      return withSecurityHeaders(response);
+      return withSecurityHeaders(withNoIndexHeader(response));
     }
 
     if (pathname === '/api' || pathname.startsWith('/api/')) {
-      return withSecurityHeaders(apiNotFound({ request }));
+      return withSecurityHeaders(withNoIndexHeader(apiNotFound({ request })));
     }
+
+    if (pathname === '/sitemap.xml' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const stores = await fetchActiveStoresForSeo(env);
+      const xml = buildSitemapXml(stores, origin);
+      const headers = new Headers({
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+      });
+      return withSecurityHeaders(
+        new Response(request.method === 'HEAD' ? null : xml, { status: 200, headers })
+      );
+    }
+
+    if (pathname === '/robots.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const txt = buildRobotsTxt(origin);
+      const headers = new Headers({
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400',
+      });
+      return withSecurityHeaders(
+        new Response(request.method === 'HEAD' ? null : txt, { status: 200, headers })
+      );
+    }
+
     const assetResponse = await env.ASSETS.fetch(request);
-    if ((pathname === '/careers' || pathname === '/careers/') && assetResponse.headers.get('content-type')?.includes('text/html')) {
-      const html = await assetResponse.text();
-      const careersHtml = html
-        .replace(/<title>[^<]*<\/title>/, '<title>انضم إلى فريق سنجوب | التوظيف</title>')
-        .replace(/<meta property="og:title" content="[^"]*"\s*\/>/, '<meta property="og:title" content="انضم إلى فريق سنجوب | بوابة التوظيف" />')
-        .replace(/<meta property="og:description" content="[^"]*"\s*\/>/, '<meta property="og:description" content="قدم الآن للعمل مع سنجوب: مندوب توصيل، محاسب، مبيعات، علاقات تجار، مشرفين، وتحضير منتجات." />')
-        .replace(/<meta property="og:url" content="[^"]*"\s*\/>/, '<meta property="og:url" content="https://sangoub.el7lm.com/careers" />')
-        .replace(/<meta name="twitter:description" content="[^"]*"\s*\/>/, '<meta name="twitter:description" content="قدم الآن للعمل مع سنجوب: مندوب توصيل، محاسب، مبيعات، علاقات تجار، مشرفين، وتحضير منتجات." />');
+    if (assetResponse.headers.get('content-type')?.includes('text/html')) {
+      const stores =
+        pathname === '/stores' || pathname.startsWith('/stores/')
+          ? await fetchActiveStoresForSeo(env)
+          : [];
+      const meta = resolveSeoMeta(pathname, origin, stores);
       const headers = new Headers(assetResponse.headers);
       headers.delete('content-length');
-      return withSecurityHeaders(new Response(careersHtml, { status: assetResponse.status, headers }));
+      if (meta.isNoIndex) {
+        headers.set('X-Robots-Tag', 'noindex, nofollow');
+      }
+      if (request.method === 'HEAD') {
+        return withSecurityHeaders(new Response(null, { status: assetResponse.status, headers }));
+      }
+      const html = await assetResponse.text();
+      const seoHtml = injectSeoIntoHtml(html, meta);
+      return withSecurityHeaders(new Response(seoHtml, { status: assetResponse.status, headers }));
     }
+
     return withSecurityHeaders(assetResponse);
   },
 };
