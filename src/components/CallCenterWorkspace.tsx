@@ -65,6 +65,8 @@ import {
   buildTelUrl,
   buildWhatsAppUrl,
   computeCallCenterKpis,
+  formatCleanOrderAddress,
+  isMeaningfulAddressPart,
   renderCallTemplate,
   type CallCenterAgent,
   type CallChannel,
@@ -530,13 +532,12 @@ export function CallCenterWorkspace({
       setSelectedTemplateKey(matching.key);
       const storeInfo = getStoreInfoForOrder(selectedOrder);
       const courierInfo = getCourierInfoForOrder(selectedOrder);
-      const addr = [
-        selectedOrder.deliveryAddress || selectedOrder.address || selectedOrder.ministry,
-        selectedOrder.floorNumber ? `دور ${selectedOrder.floorNumber}` : '',
-        selectedOrder.roomNumber ? `غرفة/شقة ${selectedOrder.roomNumber}` : '',
-      ]
-        .filter(Boolean)
-        .join(' - ');
+      const addr = formatCleanOrderAddress({
+        address: selectedOrder.deliveryAddress || selectedOrder.address || selectedOrder.ministry,
+        building: selectedOrder.buildingNumber,
+        floor: selectedOrder.floorNumber,
+        room: selectedOrder.roomNumber,
+      });
       setCustomWaMessage(
         renderCallTemplate(matching.body, {
           customerName: selectedOrder.profileName,
@@ -855,6 +856,34 @@ export function CallCenterWorkspace({
       setTemplates((prev) => prev.filter((item) => item.id !== tpl.id));
     } catch (error: any) {
       await showAlert(error?.message || 'تعذر حذف القالب.');
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleResetDefaultTemplates() {
+    if (!schemaReady) {
+      await showAlert('شغّل ملف SQL الخاص بالكول سنتر في Supabase أولاً لتحديث القوالب.');
+      return;
+    }
+    const confirmed = await confirmAction(
+      'تحديث القوالب الثمانية الافتراضية في قاعدة البيانات لاستخدام صيغة «سنجوب لتكنولوجيا التوصيل»؟',
+      'تحديث القوالب بصيغة سنجوب',
+      'تحديث الآن'
+    );
+    if (!confirmed) return;
+    setBusyAction(true);
+    try {
+      const res = await authenticatedApi('/api/call-center', { action: 'reset-default-templates' });
+      if (Array.isArray(res?.templates) && res.templates.length > 0) {
+        setTemplates((prev) => {
+          const custom = prev.filter((t) => !res.templates.some((r: CallTemplate) => r.key === t.key));
+          return [...res.templates, ...custom];
+        });
+      }
+      await showAlert('تم تحديث القوالب الافتراضية بصيغة «سنجوب لتكنولوجيا التوصيل».');
+    } catch (error: any) {
+      await showAlert(error?.message || 'تعذر تحديث القوالب الافتراضية.');
     } finally {
       setBusyAction(false);
     }
@@ -1253,11 +1282,23 @@ export function CallCenterWorkspace({
                       <p className="text-slate-700 leading-relaxed">
                         {selectedOrder.deliveryAddress || selectedOrder.address || selectedOrder.ministry || 'غير محدد'}
                       </p>
-                      {(selectedOrder.buildingNumber || selectedOrder.floorNumber || selectedOrder.roomNumber) && (
+                      {(isMeaningfulAddressPart(selectedOrder.buildingNumber) ||
+                        isMeaningfulAddressPart(selectedOrder.floorNumber) ||
+                        isMeaningfulAddressPart(selectedOrder.roomNumber)) && (
                         <p className="text-[11px] text-slate-500">
-                          {selectedOrder.buildingNumber ? `مبنى ${selectedOrder.buildingNumber} · ` : ''}
-                          {selectedOrder.floorNumber ? `دور ${selectedOrder.floorNumber} · ` : ''}
-                          {selectedOrder.roomNumber ? `شقة/مكتب ${selectedOrder.roomNumber}` : ''}
+                          {[
+                            isMeaningfulAddressPart(selectedOrder.buildingNumber)
+                              ? `مبنى ${selectedOrder.buildingNumber}`
+                              : '',
+                            isMeaningfulAddressPart(selectedOrder.floorNumber)
+                              ? `دور ${selectedOrder.floorNumber}`
+                              : '',
+                            isMeaningfulAddressPart(selectedOrder.roomNumber)
+                              ? `شقة/مكتب ${selectedOrder.roomNumber}`
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       )}
                       {selectedOrder.coordinates?.latitude && selectedOrder.coordinates?.longitude && (
@@ -1926,22 +1967,33 @@ export function CallCenterWorkspace({
                 عدّل أو أضف قوالب قصيرة للعميل والتاجر والمندوب؛ تُملأ بيانات الطلب تلقائياً عند الإرسال.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setEditingTemplate({
-                  title: '',
-                  targetType: 'customer',
-                  stage: 'confirmation',
-                  body: '',
-                  isActive: true,
-                })
-              }
-              className="h-9 px-3.5 rounded-xl bg-[#15323E] hover:bg-[#0F2630] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus size={15} />
-              <span>إضافة قالب جديد</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => void handleResetDefaultTemplates()}
+                className="h-9 px-3.5 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw size={14} />
+                <span>تحديث القوالب بصيغة سنجوب</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingTemplate({
+                    title: '',
+                    targetType: 'customer',
+                    stage: 'confirmation',
+                    body: '',
+                    isActive: true,
+                  })
+                }
+                className="h-9 px-3.5 rounded-xl bg-[#15323E] hover:bg-[#0F2630] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={15} />
+                <span>إضافة قالب جديد</span>
+              </button>
+            </div>
           </div>
 
           {editingTemplate && (

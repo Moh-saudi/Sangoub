@@ -107,7 +107,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'تأكيد الطلب والعنوان',
     targetType: 'customer',
     stage: 'confirmation',
-    body: 'أهلاً بحضرتك يا {العميل}، معاك فريق كول سنتر سنجوب بخصوص طلب رقم {رقم_الطلب} من {المتجر} بقيمة {المبلغ} عبر {طريقة_الدفع}. نرجو تأكيد العنوان: {العنوان}.',
+    body: 'أهلاً بحضرتك يا {العميل}، معاك فريق سنجوب لتكنولوجيا التوصيل بخصوص طلب رقم {رقم_الطلب} من {المتجر} بقيمة {المبلغ} ({طريقة_الدفع}). نرجو تأكيد العنوان: {العنوان}.',
     sortOrder: 10,
     isActive: true,
   },
@@ -117,7 +117,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'مراجعة التحويل المالي / إنستاباي',
     targetType: 'customer',
     stage: 'confirmation',
-    body: 'أهلاً {العميل}، بخصوص طلبك رقم {رقم_الطلب} بقيمة {المبلغ} ({طريقة_الدفع})، يرجى إرسال صورة إيصال التحويل أو الرقم المرجعي لتأكيد السداد فوراً واستمرار التحضير.',
+    body: 'أهلاً {العميل}، معاك فريق سنجوب لتكنولوجيا التوصيل بخصوص طلبك رقم {رقم_الطلب} بقيمة {المبلغ} ({طريقة_الدفع}). يرجى إرسال صورة إيصال التحويل أو الرقم المرجعي لتأكيد السداد واستمرار التحضير.',
     sortOrder: 20,
     isActive: true,
   },
@@ -127,7 +127,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'الطلب في الطريق مع المندوب',
     targetType: 'customer',
     stage: 'operations',
-    body: 'طلبك رقم {رقم_الطلب} خرج الآن من {المتجر} مع الكابتن {المندوب} وفي طريقه إليك على {العنوان}. الإجمالي: {المبلغ}.',
+    body: 'سنجوب لتكنولوجيا التوصيل: طلبك رقم {رقم_الطلب} خرج الآن من {المتجر} مع الكابتن {المندوب} وفي طريقه إليك على {العنوان}. الإجمالي: {المبلغ}.',
     sortOrder: 30,
     isActive: true,
   },
@@ -137,7 +137,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'متابعة ما بعد التسليم والتقييم',
     targetType: 'customer',
     stage: 'followup',
-    body: 'أهلاً {العميل}، نتمنى يكون طلبك رقم {رقم_الطلب} من {المتجر} وصل على أكمل وجه. يسعدنا تقييمك من 1 إلى 5 للخدمة والمندوب {المندوب} وجودة الطلب.',
+    body: 'أهلاً {العميل}، معاك فريق سنجوب لتكنولوجيا التوصيل. نتمنى يكون طلبك رقم {رقم_الطلب} من {المتجر} وصل على أكمل وجه، ويسعدنا تقييمك للخدمة والمندوب {المندوب} وجودة الطلب.',
     sortOrder: 40,
     isActive: true,
   },
@@ -147,7 +147,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'تأكيد استلام وتجهيز الطلب',
     targetType: 'merchant',
     stage: 'confirmation',
-    body: 'أهلاً فريق {المتجر}، يرجى تأكيد استلام وبدء تجهيز طلب سنجوب رقم {رقم_الطلب} للعميل {العميل} بقيمة {المبلغ}.',
+    body: 'أهلاً فريق {المتجر}، معكم فريق سنجوب لتكنولوجيا التوصيل. يرجى تأكيد استلام وبدء تجهيز طلب رقم {رقم_الطلب} للعميل {العميل} بقيمة {المبلغ}.',
     sortOrder: 50,
     isActive: true,
   },
@@ -157,7 +157,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'استعجال وتأكيد الجاهزية',
     targetType: 'merchant',
     stage: 'operations',
-    body: 'متابعة من كول سنتر سنجوب بخصوص طلب رقم {رقم_الطلب} من {المتجر}: هل الطلب جاهز للاستلام لأن الكابتن في طريقه إليكم؟',
+    body: 'متابعة من سنجوب لتكنولوجيا التوصيل بخصوص طلب رقم {رقم_الطلب} من {المتجر}: هل الطلب جاهز للاستلام لأن الكابتن في طريقه إليكم؟',
     sortOrder: 60,
     isActive: true,
   },
@@ -167,7 +167,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'بيانات الاستلام وعنوان العميل',
     targetType: 'courier',
     stage: 'operations',
-    body: 'كابتن {المندوب}، بخصوص طلب رقم {رقم_الطلب} من {المتجر} إلى العميل {العميل} — العنوان: {العنوان} — المطلوب تحصيله: {المبلغ} ({طريقة_الدفع}).',
+    body: 'سنجوب لتكنولوجيا التوصيل — كابتن {المندوب}، بخصوص طلب رقم {رقم_الطلب} من {المتجر} إلى {العميل} ({العنوان}) — المطلوب تحصيله: {المبلغ} ({طريقة_الدفع}).',
     sortOrder: 70,
     isActive: true,
   },
@@ -177,7 +177,7 @@ export const DEFAULT_CALL_CENTER_TEMPLATES: CallTemplate[] = [
     title: 'متابعة التسليم والتحصيل',
     targetType: 'courier',
     stage: 'operations',
-    body: 'كابتن {المندوب}، نتابع معك حالة تسليم طلب رقم {رقم_الطلب} للعميل {العميل} وتأكيد التحصيل ({المبلغ}). طمّنّا بمجرد الوصول.',
+    body: 'سنجوب لتكنولوجيا التوصيل — كابتن {المندوب}، نتابع معك تسليم طلب رقم {رقم_الطلب} للعميل {العميل} وتأكيد التحصيل ({المبلغ}). طمّنّا عند الوصول.',
     sortOrder: 80,
     isActive: true,
   },
@@ -226,6 +226,26 @@ export function buildWhatsAppUrl(phone?: string | null, text = ''): string {
   if (!normalized) return '';
   const query = text.trim() ? `?text=${encodeURIComponent(text.trim())}` : '';
   return `https://wa.me/${normalized}${query}`;
+}
+
+export function isMeaningfulAddressPart(value?: string | null): boolean {
+  const clean = String(value || '').trim();
+  if (!clean) return false;
+  return !['غير محدد', '-', '—', 'none', 'null', 'undefined', 'n/a'].includes(clean.toLowerCase());
+}
+
+export function formatCleanOrderAddress(parts: {
+  address?: string | null;
+  building?: string | null;
+  floor?: string | null;
+  room?: string | null;
+}): string {
+  const segments: string[] = [];
+  if (isMeaningfulAddressPart(parts.address)) segments.push(String(parts.address).trim());
+  if (isMeaningfulAddressPart(parts.building)) segments.push(`مبنى ${String(parts.building).trim()}`);
+  if (isMeaningfulAddressPart(parts.floor)) segments.push(`دور ${String(parts.floor).trim()}`);
+  if (isMeaningfulAddressPart(parts.room)) segments.push(`غرفة/شقة ${String(parts.room).trim()}`);
+  return segments.join(' - ') || 'العنوان المسجل';
 }
 
 export function buildTelUrl(phone?: string | null): string {

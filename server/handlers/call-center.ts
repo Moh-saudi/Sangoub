@@ -589,6 +589,36 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ ok: true, id: input.id });
     }
 
+    if (action === 'reset-default-templates') {
+      const nowIso = new Date().toISOString();
+      const rows = DEFAULT_CALL_CENTER_TEMPLATES.map((tpl) => ({
+        key: tpl.key,
+        title: tpl.title,
+        target_type: tpl.targetType,
+        stage: tpl.stage,
+        body: tpl.body,
+        sort_order: tpl.sortOrder,
+        is_active: true,
+        updated_by: actor.uid,
+        updated_at: nowIso,
+      }));
+      const { data: savedRows, error: resetErr } = await client
+        .from('call_center_templates')
+        .upsert(rows, { onConflict: 'key' })
+        .select('*')
+        .order('sort_order', { ascending: true });
+      if (resetErr) {
+        if (isMissingCallCenterSchema(resetErr)) {
+          throw new AdminError(503, 'جدول قوالب الكول سنتر غير مفعّل بعد في قاعدة البيانات.');
+        }
+        throw new AdminError(503, 'تعذر تحديث القوالب الافتراضية.');
+      }
+      return res.status(200).json({
+        ok: true,
+        templates: (savedRows || []).map(mapTemplateRow),
+      });
+    }
+
     throw new AdminError(400, 'إجراء الكول سنتر غير معروف.');
   } catch (error) {
     return adminError(res, error);

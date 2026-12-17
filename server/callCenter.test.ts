@@ -6,6 +6,7 @@ import {
   computeCallCenterKpis,
   DEFAULT_CALL_CENTER_TEMPLATES,
   distributeOrdersRoundRobin,
+  formatCleanOrderAddress,
   normalizeEgyptPhoneForWhatsApp,
   renderCallTemplate,
   type CallInteraction,
@@ -39,6 +40,27 @@ test('buildWhatsAppUrl and buildTelUrl construct valid action links with encoded
   const wa = buildWhatsAppUrl('٠١٠١٢٣٤٥٦٧٨', rendered);
   assert.ok(wa.startsWith('https://wa.me/201012345678?text='));
   assert.equal(buildTelUrl('٠١٠١-٢٣٤-٥٦٧٨'), 'tel:01012345678');
+
+  for (const tpl of DEFAULT_CALL_CENTER_TEMPLATES) {
+    assert.ok(tpl.body.includes('سنجوب لتكنولوجيا التوصيل'), `missing brand phrase in ${tpl.key}`);
+  }
+  assert.equal(
+    formatCleanOrderAddress({
+      address: 'وزارة الصحة والسكان، ميدان 4',
+      floor: 'غير محدد',
+      room: 'غير محدد',
+    }),
+    'وزارة الصحة والسكان، ميدان 4'
+  );
+  assert.equal(
+    formatCleanOrderAddress({
+      address: 'الحي الحكومي',
+      building: 'B2',
+      floor: '3',
+      room: '14',
+    }),
+    'الحي الحكومي - مبنى B2 - دور 3 - غرفة/شقة 14'
+  );
 });
 
 test('distributeOrdersRoundRobin balances orders fairly by lowest current agent load', () => {
