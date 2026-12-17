@@ -62,49 +62,58 @@ type ReportPeriod = 'today' | '7d' | '30d' | 'all';
 
 const CONFIRM_STATUS_META: Record<
   CallConfirmStatus,
-  { label: string; badgeClass: string }
+  { label: string; badgeClass: string; textClass: string }
 > = {
   pending: {
     label: 'بانتظار التأكيد',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    textClass: 'text-amber-700',
   },
   in_progress: {
     label: 'جاري المتابعة',
     badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    textClass: 'text-sky-700',
   },
   confirmed: {
     label: 'تم التأكيد',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    textClass: 'text-emerald-700',
   },
   no_answer: {
     label: 'لم يرد',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    textClass: 'text-rose-700',
   },
   cancelled_by_customer: {
     label: 'طلب إلغاء',
     badgeClass: 'bg-slate-200 text-slate-700 border-slate-300',
+    textClass: 'text-slate-600',
   },
 };
 
 const FOLLOWUP_STATUS_META: Record<
   CallFollowupStatus,
-  { label: string; badgeClass: string }
+  { label: string; badgeClass: string; textClass: string }
 > = {
   pending: {
     label: 'بانتظار الفلواب',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    textClass: 'text-amber-700',
   },
   completed: {
     label: 'تم التقييم',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    textClass: 'text-emerald-700',
   },
   no_answer: {
     label: 'لم يرد',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    textClass: 'text-rose-700',
   },
   skipped: {
     label: 'تم التجاوز',
     badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
+    textClass: 'text-slate-500',
   },
 };
 
@@ -186,6 +195,64 @@ function elapsedLabel(iso?: string): string {
   return `منذ ${Math.floor(diffHr / 24)} ي`;
 }
 
+
+const TAB_TITLE: Record<CallCenterTab, string> = {
+  confirmation: 'مكالمات التأكيد',
+  followup: 'مكالمات ما بعد التسليم',
+  logs: 'السجل وأداء الفريق',
+  templates: 'قوالب واتساب',
+};
+
+const CONFIRM_FILTERS: ReadonlyArray<{ id: ConfirmFilter; label: string }> = [
+  { id: 'all', label: 'النشطة' },
+  { id: 'mine', label: 'مهامي' },
+  { id: 'unassigned', label: 'غير مسندة' },
+  { id: 'transfers', label: 'تحويلات' },
+  { id: 'no_answer', label: 'لم يرد' },
+  { id: 'confirmed', label: 'المؤكدة' },
+];
+
+const FOLLOWUP_FILTERS: ReadonlyArray<{ id: FollowupFilter; label: string }> = [
+  { id: 'pending', label: 'بانتظار الاتصال' },
+  { id: 'mine', label: 'مهامي' },
+  { id: 'escalation', label: 'تصعيد' },
+  { id: 'no_answer', label: 'لم يرد' },
+  { id: 'completed', label: 'تم التقييم' },
+  { id: 'all', label: 'كل المسلّمة' },
+];
+
+// Confirmation target: first contact within 5 minutes of the order.
+const WAIT_TARGET_MIN = 5;
+const WAIT_LATE_MIN = 15;
+
+function minutesSince(iso?: string): number | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return null;
+  return Math.max(0, Math.floor((Date.now() - ts) / 60000));
+}
+
+function waitInfo(
+  iso: string | undefined,
+  waiting: boolean
+): { value: string; unit: string; chip: string; title: string } {
+  const min = minutesSince(iso);
+  if (min === null) return { value: '—', unit: '', chip: 'bg-slate-100 text-slate-500', title: '' };
+  const hours = Math.floor(min / 60);
+  const value = min < 60 ? String(min) : hours < 24 ? String(hours) : String(Math.floor(hours / 24));
+  const unit = min < 60 ? 'دقيقة' : hours < 24 ? 'ساعة' : 'يوم';
+  if (!waiting) {
+    return { value, unit, chip: 'bg-slate-100 text-slate-500', title: 'عمر الطلب' };
+  }
+  if (min < WAIT_TARGET_MIN) {
+    return { value, unit, chip: 'bg-emerald-50 text-emerald-700', title: 'ضمن وقت الاستجابة' };
+  }
+  if (min < WAIT_LATE_MIN) {
+    return { value, unit, chip: 'bg-amber-50 text-amber-800', title: 'تجاوز 5 دقائق' };
+  }
+  return { value, unit, chip: 'bg-rose-600 text-white', title: 'متأخر أكثر من 15 دقيقة' };
+}
+
 function TouchStarRating({
   label,
   value,
@@ -196,11 +263,11 @@ function TouchStarRating({
   onChange: (next: number | null) => void;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+    <fieldset className="m-0 p-0 border-0 space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-black text-slate-800">{label}</span>
-        <span className="text-xs font-black text-orange-600 tabular-nums">
-          {value ? `${value} / 5` : 'لم يُقيّم'}
+        <legend className="float-none w-auto m-0 p-0 text-sm font-bold text-slate-800">{label}</legend>
+        <span className={`text-xs font-bold tabular-nums ${value ? 'text-slate-900' : 'text-slate-400'}`}>
+          {value ? `${value} من 5` : 'بدون تقييم'}
         </span>
       </div>
       <div className="grid grid-cols-5 gap-1.5">
@@ -212,18 +279,17 @@ function TouchStarRating({
               type="button"
               onClick={() => onChange(value === star ? null : star)}
               aria-label={`${label}: ${star} من 5`}
-              className={`h-11 rounded-xl border flex flex-col items-center justify-center transition-colors cursor-pointer ${
-                active
-                  ? 'border-amber-400 bg-amber-50 text-amber-500 shadow-2xs'
-                  : 'border-slate-200 bg-white text-slate-300'
+              aria-pressed={value === star}
+              className={`h-11 rounded-xl border flex items-center justify-center ${
+                active ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'
               }`}
             >
-              <Star size={18} className={active ? 'fill-amber-400 text-amber-500' : 'text-slate-300'} />
+              <Star size={20} className={active ? 'fill-amber-400 text-amber-500' : 'text-slate-300'} />
             </button>
           );
         })}
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -505,496 +571,430 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
       : ''
     : '';
 
-  return (
-    <div className="min-h-[calc(100vh-56px)] pb-24 text-slate-900" dir="rtl">
-      {/* Compact Top Mobile Toolbar */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-3 shadow-2xs space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#15323E] text-white flex items-center justify-center shrink-0">
-              <Headset size={18} />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-sm font-black text-slate-950 truncate">
-                {activeTab === 'confirmation'
-                  ? 'طابور المكالمة الأولى (التأكيد)'
-                  : activeTab === 'followup'
-                  ? 'طابور المكالمة الثانية (الفلواب)'
-                  : activeTab === 'logs'
-                  ? 'سجل المكالمات وأداء الفريق'
-                  : 'قوالب الواتساب القصيرة'}
-              </h1>
-              <p className="text-[11px] text-slate-500 truncate">
-                {actor.name ? `الموظف: ${actor.name}` : 'بوابة الكول سنتر للموبايل'}
-              </p>
-            </div>
-          </div>
+  const myStats = kpis.agentStats.find((row) => row.agentId === actor.id);
+  const oldestWaitMin = visibleQueue.reduce<number | null>((max, order) => {
+    const task = tasksByOrderId.get(order.id);
+    const waiting =
+      activeTab === 'confirmation'
+        ? !task || ['pending', 'in_progress', 'no_answer'].includes(task.confirmStatus)
+        : !task || ['pending', 'no_answer'].includes(task.followupStatus);
+    if (!waiting) return max;
+    const min = minutesSince(order.createdAt);
+    return min === null ? max : max === null ? min : Math.max(max, min);
+  }, null);
+  const oldestTone =
+    oldestWaitMin === null
+      ? 'text-slate-400'
+      : oldestWaitMin < WAIT_TARGET_MIN
+      ? 'text-emerald-700'
+      : oldestWaitMin < WAIT_LATE_MIN
+      ? 'text-amber-700'
+      : 'text-rose-600';
+  const oldestLabel =
+    oldestWaitMin === null
+      ? '—'
+      : oldestWaitMin < 60
+      ? `${oldestWaitMin} د`
+      : `${Math.floor(oldestWaitMin / 60)} س`;
+  const checklistDone = [
+    draftAddressVerified,
+    draftItemsVerified,
+    draftAmountVerified,
+    draftPaymentVerified,
+  ].filter(Boolean).length;
+  const shiftStats =
+    activeTab === 'followup'
+      ? [
+          { label: 'بانتظار الاتصال', value: String(followupQueueCount), tone: 'text-[#15323E]' },
+          {
+            label: 'تصعيد مفتوح',
+            value: String(kpis.openEscalations),
+            tone: kpis.openEscalations > 0 ? 'text-rose-600' : 'text-slate-400',
+          },
+          { label: 'أنهيتَ', value: String(myStats?.followupsCompleted ?? 0), tone: 'text-emerald-700' },
+        ]
+      : [
+          { label: 'في الطابور', value: String(confirmQueueCount), tone: 'text-[#15323E]' },
+          { label: 'أقدم انتظار', value: oldestLabel, tone: oldestTone },
+          { label: 'أكّدتَ', value: String(myStats?.confirmedCount ?? 0), tone: 'text-emerald-700' },
+        ];
 
+  return (
+    <div className="min-h-[calc(100vh-56px)] pb-28 text-slate-900" dir="rtl">
+      {/* Header: what this screen is and who is working it */}
+      <header className="flex items-center justify-between gap-3 px-1 pt-1">
+        <div className="min-w-0">
+          <h1 className="m-0 text-[17px] leading-tight font-black text-[#15323E] truncate">
+            {TAB_TITLE[activeTab]}
+          </h1>
+          <p className="m-0 mt-0.5 text-xs text-slate-500 truncate">
+            {actor.name ? `مناوبة ${actor.name}` : 'بوابة الكول سنتر'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          aria-label="تحديث القائمة"
+          className="w-11 h-11 rounded-xl border border-slate-200 bg-white text-slate-700 inline-flex items-center justify-center shrink-0 disabled:opacity-50 active:bg-slate-100 focus-visible:outline-2 focus-visible:outline-[#FF5900]"
+        >
+          <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </header>
+
+      {canManageTeam && (
+        <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar px-1">
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            aria-label="تحديث البيانات"
-            className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
+            onClick={onOpenDistribute}
+            className="h-9 px-3 rounded-lg bg-[#15323E] text-white inline-flex items-center gap-1.5 shrink-0"
           >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            <span>تحديث</span>
+            <Sparkles size={14} />
+            <span className="text-xs font-bold">توزيع تلقائي</span>
           </button>
+          <button
+            type="button"
+            onClick={onOpenQuickAgent}
+            className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 inline-flex items-center gap-1.5 shrink-0"
+          >
+            <UserPlus size={14} />
+            <span className="text-xs font-bold">إضافة موظف</span>
+          </button>
+          <button
+            type="button"
+            onClick={onCopyPortalLink}
+            className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 inline-flex items-center gap-1.5 shrink-0"
+          >
+            {copiedPortalLink ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+            <span className="text-xs font-bold">{copiedPortalLink ? 'تم النسخ' : 'نسخ رابط البوابة'}</span>
+          </button>
+          <span className="sr-only">{callPortalUrl}</span>
         </div>
+      )}
 
-        {/* Team Management Quick Actions for Admins only */}
-        {canManageTeam && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onOpenQuickAgent}
-              className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
-            >
-              <UserPlus size={13} />
-              <span>إضافة موظف</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenDistribute}
-              className="h-8 px-2.5 rounded-lg bg-[#FF5900] text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Sparkles size={13} />
-              <span>توزيع تلقائي</span>
-            </button>
-            <button
-              type="button"
-              onClick={onCopyPortalLink}
-              className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Copy size={12} />
-              <span>{copiedPortalLink ? 'تم نسخ /call' : 'نسخ رابط /call'}</span>
-            </button>
-            <span className="sr-only">{callPortalUrl}</span>
-          </div>
-        )}
+      {!schemaReady && (
+        <div role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+          <AlertTriangle size={16} className="shrink-0 text-amber-600 mt-0.5" />
+          <span>سجل المكالمات غير مفعّل بعد. تقدر تتصل وترسل واتساب، لكن لن يُحفظ ما تسجله.</span>
+        </div>
+      )}
 
-        {!schemaReady && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex items-start gap-2">
-            <AlertTriangle size={15} className="shrink-0 text-amber-600 mt-0.5" />
-            <span>جداول الكول سنتر غير مفعلة بعد؛ الاتصالات والواتساب يعملان مؤقتاً دون حفظ السجل.</span>
-          </div>
-        )}
-      </div>
-
-      {/* Horizontal KPI Summary Strip */}
-      <div className="mt-2.5 flex items-stretch gap-2 overflow-x-auto pb-1 no-scrollbar">
-        <div className="min-w-[116px] shrink-0 rounded-2xl bg-white border border-slate-200 px-3 py-2">
-          <div className="text-[10px] font-bold text-slate-500">بانتظار التأكيد</div>
-          <div className="text-lg font-black text-orange-600 tabular-nums mt-0.5">
-            {kpis.pendingConfirmations}
-          </div>
-        </div>
-        <div className="min-w-[116px] shrink-0 rounded-2xl bg-white border border-slate-200 px-3 py-2">
-          <div className="text-[10px] font-bold text-slate-500">تحويلات معلقة</div>
-          <div className="text-lg font-black text-rose-600 tabular-nums mt-0.5">
-            {kpis.pendingTransferReviews}
-          </div>
-        </div>
-        <div className="min-w-[116px] shrink-0 rounded-2xl bg-white border border-slate-200 px-3 py-2">
-          <div className="text-[10px] font-bold text-slate-500">بانتظار الفلواب</div>
-          <div className="text-lg font-black text-[#15323E] tabular-nums mt-0.5">
-            {kpis.pendingFollowups}
-          </div>
-        </div>
-        <div className="min-w-[116px] shrink-0 rounded-2xl bg-white border border-slate-200 px-3 py-2">
-          <div className="text-[10px] font-bold text-slate-500">شكاوى وتصعيد</div>
-          <div className="text-lg font-black text-rose-700 tabular-nums mt-0.5">
-            {kpis.openEscalations}
-          </div>
-        </div>
-        <div className="min-w-[116px] shrink-0 rounded-2xl bg-white border border-slate-200 px-3 py-2">
-          <div className="text-[10px] font-bold text-slate-500">متوسط التقييم</div>
-          <div className="text-lg font-black text-amber-500 tabular-nums mt-0.5 inline-flex items-center gap-1">
-            <Star size={14} className="fill-amber-400 text-amber-400" />
-            <span>{kpis.avgServiceRating ?? '—'}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* TAB 1 & TAB 2: MOBILE MASTER QUEUE FEED */}
+      {/* Shift numbers: three figures the agent acts on, in one quiet row */}
       {(activeTab === 'confirmation' || activeTab === 'followup') && (
-        <div className="mt-2.5 space-y-2.5">
-          {/* Search + Scrollable Filter Pills */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-2.5 space-y-2 shadow-2xs">
-            <div className="relative">
-              <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <dl className="mt-3 grid grid-cols-3 rounded-2xl bg-white border border-slate-200 divide-x divide-x-reverse divide-slate-200 m-0">
+          {shiftStats.map((stat) => (
+            <div key={stat.label} className="px-3 py-2.5 min-w-0">
+              <dt className="text-[11px] font-bold text-slate-500 truncate">{stat.label}</dt>
+              <dd className={`m-0 mt-0.5 text-xl font-black tabular-nums leading-none ${stat.tone}`}>
+                {stat.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {/* Queue */}
+      {(activeTab === 'confirmation' || activeTab === 'followup') && (
+        <section className="mt-3" aria-label="طابور الطلبات">
+          <div className="sticky top-0 z-10 -mx-2 px-2 pt-1 pb-2 bg-slate-50/95 backdrop-blur space-y-2">
+            <label className="relative block">
+              <span className="sr-only">بحث في الطابور</span>
+              <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="ابحث برقم الطلب، اسم العميل، الهاتف، أو المتجر..."
-                className="w-full h-10 pr-9 pl-3 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:border-orange-400 outline-none"
+                placeholder="رقم الطلب، الاسم، الهاتف أو المتجر"
+                style={{ paddingInlineStart: 38, paddingInlineEnd: 12, minHeight: 44, fontSize: 14 }}
+                className="w-full h-11 rounded-xl border border-slate-200 bg-white focus:border-[#FF5900] outline-none"
               />
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-              {activeTab === 'confirmation'
-                ? (
-                    [
-                      { id: 'all', label: 'النشطة' },
-                      { id: 'mine', label: 'مهامي' },
-                      { id: 'unassigned', label: 'غير مسندة' },
-                      { id: 'transfers', label: 'تحويل مالي' },
-                      { id: 'no_answer', label: 'لم يرد' },
-                      { id: 'confirmed', label: 'المؤكدة' },
-                    ] as const
-                  ).map((pill) => (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      onClick={() => setConfirmFilter(pill.id)}
-                      className={`h-8 px-3 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                        confirmFilter === pill.id
-                          ? 'bg-[#FF5900] text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  ))
-                : (
-                    [
-                      { id: 'pending', label: 'بانتظار الفلواب' },
-                      { id: 'mine', label: 'مهامي' },
-                      { id: 'escalation', label: 'تحتاج تصعيد' },
-                      { id: 'no_answer', label: 'لم يرد' },
-                      { id: 'completed', label: 'تم التقييم' },
-                      { id: 'all', label: 'كل المسلمة' },
-                    ] as const
-                  ).map((pill) => (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      onClick={() => setFollowupFilter(pill.id)}
-                      className={`h-8 px-3 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                        followupFilter === pill.id
-                          ? 'bg-[#FF5900] text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  ))}
+            </label>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="تصفية الطابور">
+              {(activeTab === 'confirmation' ? CONFIRM_FILTERS : FOLLOWUP_FILTERS).map((pill) => {
+                const active =
+                  activeTab === 'confirmation' ? confirmFilter === pill.id : followupFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() =>
+                      activeTab === 'confirmation'
+                        ? setConfirmFilter(pill.id as ConfirmFilter)
+                        : setFollowupFilter(pill.id as FollowupFilter)
+                    }
+                    className={`h-9 px-3.5 rounded-full border whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#15323E] border-[#15323E] text-white'
+                        : 'bg-white border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span className="text-xs font-bold">{pill.label}</span>
+                    {pill.id === 'transfers' && kpis.pendingTransferReviews > 0 && (
+                      <span className={`ms-1.5 text-[11px] font-black tabular-nums ${active ? 'text-orange-200' : 'text-rose-600'}`}>
+                        {kpis.pendingTransferReviews}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Queue List Cards */}
-          {loading ? (
-            <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-xs text-slate-400">
-              جارٍ تحميل الطلبات...
-            </div>
+          {loading && visibleQueue.length === 0 ? (
+            <ul className="m-0 p-0 list-none rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100" aria-busy="true">
+              {[0, 1, 2].map((i) => (
+                <li key={i} className="flex items-center gap-3 p-3">
+                  <div className="w-12 h-12 rounded-xl bg-slate-100 animate-pulse" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-2/3 rounded bg-slate-100 animate-pulse" />
+                    <div className="h-3 w-1/2 rounded bg-slate-100 animate-pulse" />
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : visibleQueue.length === 0 ? (
-            <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center space-y-1.5">
-              <p className="text-sm font-black text-slate-700">لا توجد طلبات مطابقة حالياً</p>
-              <p className="text-xs text-slate-400">جرّب تغيير الفلتر أو البحث أو تحديث القائمة.</p>
+            <div className="rounded-2xl bg-white border border-slate-200 px-5 py-8 text-center">
+              <CheckCircle2 size={28} className="mx-auto text-emerald-500" />
+              <p className="m-0 mt-2 text-sm font-black text-slate-800">
+                {searchTerm ? 'لا يوجد طلب بهذا البحث' : 'لا توجد طلبات في هذا الفلتر'}
+              </p>
+              <p className="m-0 mt-1 text-xs text-slate-500">
+                {searchTerm
+                  ? 'تأكد من رقم الطلب أو الهاتف، أو امسح البحث.'
+                  : 'اختر فلتراً آخر، أو اسحب للتحديث عند وصول طلبات جديدة.'}
+              </p>
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="mt-3 h-10 px-4 rounded-xl border border-slate-200 bg-white text-slate-700"
+                >
+                  <span className="text-xs font-bold">مسح البحث</span>
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <ul className="m-0 p-0 list-none rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">
               {visibleQueue.map((order) => {
                 const task = tasksByOrderId.get(order.id);
                 const storeInfo = getStoreInfoForOrder(order);
                 const isTransfer =
-                  order.paymentMethod === 'instapay' ||
-                  order.paymentMethod === 'vodafone_cash';
+                  order.paymentMethod === 'instapay' || order.paymentMethod === 'vodafone_cash';
                 const isPaid = order.paymentStatus === 'paid' || task?.paymentVerified;
                 const statusMeta =
                   activeTab === 'confirmation'
                     ? CONFIRM_STATUS_META[task?.confirmStatus || 'pending']
                     : FOLLOWUP_STATUS_META[task?.followupStatus || 'pending'];
-                const cleanAddress = formatCleanOrderAddress({
-                  address: order.deliveryAddress || order.address || order.ministry,
-                  building: order.buildingNumber,
-                  floor: order.floorNumber,
-                  room: order.roomNumber,
-                });
+                const waiting =
+                  activeTab === 'confirmation'
+                    ? !task || ['pending', 'in_progress', 'no_answer'].includes(task.confirmStatus)
+                    : !task || ['pending', 'no_answer'].includes(task.followupStatus);
+                const wait = waitInfo(order.createdAt, waiting);
+                const isMine = !!task?.assignedAgentId && task.assignedAgentId === actor.id;
                 const isSendingHere = contactPendingId === order.id;
+                const contact = async (channel: 'phone_call' | 'whatsapp') => {
+                  setContactPendingId(order.id);
+                  try {
+                    await onQuickOrderContact(order, channel);
+                  } finally {
+                    setContactPendingId(null);
+                  }
+                };
 
                 return (
-                  <div
-                    key={order.id}
-                    className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-3"
-                  >
-                    {/* Top Row: Order Number + Age + Call Status */}
-                    <div
+                  <li key={order.id} className="flex items-stretch">
+                    <button
+                      type="button"
                       onClick={() => handleOpenOrderSheet(order)}
-                      className="cursor-pointer space-y-2"
+                      aria-label={`فتح طلب ${order.profileName || 'عميل'} رقم ${order.orderNumber}`}
+                      className="flex-1 min-w-0 flex items-start gap-3 p-3 text-right bg-transparent border-0 active:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#FF5900]"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span dir="ltr" className="text-xs font-black text-slate-950 font-mono">
-                              #{order.orderNumber}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-400">
-                              · {elapsedLabel(order.createdAt)}
-                            </span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold">
-                              {ORDER_STATUS_AR[order.orderStatus] || order.orderStatus}
-                            </span>
-                          </div>
-                          <div className="text-sm font-black text-slate-900 mt-0.5 truncate">
-                            {order.profileName || 'عميل'}
-                          </div>
-                        </div>
+                      <span
+                        className={`w-12 shrink-0 rounded-xl py-1.5 flex flex-col items-center justify-center ${wait.chip}`}
+                        title={wait.title}
+                      >
+                        <span className="text-base font-black tabular-nums leading-none">{wait.value}</span>
+                        <span className="text-[10px] font-bold leading-none mt-1">{wait.unit}</span>
+                      </span>
 
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span
-                            className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${statusMeta.badgeClass}`}
-                          >
-                            {statusMeta.label}
+                      <span className="flex-1 min-w-0 block">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm font-black text-slate-900 truncate">
+                            {order.profileName || 'عميل'}
                           </span>
-                          <span className="text-sm font-black text-[#FF5900] tabular-nums">
+                          <span className="text-sm font-black text-slate-900 tabular-nums shrink-0">
                             {formatEGP(order.total)}
                           </span>
-                        </div>
-                      </div>
-
-                      {/* Middle Info Grid: Store + Phone + Payment + Address */}
-                      <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600 bg-slate-50 rounded-xl p-2 border border-slate-100">
-                        <div className="flex items-center gap-1 min-w-0">
-                          <StoreIcon size={12} className="text-slate-400 shrink-0" />
-                          <span className="truncate font-bold">{storeInfo.name}</span>
-                        </div>
-                        <div className="flex items-center justify-end gap-1 min-w-0">
-                          <Phone size={12} className="text-slate-400 shrink-0" />
-                          <span dir="ltr" className="font-mono font-bold truncate">
-                            {order.phone || '—'}
+                        </span>
+                        <span className="mt-0.5 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-500 truncate">
+                            <bdi>{storeInfo.name}</bdi>
+                            <span className="text-slate-400">
+                              {' · '}
+                              <bdi dir="ltr">#{order.orderNumber}</bdi>
+                            </span>
                           </span>
-                        </div>
-                        <div className="col-span-2 flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
-                          <div className="flex items-center gap-1 min-w-0 text-slate-500">
-                            <MapPin size={12} className="text-orange-500 shrink-0" />
-                            <span className="truncate">
-                              {cleanAddress || 'العنوان يحتاج تأكيداً'}
-                            </span>
-                          </div>
-                          {isTransfer ? (
-                            <span
-                              className={`text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 ${
-                                isPaid
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              {paymentMethodName(order.paymentMethod)} ·{' '}
-                              {isPaid ? 'مؤكد' : 'معلق'}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                              {paymentMethodName(order.paymentMethod)}
+                          <span className={`font-bold shrink-0 ${statusMeta.textClass}`}>{statusMeta.label}</span>
+                        </span>
+                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {isTransfer && (
+                            <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md ${isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                              {paymentMethodName(order.paymentMethod)} · {isPaid ? 'مدفوع' : 'التحويل لم يُراجع'}
                             </span>
                           )}
-                        </div>
-                      </div>
-
-                      {/* Assignment Strip */}
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <UserCheck size={13} className="text-slate-400 shrink-0" />
-                          <span
-                            className={`truncate font-bold ${
-                              task?.assignedAgentName ? 'text-sky-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {task?.assignedAgentName
-                              ? `مسند إلى: ${task.assignedAgentName}`
-                              : 'غير مسند لأي موظف'}
+                          {task?.needsEscalation && !task.escalationResolved && (
+                            <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700">
+                              تصعيد مفتوح
+                            </span>
+                          )}
+                          <span className={`text-[11px] font-bold ${isMine ? 'text-[#15323E]' : task?.assignedAgentName ? 'text-slate-500' : 'text-amber-700'}`}>
+                            {isMine ? 'مهمتك' : task?.assignedAgentName ? `مع ${task.assignedAgentName}` : 'غير مسند'}
                           </span>
-                        </div>
-                        {task?.needsEscalation && !task.escalationResolved && (
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
-                            تصعيد مفتوح
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                          {!order.phone && (
+                            <span className="text-[11px] font-bold text-rose-700">لا يوجد رقم هاتف</span>
+                          )}
+                        </span>
+                      </span>
+                    </button>
 
-                    {/* Direct 1-Thumb Mobile Action Row */}
-                    <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100">
+                    <span className="flex flex-col justify-center gap-1.5 py-2 ps-0 pe-3 shrink-0">
                       <button
                         type="button"
                         disabled={!order.phone || isSendingHere}
-                        onClick={async () => {
-                          setContactPendingId(order.id);
-                          try {
-                            await onQuickOrderContact(order, 'phone_call');
-                          } finally {
-                            setContactPendingId(null);
-                          }
-                        }}
-                        className="h-11 rounded-xl bg-[#15323E] hover:bg-[#0f252e] disabled:opacity-40 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                        onClick={() => void contact('phone_call')}
+                        aria-label={`اتصال بـ ${order.profileName || 'العميل'}`}
+                        className="w-11 h-11 rounded-xl bg-[#15323E] text-white inline-flex items-center justify-center disabled:bg-slate-200 disabled:text-slate-400 active:bg-[#0e222b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5900]"
                       >
-                        <PhoneCall size={14} />
-                        <span>اتصال</span>
+                        <PhoneCall size={18} />
                       </button>
-
                       <button
                         type="button"
                         disabled={!order.phone || isSendingHere}
-                        onClick={async () => {
-                          setContactPendingId(order.id);
-                          try {
-                            await onQuickOrderContact(order, 'whatsapp');
-                          } finally {
-                            setContactPendingId(null);
-                          }
-                        }}
-                        className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                        onClick={() => void contact('whatsapp')}
+                        aria-label={`واتساب إلى ${order.profileName || 'العميل'}`}
+                        className="w-11 h-11 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 inline-flex items-center justify-center disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-300 active:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5900]"
                       >
-                        <MessageCircle size={14} />
-                        <span>واتساب</span>
+                        <MessageCircle size={18} />
                       </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleOpenOrderSheet(order)}
-                        className="h-11 rounded-xl border border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer active:scale-95"
-                      >
-                        <span>فتح الطلب</span>
-                        <ChevronLeft size={14} />
-                      </button>
-                    </div>
-                  </div>
+                    </span>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
-        </div>
+        </section>
       )}
-
-      {/* TAB 3: MOBILE LOGS & TEAM PERFORMANCE (STACKED CARDS) */}
+      {/* LOGS & TEAM PERFORMANCE */}
       {activeTab === 'logs' && (
-        <div className="mt-2.5 space-y-3">
-          {/* Period Filter & Export */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-2xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                {(
-                  [
-                    { id: 'today', label: 'اليوم' },
-                    { id: '7d', label: '7 أيام' },
-                    { id: '30d', label: '30 يوماً' },
-                    { id: 'all', label: 'الكل' },
-                  ] as const
-                ).map((period) => (
+        <div className="mt-3 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="الفترة">
+              {(
+                [
+                  { id: 'today', label: 'اليوم' },
+                  { id: '7d', label: '7 أيام' },
+                  { id: '30d', label: '30 يوماً' },
+                  { id: 'all', label: 'الكل' },
+                ] as const
+              ).map((period) => {
+                const active = reportPeriod === period.id;
+                return (
                   <button
                     key={period.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => setReportPeriod(period.id)}
-                    className={`h-8 px-3 rounded-full text-[11px] font-bold shrink-0 cursor-pointer ${
-                      reportPeriod === period.id
-                        ? 'bg-[#15323E] text-white'
-                        : 'bg-slate-100 text-slate-600'
+                    className={`h-9 px-3.5 rounded-full border shrink-0 ${
+                      active ? 'bg-[#15323E] border-[#15323E] text-white' : 'bg-white border-slate-200 text-slate-700'
                     }`}
                   >
-                    {period.label}
+                    <span className="text-xs font-bold">{period.label}</span>
                   </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={onExportPerformanceCsv}
-                className="h-8 px-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
-              >
-                <Download size={13} />
-                <span>تصدير</span>
-              </button>
-            </div>
-
-            {/* 3 Average Ratings */}
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-center">
-                <div className="text-[10px] font-bold text-slate-500">الخدمة</div>
-                <div className="text-base font-black text-amber-500 tabular-nums mt-0.5">
-                  {reportKpis.avgServiceRating ?? '—'} ★
-                </div>
-              </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-center">
-                <div className="text-[10px] font-bold text-slate-500">المندوب</div>
-                <div className="text-base font-black text-emerald-600 tabular-nums mt-0.5">
-                  {reportKpis.avgCourierRating ?? '—'} ★
-                </div>
-              </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-center">
-                <div className="text-[10px] font-bold text-slate-500">الطلب</div>
-                <div className="text-base font-black text-orange-600 tabular-nums mt-0.5">
-                  {reportKpis.avgOrderRating ?? '—'} ★
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Agent Performance Cards */}
-          <div className="space-y-2">
-            <h2 className="text-xs font-black text-slate-700 px-1">معدل أداء موظفي الكول سنتر</h2>
-            {reportKpis.agentStats.length === 0 ? (
-              <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-400">
-                لا توجد مهام مسندة في هذه الفترة.
-              </div>
-            ) : (
-              reportKpis.agentStats.map((st) => {
-                const rate =
-                  st.assignedCount > 0
-                    ? Math.round((st.confirmedCount / st.assignedCount) * 100)
-                    : 0;
-                return (
-                  <div
-                    key={st.agentId}
-                    className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-2xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-black text-slate-900">{st.agentName}</span>
-                      <span className="text-xs font-black text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-full tabular-nums">
-                        إنجاز {rate}%
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1.5 text-center">
-                      <div className="rounded-xl bg-slate-50 p-2">
-                        <div className="text-[10px] text-slate-500">مسندة</div>
-                        <div className="text-xs font-black text-slate-900 tabular-nums mt-0.5">
-                          {st.assignedCount}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-emerald-50/70 p-2">
-                        <div className="text-[10px] text-emerald-700">تأكيد</div>
-                        <div className="text-xs font-black text-emerald-800 tabular-nums mt-0.5">
-                          {st.confirmedCount}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-sky-50/70 p-2">
-                        <div className="text-[10px] text-sky-700">فلواب</div>
-                        <div className="text-xs font-black text-sky-800 tabular-nums mt-0.5">
-                          {st.followupsCompleted}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2">
-                        <div className="text-[10px] text-slate-500">تواصل</div>
-                        <div className="text-xs font-black text-slate-800 tabular-nums mt-0.5">
-                          {st.interactionsCount}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
                 );
-              })
-            )}
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={onExportPerformanceCsv}
+              className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 inline-flex items-center gap-1.5 shrink-0"
+            >
+              <Download size={14} />
+              <span className="text-xs font-bold">تصدير CSV</span>
+            </button>
           </div>
 
-          {/* Interactions Log Filter & Cards */}
-          <div className="space-y-2">
-            <h2 className="text-xs font-black text-slate-700 px-1">
-              سجل المكالمات والواتساب ({filteredLogs.length})
+          <section aria-label="ملخص الفترة">
+            <dl className="m-0 grid grid-cols-3 rounded-2xl bg-white border border-slate-200 divide-x divide-x-reverse divide-slate-200">
+              {[
+                { label: 'تأكيدات', value: String(reportKpis.confirmedCount) },
+                { label: 'لم يرد', value: String(reportKpis.noAnswerConfirmations) },
+                { label: 'تواصل', value: String(reportKpis.totalInteractions) },
+              ].map((stat) => (
+                <div key={stat.label} className="px-3 py-2.5">
+                  <dt className="text-[11px] font-bold text-slate-500">{stat.label}</dt>
+                  <dd className="m-0 mt-0.5 text-xl font-black tabular-nums leading-none text-[#15323E]">{stat.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="m-0 mt-2 px-1 text-xs text-slate-600">
+              متوسط تقييم العملاء: الخدمة{' '}
+              <b className="tabular-nums">{reportKpis.avgServiceRating ?? '—'}</b>، المندوب{' '}
+              <b className="tabular-nums">{reportKpis.avgCourierRating ?? '—'}</b>، الطلب{' '}
+              <b className="tabular-nums">{reportKpis.avgOrderRating ?? '—'}</b> من 5
+            </p>
+          </section>
+
+          <section aria-label="أداء الفريق">
+            <h2 className="m-0 mb-2 px-1 text-sm font-black text-slate-900">أداء الفريق</h2>
+            {reportKpis.agentStats.length === 0 ? (
+              <p className="m-0 rounded-2xl bg-white border border-slate-200 p-5 text-center text-xs text-slate-500">
+                لا توجد مهام مسندة في هذه الفترة. استخدم التوزيع التلقائي لتقسيم الطابور.
+              </p>
+            ) : (
+              <ul className="m-0 p-0 list-none rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
+                {reportKpis.agentStats.map((st) => {
+                  const rate =
+                    st.assignedCount > 0 ? Math.round((st.confirmedCount / st.assignedCount) * 100) : null;
+                  return (
+                    <li key={st.agentId} className="p-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-black text-slate-900 truncate">
+                          {st.agentName}
+                          {st.agentId === actor.id && <span className="font-normal text-slate-500"> (أنت)</span>}
+                        </span>
+                        <span className="text-xs text-slate-600 shrink-0">
+                          نسبة التأكيد{' '}
+                          <b className={`tabular-nums ${rate === null ? 'text-slate-400' : rate >= 70 ? 'text-emerald-700' : rate >= 40 ? 'text-amber-700' : 'text-rose-700'}`}>
+                            {rate === null ? '—' : <bdi dir="ltr">{rate}%</bdi>}
+                          </b>
+                        </span>
+                      </div>
+                      <dl className="m-0 mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                        <div className="flex gap-1"><dt>مسندة</dt><dd className="m-0 font-bold text-slate-900 tabular-nums">{st.assignedCount}</dd></div>
+                        <div className="flex gap-1"><dt>أكّد</dt><dd className="m-0 font-bold text-slate-900 tabular-nums">{st.confirmedCount}</dd></div>
+                        <div className="flex gap-1"><dt>متابعات</dt><dd className="m-0 font-bold text-slate-900 tabular-nums">{st.followupsCompleted}</dd></div>
+                        <div className="flex gap-1"><dt>تواصل</dt><dd className="m-0 font-bold text-slate-900 tabular-nums">{st.interactionsCount}</dd></div>
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section aria-label="سجل المكالمات والواتساب">
+            <h2 className="m-0 mb-2 px-1 text-sm font-black text-slate-900">
+              السجل <span className="font-normal text-slate-500 tabular-nums">({filteredLogs.length})</span>
             </h2>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5 mb-2">
               <select
                 value={logAgentFilter}
                 onChange={(e) => setLogAgentFilter(e.target.value)}
-                className="h-9 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-bold"
+                aria-label="الموظف"
+                className="h-10 min-w-0 px-2 rounded-xl border border-slate-200 bg-white text-xs"
               >
                 <option value="">كل الموظفين</option>
                 {agents.map((ag) => (
@@ -1006,17 +1006,19 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
               <select
                 value={logTargetFilter}
                 onChange={(e) => setLogTargetFilter(e.target.value)}
-                className="h-9 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-bold"
+                aria-label="الطرف"
+                className="h-10 min-w-0 px-2 rounded-xl border border-slate-200 bg-white text-xs"
               >
                 <option value="">كل الأطراف</option>
                 <option value="customer">العميل</option>
-                <option value="merchant">التاجر</option>
+                <option value="merchant">المتجر</option>
                 <option value="courier">المندوب</option>
               </select>
               <select
                 value={logChannelFilter}
                 onChange={(e) => setLogChannelFilter(e.target.value)}
-                className="h-9 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-bold"
+                aria-label="القناة"
+                className="h-10 min-w-0 px-2 rounded-xl border border-slate-200 bg-white text-xs"
               >
                 <option value="">كل القنوات</option>
                 <option value="phone_call">مكالمة</option>
@@ -1025,66 +1027,51 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
             </div>
 
             {filteredLogs.length === 0 ? (
-              <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-400">
-                لا توجد مكالمات أو رسائل مطابقة.
-              </div>
+              <p className="m-0 rounded-2xl bg-white border border-slate-200 p-5 text-center text-xs text-slate-500">
+                لا يوجد تواصل بهذه الفلاتر. غيّر الموظف أو القناة.
+              </p>
             ) : (
-              <div className="space-y-2">
+              <ol className="m-0 p-0 list-none rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
                 {filteredLogs.slice(0, 80).map((log) => (
-                  <div
-                    key={log.id}
-                    className="rounded-2xl bg-white border border-slate-200 p-3 space-y-1.5 shadow-2xs"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-1.5 font-black text-slate-900">
+                  <li key={log.id} className="px-3 py-2.5 flex items-start gap-3">
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                        log.channel === 'whatsapp' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-[#15323E]'
+                      }`}
+                      aria-label={CHANNEL_LABEL[log.channel]}
+                    >
+                      {log.channel === 'whatsapp' ? <MessageCircle size={16} /> : <PhoneCall size={16} />}
+                    </span>
+                    <div className="flex-1 min-w-0 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 truncate">
+                          {log.targetName || TARGET_LABEL[log.targetType]}
+                        </span>
+                        <span className="text-slate-400 shrink-0">{elapsedLabel(log.createdAt)}</span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-slate-500">
+                        <span className="truncate">
+                          {TARGET_LABEL[log.targetType]} · {log.agentName || 'موظف'}
+                        </span>
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] ${
-                            log.channel === 'whatsapp'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-800'
+                          className={`font-bold shrink-0 ${
+                            log.outcome === 'no_answer' || log.outcome === 'busy' || log.outcome === 'issue_reported'
+                              ? 'text-rose-700'
+                              : 'text-slate-700'
                           }`}
                         >
-                          {log.channel === 'whatsapp' ? (
-                            <MessageCircle size={11} />
-                          ) : (
-                            <PhoneCall size={11} />
-                          )}
-                          <span>{CHANNEL_LABEL[log.channel]}</span>
+                          {OUTCOME_LABEL[log.outcome] || log.outcome}
                         </span>
-                        <span>{TARGET_LABEL[log.targetType]}</span>
                       </div>
-                      <span className="text-slate-400">{elapsedLabel(log.createdAt)}</span>
+                      {log.notes && <p className="m-0 mt-1 text-slate-700">{log.notes}</p>}
                     </div>
-
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-slate-800 truncate">
-                        {log.targetName || '—'}
-                      </span>
-                      <span dir="ltr" className="font-mono text-[11px] text-slate-500 shrink-0">
-                        {log.targetPhone || ''}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span>الموظف: {log.agentName || '—'}</span>
-                      <span className="font-bold text-slate-700">
-                        {OUTCOME_LABEL[log.outcome] || log.outcome}
-                      </span>
-                    </div>
-
-                    {log.notes && (
-                      <p className="text-[11px] text-slate-700 bg-slate-50 rounded-xl p-2 border border-slate-100">
-                        {log.notes}
-                      </p>
-                    )}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ol>
             )}
-          </div>
+          </section>
         </div>
       )}
-
       {/* TAB 4: SHORT WHATSAPP TEMPLATES */}
       {activeTab === 'templates' && (
         <div className="mt-2.5 space-y-2.5">
@@ -1100,25 +1087,25 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                   isActive: true,
                 })
               }
-              className="h-11 rounded-xl bg-[#FF5900] hover:bg-[#E04E00] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="h-11 rounded-xl bg-[#FF5900] border-0 text-white inline-flex items-center justify-center gap-1.5 active:bg-[#E04E00]"
             >
-              <Plus size={15} />
-              <span>إضافة قالب جديد</span>
+              <Plus size={16} />
+              <span className="text-sm font-bold">قالب جديد</span>
             </button>
 
             <button
               type="button"
               disabled={busyAction}
               onClick={() => void onResetDefaultTemplates()}
-              className="h-11 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="h-11 rounded-xl border border-slate-200 bg-white text-slate-700 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
-              <RotateCcw size={14} />
-              <span>تحديث صيغة سنجوب</span>
+              <RotateCcw size={15} />
+              <span className="text-sm font-bold">استعادة القوالب الأصلية</span>
             </button>
           </div>
 
           {editingTemplate && (
-            <div className="rounded-2xl bg-white border-2 border-orange-300 p-3.5 space-y-3 shadow-sm">
+            <div className="rounded-2xl bg-white border border-[#FF5900] p-3.5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-black text-slate-900">
                   {editingTemplate.key ? 'تعديل قالب الواتساب' : 'إنشاء قالب واتساب جديد'}
@@ -1179,9 +1166,9 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                         body: `${editingTemplate.body || ''}${editingTemplate.body ? ' ' : ''}${token}`,
                       })
                     }
-                    className="px-2 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-bold cursor-pointer"
+                    className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-slate-700"
                   >
-                    {token}
+                    <span className="text-xs font-bold">{token}</span>
                   </button>
                 ))}
               </div>
@@ -1196,94 +1183,105 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                 <button
                   type="button"
                   onClick={() => setEditingTemplate(null)}
-                  className="h-10 rounded-xl border border-slate-200 text-xs font-bold cursor-pointer"
+                  className="h-11 rounded-xl border border-slate-200 bg-white text-slate-700"
                 >
-                  إلغاء
+                  <span className="text-sm font-bold">إلغاء</span>
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void onSaveTemplate()}
-                  className="h-10 rounded-xl bg-[#FF5900] text-white text-xs font-black cursor-pointer"
+                  className="h-11 rounded-xl bg-[#FF5900] border-0 text-white disabled:opacity-60"
                 >
-                  حفظ القالب
+                  <span className="text-sm font-bold">حفظ القالب</span>
                 </button>
               </div>
             </div>
           )}
 
-          <div className="space-y-2">
+          <ul className="m-0 p-0 list-none rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
             {templates.map((tpl) => (
-              <div
-                key={tpl.key}
-                className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2 shadow-2xs"
-              >
+              <li key={tpl.key} className="p-3 space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-black text-slate-900">{tpl.title}</h3>
-                    <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                      {TARGET_LABEL[tpl.targetType]} · {STAGE_LABEL[tpl.stage]}
-                    </span>
+                  <div className="min-w-0">
+                    <h3 className="m-0 text-sm font-black text-slate-900">{tpl.title}</h3>
+                    <p className="m-0 mt-0.5 text-xs text-slate-500">
+                      إلى {TARGET_LABEL[tpl.targetType]} · {STAGE_LABEL[tpl.stage]}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => setEditingTemplate(tpl)}
-                      className="h-8 px-3 rounded-lg border border-slate-200 text-[11px] font-bold cursor-pointer"
+                      className="h-10 px-3 rounded-lg border border-slate-200 bg-white text-slate-700"
                     >
-                      تعديل
+                      <span className="text-xs font-bold">تعديل</span>
                     </button>
                     {!tpl.id.startsWith('default-') && (
                       <button
                         type="button"
                         onClick={() => void onDeleteTemplate(tpl)}
-                        className="h-8 w-8 rounded-lg border border-rose-200 text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                        className="w-10 h-10 rounded-lg border border-slate-200 bg-white text-rose-600 inline-flex items-center justify-center"
                         aria-label={`حذف ${tpl.title}`}
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={15} />
                       </button>
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                  {tpl.body}
-                </p>
-              </div>
+                <p className="m-0 text-xs text-slate-600 leading-relaxed">{tpl.body}</p>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
-      {/* FULL-SCREEN ORDER CALL SHEET (MOBILE WORKSPACE FOR LIVE CALLS) */}
+      {/* ORDER CALL SHEET: full screen while the agent is on a call */}
       {mobileDetailOpen && selectedOrder && (
         <div
           className="fixed inset-0 z-50 bg-slate-50 flex flex-col"
           dir="rtl"
           role="dialog"
           aria-modal="true"
-          aria-label={`تفاصيل الطلب ${selectedOrder.orderNumber}`}
+          aria-label={`طلب ${selectedOrder.profileName || 'عميل'} رقم ${selectedOrder.orderNumber}`}
         >
-          {/* Sticky Top Call Sheet Header */}
-          <div className="h-14 px-3 bg-[#15323E] text-white flex items-center justify-between gap-2 shrink-0 shadow-sm">
+          <div className="h-14 px-2 bg-[#15323E] text-white flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setMobileDetailOpen(false)}
-              className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+              aria-label="رجوع إلى الطابور"
+              className="w-11 h-11 rounded-xl bg-transparent border-0 text-white inline-flex items-center justify-center active:bg-white/10 shrink-0"
             >
-              <ArrowRight size={15} />
-              <span>القائمة</span>
+              <ArrowRight size={20} />
             </button>
-
-            <div className="text-center min-w-0">
-              <div dir="ltr" className="text-xs font-black font-mono truncate">
-                #{selectedOrder.orderNumber}
-              </div>
-              <div className="text-[10px] text-slate-200 truncate">
-                {selectedOrder.profileName || 'عميل'} · {formatEGP(selectedOrder.total)}
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-black truncate">{selectedOrder.profileName || 'عميل'}</div>
+              <div className="text-xs text-slate-300 truncate">
+                <bdi>{formatEGP(selectedOrder.total)}</bdi> · <bdi dir="ltr">#{selectedOrder.orderNumber}</bdi>
               </div>
             </div>
+            {visibleQueue.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextOrder}
+                className="h-10 px-3 rounded-xl bg-white/10 border-0 text-white inline-flex items-center gap-1 active:bg-white/20 shrink-0"
+              >
+                <span className="text-xs font-bold">{hasNextOrder ? 'الطلب التالي' : 'أول الطابور'}</span>
+                <ChevronLeft size={16} />
+              </button>
+            )}
+          </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 pb-32">
+            {/* Ownership */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs text-slate-600 min-w-0 truncate">
+                {selectedTask?.assignedAgentId === actor.id
+                  ? 'هذا الطلب مسند لك'
+                  : selectedTask?.assignedAgentName
+                  ? `مسند إلى ${selectedTask.assignedAgentName}`
+                  : 'لم يستلمه أحد بعد'}
+              </span>
               <button
                 type="button"
                 disabled={busyAction}
@@ -1293,74 +1291,26 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                     selectedTask?.assignedAgentId === actor.id ? null : actor.id
                   )
                 }
-                className={`h-9 px-2.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${
+                className={`h-10 px-3 rounded-xl inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 ${
                   selectedTask?.assignedAgentId === actor.id
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-white/15 text-white'
+                    ? 'border border-slate-200 bg-white text-slate-700'
+                    : 'border border-[#15323E] bg-[#15323E] text-white'
                 }`}
               >
-                <UserCheck size={13} />
-                <span>{selectedTask?.assignedAgentId === actor.id ? 'مستلم' : 'استلام'}</span>
+                <UserCheck size={15} />
+                <span className="text-xs font-bold">
+                  {selectedTask?.assignedAgentId === actor.id ? 'إلغاء الاستلام' : 'استلم الطلب'}
+                </span>
               </button>
-
-              {visibleQueue.length > 1 && (
-                <button
-                  type="button"
-                  onClick={handleNextOrder}
-                  className="h-9 px-2.5 rounded-xl bg-[#FF5900] text-white text-[11px] font-black inline-flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>{hasNextOrder ? 'التالي' : 'الأول'}</span>
-                  <ChevronLeft size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 pb-28">
-            {/* Assignment & Order Meta */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 shadow-2xs">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-black text-slate-900">
-                  {activeStore?.name || 'متجر سنجوب'}
-                </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                  {ORDER_STATUS_AR[selectedOrder.orderStatus] || selectedOrder.orderStatus}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                <span>الدفع: {paymentMethodName(selectedOrder.paymentMethod)}</span>
-                <span>المندوب: {activeCourier?.name || 'غير معيّن'}</span>
-              </div>
-              {agents.length > 0 && (
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-slate-600">تعيين الموظف:</span>
-                  <select
-                    value={selectedTask?.assignedAgentId || ''}
-                    disabled={busyAction}
-                    onChange={(e) =>
-                      void onClaimOrder(selectedOrder.id, e.target.value || null, true)
-                    }
-                    className="h-9 flex-1 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
-                  >
-                    <option value="">غير مسند — متاح للفريق</option>
-                    {agents.map((ag) => (
-                      <option key={ag.id} value={ag.id}>
-                        {ag.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
 
-            {/* 3-Party Mobile Dialer & Quick WhatsApp */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-3 shadow-2xs">
-              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+            {/* Contact */}
+            <section className="rounded-2xl bg-white border border-slate-200 p-3 space-y-3" aria-label="التواصل">
+              <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl" role="tablist" aria-label="من تتصل به">
                 {(
                   [
                     { id: 'customer', label: 'العميل', Icon: User },
-                    { id: 'merchant', label: 'التاجر', Icon: StoreIcon },
+                    { id: 'merchant', label: 'المتجر', Icon: StoreIcon },
                     { id: 'courier', label: 'المندوب', Icon: Truck },
                   ] as const
                 ).map(({ id, label, Icon }) => {
@@ -1369,46 +1319,38 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                     <button
                       key={id}
                       type="button"
+                      role="tab"
+                      aria-selected={active}
                       onClick={() => setActiveContactTarget(id)}
-                      className={`h-10 rounded-lg text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-white text-[#15323E] shadow-2xs'
-                          : 'text-slate-600'
+                      className={`h-10 rounded-lg border-0 inline-flex items-center justify-center gap-1.5 ${
+                        active ? 'bg-white text-[#15323E] shadow-[0_1px_2px_rgba(15,23,42,0.12)]' : 'bg-transparent text-slate-600'
                       }`}
                     >
-                      <Icon size={14} />
-                      <span>{label}</span>
+                      <Icon size={15} />
+                      <span className="text-xs font-bold">{label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-bold text-slate-500">
-                    {TARGET_LABEL[activeContactTarget]}
-                  </div>
-                  <div className="text-xs font-black text-slate-900 truncate">
-                    {currentTargetName || 'غير متوفر'}
-                  </div>
-                </div>
-                <div dir="ltr" className="font-mono text-sm font-black text-[#15323E] shrink-0">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-black text-slate-900 truncate">
+                  {currentTargetName || `${TARGET_LABEL[activeContactTarget]} غير محدد`}
+                </span>
+                <span dir="ltr" className="text-base font-black text-[#15323E] tabular-nums shrink-0">
                   {currentTargetPhone || 'لا يوجد رقم'}
-                </div>
+                </span>
               </div>
 
-              {/* Big Phone Call & No Answer Buttons */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="flex gap-2">
                 <button
                   type="button"
                   disabled={!currentTargetPhone || !buildTelUrl(currentTargetPhone)}
-                  onClick={() =>
-                    void onLogInteraction(activeContactTarget, 'phone_call', 'answered')
-                  }
-                  className="col-span-2 h-12 rounded-xl bg-[#15323E] hover:bg-[#0e222b] disabled:opacity-40 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                  onClick={() => void onLogInteraction(activeContactTarget, 'phone_call', 'answered')}
+                  className="flex-1 h-12 rounded-xl bg-[#15323E] border-0 text-white inline-flex items-center justify-center gap-2 disabled:bg-slate-200 disabled:text-slate-400 active:bg-[#0e222b]"
                 >
-                  <PhoneCall size={17} />
-                  <span>اتصال الآن وتسجيل</span>
+                  <PhoneCall size={18} />
+                  <span className="text-sm font-black">اتصال</span>
                 </button>
                 <button
                   type="button"
@@ -1418,71 +1360,74 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                       notes: 'لم يرد على المكالمة الهاتفية',
                     })
                   }
-                  className="h-12 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 disabled:opacity-40 text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                  className="h-12 px-4 rounded-xl border border-slate-200 bg-white text-slate-700 inline-flex items-center justify-center gap-1.5 disabled:text-slate-300 active:bg-slate-50"
                 >
-                  <PhoneMissed size={15} />
-                  <span>لم يرد</span>
+                  <PhoneMissed size={16} />
+                  <span className="text-xs font-bold">سجّل: لم يرد</span>
                 </button>
               </div>
 
-              {/* Horizontal Scrollable Quick WhatsApp Templates */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-black text-slate-600">قوالب واتساب سريعة:</span>
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="m-0 text-xs font-black text-slate-700">رسالة واتساب</h2>
                   <button
                     type="button"
                     onClick={() => setWaEditorExpanded((prev) => !prev)}
-                    className="text-[11px] font-bold text-orange-600 inline-flex items-center gap-1 cursor-pointer"
+                    aria-expanded={waEditorExpanded}
+                    className="h-9 px-2 rounded-lg border-0 bg-transparent text-[#c2410c] inline-flex items-center gap-1"
                   >
-                    <span>{waEditorExpanded ? 'إخفاء التعديل' : 'تعديل النص'}</span>
-                    {waEditorExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    <span className="text-xs font-bold">{waEditorExpanded ? 'إغلاق التعديل' : 'تعديل النص'}</span>
+                    {waEditorExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </button>
                 </div>
-
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                  {stageTemplates.map((tpl) => {
-                    const active = selectedTemplateKey === tpl.key;
-                    return (
-                      <button
-                        key={tpl.key}
-                        type="button"
-                        onClick={() => setSelectedTemplateKey(tpl.key)}
-                        className={`h-8 px-3 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                          active
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {tpl.title}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {!waEditorExpanded && customWaMessage && (
-                  <p className="text-[11px] text-slate-600 bg-slate-50 rounded-xl px-2.5 py-2 border border-slate-100 line-clamp-2">
-                    {customWaMessage}
+                {stageTemplates.length > 0 ? (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {stageTemplates.map((tpl) => {
+                      const active = selectedTemplateKey === tpl.key;
+                      return (
+                        <button
+                          key={tpl.key}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedTemplateKey(tpl.key)}
+                          className={`h-9 px-3 rounded-full border whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          <span className="text-xs font-bold">{tpl.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="m-0 text-xs text-slate-500">
+                    لا توجد قوالب لـ{TARGET_LABEL[activeContactTarget]} في هذه المرحلة. اكتب الرسالة بنفسك.
                   </p>
                 )}
-
-                {waEditorExpanded && (
+                {waEditorExpanded || !customWaMessage ? (
                   <div className="space-y-2">
                     <textarea
                       rows={3}
                       value={customWaMessage}
                       onChange={(e) => setCustomWaMessage(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 p-2.5 text-xs leading-relaxed"
+                      placeholder="اكتب الرسالة أو اختر قالباً"
+                      aria-label="نص رسالة واتساب"
+                      className="w-full rounded-xl border border-slate-200 p-2.5 text-sm leading-relaxed"
                     />
                     <input
                       type="text"
                       value={interactionNote}
                       onChange={(e) => setInteractionNote(e.target.value)}
-                      placeholder="ملاحظة مختصرة لسجل التواصل (اختياري)..."
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs"
+                      placeholder="ملاحظة للسجل (اختياري)"
+                      aria-label="ملاحظة للسجل"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
                     />
                   </div>
+                ) : (
+                  <p className="m-0 text-xs leading-relaxed text-slate-600 line-clamp-3">{customWaMessage}</p>
                 )}
-
                 <button
                   type="button"
                   disabled={!currentTargetPhone || !customWaMessage.trim()}
@@ -1492,24 +1437,24 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                       messagePreview: customWaMessage,
                     })
                   }
-                  className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                  className="w-full h-11 rounded-xl border border-emerald-600 bg-white text-emerald-700 inline-flex items-center justify-center gap-2 disabled:border-slate-200 disabled:text-slate-300 active:bg-emerald-50"
                 >
-                  <Send size={15} />
-                  <span>إرسال عبر واتساب وتسجيل</span>
+                  <Send size={16} />
+                  <span className="text-sm font-bold">إرسال على واتساب</span>
                 </button>
               </div>
-            </div>
+            </section>
 
-            {/* Clean Address + Maps Link + Collapsible Items */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-2xs">
-              <div className="flex items-start justify-between gap-2">
+            {/* Order facts */}
+            <section className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100" aria-label="بيانات الطلب">
+              <div className="p-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[11px] font-black text-slate-500 flex items-center gap-1">
-                    <MapPin size={12} className="text-orange-500" />
-                    <span>عنوان التوصيل</span>
-                  </div>
-                  <p className="text-xs font-bold text-slate-800 mt-1 leading-relaxed">
-                    {selectedCleanAddress || 'العنوان غير مكتمل — راجعه مع العميل'}
+                  <h2 className="m-0 text-xs font-bold text-slate-500 inline-flex items-center gap-1">
+                    <MapPin size={13} className="text-[#FF5900]" />
+                    عنوان التوصيل
+                  </h2>
+                  <p className="m-0 mt-1 text-sm font-bold text-slate-900 leading-relaxed">
+                    {selectedCleanAddress || 'العنوان ناقص: اسأل العميل عن المبنى والدور'}
                   </p>
                 </div>
                 {selectedMapsUrl && (
@@ -1517,241 +1462,255 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                     href={selectedMapsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="h-9 px-2.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 text-[11px] font-black inline-flex items-center gap-1 shrink-0"
+                    className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 no-underline inline-flex items-center gap-1 shrink-0"
                   >
-                    <ExternalLink size={12} />
-                    <span>الخريطة</span>
+                    <ExternalLink size={14} />
+                    <span className="text-xs font-bold">الخريطة</span>
                   </a>
                 )}
               </div>
 
               {selectedOrder.notes && (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                <p className="m-0 p-3 text-sm text-amber-900 bg-amber-50">
                   <span className="font-black">ملاحظة العميل: </span>
                   {selectedOrder.notes}
-                </div>
+                </p>
               )}
 
-              {/* Collapsible Items */}
-              <div className="pt-2 border-t border-slate-100">
+              <dl className="m-0 p-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div className="min-w-0">
+                  <dt className="text-slate-500">المتجر</dt>
+                  <dd className="m-0 font-bold text-slate-900 truncate">{activeStore?.name || 'غير محدد'}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-slate-500">حالة الطلب</dt>
+                  <dd className="m-0 font-bold text-slate-900 truncate">
+                    {ORDER_STATUS_AR[selectedOrder.orderStatus] || selectedOrder.orderStatus}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-slate-500">الدفع</dt>
+                  <dd className="m-0 font-bold text-slate-900 truncate">{paymentMethodName(selectedOrder.paymentMethod)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-slate-500">المندوب</dt>
+                  <dd className="m-0 font-bold text-slate-900 truncate">{activeCourier?.name || 'لم يُعيّن'}</dd>
+                </div>
+              </dl>
+
+              <div>
                 <button
                   type="button"
                   onClick={() => setItemsExpanded((prev) => !prev)}
-                  className="w-full flex items-center justify-between text-xs font-black text-slate-800 py-1 cursor-pointer"
+                  aria-expanded={itemsExpanded}
+                  className="w-full min-h-12 px-3 flex items-center justify-between gap-2 bg-transparent border-0 text-right"
                 >
-                  <span>
-                    الأصناف ({selectedOrder.items?.length || 0}) · فرعي{' '}
-                    {formatEGP(selectedOrder.subtotal)} + توصيل {formatEGP(selectedOrder.deliveryFee)}
+                  <span className="text-xs font-bold text-slate-800">
+                    الأصناف ({selectedOrder.items?.length || 0})
+                    <span className="font-normal text-slate-500">
+                      {' '}· فرعي {formatEGP(selectedOrder.subtotal)} + توصيل {formatEGP(selectedOrder.deliveryFee)}
+                    </span>
                   </span>
                   {itemsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                 </button>
                 {itemsExpanded && (
-                  <div className="mt-2 space-y-1.5 text-xs text-slate-700 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                  <ul className="m-0 px-3 pb-3 list-none space-y-1.5 text-sm text-slate-700">
+                    {(selectedOrder.items || []).length === 0 && (
+                      <li className="text-xs text-slate-500">لا توجد أصناف مسجلة لهذا الطلب.</li>
+                    )}
                     {(selectedOrder.items || []).map((item, idx) => (
-                      <div key={`${item.product?.id || idx}-${idx}`} className="flex items-center justify-between gap-2">
+                      <li key={`${item.product?.id || idx}-${idx}`} className="flex items-center justify-between gap-2">
                         <span>
                           {item.quantity}× {item.product?.name || 'صنف'}
                         </span>
                         <span className="font-bold tabular-nums shrink-0">
                           {formatEGP((item.product?.price || 0) * item.quantity)}
                         </span>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
               </div>
-            </div>
 
-            {/* Transfer Receipt Review Box */}
+              {agents.length > 0 && (
+                <label className="p-3 flex items-center justify-between gap-3">
+                  <span className="text-xs font-bold text-slate-600 shrink-0">إسناد إلى</span>
+                  <select
+                    value={selectedTask?.assignedAgentId || ''}
+                    disabled={busyAction}
+                    onChange={(e) => void onClaimOrder(selectedOrder.id, e.target.value || null, true)}
+                    className="h-10 flex-1 min-w-0 px-2.5 rounded-xl border border-slate-200 bg-white text-sm"
+                  >
+                    <option value="">غير مسند، متاح للفريق</option>
+                    {agents.map((ag) => (
+                      <option key={ag.id} value={ag.id}>
+                        {ag.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </section>
+
+            {/* Transfer review */}
             {isTransferOrder && (
-              <div
+              <section
+                aria-label="مراجعة التحويل"
                 className={`rounded-2xl border p-3 space-y-2.5 ${
-                  isOrderPaymentVerified
-                    ? 'bg-emerald-50/70 border-emerald-200'
-                    : 'bg-rose-50/70 border-rose-200'
+                  isOrderPaymentVerified ? 'bg-white border-emerald-300' : 'bg-white border-rose-300'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-black">
-                    <Receipt size={15} className={isOrderPaymentVerified ? 'text-emerald-600' : 'text-rose-600'} />
-                    <span>مراجعة التحويل ({paymentMethodName(selectedOrder.paymentMethod)})</span>
-                  </div>
-                  <span
-                    className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                      isOrderPaymentVerified
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-rose-600 text-white'
-                    }`}
-                  >
-                    {isOrderPaymentVerified ? 'معتمد' : 'بانتظار التأكيد'}
+                  <h2 className="m-0 text-sm font-black text-slate-900 inline-flex items-center gap-1.5">
+                    <Receipt size={16} className={isOrderPaymentVerified ? 'text-emerald-600' : 'text-rose-600'} />
+                    تحويل {paymentMethodName(selectedOrder.paymentMethod)}
+                  </h2>
+                  <span className={`text-xs font-black ${isOrderPaymentVerified ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {isOrderPaymentVerified ? 'تمت المراجعة' : 'لم يُراجع بعد'}
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    disabled={loadingReceipt}
-                    onClick={() => void onViewReceipt(selectedOrder.id)}
-                    className="h-10 rounded-xl bg-white border border-slate-200 text-xs font-black text-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Eye size={14} />
-                    <span>{loadingReceipt ? 'جارٍ التحميل...' : 'عرض صورة الإيصال'}</span>
-                  </button>
-
-                  {!isOrderPaymentVerified && (
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={transferReferenceInput}
-                        onChange={(e) => setTransferReferenceInput(e.target.value)}
-                        placeholder="الرقم المرجعي للتحويل..."
-                        className="h-10 flex-1 px-3 rounded-xl border border-slate-200 bg-white text-xs font-mono"
-                      />
-                      <button
-                        type="button"
-                        disabled={reviewingTransfer}
-                        onClick={() => void onApproveTransfer(selectedOrder.id)}
-                        className="h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-black shrink-0 cursor-pointer"
-                      >
-                        {reviewingTransfer ? 'جارٍ...' : 'اعتماد'}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  disabled={loadingReceipt}
+                  onClick={() => void onViewReceipt(selectedOrder.id)}
+                  className="w-full h-11 rounded-xl border border-slate-200 bg-white text-slate-800 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <Eye size={16} />
+                  <span className="text-sm font-bold">{loadingReceipt ? 'جارٍ تحميل الإيصال...' : 'عرض صورة الإيصال'}</span>
+                </button>
 
                 {receiptUrlPreview && (
-                  <div className="pt-2 space-y-1.5">
+                  <div className="space-y-1.5">
                     <img
                       src={receiptUrlPreview}
-                      alt="إيصال التحويل المالي"
-                      className="w-full max-h-64 object-contain rounded-xl border border-slate-200 bg-white"
+                      alt="إيصال التحويل"
+                      className="w-full max-h-72 object-contain rounded-xl border border-slate-200 bg-white"
                     />
                     <button
                       type="button"
                       onClick={() => setReceiptUrlPreview(null)}
-                      className="text-[11px] font-bold text-slate-500 underline cursor-pointer"
+                      className="h-9 px-2 border-0 bg-transparent text-slate-600 underline"
                     >
-                      إخفاء الإيصال
+                      <span className="text-xs font-bold">إخفاء الإيصال</span>
                     </button>
                   </div>
                 )}
-              </div>
+
+                {!isOrderPaymentVerified && (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={transferReferenceInput}
+                      onChange={(e) => setTransferReferenceInput(e.target.value)}
+                      placeholder="الرقم المرجعي (اختياري)"
+                      aria-label="الرقم المرجعي للتحويل"
+                      className="h-11 flex-1 min-w-0 px-3 rounded-xl border border-slate-200 bg-white text-sm tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      disabled={reviewingTransfer}
+                      onClick={() => void onApproveTransfer(selectedOrder.id)}
+                      className="h-11 px-4 rounded-xl bg-emerald-600 border-0 text-white shrink-0 disabled:opacity-60"
+                    >
+                      <span className="text-sm font-bold">{reviewingTransfer ? 'جارٍ...' : 'اعتماد التحويل'}</span>
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
 
-            {/* CALL #1 CHECKLIST OR CALL #2 FOLLOWUP RATINGS */}
+            {/* Call 1 checklist, or call 2 ratings */}
             {activeTab !== 'followup' ? (
-              <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-black text-slate-900">
-                    المكالمة الأولى: تأكيد الطلب والموقع
-                  </h2>
-                  <span className="text-[11px] font-bold text-slate-500">
-                    المحاولات: {selectedTask?.confirmAttempts || 0}
+              <section className="rounded-2xl bg-white border border-slate-200" aria-label="بنود التأكيد">
+                <div className="px-3 pt-3 pb-2 flex items-center justify-between gap-2">
+                  <h2 className="m-0 text-sm font-black text-slate-900">راجع مع العميل</h2>
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    {checklistDone} من 4 · محاولة {selectedTask?.confirmAttempts || 0}
                   </span>
                 </div>
-
-                {(
-                  [
-                    {
-                      checked: draftAddressVerified,
-                      set: setDraftAddressVerified,
-                      label: 'تأكيد العنوان والمبنى/الدور',
-                    },
-                    {
-                      checked: draftItemsVerified,
-                      set: setDraftItemsVerified,
-                      label: 'مراجعة الأصناف والملاحظات',
-                    },
-                    {
-                      checked: draftAmountVerified,
-                      set: setDraftAmountVerified,
-                      label: `تأكيد القيمة الإجمالية (${formatEGP(selectedOrder.total)})`,
-                    },
-                    {
-                      checked: draftPaymentVerified,
-                      set: setDraftPaymentVerified,
-                      label: `تأكيد الدفع / التحويل (${paymentMethodName(selectedOrder.paymentMethod)})`,
-                    },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => item.set(!item.checked)}
-                    className={`w-full min-h-12 px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-right text-xs font-bold cursor-pointer transition-colors ${
-                      item.checked
-                        ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
-                        : 'border-slate-200 bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                        item.checked
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-white border border-slate-300 text-transparent'
-                      }`}
-                    >
-                      <Check size={14} />
-                    </span>
-                  </button>
-                ))}
-
-                <textarea
-                  rows={2}
-                  value={draftConfirmNotes}
-                  onChange={(e) => setDraftConfirmNotes(e.target.value)}
-                  placeholder="ملاحظات مكالمة التأكيد (بوابة الاستلام، إيصال التحويل، تعليمات للمندوب)..."
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs"
-                />
-
-                <div className="flex justify-end">
+                <ul className="m-0 p-0 list-none divide-y divide-slate-100 border-t border-slate-100">
+                  {(
+                    [
+                      { checked: draftAddressVerified, set: setDraftAddressVerified, label: 'العنوان والمبنى والدور' },
+                      { checked: draftItemsVerified, set: setDraftItemsVerified, label: 'الأصناف والملاحظات' },
+                      {
+                        checked: draftAmountVerified,
+                        set: setDraftAmountVerified,
+                        label: `الإجمالي ${formatEGP(selectedOrder.total)}`,
+                      },
+                      {
+                        checked: draftPaymentVerified,
+                        set: setDraftPaymentVerified,
+                        label: `طريقة الدفع: ${paymentMethodName(selectedOrder.paymentMethod)}`,
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <li key={item.label}>
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={item.checked}
+                        onClick={() => item.set(!item.checked)}
+                        className="w-full min-h-12 px-3 flex items-center gap-3 bg-transparent border-0 text-right active:bg-slate-50"
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${
+                            item.checked
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'bg-white border-slate-300 text-transparent'
+                          }`}
+                        >
+                          <Check size={15} />
+                        </span>
+                        <span className={`text-sm ${item.checked ? 'text-slate-900 font-bold' : 'text-slate-700'}`}>
+                          {item.label}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="p-3 border-t border-slate-100 space-y-2">
+                  <textarea
+                    rows={2}
+                    value={draftConfirmNotes}
+                    onChange={(e) => setDraftConfirmNotes(e.target.value)}
+                    placeholder="ملاحظات للمندوب أو المتجر: بوابة الدخول، وقت مناسب..."
+                    aria-label="ملاحظات مكالمة التأكيد"
+                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm"
+                  />
                   <button
                     type="button"
                     disabled={busyAction}
                     onClick={() => void onSaveConfirmation('cancelled_by_customer')}
-                    className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-bold cursor-pointer"
+                    className="h-10 px-2 border-0 bg-transparent text-rose-700 inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    العميل طلب إلغاء الطلب
+                    <X size={15} />
+                    <span className="text-xs font-bold">العميل يريد إلغاء الطلب</span>
                   </button>
                 </div>
-              </div>
+              </section>
             ) : (
-              <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-black text-slate-900">
-                    المكالمة الثانية: تقييم الخدمة والمندوب
-                  </h2>
-                  <span className="text-[11px] font-bold text-slate-500">
-                    المحاولات: {selectedTask?.followupAttempts || 0}
+              <section className="rounded-2xl bg-white border border-slate-200 p-3 space-y-3" aria-label="تقييم العميل">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="m-0 text-sm font-black text-slate-900">اسأل العميل عن تجربته</h2>
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    محاولة {selectedTask?.followupAttempts || 0}
                   </span>
                 </div>
 
-                <TouchStarRating
-                  label="تقييم خدمة سنجوب والتوصيل"
-                  value={draftServiceRating}
-                  onChange={setDraftServiceRating}
-                />
-                <TouchStarRating
-                  label="تقييم أداء المندوب"
-                  value={draftCourierRating}
-                  onChange={setDraftCourierRating}
-                />
-                <TouchStarRating
-                  label="تقييم جودة الطلب والتغليف"
-                  value={draftOrderRating}
-                  onChange={setDraftOrderRating}
-                />
+                <TouchStarRating label="الخدمة والتوصيل" value={draftServiceRating} onChange={setDraftServiceRating} />
+                <TouchStarRating label="المندوب" value={draftCourierRating} onChange={setDraftCourierRating} />
+                <TouchStarRating label="جودة الطلب والتغليف" value={draftOrderRating} onChange={setDraftOrderRating} />
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    تصنيف المشكلة (إن وجدت)
-                  </label>
+                <label className="block">
+                  <span className="block text-xs font-bold text-slate-600 mb-1">هل توجد مشكلة؟</span>
                   <select
                     value={draftIssueCategory}
                     onChange={(e) => setDraftIssueCategory(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm"
                   >
                     {ISSUE_CATEGORIES.map((cat) => (
                       <option key={cat.id} value={cat.id}>
@@ -1759,52 +1718,46 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                       </option>
                     ))}
                   </select>
-                </div>
+                </label>
 
                 <button
                   type="button"
+                  role="checkbox"
+                  aria-checked={draftNeedsEscalation}
                   onClick={() => setDraftNeedsEscalation(!draftNeedsEscalation)}
-                  className={`w-full min-h-12 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs font-black cursor-pointer ${
-                    draftNeedsEscalation
-                      ? 'border-rose-300 bg-rose-50 text-rose-800'
-                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  className={`w-full min-h-12 px-3 rounded-xl border flex items-center gap-3 text-right ${
+                    draftNeedsEscalation ? 'border-rose-300 bg-rose-50 text-rose-800' : 'border-slate-200 bg-white text-slate-700'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1.5">
-                    <ShieldAlert size={15} />
-                    <span>تحتاج تصعيداً للإدارة / الجودة</span>
-                  </span>
                   <span
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center ${
-                      draftNeedsEscalation
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-white border border-slate-300 text-transparent'
+                    className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${
+                      draftNeedsEscalation ? 'bg-rose-600 border-rose-600 text-white' : 'bg-white border-slate-300 text-transparent'
                     }`}
                   >
-                    <Check size={14} />
+                    <Check size={15} />
                   </span>
+                  <ShieldAlert size={16} className="shrink-0" />
+                  <span className="text-sm font-bold">تحتاج تصعيداً للإدارة</span>
                 </button>
 
                 {draftNeedsEscalation && (
                   <button
                     type="button"
+                    role="checkbox"
+                    aria-checked={draftEscalationResolved}
                     onClick={() => setDraftEscalationResolved(!draftEscalationResolved)}
-                    className={`w-full min-h-11 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs font-bold cursor-pointer ${
-                      draftEscalationResolved
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                        : 'border-slate-200 bg-white text-slate-700'
+                    className={`w-full min-h-12 px-3 rounded-xl border flex items-center gap-3 text-right ${
+                      draftEscalationResolved ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700'
                     }`}
                   >
-                    <span>تمت معالجة المشكلة مع العميل</span>
                     <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center ${
-                        draftEscalationResolved
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-white border border-slate-300 text-transparent'
+                      className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${
+                        draftEscalationResolved ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-300 text-transparent'
                       }`}
                     >
-                      <Check size={14} />
+                      <Check size={15} />
                     </span>
+                    <span className="text-sm font-bold">حُلّت المشكلة مع العميل</span>
                   </button>
                 )}
 
@@ -1812,88 +1765,82 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                   rows={2}
                   value={draftFollowupNotes}
                   onChange={(e) => setDraftFollowupNotes(e.target.value)}
-                  placeholder="رأى العميل في الطلب وسرعة التوصيل والمندوب..."
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs"
+                  placeholder="رأي العميل في الطلب وسرعة التوصيل والمندوب"
+                  aria-label="ملاحظات المتابعة"
+                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm"
                 />
 
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => void onSaveFollowup('skipped')}
-                    className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-[11px] font-bold cursor-pointer"
-                  >
-                    تجاوز الفلواب
-                  </button>
-                </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void onSaveFollowup('skipped')}
+                  className="h-10 px-2 border-0 bg-transparent text-slate-600 disabled:opacity-50"
+                >
+                  <span className="text-xs font-bold">تخطي هذا الطلب</span>
+                </button>
+              </section>
             )}
 
-            {/* Order Interaction Timeline */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black text-slate-900">
-                  سجل التواصل لهذا الطلب ({orderInteractions.length})
-                </h3>
-                <Clock size={14} className="text-slate-400" />
-              </div>
+            {/* Contact history for this order */}
+            <section className="rounded-2xl bg-white border border-slate-200" aria-label="سجل التواصل">
+              <h2 className="m-0 px-3 pt-3 pb-2 text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Clock size={15} className="text-slate-400" />
+                سجل التواصل ({orderInteractions.length})
+              </h2>
               {orderInteractions.length === 0 ? (
-                <p className="text-[11px] text-slate-400 py-2 text-center">
-                  لم تُسجّل مكالمات أو رسائل واتساب لهذا الطلب بعد.
+                <p className="m-0 px-3 pb-3 text-xs text-slate-500">
+                  لا يوجد تواصل مسجل بعد. أول اتصال أو رسالة يظهر هنا.
                 </p>
               ) : (
-                <div className="space-y-1.5">
+                <ol className="m-0 p-0 list-none divide-y divide-slate-100 border-t border-slate-100">
                   {orderInteractions.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl bg-slate-50 border border-slate-100 px-2.5 py-2 text-[11px] space-y-1"
-                    >
+                    <li key={item.id} className="px-3 py-2.5 text-xs space-y-0.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-black text-slate-800">
-                          {CHANNEL_LABEL[item.channel]} · {TARGET_LABEL[item.targetType]}
+                        <span className="font-bold text-slate-800">
+                          {CHANNEL_LABEL[item.channel]} مع {TARGET_LABEL[item.targetType]}:{' '}
+                          <span className={item.outcome === 'no_answer' || item.outcome === 'busy' ? 'text-rose-700' : 'text-slate-800'}>
+                            {OUTCOME_LABEL[item.outcome]}
+                          </span>
                         </span>
-                        <span className="text-slate-400">{elapsedLabel(item.createdAt)}</span>
+                        <span className="text-slate-400 shrink-0">{elapsedLabel(item.createdAt)}</span>
                       </div>
-                      <div className="flex items-center justify-between text-slate-600">
-                        <span>{item.agentName || 'موظف'}</span>
-                        <span className="font-bold">{OUTCOME_LABEL[item.outcome]}</span>
-                      </div>
-                      {item.notes && <p className="text-slate-700">{item.notes}</p>}
-                    </div>
+                      <div className="text-slate-500">{item.agentName || 'موظف'}</div>
+                      {item.notes && <p className="m-0 text-slate-700">{item.notes}</p>}
+                    </li>
                   ))}
-                </div>
+                </ol>
               )}
-            </div>
+            </section>
           </div>
 
-          {/* Sticky Bottom Call Sheet Save Bar */}
-          <div className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-2 shadow-lg">
+          {/* Outcome bar */}
+          <div className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-2">
             {activeTab !== 'followup' ? (
               <>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void onSaveConfirmation('no_answer')}
-                  className="h-12 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-black shrink-0 cursor-pointer active:scale-95"
+                  className="h-12 px-3 rounded-xl border border-rose-200 bg-white text-rose-700 shrink-0 disabled:opacity-50 active:bg-rose-50"
                 >
-                  لم يرد
+                  <span className="text-xs font-bold">لم يرد</span>
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void onSaveConfirmation('in_progress')}
-                  className="h-12 px-3 rounded-xl border border-sky-200 bg-sky-50 text-sky-700 text-xs font-black shrink-0 cursor-pointer active:scale-95"
+                  className="h-12 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 shrink-0 disabled:opacity-50 active:bg-slate-50"
                 >
-                  جاري
+                  <span className="text-xs font-bold">أكمل لاحقاً</span>
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void onSaveConfirmation('confirmed')}
-                  className="h-12 flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                  className="h-12 flex-1 rounded-xl bg-emerald-600 border-0 text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-60 active:bg-emerald-700"
                 >
-                  <CheckCircle2 size={16} />
-                  <span>اعتماد وتأكيد المكالمة</span>
+                  <CheckCircle2 size={18} />
+                  <span className="text-sm font-black">تأكيد الطلب</span>
                 </button>
               </>
             ) : (
@@ -1902,25 +1849,24 @@ export function CallCenterMobileView(props: CallCenterMobileViewProps) {
                   type="button"
                   disabled={busyAction}
                   onClick={() => void onSaveFollowup('no_answer')}
-                  className="h-12 px-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-black shrink-0 cursor-pointer active:scale-95"
+                  className="h-12 px-4 rounded-xl border border-rose-200 bg-white text-rose-700 shrink-0 disabled:opacity-50 active:bg-rose-50"
                 >
-                  لم يرد
+                  <span className="text-xs font-bold">لم يرد</span>
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void onSaveFollowup('completed')}
-                  className="h-12 flex-1 rounded-xl bg-[#FF5900] hover:bg-[#E04E00] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                  className="h-12 flex-1 rounded-xl bg-[#FF5900] border-0 text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-60 active:bg-[#E04E00]"
                 >
-                  <CheckCircle2 size={16} />
-                  <span>اعتماد التقييم وإنهاء الفلواب</span>
+                  <CheckCircle2 size={18} />
+                  <span className="text-sm font-black">حفظ التقييم</span>
                 </button>
               </>
             )}
           </div>
         </div>
       )}
-
       {/* FIXED NATIVE-STYLE BOTTOM NAVIGATION BAR (HIDDEN WHILE ORDER SHEET OPEN) */}
       {!mobileDetailOpen && (
         <nav
