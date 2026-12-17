@@ -55,7 +55,7 @@
   },
   "vars": {
     "APP_URL": "https://sangoub.el7lm.com",
-    "RESEND_FROM_EMAIL": "Sangoub <sangoub@el7lm.com>",
+    "RESEND_FROM_EMAIL": "Sangoub <notifications@sangoub.el7lm.com>",
     "SUPABASE_URL": "https://tvnsqatkaqyubeznhnmu.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_9ORqYV9HK0AbacKtYSRZiA_K7hcJ4yI",
     "GEIDEA_CALLBACK_URL": "https://sangoub.el7lm.com/api/geidea/callback",

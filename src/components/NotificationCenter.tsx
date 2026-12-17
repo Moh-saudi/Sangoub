@@ -190,7 +190,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
         setStats({
           pushProviderConfigured: Boolean(statsData.pushProviderConfigured),
           emailProviderConfigured: Boolean(statsData.emailProviderConfigured),
-          resendFromEmail: String(statsData.resendFromEmail || 'sangoub@el7lm.com'),
+          resendFromEmail: String(statsData.resendFromEmail || 'notifications@sangoub.el7lm.com'),
           audiences: statsData.audiences,
         });
       }
@@ -516,7 +516,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
               <div className="font-black text-slate-900">خطوات ربط Resend (دقيقة واحدة):</div>
               <div>1. من لوحة Resend أضف النطاق <code dir="ltr" className="font-mono font-bold">sangoub.el7lm.com</code> أو النطاق الموثّق لديك وأنشئ مفتاح API Key.</div>
-              <div>2. في Cloudflare Workers (<code dir="ltr" className="font-mono">sangoub</code>) أضف السر <code dir="ltr" className="font-mono font-bold">RESEND_API_KEY</code> واختيارياً <code dir="ltr" className="font-mono font-bold">RESEND_FROM_EMAIL</code> (مثل <code dir="ltr" className="font-mono">Sangoub &lt;sangoub@el7lm.com&gt;</code>).</div>
+              <div>2. في Cloudflare Workers (<code dir="ltr" className="font-mono">sangoub</code>) أضف السر <code dir="ltr" className="font-mono font-bold">RESEND_API_KEY</code> واختيارياً <code dir="ltr" className="font-mono font-bold">RESEND_FROM_EMAIL</code> (مثل <code dir="ltr" className="font-mono">Sangoub &lt;notifications@sangoub.el7lm.com&gt;</code>).</div>
               <div>3. اضغط «تحديث الأعداد» ثم جرّب زر «إرسال بريد تجريبي لحسابي».</div>
             </div>
           )}
@@ -942,7 +942,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                       <div>
                         <div className="text-xs font-black">سنجوب لتكنولوجيا التوصيل</div>
                         <div className="text-[10px] text-slate-300 truncate max-w-44" dir="ltr">
-                          {stats?.resendFromEmail || 'sangoub@el7lm.com'}
+                          {stats?.resendFromEmail || 'notifications@sangoub.el7lm.com'}
                         </div>
                       </div>
                     </div>

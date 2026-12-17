@@ -35,6 +35,8 @@ type Env = {
   SANGOUB_GEIDEA_ENABLED?: string;
   PAYMENT_RECEIPTS?: TransferReceiptBucket;
   APP_URL?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
 };

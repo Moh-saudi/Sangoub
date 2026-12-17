@@ -1,6 +1,6 @@
 import notificationsHandler from '../../server/handlers/notifications.ts';
-import { dispatchExpress } from './_express.ts';
+import { dispatchExpress, type PagesRequestContext } from './_express.ts';
 
-export function onRequest(context: { request: Request }) {
+export function onRequest(context: PagesRequestContext) {
   return dispatchExpress(context, notificationsHandler, ['GET', 'POST']);
 }

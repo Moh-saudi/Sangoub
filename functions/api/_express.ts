@@ -5,7 +5,13 @@ type ExpressHandler = (request: any, response: any) => unknown | Promise<unknown
 
 export type PagesRequestContext = {
   request: Request;
-  env?: { SANGOUB_GEIDEA_ENABLED?: string; PAYMENT_RECEIPTS?: TransferReceiptBucket };
+  env?: {
+    SANGOUB_GEIDEA_ENABLED?: string;
+    PAYMENT_RECEIPTS?: TransferReceiptBucket;
+    RESEND_API_KEY?: string;
+    RESEND_FROM_EMAIL?: string;
+    [key: string]: unknown;
+  };
   waitUntil?: (task: Promise<unknown>) => void;
 };
 
@@ -80,6 +86,7 @@ export async function dispatchExpress(
   };
   const expressRequest = {
     ...pagesCheckoutCapabilities(context),
+    env: context.env,
     receiptBucket: context.env?.PAYMENT_RECEIPTS,
     waitUntil: context.waitUntil?.bind(context),
     method: request.method,

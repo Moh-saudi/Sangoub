@@ -539,6 +539,12 @@ export default async function handler(req: any, res: any) {
     if (req.method === 'POST' && ['inbox', 'mark-read', 'mark-all-read'].includes(req.body?.action)) return await userInbox(req, res);
 
     const { actor } = await requireAdmin(req);
+    const resendApiKey = String(req.env?.RESEND_API_KEY || process.env.RESEND_API_KEY || '').trim();
+    const resendFromEmail = getResendFromAddress(
+      typeof req.env?.RESEND_FROM_EMAIL === 'string'
+        ? req.env.RESEND_FROM_EMAIL
+        : process.env.RESEND_FROM_EMAIL
+    );
     if (req.method === 'GET' || (req.method === 'POST' && req.body?.action === 'list'))
       return await listCampaigns(res);
 
@@ -548,8 +554,8 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({
         ok: true,
         pushProviderConfigured: Boolean(process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY),
-        emailProviderConfigured: isResendConfigured(),
-        resendFromEmail: getResendFromAddress(),
+        emailProviderConfigured: isResendConfigured(resendApiKey),
+        resendFromEmail,
         audiences: {
           all: { users: directory.all.users, pushDevices: directory.all.pushDevices, emails: directory.all.emails },
           clients: { users: directory.clients.users, pushDevices: directory.clients.pushDevices, emails: directory.clients.emails },
@@ -566,7 +572,7 @@ export default async function handler(req: any, res: any) {
       if (!targetEmail) {
         throw new AdminError(400, 'لا يوجد بريد إلكتروني صالح لإرسال الرسالة التجريبية إليه.');
       }
-      if (!isResendConfigured()) {
+      if (!isResendConfigured(resendApiKey)) {
         throw new AdminError(400, 'مفتاح Resend (RESEND_API_KEY) غير مضاف بعد في أسرار Cloudflare Workers.');
       }
       const cleanTitle = (typeof input.title === 'string' && input.title.trim()
@@ -596,6 +602,8 @@ export default async function handler(req: any, res: any) {
         subject: `[تجربة سنجوب] ${cleanTitle}`,
         html,
         text,
+        from: resendFromEmail,
+        apiKey: resendApiKey,
         replyTo: actor.email,
       });
       if (result.failed > 0 || !result.sent) {
@@ -742,7 +750,7 @@ export default async function handler(req: any, res: any) {
     }
 
     let emailResult: SendResendEmailsResult = {
-      configured: isResendConfigured(),
+      configured: isResendConfigured(resendApiKey),
       attempted: 0,
       sent: 0,
       failed: 0,
@@ -783,6 +791,8 @@ export default async function handler(req: any, res: any) {
         subject: cleanEmailSubject,
         html,
         text,
+        from: resendFromEmail,
+        apiKey: resendApiKey,
         replyTo: actor.email,
       });
 
