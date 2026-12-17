@@ -98,24 +98,24 @@ CREATE POLICY "Admins manage order call tasks"
   ON public.order_call_tasks
   FOR ALL
   TO authenticated
-  USING ((select public.is_admin()))
-  WITH CHECK ((select public.is_admin()));
+  USING ((SELECT sangoub_private.is_system_admin()))
+  WITH CHECK ((SELECT sangoub_private.is_system_admin()));
 
 DROP POLICY IF EXISTS "Admins manage call center interactions" ON public.call_center_interactions;
 CREATE POLICY "Admins manage call center interactions"
   ON public.call_center_interactions
   FOR ALL
   TO authenticated
-  USING ((select public.is_admin()))
-  WITH CHECK ((select public.is_admin()));
+  USING ((SELECT sangoub_private.is_system_admin()))
+  WITH CHECK ((SELECT sangoub_private.is_system_admin()));
 
 DROP POLICY IF EXISTS "Admins manage call center templates" ON public.call_center_templates;
 CREATE POLICY "Admins manage call center templates"
   ON public.call_center_templates
   FOR ALL
   TO authenticated
-  USING ((select public.is_admin()))
-  WITH CHECK ((select public.is_admin()));
+  USING ((SELECT sangoub_private.is_system_admin()))
+  WITH CHECK ((SELECT sangoub_private.is_system_admin()));
 
 INSERT INTO public.call_center_templates (key, title, target_type, stage, body, sort_order)
 VALUES
