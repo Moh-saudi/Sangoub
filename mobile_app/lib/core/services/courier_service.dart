@@ -236,6 +236,10 @@ class CourierHistoryOrder {
     required this.total,
     required this.deliveryFee,
     required this.paymentMethod,
+    this.tip = 0,
+    this.createdAt,
+    this.readyAt,
+    this.pickedUpAt,
     this.deliveredAt,
   });
 
@@ -248,6 +252,10 @@ class CourierHistoryOrder {
         total: _number(map['total']),
         deliveryFee: _number(map['deliveryFee']),
         paymentMethod: '${map['paymentMethod'] ?? ''}',
+        tip: _number(map['tip']),
+        createdAt: _time(map['createdAt']),
+        readyAt: _time(map['readyAt']),
+        pickedUpAt: _time(map['pickedUpAt']),
         deliveredAt: _time(map['deliveredAt'] ?? map['updatedAt']),
       );
 
@@ -258,9 +266,28 @@ class CourierHistoryOrder {
   final double total;
   final double deliveryFee;
   final String paymentMethod;
+
+  /// What the customer added for the courier on top of the order.
+  final double tip;
+  final DateTime? createdAt;
+  final DateTime? readyAt;
+  final DateTime? pickedUpAt;
   final DateTime? deliveredAt;
 
   bool get delivered => status == 'delivered';
+
+  /// Minutes from leaving the store to the customer's door.
+  int? get tripMinutes => _minutesBetween(pickedUpAt, deliveredAt);
+
+  /// Minutes from the order being placed to it being delivered.
+  int? get totalMinutes => _minutesBetween(createdAt, deliveredAt);
+}
+
+int? _minutesBetween(DateTime? from, DateTime? to) {
+  if (from == null || to == null) return null;
+  final minutes = to.difference(from).inSeconds / 60;
+  if (minutes < 0 || minutes > 24 * 60) return null;
+  return minutes.ceil();
 }
 
 class CourierEarningsBucket {
@@ -268,6 +295,7 @@ class CourierEarningsBucket {
     this.count = 0,
     this.cash = 0,
     this.fees = 0,
+    this.tips = 0,
     this.averageMinutes,
   });
 
@@ -277,6 +305,7 @@ class CourierEarningsBucket {
       count: (map['count'] as num?)?.toInt() ?? 0,
       cash: _number(map['cash']),
       fees: _number(map['fees']),
+      tips: _number(map['tips']),
       averageMinutes: (map['averageMinutes'] as num?)?.toInt(),
     );
   }
@@ -286,6 +315,7 @@ class CourierEarningsBucket {
   /// Cash collected from customers, handed over to the store or Sangoub.
   final double cash;
   final double fees;
+  final double tips;
   final int? averageMinutes;
 }
 
@@ -503,11 +533,13 @@ class CourierService {
     required String code,
     required double collectedAmount,
     String? transferReference,
+    String? transferReceipt,
   }) => _post('/api/order-delivery', {
     'action': 'deliver',
     'orderId': orderId,
     'otpCode': code,
     'collectedAmount': collectedAmount,
     'transferReference': ?transferReference,
+    'transferReceipt': ?transferReceipt,
   });
 }

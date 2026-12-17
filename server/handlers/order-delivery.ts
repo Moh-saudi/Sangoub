@@ -4,6 +4,10 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { courierApprovalError } from '../../src/validation/accounts.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { sendCustomerOrderStage } from './notifications.ts';
+import { decodeTransferReceipt, putTransferReceipt } from '../transferPayments.ts';
+
+/** Stored as the payment reference when the courier sends a photo and no number. */
+export const RECEIPT_PHOTO_REFERENCE = 'إيصال مصوّر من الكابتن';
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://tvnsqatkaqyubeznhnmu.supabase.co';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_9ORqYV9HK0AbacKtYSRZiA_K7hcJ4yI';
@@ -19,7 +23,7 @@ const deliveryErrors: Record<string, string> = {
   OTP_INVALID: 'رمز الاستلام غير صحيح.',
   CASH_AMOUNT_MISMATCH: 'أكّد تحصيل قيمة الطلب النقدية كاملة.',
   PAYMENT_NOT_CONFIRMED: 'يلزم تأكيد الدفع الإلكتروني دون تحصيل نقدي إضافي.',
-  TRANSFER_CONFIRMATION_REQUIRED: 'أكّد وصول التحويل وسجّل رقمه المرجعي لإتمام التسليم.',
+  TRANSFER_CONFIRMATION_REQUIRED: 'صوّر إيصال التحويل من هاتف العميل أو اكتب رقمه المرجعي لإتمام التسليم.',
 };
 
 export default async function handler(req: any, res: any) {
@@ -28,7 +32,8 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!bearer) return res.status(401).json({ error: 'يرجى تسجيل الدخول.' });
-  const { orderId, action, otpCode, collectedAmount, transferReference } = req.body || {};
+  const { orderId, action, otpCode, collectedAmount, transferReceipt } = req.body || {};
+  let { transferReference } = req.body || {};
   if (typeof orderId !== 'string' || !UUID.test(orderId) || !['code', 'deliver'].includes(action))
     return res.status(400).json({ error: 'بيانات التسليم غير صالحة.' });
 
@@ -60,13 +65,40 @@ export default async function handler(req: any, res: any) {
     if (transferReference !== undefined && (typeof transferReference !== 'string' ||
       !transferReference.trim() || transferReference.length > 120 || /[\x00-\x1F\x7F]/.test(transferReference)))
       return res.status(400).json({ error: 'راجع الرقم المرجعي للتحويل.' });
+
+    // A photo of the transfer on the customer's phone stands in for the
+    // 14-digit reference: it is kept in the receipts bucket for the dashboard.
+    let receiptKey: string | null = null;
+    if (transferReceipt !== undefined) {
+      const image = decodeTransferReceipt(transferReceipt);
+      if (!image) return res.status(400).json({ error: 'صوّر الإيصال مرة أخرى: الصورة غير صالحة أو أكبر من ميغابايت.' });
+      if (!req.receiptBucket) return res.status(503).json({ error: 'تعذر حفظ صورة الإيصال. حاول مجددًا.' });
+      receiptKey = await putTransferReceipt(req.receiptBucket, orderId, image);
+      if (transferReference === undefined) transferReference = RECEIPT_PHOTO_REFERENCE;
+    }
+    const dropReceipt = () => receiptKey
+      ? req.receiptBucket.delete(receiptKey).catch(() => console.warn('Could not clean up unused courier receipt'))
+      : Promise.resolve();
+
     const { data, error } = await admin.rpc(transferReference === undefined ? 'complete_sangoub_delivery' : 'complete_sangoub_delivery_v2', {
       p_order_id: orderId, p_courier_id: user.uid, p_otp: otpCode, p_collected_amount: collectedAmount,
       ...(transferReference === undefined ? {} : { p_transfer_reference: transferReference.trim() }),
     });
-    if (error) return res.status(503).json({ error: 'تعذر تأكيد التسليم.' });
+    if (error) {
+      await dropReceipt();
+      return res.status(503).json({ error: 'تعذر تأكيد التسليم.' });
+    }
     const status = Number(data?.status) || 503;
-    if (status !== 200) return res.status(status).json({ error: deliveryErrors[data?.error] || 'تعذر تأكيد تسليم الطلب.' });
+    if (status !== 200) {
+      await dropReceipt();
+      return res.status(status).json({ error: deliveryErrors[data?.error] || 'تعذر تأكيد تسليم الطلب.' });
+    }
+    if (receiptKey) {
+      const { data: saved, error: receiptError } = await admin.from('orders')
+        .update({ receipt_url: receiptKey })
+        .eq('id', orderId).is('receipt_url', null).select('id');
+      if (receiptError || !saved?.length) await dropReceipt();
+    }
 
     const deliveryNotice = sendCustomerOrderStage(orderId, 'delivered')
       .catch(e => console.warn('Delivery completion notification failed:', e));

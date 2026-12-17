@@ -208,17 +208,29 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     await context.read<AuthProvider>().signOut();
   }
 
-  void _select(int tab) => setState(() {
-    _tab = tab;
-    _opened.add(tab);
-  });
+  final _history = GlobalKey<CourierHistoryTabState>();
 
-  void _openOrder(String orderId) {
-    Navigator.of(context).push(
+  void _select(int tab) {
+    final wasOpened = _opened.contains(tab);
+    setState(() {
+      _tab = tab;
+      _opened.add(tab);
+    });
+    // A tab opened before keeps its list: fetch again so an order delivered
+    // a moment ago shows up without pulling to refresh.
+    if (wasOpened && tab == 1) _history.currentState?.reload();
+    if (tab == 2) _controller.refreshEarnings();
+  }
+
+  Future<void> _openOrder(String orderId) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CourierOrderScreen(orderId: orderId, controller: _controller),
       ),
     );
+    if (!mounted) return;
+    _history.currentState?.reload();
+    _controller.refreshEarnings();
   }
 
   void _openNotifications() {
@@ -284,7 +296,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
                             : null,
                       ),
                       if (_opened.contains(1))
-                        CourierHistoryTab(service: _controller.service)
+                        CourierHistoryTab(key: _history, service: _controller.service)
                       else
                         const SizedBox.shrink(),
                       if (_opened.contains(2))
@@ -553,7 +565,7 @@ class _Header extends StatelessWidget {
                       _HeaderStat(
                         icon: Icons.payments_outlined,
                         label: 'كاش معك',
-                        value: today == null ? '-' : today.cash.toStringAsFixed(0),
+                        value: today == null ? '-' : courierAmount(today.cash),
                         unit: 'ج.م',
                         highlight: (today?.cash ?? 0) > 0,
                       ),

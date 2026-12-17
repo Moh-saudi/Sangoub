@@ -109,7 +109,10 @@ export async function portalOrders(input: any, context: OperationIdentity) {
         total: Number(order.total_amount) || 0,
         deliveryFee: Number(order.delivery_fee) || 0,
         deliveredAt: order.delivered_at,
-        pickedUpAt: order.picked_up_at,
+        // Orders that go through the store's ticket record the pickup as departed_at.
+        pickedUpAt: order.picked_up_at || order.departed_at || null,
+        readyAt: order.ready_at || null,
+        tip: Number(order.tip) || 0,
         storeName: order.stores?.name || '',
       } : {}) }];
       if (role === 'restaurant' || role === 'admin') {
@@ -201,7 +204,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
 const cairoDay = (value: string | Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
 
-type EarningsBucket = { count: number; cash: number; fees: number; averageMinutes: number | null };
+type EarningsBucket = { count: number; cash: number; fees: number; tips: number; averageMinutes: number | null };
 
 /** Delivered orders of the last 30 Cairo days, summed by day from the orders table. */
 export async function courierEarnings(courierId: string) {
@@ -209,7 +212,7 @@ export async function courierEarnings(courierId: string) {
   const since = new Date(Date.now() - 31 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await client
     .from('orders')
-    .select('id,order_number,total_amount,delivery_fee,payment_method,delivered_at,picked_up_at,stores!orders_store_id_fkey(name)')
+    .select('id,order_number,total_amount,delivery_fee,tip,payment_method,delivered_at,picked_up_at,departed_at,stores!orders_store_id_fkey(name)')
     .eq('courier_id', courierId)
     .eq('status', 'delivered')
     .gte('delivered_at', since)
@@ -222,8 +225,9 @@ export async function courierEarnings(courierId: string) {
   const monthStart = cairoDay(new Date(Date.now() - 29 * 24 * 3600 * 1000));
   const trips = (data || []).map((order: any) => {
     const cash = order.payment_method === 'cash' ? Number(order.total_amount) || 0 : 0;
-    const minutes = order.picked_up_at && order.delivered_at
-      ? Math.round((new Date(order.delivered_at).getTime() - new Date(order.picked_up_at).getTime()) / 60000)
+    const pickedUpAt = order.picked_up_at || order.departed_at;
+    const minutes = pickedUpAt && order.delivered_at
+      ? Math.round((new Date(order.delivered_at).getTime() - new Date(pickedUpAt).getTime()) / 60000)
       : null;
     return {
       id: order.id,
@@ -234,6 +238,7 @@ export async function courierEarnings(courierId: string) {
       total: Number(order.total_amount) || 0,
       cash,
       fee: Number(order.delivery_fee) || 0,
+      tip: Number(order.tip) || 0,
       paymentMethod: order.payment_method || '',
       minutes: minutes !== null && minutes >= 0 && minutes < 600 ? minutes : null,
     };
@@ -245,6 +250,7 @@ export async function courierEarnings(courierId: string) {
       count: rows.length,
       cash: rows.reduce((sum, trip) => sum + trip.cash, 0),
       fees: rows.reduce((sum, trip) => sum + trip.fee, 0),
+      tips: rows.reduce((sum, trip) => sum + trip.tip, 0),
       averageMinutes: timed.length ? Math.round(timed.reduce((sum, trip) => sum + (trip.minutes || 0), 0) / timed.length) : null,
     };
   };

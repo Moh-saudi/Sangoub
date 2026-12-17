@@ -16,3 +16,5 @@
   Cache-Control: no-cache, max-age=0, must-revalidate
 /admin
   Cache-Control: no-cache, max-age=0, must-revalidate
+/app/android-version.json
+  Cache-Control: no-cache, max-age=0, must-revalidate

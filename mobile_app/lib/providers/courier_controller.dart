@@ -362,12 +362,14 @@ class CourierController extends ChangeNotifier {
     CourierTask task, {
     required String code,
     String? transferReference,
+    String? transferReceipt,
   }) async {
     await _service.deliver(
       task.id,
       code: code,
       collectedAmount: task.amountToCollect,
       transferReference: transferReference,
+      transferReceipt: transferReceipt,
     );
     unawaited(refreshEarnings());
   }

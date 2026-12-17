@@ -1,0 +1,107 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../main.dart' show appNavigatorKey;
+import 'api_service.dart';
+
+/// The build published on Google Play, read from /app/android-version.json on
+/// the Sangoub site. Raise latestBuild there once Play has published a build;
+/// raise minimumBuild only when older builds can no longer work.
+class AppVersionInfo {
+  const AppVersionInfo({required this.latestBuild, required this.minimumBuild, required this.storeUrl});
+
+  static AppVersionInfo? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final latest = value['latestBuild'];
+    final minimum = value['minimumBuild'] ?? 0;
+    final url = Uri.tryParse('${value['storeUrl'] ?? ''}');
+    if (latest is! int || minimum is! int || url == null || url.scheme != 'https' || url.host != 'play.google.com') {
+      return null;
+    }
+    return AppVersionInfo(latestBuild: latest, minimumBuild: minimum, storeUrl: url);
+  }
+
+  final int latestBuild;
+  final int minimumBuild;
+  final Uri storeUrl;
+
+  bool newerThan(int build) => latestBuild > build;
+  bool requires(int build) => minimumBuild > build;
+}
+
+class AppUpdateChecker {
+  AppUpdateChecker._();
+
+  static bool _asked = false;
+
+  /// Asks once per app start, after the first screen is up.
+  static Future<void> check() async {
+    if (_asked || kIsWeb || !Platform.isAndroid || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _asked = true;
+    try {
+      final response = await http
+          .get(Uri.parse('${ApiService.baseUrl}/app/android-version.json'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return;
+      final info = AppVersionInfo.fromJson(jsonDecode(response.body));
+      final build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
+      if (info == null || build == 0 || !info.newerThan(build)) return;
+      final context = appNavigatorKey.currentContext;
+      if (context == null || !context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !info.requires(build),
+        builder: (context) => _UpdateDialog(info: info, required: info.requires(build)),
+      );
+    } catch (_) {
+      // No network or a bad file: try again next start.
+    }
+  }
+}
+
+class _UpdateDialog extends StatelessWidget {
+  const _UpdateDialog({required this.info, required this.required});
+
+  final AppVersionInfo info;
+  final bool required;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !required,
+    child: Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        icon: const Icon(Icons.system_update_rounded, size: 40, color: Color(0xFFFF5900)),
+        title: const Text('يوجد تحديث جديد لسنجوب'),
+        content: Text(
+          required
+              ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من جوجل بلاي لتكمل.'
+              : 'حدّث التطبيق من جوجل بلاي لتحصل على آخر التحسينات والإصلاحات.',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          if (!required)
+            TextButton(
+              key: const ValueKey('app-update-later'),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('لاحقًا'),
+            ),
+          FilledButton.icon(
+            key: const ValueKey('app-update-now'),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF5900)),
+            onPressed: () => launchUrl(info.storeUrl, mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('تحديث الآن'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
