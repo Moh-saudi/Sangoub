@@ -148,7 +148,7 @@ const TAB_META: Record<AccountTab, { label: string; role: UserRole; addLabel: st
   couriers: { label: 'المناديب', role: 'courier', addLabel: 'إضافة مندوب', search: 'ابحث باسم المندوب أو هاتفه أو رقم اللوحة', empty: 'لا يوجد مناديب مطابقون' },
   stores: { label: 'المتاجر وفرقها', role: 'restaurant', addLabel: 'إضافة حساب متجر', search: 'ابحث بالاسم أو الهاتف أو اسم المتجر', empty: 'لا توجد حسابات متاجر مطابقة' },
   customers: { label: 'العملاء', role: 'employee', addLabel: 'إضافة عميل', search: 'ابحث باسم العميل أو هاتفه أو بريده', empty: 'لا يوجد عملاء مطابقون' },
-  admins: { label: 'الإدارة', role: 'admin', addLabel: 'إضافة مدير', search: 'ابحث بالاسم أو البريد', empty: 'لا يوجد مديرون مطابقون' },
+  admins: { label: 'الإدارة والكول سنتر', role: 'admin', addLabel: 'إضافة موظف إدارة / كول سنتر', search: 'ابحث بالاسم أو البريد', empty: 'لا يوجد موظفو إدارة أو كول سنتر مطابقون' },
 };
 
 const TAB_ORDER: AccountTab[] = ['couriers', 'stores', 'customers', 'admins'];
@@ -247,6 +247,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     uid?: string;
     email: string;
     role: string;
+    duty?: string;
     fullName?: string;
     phone?: string;
     password?: string;
@@ -675,6 +676,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           uid: editingUser?.uid || result?.uid,
           email: validation.data.email || payload.email,
           role: payload.role,
+          duty: payload.duty,
           fullName: validation.data.fullName || payload.fullName,
           phone: validation.data.phone || payload.phone,
           password: savedPassword,
@@ -831,6 +833,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       uid: user.uid,
       email: user.email,
       role: user.role,
+      duty: user.duty,
       fullName: user.fullName,
       phone: user.phone,
       password: '',
@@ -1678,7 +1681,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                   <span>
                     {editingUser
                       ? `تعديل بيانات المستخدم: ${editingUser.fullName || editingUser.email}`
-                      : formRole === 'courier' ? 'إضافة مندوب جديد' : formRole === 'restaurant' ? 'إضافة حساب متجر' : formRole === 'admin' ? 'إضافة مدير' : 'إضافة عميل جديد'}
+                      : formRole === 'courier' ? 'إضافة مندوب جديد' : formRole === 'restaurant' ? 'إضافة حساب متجر' : formRole === 'admin' ? 'إضافة عضو إدارة / كول سنتر' : 'إضافة عميل جديد'}
                   </span>
                 </h2>
                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -2808,6 +2811,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           uid={accessAccount.uid}
           email={accessAccount.email}
           role={accessAccount.role}
+          duty={accessAccount.duty}
           fullName={accessAccount.fullName}
           phone={accessAccount.phone}
           password={accessAccount.password}

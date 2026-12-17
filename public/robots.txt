@@ -9,6 +9,11 @@ Disallow: /courier
 Disallow: /courier/
 Disallow: /kitchen
 Disallow: /kitchen/
+Disallow: /call
+Disallow: /call/
+Disallow: /callcenter
+Disallow: /call-center
+Disallow: /finance
 Disallow: /api/
 Disallow: /checkout/
 Disallow: /cart

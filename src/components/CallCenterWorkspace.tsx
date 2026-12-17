@@ -3,9 +3,12 @@ import {
   AlertTriangle,
   Banknote,
   Bike,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
+  Download,
   ExternalLink,
   FileText,
   Headset,
@@ -24,6 +27,7 @@ import {
   Store as StoreIcon,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -31,6 +35,8 @@ import type { Order, Store } from '../types';
 import type { AdminStaff } from '../types/admin';
 import type { OperationsCourier } from './OperationsDashboard';
 import { authenticatedApi } from '../lib/authenticatedApi';
+import { adminApi } from '../lib/adminApi';
+import { AccountAccessDialog } from './AccountAccessDialog';
 import { formatEGP } from '../utils/orderCalculations';
 import { adminOrderStatus } from '../utils/adminPresentation';
 import { getStoreSlug, matchStoreId } from '../utils/storeAssets';
@@ -310,10 +316,27 @@ export function CallCenterWorkspace({
   const [distributeOpen, setDistributeOpen] = useState(false);
   const [selectedAgentIdsForDistribute, setSelectedAgentIdsForDistribute] = useState<string[]>([]);
 
-  // Logs filter
+  // Logs filter & report period
   const [logAgentFilter, setLogAgentFilter] = useState('');
   const [logTargetFilter, setLogTargetFilter] = useState('');
   const [logChannelFilter, setLogChannelFilter] = useState('');
+  const [reportPeriod, setReportPeriod] = useState<'today' | '7d' | '30d' | 'all'>('all');
+
+  // Quick 1-click Call Center agent modal
+  const [quickAgentOpen, setQuickAgentOpen] = useState(false);
+  const [quickAgentName, setQuickAgentName] = useState('');
+  const [quickAgentEmail, setQuickAgentEmail] = useState('');
+  const [quickAgentPhone, setQuickAgentPhone] = useState('');
+  const [quickAgentPassword, setQuickAgentPassword] = useState('');
+  const [creatingAgent, setCreatingAgent] = useState(false);
+  const [copiedPortalLink, setCopiedPortalLink] = useState(false);
+  const [createdAgentAccess, setCreatedAgentAccess] = useState<{
+    uid?: string;
+    email: string;
+    fullName: string;
+    phone: string;
+    password: string;
+  } | null>(null);
 
   // Template editor state
   const [editingTemplate, setEditingTemplate] = useState<Partial<CallTemplate> | null>(null);
@@ -356,6 +379,115 @@ export function CallCenterWorkspace({
     () => computeCallCenterKpis(orders, tasksByOrderId, interactions),
     [orders, tasksByOrderId, interactions]
   );
+
+  const reportKpis = useMemo(() => {
+    if (reportPeriod === 'all') return kpis;
+    const now = new Date();
+    const cairoTodayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(now);
+    const cutoffMs =
+      reportPeriod === 'today'
+        ? Date.parse(`${cairoTodayStr}T00:00:00+02:00`)
+        : Date.now() - (reportPeriod === '7d' ? 7 : 30) * 86400000;
+
+    const periodOrders = orders.filter((o) => {
+      const ts = Date.parse(o.createdAt || '');
+      return !Number.isNaN(ts) && ts >= cutoffMs;
+    });
+    const periodInteractions = interactions.filter((item) => {
+      const ts = Date.parse(item.createdAt || '');
+      return !Number.isNaN(ts) && ts >= cutoffMs;
+    });
+    return computeCallCenterKpis(periodOrders, tasksByOrderId, periodInteractions);
+  }, [orders, tasksByOrderId, interactions, kpis, reportPeriod]);
+
+  const callPortalUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/call` : 'https://sangoub.el7lm.com/call';
+
+  function generateQuickAgentPassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(6);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    let suffix = '';
+    for (let i = 0; i < bytes.length; i += 1) suffix += chars[bytes[i] % chars.length];
+    setQuickAgentPassword(`San@${suffix}`);
+  }
+
+  async function handleQuickCreateAgent(event: React.FormEvent) {
+    event.preventDefault();
+    const cleanName = quickAgentName.trim();
+    const cleanEmail = quickAgentEmail.trim().toLowerCase();
+    const cleanPhone = quickAgentPhone.trim();
+    const cleanPassword = quickAgentPassword.trim();
+    if (!cleanName || !cleanEmail || !cleanPhone) {
+      await showAlert('أدخل الاسم والبريد الإلكتروني ورقم الهاتف.');
+      return;
+    }
+    if (cleanPassword.length < 6) {
+      await showAlert('كلمة المرور يجب أن لا تقل عن 6 خانات.');
+      return;
+    }
+    setCreatingAgent(true);
+    try {
+      const res = await adminApi('users', {
+        action: 'create',
+        fullName: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        password: cleanPassword,
+        role: 'admin',
+        duty: 'call_center',
+        adminDuty: 'call_center',
+        allowAdmin: true,
+        reason: 'إنشاء حساب موظف كول سنتر مباشر من بوابة الكول سنتر',
+      });
+      await loadBootstrap();
+      setQuickAgentOpen(false);
+      setQuickAgentName('');
+      setQuickAgentEmail('');
+      setQuickAgentPhone('');
+      setQuickAgentPassword('');
+      setCreatedAgentAccess({
+        uid: res?.uid || res?.id,
+        email: cleanEmail,
+        fullName: cleanName,
+        phone: cleanPhone,
+        password: cleanPassword,
+      });
+    } catch (error: any) {
+      await showAlert(error?.message || 'تعذر إنشاء حساب موظف الكول سنتر.');
+    } finally {
+      setCreatingAgent(false);
+    }
+  }
+
+  function handleExportPerformanceCsv() {
+    const header = ['الموظف', 'الطلبات المسندة', 'تأكيدات المكالمة الأولى', 'فلواب المكالمة الثانية', 'المكالمات والواتساب المسجلة'];
+    const rows = reportKpis.agentStats.map((st) => [
+      st.agentName,
+      String(st.assignedCount),
+      String(st.confirmedCount),
+      String(st.followupsCompleted),
+      String(st.interactionsCount),
+    ]);
+    const csvContent =
+      '\uFEFF' +
+      [header, ...rows]
+        .map((cols) => cols.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `sangoub-call-center-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
 
   const getStoreInfoForOrder = useCallback(
     (order: Order) => {
@@ -930,9 +1062,36 @@ export function CallCenterWorkspace({
             <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               تأكيد الموقع والقيمة والتحويل المالي قبل التسليم · تواصل واتساب واتصال مع العميل والتاجر والمندوب · مكالمة الفلواب والتقييم بعد التسليم
             </p>
+            <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 text-[11px]">
+              <span className="text-slate-500 font-bold">رابط دخول الموظفين:</span>
+              <code dir="ltr" className="font-mono font-bold text-[#15323E]">{callPortalUrl}</code>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(callPortalUrl);
+                  setCopiedPortalLink(true);
+                  setTimeout(() => setCopiedPortalLink(false), 1800);
+                }}
+                className="text-orange-600 hover:text-orange-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedPortalLink ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedPortalLink ? 'تم النسخ' : 'نسخ'}</span>
+              </button>
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              generateQuickAgentPassword();
+              setQuickAgentOpen(true);
+            }}
+            className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <UserPlus size={15} />
+            <span>إضافة موظف كول سنتر</span>
+          </button>
           <button
             type="button"
             onClick={() => setDistributeOpen(true)}
@@ -1825,18 +1984,53 @@ export function CallCenterWorkspace({
       {/* TAB 3: LOGS & TEAM PERFORMANCE */}
       {activeTab === 'logs' && (
         <div className="space-y-4">
+          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-600 ml-1">فترة القياس:</span>
+              {(
+                [
+                  { id: 'today', label: 'اليوم' },
+                  { id: '7d', label: 'آخر 7 أيام' },
+                  { id: '30d', label: 'آخر 30 يوماً' },
+                  { id: 'all', label: 'كل الفترات' },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setReportPeriod(p.id)}
+                  className={`h-8 px-3 rounded-lg text-xs font-bold border cursor-pointer ${
+                    reportPeriod === p.id
+                      ? 'bg-[#15323E] text-white border-[#15323E]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleExportPerformanceCsv}
+              className="h-8 px-3 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download size={14} />
+              <span>تصدير تقرير الأداء (Excel)</span>
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="rounded-2xl bg-white border border-slate-200 p-4">
               <p className="text-xs text-slate-500 font-bold">متوسط تقييم الخدمة</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">{kpis.avgServiceRating ?? '—'} / 5</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">{reportKpis.avgServiceRating ?? '—'} / 5</p>
             </div>
             <div className="rounded-2xl bg-white border border-slate-200 p-4">
               <p className="text-xs text-slate-500 font-bold">متوسط تقييم المناديب</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">{kpis.avgCourierRating ?? '—'} / 5</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">{reportKpis.avgCourierRating ?? '—'} / 5</p>
             </div>
             <div className="rounded-2xl bg-white border border-slate-200 p-4">
               <p className="text-xs text-slate-500 font-bold">متوسط تقييم الطلبات</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">{kpis.avgOrderRating ?? '—'} / 5</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">{reportKpis.avgOrderRating ?? '—'} / 5</p>
             </div>
           </div>
 
@@ -1854,14 +2048,14 @@ export function CallCenterWorkspace({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {kpis.agentStats.length === 0 ? (
+                  {reportKpis.agentStats.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-6 text-center text-slate-400">
-                        لا توجد حركات مسجلة لأعضاء الفريق بعد.
+                        لا توجد حركات مسجلة لأعضاء الفريق في هذه الفترة.
                       </td>
                     </tr>
                   ) : (
-                    kpis.agentStats.map((st) => (
+                    reportKpis.agentStats.map((st) => (
                       <tr key={st.agentId}>
                         <td className="p-2.5 font-bold text-slate-900">{st.agentName}</td>
                         <td className="p-2.5 tabular-nums">{st.assignedCount}</td>
@@ -2211,6 +2405,127 @@ export function CallCenterWorkspace({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Quick 1-click Add Call Center Agent Modal */}
+      {quickAgentOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          dir="rtl"
+        >
+          <form
+            onSubmit={handleQuickCreateAgent}
+            className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl p-5 space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserPlus size={18} className="text-emerald-600" />
+                <h3 className="text-sm font-black text-slate-950">إضافة موظف كول سنتر في ثوانٍ</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickAgentOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              يدخل الموظف مباشرة عبر الرابط المختصر{' '}
+              <span dir="ltr" className="font-mono font-bold text-[#15323E]">/call</span>{' '}
+              بصلاحيات اطلاع كاملة وتوزيع تلقائي للطلبات.
+            </p>
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">اسم الموظف *</label>
+                <input
+                  type="text"
+                  required
+                  value={quickAgentName}
+                  onChange={(e) => setQuickAgentName(e.target.value)}
+                  placeholder="مثال: سارة محمود"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">البريد الإلكتروني للدخول *</label>
+                <input
+                  type="email"
+                  dir="ltr"
+                  required
+                  value={quickAgentEmail}
+                  onChange={(e) => setQuickAgentEmail(e.target.value)}
+                  placeholder="sara@sangoub.com"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">رقم الهاتف (واتساب) *</label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  required
+                  value={quickAgentPhone}
+                  onChange={(e) => setQuickAgentPhone(e.target.value)}
+                  placeholder="01012345678"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700">كلمة المرور *</label>
+                  <button
+                    type="button"
+                    onClick={generateQuickAgentPassword}
+                    className="text-[11px] font-bold text-orange-600 hover:underline cursor-pointer"
+                  >
+                    توليد كلمة مرور جديدة
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  dir="ltr"
+                  required
+                  minLength={6}
+                  value={quickAgentPassword}
+                  onChange={(e) => setQuickAgentPassword(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setQuickAgentOpen(false)}
+                className="h-9 px-4 rounded-xl border border-slate-200 text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={creatingAgent}
+                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+              >
+                {creatingAgent ? 'جارٍ الإنشاء...' : 'حفظ وإظهار بيانات الدخول'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {createdAgentAccess && (
+        <AccountAccessDialog
+          uid={createdAgentAccess.uid}
+          email={createdAgentAccess.email}
+          role="admin"
+          duty="call_center"
+          fullName={createdAgentAccess.fullName}
+          phone={createdAgentAccess.phone}
+          password={createdAgentAccess.password}
+          onClose={() => setCreatedAgentAccess(null)}
+        />
       )}
     </div>
   );

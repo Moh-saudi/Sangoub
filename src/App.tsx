@@ -10,7 +10,7 @@ export default function App() {
   const [path, setPath] = useState(() => {
     const currentPath = location.pathname;
     const isNative = Capacitor.isNativePlatform();
-    const isOperationsPortal = /^\/(courier|merchant|admin|kitchen)(\/.*)?$/.test(currentPath);
+    const isOperationsPortal = /^\/(courier|merchant|admin|kitchen|call|callcenter|call-center|finance)(\/.*)?$/.test(currentPath);
     if (isNative && isOperationsPortal) {
       window.history.replaceState({}, "", "/");
       return "/";
@@ -49,7 +49,7 @@ export default function App() {
         <MerchantApp />
       </Suspense>
     );
-  } else if (/^\/(admin|kitchen)(\/.*)?$/.test(path)) {
+  } else if (/^\/(admin|kitchen|call|callcenter|call-center|finance)(\/.*)?$/.test(path)) {
     content = (
       <Suspense fallback={<p role="status" className="p-12 text-center" dir="rtl">جارٍ تحميل بوابة الإدارة…</p>}>
         <AdminApp />

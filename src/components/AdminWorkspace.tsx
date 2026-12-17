@@ -60,12 +60,14 @@ function resolveSection(id: string) {
   return sections.some(section => section.id === target) ? target : "operations";
 }
 
-function getInitialSection(): string {
+function getInitialSection(staffDuty?: string): string {
   if (typeof window === "undefined") return "operations";
   const path = window.location.pathname;
   const match = path.match(/^\/admin\/([a-zA-Z0-9_-]+)/);
   if (match) return resolveSection(match[1]);
   if (path === "/kitchen") return "kitchen";
+  if (/^\/(call|callcenter|call-center)(\/.*)?$/.test(path)) return "call-center";
+  if (/^\/finance(\/.*)?$/.test(path)) return "finance";
 
   // Always clean up any hash immediately so "#" never stays in URL
   if (window.location.hash) {
@@ -84,26 +86,28 @@ function getInitialSection(): string {
     }
   }
 
+  if (staffDuty === "call_center") return "call-center";
+  if (staffDuty === "accountant") return "finance";
   return "operations";
 }
 
 export function AdminWorkspace({ orders, stores, products, couriers, staff, coupons, currentUser, pendingJobsCount = 0, initialManagementTab, connected, onError, onProductUpdate, onProductDelete, onStoreUpdate, onProductsRefresh, children }: {
   orders: Order[]; stores: Store[]; products: Product[]; couriers: OperationsCourier[]; connected: boolean;
-  staff: AdminStaff[]; coupons: Coupon[]; currentUser?: { id: string; name: string; role: string }; pendingJobsCount?: number; initialManagementTab?: string;
+  staff: AdminStaff[]; coupons: Coupon[]; currentUser?: { id: string; name: string; role: string; staffDuty?: string }; pendingJobsCount?: number; initialManagementTab?: string;
   onError: (error: unknown) => void; children: ReactNode;
   onProductUpdate?: (product: Product) => void;
   onProductDelete?: (id: string) => void;
   onStoreUpdate?: (store: Store) => void;
   onProductsRefresh?: () => void;
 }) {
-  const [tab, setTab] = useState(getInitialSection);
+  const [tab, setTab] = useState(() => getInitialSection(currentUser?.staffDuty));
 
   useEffect(() => {
     if (window.location.hash) {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     }
     const sync = () => {
-      setTab(getInitialSection());
+      setTab(getInitialSection(currentUser?.staffDuty));
       setMenuOpen(false);
       if (window.location.hash) {
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -173,6 +177,13 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
   const current = sections.find(section => section.id === tab)!;
   const pending = orders.filter(order => order.orderStatus === "received").length;
   const pendingOffersCount = products.filter(product => product.offerStatus === "pending_approval").length;
+
+  useEffect(() => {
+    if (currentUser?.staffDuty && window.location.pathname === "/admin") {
+      if (currentUser.staffDuty === "call_center") setTab("call-center");
+      else if (currentUser.staffDuty === "accountant") setTab("finance");
+    }
+  }, [currentUser?.staffDuty]);
 
   useEffect(() => {
     const onNavigate = (e: Event) => {

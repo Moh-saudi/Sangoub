@@ -71,7 +71,16 @@ export default function AdminApp() {
   const report = (err: unknown) => setError(message(err));
 
   useEffect(() => {
-    document.title = access === "admin" ? "لوحة الإدارة | سنجوب" : "دخول الإدارة | سنجوب";
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+    const isCallPortal = /^\/(call|callcenter|call-center|admin\/call-center)(\/.*)?$/.test(pathname);
+    const isFinancePortal = /^\/(finance|admin\/finance)(\/.*)?$/.test(pathname);
+    if (isCallPortal) {
+      document.title = access === "admin" ? "بوابة الكول سنتر | سنجوب لتكنولوجيا التوصيل" : "دخول الكول سنتر | سنجوب لتكنولوجيا التوصيل";
+    } else if (isFinancePortal) {
+      document.title = access === "admin" ? "البوابة المالية | سنجوب لتكنولوجيا التوصيل" : "دخول المالية | سنجوب لتكنولوجيا التوصيل";
+    } else {
+      document.title = access === "admin" ? "لوحة الإدارة | سنجوب" : "دخول الإدارة | سنجوب";
+    }
   }, [access]);
 
   // ── Authentication & Admin Role Check ──────────────────────────────────────
@@ -586,7 +595,20 @@ export default function AdminApp() {
             couriers={staff.filter((p) => p.role === "courier")}
             staff={staff}
             coupons={coupons}
-            currentUser={profile ? { id: profile.id, name: profile.fullName || identity?.email || "موظف الإدارة", role: profile.role } : undefined}
+            currentUser={
+              profile
+                ? {
+                    id: profile.id,
+                    name: profile.fullName || identity?.email || "موظف الإدارة",
+                    role: profile.role,
+                    staffDuty:
+                      (profile as any).staff_duty ||
+                      (profile as any).staffDuty ||
+                      identity?.user_metadata?.staff_duty ||
+                      "",
+                  }
+                : undefined
+            }
             pendingJobsCount={jobs.filter((j) => j.status === "pending").length}
             connected={connected}
             onError={report}
@@ -618,8 +640,18 @@ export default function AdminApp() {
           ) : access === "login" ? (
             <>
               <p className="admin-signin-welcome">مرحبًا بعودتك</p>
-              <h2 className="admin-signin-title">تسجيل دخول الإدارة</h2>
-              <p className="text-sm text-slate-500">استخدم الحساب المعتمد للإدارة.</p>
+              <h2 className="admin-signin-title">
+                {typeof window !== "undefined" && /^\/(call|callcenter|call-center|admin\/call-center)(\/.*)?$/.test(window.location.pathname)
+                  ? "تسجيل دخول بوابة الكول سنتر"
+                  : typeof window !== "undefined" && /^\/(finance|admin\/finance)(\/.*)?$/.test(window.location.pathname)
+                  ? "تسجيل دخول البوابة المالية"
+                  : "تسجيل دخول الإدارة"}
+              </h2>
+              <p className="text-sm text-slate-500">
+                {typeof window !== "undefined" && /^\/(call|callcenter|call-center|admin\/call-center)(\/.*)?$/.test(window.location.pathname)
+                  ? "ادخل بحساب موظف الكول سنتر لمتابعة الطلبات والمكالمات."
+                  : "استخدم الحساب المعتمد للإدارة."}
+              </p>
               <button
                 disabled={busy}
                 onClick={() => action(async () => { await signInWithSupabaseGoogle(window.location.origin + '/admin'); })}
