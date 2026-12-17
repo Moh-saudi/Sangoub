@@ -65,6 +65,7 @@ function showAlert(description: string, title = 'تنبيه الكول سنتر'
 function confirmAction(description: string, title: string, confirmLabel = 'تأكيد') {
   return appConfirm({ title, description, confirmLabel, cancelLabel: 'إلغاء' });
 }
+import { CallCenterMobileView } from './CallCenterMobileView';
 import {
   CALL_TEMPLATE_PLACEHOLDERS,
   DEFAULT_CALL_CENTER_TEMPLATES,
@@ -269,6 +270,17 @@ export function CallCenterWorkspace({
   canManageTeam?: boolean;
   onOrderRefresh?: () => void;
 }) {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const syncViewport = () => setIsMobileViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener('change', syncViewport);
+    return () => mq.removeEventListener('change', syncViewport);
+  }, []);
   const [activeTab, setActiveTab] = useState<CallCenterTab>('confirmation');
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState(false);
@@ -1051,8 +1063,217 @@ export function CallCenterWorkspace({
     ? activeOrderStore?.name || 'المتجر'
     : activeOrderCourier?.name || 'المندوب';
 
+  async function handleQuickOrderContact(
+    order: Order,
+    channel: 'phone_call' | 'whatsapp'
+  ) {
+    const storeInfo = getStoreInfoForOrder(order);
+    const courierInfo = getCourierInfoForOrder(order);
+    const targetPhone = order.phone || '';
+    const stage: CallStage = activeTab === 'followup' ? 'followup' : 'confirmation';
+
+    if (channel === 'whatsapp') {
+      const preferredKey =
+        stage === 'followup'
+          ? 'cust_followup_rating'
+          : (order.paymentMethod === 'instapay' || order.paymentMethod === 'vodafone_cash') &&
+            order.paymentStatus !== 'paid'
+          ? 'cust_transfer_review'
+          : 'cust_confirm_order';
+      const tpl =
+        templates.find((t) => t.isActive && t.key === preferredKey) ||
+        templates.find((t) => t.isActive && t.targetType === 'customer' && t.stage === stage) ||
+        templates.find((t) => t.isActive && t.targetType === 'customer');
+      const cleanAddr = formatCleanOrderAddress({
+        address: order.deliveryAddress || order.address || order.ministry,
+        building: order.buildingNumber,
+        floor: order.floorNumber,
+        room: order.roomNumber,
+      });
+      const messageText = tpl
+        ? renderCallTemplate(tpl.body, {
+            customerName: order.profileName,
+            orderNumber: order.orderNumber,
+            amount: formatEGP(order.total),
+            address: cleanAddr,
+            storeName: storeInfo.name,
+            courierName: courierInfo.name,
+            paymentMethod: paymentMethodName(order.paymentMethod),
+          })
+        : `أهلاً بك يا ${order.profileName || 'عميلنا العزيز'}، معاك فريق كول سنتر سنجوب بخصوص طلب رقم ${order.orderNumber}.`;
+      const waUrl = buildWhatsAppUrl(targetPhone, messageText);
+      if (!waUrl) {
+        await showAlert('رقم هاتف العميل غير متوفر أو غير صالح لإرسال رسالة واتساب.');
+        return;
+      }
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      if (schemaReady) {
+        try {
+          const res = await authenticatedApi('/api/call-center', {
+            action: 'log-interaction',
+            orderId: order.id,
+            targetType: 'customer',
+            targetName: order.profileName,
+            targetPhone,
+            channel: 'whatsapp',
+            stage,
+            outcome: 'whatsapp_sent',
+            templateKey: tpl?.key || undefined,
+            messagePreview: messageText,
+            notes: 'إرسال واتساب سريع من قائمة الموبايل',
+          });
+          if (res?.interaction) {
+            setInteractions((prev) => [res.interaction, ...prev]);
+          }
+          if (res?.task) upsertLocalTask(res.task);
+        } catch (error) {
+          console.warn('[CallCenterMobile] quick whatsapp log error:', error);
+        }
+      }
+      return;
+    }
+
+    const telUrl = buildTelUrl(targetPhone);
+    if (!telUrl) {
+      await showAlert('رقم هاتف العميل غير متوفر لإجراء المكالمة.');
+      return;
+    }
+    window.location.href = telUrl;
+    if (schemaReady) {
+      try {
+        const res = await authenticatedApi('/api/call-center', {
+          action: 'log-interaction',
+          orderId: order.id,
+          targetType: 'customer',
+          targetName: order.profileName,
+          targetPhone,
+          channel: 'phone_call',
+          stage,
+          outcome: 'answered',
+          notes: 'اتصال سريع من قائمة الموبايل',
+        });
+        if (res?.interaction) {
+          setInteractions((prev) => [res.interaction, ...prev]);
+        }
+        if (res?.task) upsertLocalTask(res.task);
+      } catch (error) {
+        console.warn('[CallCenterMobile] quick phone log error:', error);
+      }
+    }
+  }
+
   return (
     <div className="space-y-5 text-slate-900" dir="rtl">
+      {isMobileViewport ? (
+        <CallCenterMobileView
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          loading={loading}
+          busyAction={busyAction}
+          schemaReady={schemaReady}
+          canManageTeam={canManageTeam}
+          callPortalUrl={callPortalUrl}
+          copiedPortalLink={copiedPortalLink}
+          onCopyPortalLink={() => {
+            navigator.clipboard?.writeText(callPortalUrl);
+            setCopiedPortalLink(true);
+            setTimeout(() => setCopiedPortalLink(false), 1800);
+          }}
+          onOpenQuickAgent={() => {
+            generateQuickAgentPassword();
+            setQuickAgentOpen(true);
+          }}
+          onOpenDistribute={() => setDistributeOpen(true)}
+          onRefresh={() => void loadBootstrap()}
+          kpis={kpis}
+          reportPeriod={reportPeriod}
+          setReportPeriod={setReportPeriod}
+          reportKpis={reportKpis}
+          confirmFilter={confirmFilter}
+          setConfirmFilter={setConfirmFilter}
+          followupFilter={followupFilter}
+          setFollowupFilter={setFollowupFilter}
+          searchTerm={searchTerm}
+          setSearchTerm={setSearchTerm}
+          visibleQueue={visibleQueue}
+          confirmQueueCount={kpis.pendingConfirmations}
+          followupQueueCount={kpis.pendingFollowups}
+          tasksByOrderId={tasksByOrderId}
+          selectedOrder={selectedOrder}
+          setSelectedOrderId={setSelectedOrderId}
+          agents={agents}
+          actor={actor}
+          getStoreInfoForOrder={getStoreInfoForOrder}
+          getCourierInfoForOrder={getCourierInfoForOrder}
+          onQuickOrderContact={handleQuickOrderContact}
+          onClaimOrder={handleClaimOrder}
+          activeContactTarget={activeContactTarget}
+          setActiveContactTarget={setActiveContactTarget}
+          currentTargetPhone={currentTargetPhone}
+          currentTargetName={currentTargetName}
+          stageTemplates={stageTemplates}
+          selectedTemplateKey={selectedTemplateKey}
+          setSelectedTemplateKey={setSelectedTemplateKey}
+          customWaMessage={customWaMessage}
+          setCustomWaMessage={setCustomWaMessage}
+          interactionNote={interactionNote}
+          setInteractionNote={setInteractionNote}
+          onLogInteraction={handleLogInteraction}
+          draftConfirmStatus={draftConfirmStatus}
+          draftAddressVerified={draftAddressVerified}
+          setDraftAddressVerified={setDraftAddressVerified}
+          draftItemsVerified={draftItemsVerified}
+          setDraftItemsVerified={setDraftItemsVerified}
+          draftAmountVerified={draftAmountVerified}
+          setDraftAmountVerified={setDraftAmountVerified}
+          draftPaymentVerified={draftPaymentVerified}
+          setDraftPaymentVerified={setDraftPaymentVerified}
+          draftConfirmNotes={draftConfirmNotes}
+          setDraftConfirmNotes={setDraftConfirmNotes}
+          onSaveConfirmation={handleSaveConfirmation}
+          draftFollowupStatus={draftFollowupStatus}
+          draftServiceRating={draftServiceRating}
+          setDraftServiceRating={setDraftServiceRating}
+          draftCourierRating={draftCourierRating}
+          setDraftCourierRating={setDraftCourierRating}
+          draftOrderRating={draftOrderRating}
+          setDraftOrderRating={setDraftOrderRating}
+          draftIssueCategory={draftIssueCategory}
+          setDraftIssueCategory={setDraftIssueCategory}
+          draftNeedsEscalation={draftNeedsEscalation}
+          setDraftNeedsEscalation={setDraftNeedsEscalation}
+          draftEscalationResolved={draftEscalationResolved}
+          setDraftEscalationResolved={setDraftEscalationResolved}
+          draftFollowupNotes={draftFollowupNotes}
+          setDraftFollowupNotes={setDraftFollowupNotes}
+          onSaveFollowup={handleSaveFollowup}
+          loadingReceipt={loadingReceipt}
+          receiptUrlPreview={receiptUrlPreview}
+          setReceiptUrlPreview={setReceiptUrlPreview}
+          transferReferenceInput={transferReferenceInput}
+          setTransferReferenceInput={setTransferReferenceInput}
+          reviewingTransfer={reviewingTransfer}
+          onViewReceipt={handleViewReceipt}
+          onApproveTransfer={handleApproveTransfer}
+          orderInteractions={orderInteractions}
+          filteredLogs={filteredLogs}
+          interactionsCount={interactions.length}
+          logAgentFilter={logAgentFilter}
+          setLogAgentFilter={setLogAgentFilter}
+          logTargetFilter={logTargetFilter}
+          setLogTargetFilter={setLogTargetFilter}
+          logChannelFilter={logChannelFilter}
+          setLogChannelFilter={setLogChannelFilter}
+          onExportPerformanceCsv={handleExportPerformanceCsv}
+          templates={templates}
+          editingTemplate={editingTemplate}
+          setEditingTemplate={setEditingTemplate}
+          onSaveTemplate={handleSaveTemplate}
+          onDeleteTemplate={handleDeleteTemplate}
+          onResetDefaultTemplates={handleResetDefaultTemplates}
+        />
+      ) : (
+        <>
       {/* Header */}
       <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -2334,6 +2555,8 @@ export function CallCenterWorkspace({
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
 
       {/* Auto-Distribute Round-Robin Modal */}

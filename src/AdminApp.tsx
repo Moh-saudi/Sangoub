@@ -393,6 +393,82 @@ export default function AdminApp() {
             )}
           </div>
         </header>
+      ) : isStandaloneCallPortal ? (
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={logo}
+                alt="سنجوب"
+                className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl object-contain shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="font-black text-sm sm:text-base text-slate-950 truncate">
+                  كول سنتر سنجوب
+                </p>
+                <p className="hidden sm:block text-[11px] text-slate-500 truncate">
+                  سنجوب لتكنولوجيا التوصيل · متابعة الطلبات والمكالمات
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-xs shrink-0">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold border text-[11px] ${
+                  connected
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200"
+                }`}
+              >
+                <Radio size={13} />
+                <span className="sm:hidden">{connected ? "حي" : "يتصل"}</span>
+                <span className="hidden sm:inline">
+                  {connected ? "متصل بالطلبات الحية" : "جارٍ الاتصال بالطلبات"}
+                </span>
+              </span>
+
+              {!isCallCenterStaff && (
+                <a
+                  href="/admin"
+                  className="h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-bold inline-flex items-center"
+                >
+                  الإدارة
+                </a>
+              )}
+
+              <a
+                href="/"
+                className="hidden sm:inline-flex h-9 px-2.5 rounded-xl text-slate-600 hover:bg-slate-50 items-center underline"
+              >
+                الموقع الرئيسي
+              </a>
+
+              {identity && (
+                <>
+                  <span className="hidden md:inline-block max-w-48 truncate text-slate-500" dir="ltr">
+                    {identity.email || identity.phone || identity.id}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => action(async () => {
+                      try {
+                        if (access === "admin") await adminApi("data", { action: "session", event: "logout" });
+                      } finally {
+                        await signOutFromSupabase();
+                      }
+                    })}
+                    className="h-9 px-2.5 sm:px-3 border border-slate-200 rounded-xl inline-flex gap-1.5 items-center font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <LogOut size={14} />
+                    <span className="sm:hidden">خروج</span>
+                    <span className="hidden sm:inline">تسجيل الخروج</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </header>
       ) : (
         <header className="admin-global-header border-b border-slate-200 bg-white">
           <div className="px-5 py-3 flex flex-wrap gap-4 items-center justify-between">
@@ -623,7 +699,7 @@ export default function AdminApp() {
             </div>
           )}
           {isStandaloneCallPortal ? (
-            <main id="admin-content" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+            <main id="admin-content" tabIndex={-1} className="max-w-7xl mx-auto px-2 sm:px-6 py-2.5 sm:py-5 space-y-4">
               <CallCenterWorkspace
                 orders={orders}
                 stores={stores}
