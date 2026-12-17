@@ -256,13 +256,17 @@ export function CallCenterWorkspace({
   couriers,
   staff,
   currentUser,
+  standalone = false,
+  canManageTeam = true,
   onOrderRefresh,
 }: {
   orders: Order[];
   stores: Store[];
   couriers: OperationsCourier[];
   staff: AdminStaff[];
-  currentUser?: { id: string; name: string; role: string };
+  currentUser?: { id: string; name: string; role: string; staffDuty?: string };
+  standalone?: boolean;
+  canManageTeam?: boolean;
   onOrderRefresh?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<CallCenterTab>('confirmation');
@@ -1062,48 +1066,55 @@ export function CallCenterWorkspace({
             <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               تأكيد الموقع والقيمة والتحويل المالي قبل التسليم · تواصل واتساب واتصال مع العميل والتاجر والمندوب · مكالمة الفلواب والتقييم بعد التسليم
             </p>
-            <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 text-[11px]">
-              <span className="text-slate-500 font-bold">رابط دخول الموظفين:</span>
-              <code dir="ltr" className="font-mono font-bold text-[#15323E]">{callPortalUrl}</code>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(callPortalUrl);
-                  setCopiedPortalLink(true);
-                  setTimeout(() => setCopiedPortalLink(false), 1800);
-                }}
-                className="text-orange-600 hover:text-orange-700 font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                {copiedPortalLink ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedPortalLink ? 'تم النسخ' : 'نسخ'}</span>
-              </button>
-            </div>
+            {canManageTeam && (
+              <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 text-[11px]">
+                <span className="text-slate-500 font-bold">رابط دخول الموظفين:</span>
+                <code dir="ltr" className="font-mono font-bold text-[#15323E]">{callPortalUrl}</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(callPortalUrl);
+                    setCopiedPortalLink(true);
+                    setTimeout(() => setCopiedPortalLink(false), 1800);
+                  }}
+                  className="text-orange-600 hover:text-orange-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedPortalLink ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedPortalLink ? 'تم النسخ' : 'نسخ'}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              generateQuickAgentPassword();
-              setQuickAgentOpen(true);
-            }}
-            className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <UserPlus size={15} />
-            <span>إضافة موظف كول سنتر</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setDistributeOpen(true)}
-            className="h-9 px-3.5 rounded-xl bg-[#FF5900] hover:bg-[#E04E00] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Users size={15} />
-            <span>توزيع تلقائي بالتساوي</span>
-          </button>
+          {canManageTeam && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  generateQuickAgentPassword();
+                  setQuickAgentOpen(true);
+                }}
+                className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <UserPlus size={15} />
+                <span>إضافة موظف كول سنتر</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDistributeOpen(true)}
+                className="h-9 px-3.5 rounded-xl bg-[#FF5900] hover:bg-[#E04E00] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Users size={15} />
+                <span>توزيع تلقائي بالتساوي</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             disabled={loading}
             onClick={() => void loadBootstrap()}
+            data-standalone={standalone ? 'true' : 'false'}
             className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
