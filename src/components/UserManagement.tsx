@@ -34,6 +34,12 @@ export const dutyNames: Record<string, string> = {
   preparer: 'مسؤول تحضير وتجهيز الطلبات'
 };
 
+export const adminDutyNames: Record<string, string> = {
+  super_admin: 'مدير المنظومة',
+  call_center: 'موظف كول سنتر',
+  accountant: 'محاسب المنصة',
+};
+
 export interface WorkShiftRecord {
   id: string;
   userId: string;
@@ -142,7 +148,7 @@ const TAB_META: Record<AccountTab, { label: string; role: UserRole; addLabel: st
   couriers: { label: 'المناديب', role: 'courier', addLabel: 'إضافة مندوب', search: 'ابحث باسم المندوب أو هاتفه أو رقم اللوحة', empty: 'لا يوجد مناديب مطابقون' },
   stores: { label: 'المتاجر وفرقها', role: 'restaurant', addLabel: 'إضافة حساب متجر', search: 'ابحث بالاسم أو الهاتف أو اسم المتجر', empty: 'لا توجد حسابات متاجر مطابقة' },
   customers: { label: 'العملاء', role: 'employee', addLabel: 'إضافة عميل', search: 'ابحث باسم العميل أو هاتفه أو بريده', empty: 'لا يوجد عملاء مطابقون' },
-  admins: { label: 'الإدارة', role: 'admin', addLabel: 'إضافة مدير', search: 'ابحث بالاسم أو البريد', empty: 'لا يوجد مديرون مطابقون' },
+  admins: { label: 'الإدارة والكول سنتر', role: 'admin', addLabel: 'إضافة موظف إدارة / كول سنتر', search: 'ابحث بالاسم أو البريد', empty: 'لا يوجد موظفو إدارة أو كول سنتر مطابقون' },
 };
 
 const TAB_ORDER: AccountTab[] = ['couriers', 'stores', 'customers', 'admins'];
@@ -241,6 +247,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     uid?: string;
     email: string;
     role: string;
+    duty?: string;
     fullName?: string;
     phone?: string;
     password?: string;
@@ -250,6 +257,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
   // Form State
   const [formRole, setFormRole] = useState<UserRole>('employee');
   const [formDuty, setFormDuty] = useState<'manager' | 'cashier' | 'accountant' | 'preparer'>('manager');
+  const [formAdminDuty, setFormAdminDuty] = useState<'super_admin' | 'call_center' | 'accountant'>('super_admin');
   const [merchantSubTab, setMerchantSubTab] = useState<'accounts' | 'shifts'>('accounts');
   const [shifts, setShifts] = useState<WorkShiftRecord[]>(() => {
     if (!fixedStoreId) return [];
@@ -425,6 +433,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     } else {
       setFormRole(presetRole || 'employee');
       setFormDuty('manager');
+      setFormAdminDuty('call_center');
     }
     setSelectedStoreId(targetStoreId);
     setFormFullName('');
@@ -460,6 +469,11 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setEditingUser(user);
     setFormRole(user.role);
     setFormDuty((user.duty as any) || (user.role === 'courier' ? 'preparer' : 'manager'));
+    setFormAdminDuty(
+      user.role === 'admin' && (user.duty === 'call_center' || user.duty === 'accountant' || user.duty === 'super_admin')
+        ? (user.duty as 'super_admin' | 'call_center' | 'accountant')
+        : 'super_admin'
+    );
     setFormFullName(sanitizeDisplayName(user.fullName, user.role, user.email));
     setFormPassword('');
     setShowFormPassword(false);
@@ -609,7 +623,15 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       action,
       uid: editingUser?.uid,
       role: formRole,
-      duty: formRole === 'restaurant' ? formDuty : (formRole === 'courier' ? 'courier' : undefined),
+      duty:
+        formRole === 'restaurant'
+          ? formDuty
+          : formRole === 'courier'
+          ? 'courier'
+          : formRole === 'admin'
+          ? formAdminDuty
+          : undefined,
+      ...(formRole === 'admin' && mode !== 'merchant' ? { allowAdmin: true, adminDuty: formAdminDuty } : {}),
       storeId: formRole === 'restaurant' || formRole === 'courier' ? (fixedStoreId || selectedStoreId) : (data.storeId || ''),
       vehicleType: formRole === 'courier' ? formVehicleType : undefined,
       hasThermalBox: data.hasThermalBox === 'on' || data.hasThermalBox === 'true',
@@ -654,6 +676,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           uid: editingUser?.uid || result?.uid,
           email: validation.data.email || payload.email,
           role: payload.role,
+          duty: payload.duty,
           fullName: validation.data.fullName || payload.fullName,
           phone: validation.data.phone || payload.phone,
           password: savedPassword,
@@ -810,6 +833,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       uid: user.uid,
       email: user.email,
       role: user.role,
+      duty: user.duty,
       fullName: user.fullName,
       phone: user.phone,
       password: '',
@@ -1331,13 +1355,28 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <div className="flex items-center gap-3 min-w-[13rem]">
                         <UserTableAvatar avatarUrl={displayAvatar} name={cleanUserName} role={user.role} />
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setViewingUser(user)}
-                            className="font-bold text-slate-900 hover:text-teal-700 text-right truncate max-w-[16rem] block cursor-pointer"
-                          >
-                            {cleanUserName}
-                          </button>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setViewingUser(user)}
+                              className="font-bold text-slate-900 hover:text-teal-700 text-right truncate max-w-[14rem] block cursor-pointer"
+                            >
+                              {cleanUserName}
+                            </button>
+                            {user.role === 'admin' && user.duty && adminDutyNames[user.duty] && (
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                                  user.duty === 'call_center'
+                                    ? 'bg-orange-50 text-orange-800 border-orange-200'
+                                    : user.duty === 'accountant'
+                                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {adminDutyNames[user.duty]}
+                              </span>
+                            )}
+                          </div>
                           <span className="block text-xs text-slate-500 truncate max-w-[16rem]" dir="ltr" style={{ textAlign: 'right' }}>
                             {user.phone || user.email || 'لا توجد بيانات تواصل'}
                           </span>
@@ -1642,7 +1681,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                   <span>
                     {editingUser
                       ? `تعديل بيانات المستخدم: ${editingUser.fullName || editingUser.email}`
-                      : formRole === 'courier' ? 'إضافة مندوب جديد' : formRole === 'restaurant' ? 'إضافة حساب متجر' : formRole === 'admin' ? 'إضافة مدير' : 'إضافة عميل جديد'}
+                      : formRole === 'courier' ? 'إضافة مندوب جديد' : formRole === 'restaurant' ? 'إضافة حساب متجر' : formRole === 'admin' ? 'إضافة عضو إدارة / كول سنتر' : 'إضافة عميل جديد'}
                   </span>
                 </h2>
                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -2679,13 +2718,36 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
                 {/* Role Specific: Admin */}
                 {formRole === 'admin' && (
-                  <div className="bg-slate-100 border border-slate-300 rounded-xl p-2.5 space-y-1">
+                  <div className="bg-slate-100 border border-slate-300 rounded-xl p-3 space-y-2.5">
                     <h3 className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
                       <ShieldCheck size={14} className="text-slate-800" />
-                      <span>صلاحيات مدير المنظومة (إدارة عليا)</span>
+                      <span>تخصص وصلاحيات حساب الإدارة</span>
                     </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'call_center', title: 'موظف كول سنتر', desc: 'متابعة الطلبات والمكالمات + التوزيع التلقائي' },
+                          { id: 'accountant', title: 'محاسب المنصة', desc: 'التقارير المالية، التسويات، والتحويلات' },
+                          { id: 'super_admin', title: 'مدير المنظومة', desc: 'صلاحيات إدارية ومالية شاملة' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFormAdminDuty(opt.id)}
+                          className={`p-2.5 rounded-xl border text-right transition-all cursor-pointer ${
+                            formAdminDuty === opt.id
+                              ? 'border-orange-600 bg-white text-slate-950 ring-2 ring-orange-600/20 shadow-2xs'
+                              : 'border-slate-200 bg-slate-50/70 hover:bg-white text-slate-700'
+                          }`}
+                        >
+                          <p className="text-xs font-black">{opt.title}</p>
+                          <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</p>
+                        </button>
+                      ))}
+                    </div>
                     <p className="text-[10px] text-slate-600 leading-relaxed">
-                      تنبيه: هذا الحساب يمنح صلاحيات المدير الكاملة (Admin) لإدارة الحسابات، المتاجر، المناديب، والتقارير المالية.
+                      يمنح هذا الحساب صلاحية الاطلاع على كافة أقسام لوحة الإدارة، وتظهر حسابات الكول سنتر تلقائياً في طابور توزيع المكالمات.
                     </p>
                   </div>
                 )}
@@ -2749,6 +2811,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           uid={accessAccount.uid}
           email={accessAccount.email}
           role={accessAccount.role}
+          duty={accessAccount.duty}
           fullName={accessAccount.fullName}
           phone={accessAccount.phone}
           password={accessAccount.password}

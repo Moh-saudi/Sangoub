@@ -2,6 +2,7 @@ import { onRequest as apiNotFound } from './functions/api/[[path]].ts';
 import { onRequest as adminData } from './functions/api/admin-data.ts';
 import { onRequest as adminUsers } from './functions/api/admin-users.ts';
 import { onRequest as appContent } from './functions/api/app-content.ts';
+import { onRequest as callCenter } from './functions/api/call-center.ts';
 import { onRequest as catalogImages } from './functions/api/catalog-images.ts';
 import { onRequest as customerAccount } from './functions/api/customer-account.ts';
 import { onRequest as geideaCallback } from './functions/api/geidea/callback.ts';
@@ -34,6 +35,8 @@ type Env = {
   SANGOUB_GEIDEA_ENABLED?: string;
   PAYMENT_RECEIPTS?: TransferReceiptBucket;
   APP_URL?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
 };
@@ -49,6 +52,7 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/admin-data', adminData],
   ['/api/admin-users', adminUsers],
   ['/api/app-content', appContent],
+  ['/api/call-center', callCenter],
   ['/api/catalog-images', catalogImages],
   ['/api/customer-account', customerAccount],
   ['/api/geidea/callback', geideaCallback],

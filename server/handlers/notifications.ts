@@ -4,11 +4,33 @@ import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from '../customerNotificationDelivery.ts';
+import {
+  buildSangoubNotificationEmailHtml,
+  getResendFromAddress,
+  isResendConfigured,
+  normalizeValidEmail,
+  sendResendEmails,
+  type SendResendEmailsResult,
+} from '../resendEmail.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const audiences = ['all', 'clients', 'couriers', 'stores', 'single'] as const;
 const types = ['promo', 'operational', 'alert', 'general'] as const;
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.el7lm.sangoub';
 const appOrigin = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://sangoub.el7lm.com');
+const AUDIENCE_LABELS: Record<(typeof audiences)[number], string> = {
+  all: 'الجميع',
+  clients: 'العملاء',
+  couriers: 'المناديب',
+  stores: 'المتاجر',
+  single: 'مستخدم محدد',
+};
+const TYPE_LABELS: Record<(typeof types)[number], string> = {
+  promo: 'عروض وتخفيضات',
+  operational: 'تنبيه تشغيلي',
+  alert: 'إشعار عاجل',
+  general: 'إعلان عام',
+};
 const roleIds: Record<string, string[]> = {
   clients: ['customer'],
   couriers: ['courier', 'store_courier'],
@@ -22,6 +44,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 function notificationWebLink(screen: string, targetId?: string) {
+  if (screen === 'app_update') return PLAY_STORE_URL;
   const path = screen === 'offers'
     ? '/offers'
     : screen === 'merchant-orders'
@@ -34,6 +57,44 @@ function notificationWebLink(screen: string, targetId?: string) {
         ? `/stores/${encodeURIComponent(targetId)}`
         : '/';
   return new URL(path, appOrigin).href;
+}
+
+function notificationCtaLabel(screen: string): string {
+  switch (screen) {
+    case 'app_update':
+      return 'تحديث التطبيق من Google Play';
+    case 'offers':
+      return 'تصفح العروض والخصومات';
+    case 'orders':
+      return 'متابعة طلباتك على سنجوب';
+    case 'store':
+      return 'زيارة المتجر الآن';
+    case 'courier-tasks':
+      return 'فتح بوابة المندوب';
+    case 'merchant-orders':
+      return 'فتح لوحة التاجر';
+    default:
+      return 'فتح منصة سنجوب';
+  }
+}
+
+function parseExtraEmails(raw: unknown): string[] {
+  const items: string[] = Array.isArray(raw)
+    ? raw.map((item) => String(item ?? ''))
+    : typeof raw === 'string'
+      ? raw.split(/[\s,;،]+/)
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const candidate of items) {
+    const valid = normalizeValidEmail(candidate);
+    if (valid && !seen.has(valid)) {
+      seen.add(valid);
+      out.push(valid);
+      if (out.length >= 50) break;
+    }
+  }
+  return out;
 }
 
 async function fetchAllRows(queryForRange: (from: number, to: number) => any): Promise<any[]> {
@@ -75,6 +136,109 @@ async function audienceUserIds(admin: any, audience: string, targetUid?: string)
     .range(from, to));
   for (const assignment of assignments || []) ids.add(assignment.user_id);
   return [...ids];
+}
+
+interface AudienceBucket {
+  userIds: string[];
+  users: number;
+  pushDevices: number;
+  emails: number;
+  emailList: string[];
+}
+
+async function fetchAudienceDirectory(admin: any, actorUid: string): Promise<Record<(typeof audiences)[number], AudienceBucket>> {
+  const [profiles, assignments, devices, authUsersResult] = await Promise.all([
+    fetchAllRows((from, to) => admin.from('profiles').select('id,role,email').range(from, to)),
+    fetchAllRows((from, to) => admin.from('user_roles').select('user_id,role_id').range(from, to)),
+    fetchAllRows((from, to) =>
+      admin.from('notification_devices').select('id,user_id').eq('enabled', true).range(from, to)
+    ).catch(() => [] as any[]),
+    admin.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch(() => ({ data: { users: [] } })),
+  ]);
+
+  const emailByUserId = new Map<string, string>();
+  for (const authUser of authUsersResult?.data?.users || []) {
+    const email = normalizeValidEmail(authUser?.email);
+    if (authUser?.id && email) emailByUserId.set(authUser.id, email);
+  }
+  for (const profile of profiles || []) {
+    if (profile?.id && !emailByUserId.has(profile.id)) {
+      const email = normalizeValidEmail(profile.email);
+      if (email) emailByUserId.set(profile.id, email);
+    }
+  }
+
+  const deviceCountByUserId = new Map<string, number>();
+  for (const device of devices || []) {
+    if (device?.user_id) {
+      deviceCountByUserId.set(device.user_id, (deviceCountByUserId.get(device.user_id) || 0) + 1);
+    }
+  }
+
+  const rolesByUserId = new Map<string, Set<string>>();
+  for (const assignment of assignments || []) {
+    if (!assignment?.user_id || !assignment?.role_id) continue;
+    let set = rolesByUserId.get(assignment.user_id);
+    if (!set) {
+      set = new Set<string>();
+      rolesByUserId.set(assignment.user_id, set);
+    }
+    set.add(assignment.role_id);
+  }
+
+  const sets: Record<(typeof audiences)[number], Set<string>> = {
+    all: new Set<string>(),
+    clients: new Set<string>(),
+    couriers: new Set<string>(),
+    stores: new Set<string>(),
+    single: new Set<string>(actorUid ? [actorUid] : []),
+  };
+
+  for (const profile of profiles || []) {
+    const uid = profile?.id;
+    if (!uid) continue;
+    sets.all.add(uid);
+    const assigned = rolesByUserId.get(uid);
+    if (profile.role === 'employee' || roleIds.clients.some((r) => assigned?.has(r))) {
+      sets.clients.add(uid);
+    }
+    if (profile.role === 'courier' || roleIds.couriers.some((r) => assigned?.has(r))) {
+      sets.couriers.add(uid);
+    }
+    if (profile.role === 'restaurant' || roleIds.stores.some((r) => assigned?.has(r))) {
+      sets.stores.add(uid);
+    }
+  }
+
+  const summarize = (userSet: Set<string>): AudienceBucket => {
+    const userIds = [...userSet];
+    let pushDevices = 0;
+    const seenEmails = new Set<string>();
+    const emailList: string[] = [];
+    for (const uid of userIds) {
+      pushDevices += deviceCountByUserId.get(uid) || 0;
+      const email = emailByUserId.get(uid);
+      if (email && !seenEmails.has(email)) {
+        seenEmails.add(email);
+        emailList.push(email);
+      }
+    }
+    return {
+      userIds,
+      users: userIds.length,
+      pushDevices,
+      emails: emailList.length,
+      emailList,
+    };
+  };
+
+  return {
+    all: summarize(sets.all),
+    clients: summarize(sets.clients),
+    couriers: summarize(sets.couriers),
+    stores: summarize(sets.stores),
+    single: summarize(sets.single),
+  };
 }
 
 async function registerDevice(req: any, res: any) {
@@ -196,6 +360,12 @@ async function listCampaigns(res: any) {
     successCount: row.success_count,
     failureCount: row.failure_count,
     fcmError: row.fcm_error,
+    channels: Array.isArray(row.channels) ? row.channels : ['push'],
+    emailRecipientCount: row.email_recipient_count ?? 0,
+    emailSentCount: row.email_sent_count ?? 0,
+    emailFailedCount: row.email_failed_count ?? 0,
+    emailDeliveryStatus: row.email_delivery_status ?? 'not_requested',
+    emailError: row.email_error ?? null,
   }));
   return res.status(200).json({ ok: true, notifications });
 }
@@ -369,12 +539,106 @@ export default async function handler(req: any, res: any) {
     if (req.method === 'POST' && ['inbox', 'mark-read', 'mark-all-read'].includes(req.body?.action)) return await userInbox(req, res);
 
     const { actor } = await requireAdmin(req);
+    const resendApiKey = String(req.env?.RESEND_API_KEY || process.env.RESEND_API_KEY || '').trim();
+    const resendFromEmail = getResendFromAddress(
+      typeof req.env?.RESEND_FROM_EMAIL === 'string'
+        ? req.env.RESEND_FROM_EMAIL
+        : process.env.RESEND_FROM_EMAIL
+    );
     if (req.method === 'GET' || (req.method === 'POST' && req.body?.action === 'list'))
       return await listCampaigns(res);
+
+    if (req.method === 'POST' && req.body?.action === 'stats') {
+      const admin = supabaseAdminClient();
+      const directory = await fetchAudienceDirectory(admin, actor.uid);
+      return res.status(200).json({
+        ok: true,
+        pushProviderConfigured: Boolean(process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY),
+        emailProviderConfigured: isResendConfigured(resendApiKey),
+        resendFromEmail,
+        audiences: {
+          all: { users: directory.all.users, pushDevices: directory.all.pushDevices, emails: directory.all.emails },
+          clients: { users: directory.clients.users, pushDevices: directory.clients.pushDevices, emails: directory.clients.emails },
+          couriers: { users: directory.couriers.users, pushDevices: directory.couriers.pushDevices, emails: directory.couriers.emails },
+          stores: { users: directory.stores.users, pushDevices: directory.stores.pushDevices, emails: directory.stores.emails },
+          single: { users: directory.single.users, pushDevices: directory.single.pushDevices, emails: directory.single.emails },
+        },
+      });
+    }
+
+    if (req.method === 'POST' && req.body?.action === 'test-email') {
+      const input = req.body || {};
+      const targetEmail = normalizeValidEmail(input.toEmail) || normalizeValidEmail(actor.email);
+      if (!targetEmail) {
+        throw new AdminError(400, 'لا يوجد بريد إلكتروني صالح لإرسال الرسالة التجريبية إليه.');
+      }
+      if (!isResendConfigured(resendApiKey)) {
+        throw new AdminError(400, 'مفتاح Resend (RESEND_API_KEY) غير مضاف بعد في أسرار Cloudflare Workers.');
+      }
+      const cleanTitle = (typeof input.title === 'string' && input.title.trim()
+        ? input.title.trim()
+        : 'تجربة إشعارات سنجوب عبر البريد الإلكتروني'
+      ).slice(0, 120);
+      const cleanBody = (typeof input.body === 'string' && input.body.trim()
+        ? input.body.trim()
+        : 'تم ربط مركز الإشعارات الموحد بنجاح مع حساب Resend لإرسال الرسائل والتحديثات مباشرة إلى البريد الإلكتروني.'
+      ).slice(0, 500);
+      const targetScreen = typeof input.targetScreen === 'string' ? input.targetScreen : 'home';
+      const ctaUrl = notificationWebLink(targetScreen, typeof input.targetId === 'string' ? input.targetId : undefined);
+      const ctaLabel = notificationCtaLabel(targetScreen);
+      const html = buildSangoubNotificationEmailHtml({
+        title: cleanTitle,
+        body: cleanBody,
+        ctaLabel,
+        ctaUrl,
+        imageUrl: typeof input.imageUrl === 'string' ? input.imageUrl : null,
+        audienceLabel: 'رسالة تجريبية',
+        typeLabel: 'اختبار Resend',
+        appOrigin,
+      });
+      const text = `${cleanTitle}\n\n${cleanBody}\n\n${ctaLabel}: ${ctaUrl}`;
+      const result = await sendResendEmails({
+        recipients: [targetEmail],
+        subject: `[تجربة سنجوب] ${cleanTitle}`,
+        html,
+        text,
+        from: resendFromEmail,
+        apiKey: resendApiKey,
+        replyTo: actor.email,
+      });
+      if (result.failed > 0 || !result.sent) {
+        throw new AdminError(502, `تعذر إرسال البريد التجريبي عبر Resend: ${result.error || 'خطأ غير معروف'}`);
+      }
+      return res.status(200).json({
+        ok: true,
+        targetEmail,
+        ...result,
+        message: `تم إرسال رسالة تجريبية بنجاح إلى ${targetEmail} عبر Resend.`,
+      });
+    }
+
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
     const input = req.body || {};
-    const { title, body, audience = 'all', type = 'general', targetScreen = 'home', targetId, targetUid, imageUrl } = input;
+    const {
+      title,
+      body,
+      audience = 'all',
+      type = 'general',
+      targetScreen = 'home',
+      targetId,
+      targetUid,
+      imageUrl,
+      sendPush = true,
+      sendEmail = false,
+      emailSubject,
+      extraEmails,
+    } = input;
+    const enablePush = Boolean(sendPush);
+    const enableEmail = Boolean(sendEmail);
+    if (!enablePush && !enableEmail) {
+      throw new AdminError(400, 'اختر قناة إرسال واحدة على الأقل (إشعار التطبيق أو البريد الإلكتروني).');
+    }
     if (typeof title !== 'string' || !title.trim()) throw new AdminError(400, 'عنوان الإشعار مطلوب.');
     if (typeof body !== 'string' || !body.trim()) throw new AdminError(400, 'نص الإشعار مطلوب.');
     if (!audiences.includes(audience)) throw new AdminError(400, 'الفئة المستهدفة غير صالحة.');
@@ -395,6 +659,8 @@ export default async function handler(req: any, res: any) {
 
     const cleanTitle = title.trim().slice(0, 120);
     const cleanBody = body.trim().slice(0, 500);
+    const cleanEmailSubject = (typeof emailSubject === 'string' && emailSubject.trim() ? emailSubject.trim() : cleanTitle).slice(0, 140);
+    const extraEmailList = parseExtraEmails(extraEmails);
     const targetUidValue = audience === 'single' ? targetUid : undefined;
     if (audience === 'single' && (typeof targetUidValue !== 'string' || !UUID.test(targetUidValue)))
       throw new AdminError(400, 'اختر مستخدمًا مستهدفًا صالحًا.');
@@ -413,59 +679,141 @@ export default async function handler(req: any, res: any) {
       sender_user_id: actor.uid,
       sender_email: actor.email || '',
       status: 'sending',
-      fcm_delivery_status: 'pending',
+      fcm_delivery_status: enablePush ? 'pending' : 'recorded_only',
       recipient_count: userIds.length,
     }).select('id').single();
     if (campaignError || !campaign) throw campaignError || new Error('Campaign insert was not confirmed.');
 
-    let pushResult: Awaited<ReturnType<typeof sendPushToUsers>>;
-    try {
-      pushResult = await sendPushToUsers(userIds, {
-        title: cleanTitle,
-        body: cleanBody,
-        type,
-        targetScreen,
-        targetId,
-        imageUrl: cleanImageUrl,
-        campaignId: campaign.id,
-      });
-    } catch (error) {
-      await admin.from('notification_campaigns').update({
-        status: 'failed',
-        fcm_delivery_status: 'failed',
-        fcm_error: 'تعذر حفظ الإشعار في صندوق المستخدمين.',
-      }).eq('id', campaign.id);
-      throw error;
-    }
+    let pushResult: Awaited<ReturnType<typeof sendPushToUsers>> = {
+      successCount: 0,
+      failureCount: 0,
+      recipientCount: userIds.length,
+      deviceCount: 0,
+      fcmDeliveryStatus: 'recorded_only',
+      fcmError: undefined,
+    };
 
-    // Phones that use the app without signing in follow one topic.
-    if (audience === 'all') {
+    if (enablePush) {
       try {
-        await firebaseMessagingService().send({
-          topic: 'sangoub_guests',
-          notification: {
-            title: cleanTitle,
-            body: cleanBody,
-            ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
-          },
-          data: {
-            type,
-            screen: targetScreen || 'home',
-            ...(targetId ? { targetId } : {}),
-            campaignId: campaign.id,
-            audience: 'guests',
-          },
-          ...customerNotificationDelivery(type, targetScreen || 'home'),
+        pushResult = await sendPushToUsers(userIds, {
+          title: cleanTitle,
+          body: cleanBody,
+          type,
+          targetScreen,
+          targetId,
+          imageUrl: cleanImageUrl,
+          campaignId: campaign.id,
         });
-        if (pushResult.fcmDeliveryStatus === 'recorded_only') pushResult = { ...pushResult, fcmDeliveryStatus: 'delivered' };
       } catch (error: any) {
-        console.warn('Guest topic send failed:', error?.code || error?.message);
+        if (!enableEmail) {
+          await admin.from('notification_campaigns').update({
+            status: 'failed',
+            fcm_delivery_status: 'failed',
+            fcm_error: 'تعذر حفظ الإشعار في صندوق المستخدمين.',
+          }).eq('id', campaign.id);
+          throw error;
+        }
+        pushResult = {
+          successCount: 0,
+          failureCount: 0,
+          recipientCount: userIds.length,
+          deviceCount: 0,
+          fcmDeliveryStatus: 'failed',
+          fcmError: error?.message || 'تعذر إرسال إشعار Push.',
+        };
+      }
+
+      // Phones that use the app without signing in follow one topic (included for both `all` and `clients`).
+      if (audience === 'all' || audience === 'clients') {
+        try {
+          await firebaseMessagingService().send({
+            topic: 'sangoub_guests',
+            notification: {
+              title: cleanTitle,
+              body: cleanBody,
+              ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
+            },
+            data: {
+              type,
+              screen: targetScreen || 'home',
+              ...(targetId ? { targetId } : {}),
+              campaignId: campaign.id,
+              audience: 'guests',
+            },
+            ...customerNotificationDelivery(type, targetScreen || 'home'),
+          });
+          if (pushResult.fcmDeliveryStatus === 'recorded_only') pushResult = { ...pushResult, fcmDeliveryStatus: 'delivered' };
+        } catch (error: any) {
+          console.warn('Guest topic send failed:', error?.code || error?.message);
+        }
       }
     }
 
-    const status = pushResult.fcmDeliveryStatus === 'delivered' || pushResult.fcmDeliveryStatus === 'recorded_only'
-      ? pushResult.fcmDeliveryStatus === 'delivered' ? 'sent' : 'recorded_only'
-      : pushResult.successCount > 0 ? 'partial' : 'failed';
+    let emailResult: SendResendEmailsResult = {
+      configured: isResendConfigured(resendApiKey),
+      attempted: 0,
+      sent: 0,
+      failed: 0,
+      error: null,
+      ids: [],
+    };
+    let emailDeliveryStatus: 'not_requested' | 'delivered' | 'partial' | 'failed' | 'unconfigured' | 'no_recipients' = 'not_requested';
+
+    if (enableEmail) {
+      const directory = await fetchAudienceDirectory(admin, actor.uid);
+      const bucketEmails =
+        audience === 'single' && targetUidValue && targetUidValue !== actor.uid
+          ? (await Promise.all([
+              admin.auth.admin.getUserById(targetUidValue).catch(() => ({ data: { user: null } })),
+              admin.from('profiles').select('email').eq('id', targetUidValue).maybeSingle(),
+            ]))
+              .map((res: any) => normalizeValidEmail(res?.data?.user?.email || res?.data?.email))
+              .filter((v): v is string => Boolean(v))
+          : directory[audience as (typeof audiences)[number]].emailList;
+
+      const mergedRecipients = [...new Set([...bucketEmails, ...extraEmailList])];
+      const ctaUrl = notificationWebLink(targetScreen || 'home', targetId);
+      const ctaLabel = notificationCtaLabel(targetScreen || 'home');
+      const html = buildSangoubNotificationEmailHtml({
+        title: cleanTitle,
+        body: cleanBody,
+        ctaLabel,
+        ctaUrl,
+        imageUrl: cleanImageUrl,
+        audienceLabel: AUDIENCE_LABELS[audience as (typeof audiences)[number]],
+        typeLabel: TYPE_LABELS[type as (typeof types)[number]],
+        appOrigin,
+      });
+      const text = `${cleanTitle}\n\n${cleanBody}\n\n${ctaLabel}: ${ctaUrl}`;
+
+      emailResult = await sendResendEmails({
+        recipients: mergedRecipients,
+        subject: cleanEmailSubject,
+        html,
+        text,
+        from: resendFromEmail,
+        apiKey: resendApiKey,
+        replyTo: actor.email,
+      });
+
+      if (!emailResult.configured) emailDeliveryStatus = 'unconfigured';
+      else if (emailResult.attempted === 0) emailDeliveryStatus = 'no_recipients';
+      else if (emailResult.sent === emailResult.attempted) emailDeliveryStatus = 'delivered';
+      else if (emailResult.sent > 0) emailDeliveryStatus = 'partial';
+      else emailDeliveryStatus = 'failed';
+    }
+
+    const pushSucceeded = enablePush && (pushResult.successCount > 0 || pushResult.fcmDeliveryStatus === 'delivered');
+    const emailSucceeded = enableEmail && emailResult.sent > 0;
+    const status =
+      pushSucceeded || emailSucceeded
+        ? (enablePush && pushResult.fcmDeliveryStatus === 'failed') || (enableEmail && emailResult.failed > 0)
+          ? 'partial'
+          : 'sent'
+        : enablePush && pushResult.fcmDeliveryStatus === 'recorded_only' && !enableEmail
+          ? 'recorded_only'
+          : 'failed';
+
     const { error: updateError } = await admin.from('notification_campaigns').update({
       status,
       fcm_delivery_status: pushResult.fcmDeliveryStatus,
@@ -477,6 +825,25 @@ export default async function handler(req: any, res: any) {
     }).eq('id', campaign.id);
     if (updateError) throw updateError;
 
+    const channelsUsed = [
+      ...(enablePush ? ['push'] : []),
+      ...(enableEmail ? ['email'] : []),
+    ];
+
+    try {
+      const { error: emailMetaError } = await admin.from('notification_campaigns').update({
+        channels: channelsUsed,
+        email_recipient_count: emailResult.attempted,
+        email_sent_count: emailResult.sent,
+        email_failed_count: emailResult.failed,
+        email_delivery_status: emailDeliveryStatus,
+        email_error: emailResult.error,
+      }).eq('id', campaign.id);
+      if (emailMetaError && emailMetaError.code !== '42703') {
+        console.warn('Email campaign metadata update notice:', emailMetaError.code || emailMetaError.message);
+      }
+    } catch {}
+
     const { error: auditError } = await admin.from('audit_logs').insert({
       actor_id: actor.uid,
       actor_email: actor.email || '',
@@ -487,31 +854,61 @@ export default async function handler(req: any, res: any) {
         title: cleanTitle,
         audience,
         type,
+        channels: channelsUsed,
         recipientCount: userIds.length,
         deviceCount: pushResult.deviceCount,
         successCount: pushResult.successCount,
         failureCount: pushResult.failureCount,
+        emailRecipientCount: emailResult.attempted,
+        emailSentCount: emailResult.sent,
+        emailFailedCount: emailResult.failed,
       },
       source: 'notifications-api',
-      status: pushResult.successCount ? 'success' : 'partial',
+      status: pushSucceeded || emailSucceeded ? 'success' : 'partial',
     });
     if (auditError) console.warn('Notification campaign audit write failed:', auditError.code || 'database-error');
+
+    const summaryParts: string[] = [];
+    if (enablePush) {
+      if (pushResult.successCount > 0) {
+        summaryParts.push(`وصل إشعار Push إلى ${pushResult.successCount} من أصل ${pushResult.deviceCount} جهاز`);
+      } else if (pushResult.fcmDeliveryStatus === 'delivered') {
+        summaryParts.push('تم إرسال إشعار Push إلى قناة الزوار (sangoub_guests)');
+      } else if (pushResult.fcmDeliveryStatus === 'recorded_only') {
+        summaryParts.push('تم حفظ الإشعار في سجل المستخدمين (لا توجد أجهزة Push مسجلة لهذه الفئة)');
+      } else {
+        summaryParts.push(pushResult.fcmError || 'تعذر إرسال إشعار Push للأجهزة');
+      }
+    }
+    if (enableEmail) {
+      if (!emailResult.configured) {
+        summaryParts.push('البريد الإلكتروني: أضف RESEND_API_KEY في Cloudflare Workers لتفعيل الإرسال');
+      } else if (emailResult.sent > 0) {
+        summaryParts.push(`تم إرسال ${emailResult.sent} رسالة بريد إلكتروني عبر Resend${emailResult.failed > 0 ? ` (فشل ${emailResult.failed})` : ''}`);
+      } else if (emailResult.attempted === 0) {
+        summaryParts.push('البريد الإلكتروني: لا توجد عناوين بريد صالحة في هذه الفئة');
+      } else {
+        summaryParts.push(`تعذر إرسال البريد الإلكتروني (${emailResult.error || 'خطأ في Resend'})`);
+      }
+    }
 
     return res.status(200).json({
       ok: true,
       id: campaign.id,
       title: cleanTitle,
       audience,
+      channels: channelsUsed,
       fcmSuccess: pushResult.successCount > 0,
       recipientCount: userIds.length,
       deviceCount: pushResult.deviceCount,
       successCount: pushResult.successCount,
       failureCount: pushResult.failureCount,
-      message: pushResult.fcmDeliveryStatus === 'recorded_only'
-        ? 'تم حفظ الإشعار في سجل المستخدمين، ولا توجد أجهزة مسجلة لاستلام Push.'
-        : pushResult.successCount > 0
-          ? `وصل الإشعار إلى ${pushResult.successCount} جهاز من أصل ${pushResult.deviceCount}.`
-          : 'حُفظ الإشعار، لكن تعذر إرساله إلى الأجهزة.',
+      emailRecipientCount: emailResult.attempted,
+      emailSentCount: emailResult.sent,
+      emailFailedCount: emailResult.failed,
+      emailDeliveryStatus,
+      emailError: emailResult.error,
+      message: summaryParts.join(' · '),
     });
   } catch (error: any) {
     return adminError(res, error);

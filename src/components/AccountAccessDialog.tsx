@@ -23,6 +23,7 @@ export interface AccountAccessDialogProps {
   uid?: string;
   email: string;
   role: string;
+  duty?: string;
   fullName?: string;
   phone?: string;
   password?: string;
@@ -65,6 +66,7 @@ export function AccountAccessDialog({
   uid,
   email,
   role,
+  duty = '',
   fullName = '',
   phone = '',
   password = '',
@@ -80,9 +82,19 @@ export function AccountAccessDialog({
   const [copiedMessage, setCopiedMessage] = useState(false);
   const [showPassword, setShowPassword] = useState(true);
 
-  const portal = rolePortals[role] || { path: '/', name: 'المنظومة الرئيسية' };
+  const portal =
+    role === 'admin' && duty === 'call_center'
+      ? { path: '/call', name: 'بوابة الكول سنتر ومتابعة الطلبات' }
+      : role === 'admin' && duty === 'accountant'
+      ? { path: '/finance', name: 'بوابة المحاسبة والتقارير المالية' }
+      : rolePortals[role] || { path: '/', name: 'المنظومة الرئيسية' };
   const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}${portal.path}` : portal.path;
-  const roleTitle = roleNames[role] || role;
+  const roleTitle =
+    role === 'admin' && duty === 'call_center'
+      ? 'موظف كول سنتر — سنجوب لتكنولوجيا التوصيل'
+      : role === 'admin' && duty === 'accountant'
+      ? 'محاسب المنصة — سنجوب لتكنولوجيا التوصيل'
+      : roleNames[role] || role;
 
   // Format phone to international WhatsApp format (e.g., 01012345678 -> 201012345678)
   const cleanPhone = phone.replace(/[^\d+]/g, '');
@@ -98,11 +110,11 @@ export function AccountAccessDialog({
     : 'كلمة المرور: (استخدم كلمة مرورك الحالية، أو اطلب من الإدارة إعادة تعيينها)';
 
   // Official secure WhatsApp welcome message
-  const whatsappMessage = `مرحباً بك في منصة سنجوب
+  const whatsappMessage = `مرحباً بك في سنجوب لتكنولوجيا التوصيل
 
 تم تفعيل بيانات حسابك بنجاح. إليك بيانات تسجيل الدخول الرسمية الخاصة بك:
 
-الاسم: ${fullName || 'شريك سنجوب'}
+الاسم: ${fullName || 'فريق سنجوب'}
 نوع الحساب: ${roleTitle}${storeName ? `\nالمتجر التابع له: ${storeName}` : ''}
 البريد الإلكتروني: ${email}
 رقم الهاتف: ${phone || 'المسجل بالنظام'}
@@ -115,7 +127,7 @@ ${portalUrl}
 - يرجى الاحتفاظ بهذه البيانات وعدم مشاركتها مع أي جهة غير مخولة.
 - يمكنك تسجيل الدخول بالبريد الإلكتروني وكلمة المرور مباشرة.
 
-نتمنى لك تجربة موفقة ومتميزة مع فريق سنجوب!`;
+نتمنى لك تجربة موفقة ومتميزة مع فريق سنجوب لتكنولوجيا التوصيل!`;
 
   function handleOpenWhatsApp() {
     const encoded = encodeURIComponent(whatsappMessage);

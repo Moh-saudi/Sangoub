@@ -126,6 +126,14 @@ test('resolveSeoMeta resolves store slug, careers, and marks admin/merchant rout
   assert.equal(adminMeta.isNoIndex, true);
   assert.equal(adminMeta.robots, 'noindex, nofollow');
   assert.equal(adminMeta.jsonLd, null);
+
+  const callMeta = resolveSeoMeta('/call', 'https://sangoub.el7lm.com', SAMPLE_STORES);
+  assert.equal(callMeta.isNoIndex, true);
+  assert.equal(callMeta.robots, 'noindex, nofollow');
+
+  const financeMeta = resolveSeoMeta('/finance', 'https://sangoub.el7lm.com', SAMPLE_STORES);
+  assert.equal(financeMeta.isNoIndex, true);
+  assert.equal(financeMeta.robots, 'noindex, nofollow');
 });
 
 test('injectSeoIntoHtml updates tags cleanly and escapes </script> in JSON-LD', () => {

@@ -63,6 +63,13 @@ function accountRole(value: unknown): string | undefined {
     : undefined;
 }
 
+function normalizeAdminDuty(value: unknown): 'super_admin' | 'call_center' | 'accountant' {
+  const clean = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (clean === 'call_center' || clean === 'كول سنتر') return 'call_center';
+  if (clean === 'accountant' || clean === 'محاسب') return 'accountant';
+  return 'super_admin';
+}
+
 function matchesRequestedRole(name: string, role: string, duty: string, storeId = ''): boolean {
   const normalized = name.trim().toLowerCase();
   if (role === 'admin') return normalized === 'super admin';
@@ -153,6 +160,7 @@ export default async function handler(req: any, res: any) {
         ? (['active', 'pending', 'suspended'].includes(rawCourierStatus) ? rawCourierStatus : 'active')
         : null;
 
+      const safeAdminDuty = role === 'admin' ? normalizeAdminDuty(input.adminDuty || input.duty) : null;
       const profile: Record<string, any> = {
         full_name: fullName,
         email,
@@ -170,7 +178,13 @@ export default async function handler(req: any, res: any) {
         has_thermal_box: role === 'courier' && input.hasThermalBox === true,
         has_thermal_backpack: role === 'courier' && input.hasThermalBackpack === true,
         courier_status: safeCourierStatus,
+        ...(safeAdminDuty ? { staff_duty: safeAdminDuty } : {}),
         updated_at: new Date().toISOString(),
+      };
+
+      const metadataPayload = {
+        full_name: fullName,
+        ...(safeAdminDuty ? { staff_duty: safeAdminDuty } : {}),
       };
 
       let uid = input.uid as string | undefined;
@@ -180,13 +194,13 @@ export default async function handler(req: any, res: any) {
             email,
             password: rawPassword,
             email_confirm: true,
-            user_metadata: { full_name: fullName },
+            user_metadata: metadataPayload,
           });
           if (error) throw authAdminError(error, 'تعذر إنشاء الحساب.');
           if (!data.user) throw new AdminError(503, 'تعذر إنشاء الحساب.');
           uid = data.user.id;
         } else {
-          const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName } });
+          const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: metadataPayload });
           if (error) throw authAdminError(error, 'تعذر إرسال دعوة إنشاء الحساب.');
           if (!data.user) throw new AdminError(503, 'تعذر إنشاء الحساب.');
           uid = data.user.id;
@@ -195,13 +209,17 @@ export default async function handler(req: any, res: any) {
         const { error } = await client.auth.admin.updateUserById(uid!, {
           email,
           email_confirm: true,
-          user_metadata: { full_name: fullName },
+          user_metadata: metadataPayload,
           ...(rawPassword.length >= 6 ? { password: rawPassword } : {}),
         });
         if (error) throw authAdminError(error, 'تعذر تحديث بيانات الدخول.');
       }
       profile.id = uid;
-      const { error: profileError } = await client.from('profiles').upsert(profile, { onConflict: 'id' });
+      let { error: profileError } = await client.from('profiles').upsert(profile, { onConflict: 'id' });
+      if (profileError && isMissingColumnError(profileError, 'staff_duty')) {
+        const { staff_duty: _omitted, ...fallbackProfile } = profile;
+        ({ error: profileError } = await client.from('profiles').upsert(fallbackProfile, { onConflict: 'id' }));
+      }
       if (profileError) {
         console.error('[admin-users] profile upsert failed:', profileError);
         if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
@@ -447,7 +465,7 @@ export default async function handler(req: any, res: any) {
         phone: profile.phone || authUser?.phone || '',
         role,
         storeId: assignment?.storeId || profile.store_id || storeOwnerMap.get(uid) || '',
-        duty: assignment?.duty || '',
+        duty: assignment?.duty || profile.staff_duty || authUser?.user_metadata?.staff_duty || '',
         disabled: authUser
           ? Boolean(authUser.banned_until && new Date(authUser.banned_until).getTime() > Date.now())
           : profile.courier_status === 'suspended',

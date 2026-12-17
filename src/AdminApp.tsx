@@ -5,11 +5,12 @@ import { operationsApi } from "./lib/operationsApi";
 import { adminApi } from "./lib/adminApi";
 import "./admin.css";
 import { useEffect, useState, useRef, useCallback } from "react";
-import { LogOut, ShieldCheck, Loader2, Eye, EyeOff, Mail, LockKeyhole, ArrowLeft, Bell } from "lucide-react";
+import { LogOut, ShieldCheck, Loader2, Eye, EyeOff, Mail, LockKeyhole, ArrowLeft, Bell, Radio } from "lucide-react";
 import { supabase, signInWithSupabaseGoogle, signOutFromSupabase, getSupabaseStores, getSupabaseProducts, subscribeToCatalog, subscribeToAdminOrders } from "./lib/supabase";
 import { updateOrderRecord, approvePartner } from "./lib/firebase";
 import { AdminWorkspace } from "./components/AdminWorkspace";
 import { AdminDashboard } from "./components/AdminDashboard";
+import { CallCenterWorkspace } from "./components/CallCenterWorkspace";
 import type { AdminStaff } from "./types/admin";
 import type { Profile, Store, Product, Order, Coupon, PartnerApplication, JobApplication, ApplicationStatus } from "./types";
 
@@ -71,7 +72,16 @@ export default function AdminApp() {
   const report = (err: unknown) => setError(message(err));
 
   useEffect(() => {
-    document.title = access === "admin" ? "لوحة الإدارة | سنجوب" : "دخول الإدارة | سنجوب";
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+    const isCallPortal = /^\/(call|callcenter|call-center|admin\/call-center)(\/.*)?$/.test(pathname);
+    const isFinancePortal = /^\/(finance|admin\/finance)(\/.*)?$/.test(pathname);
+    if (isCallPortal) {
+      document.title = access === "admin" ? "بوابة الكول سنتر | سنجوب لتكنولوجيا التوصيل" : "دخول الكول سنتر | سنجوب لتكنولوجيا التوصيل";
+    } else if (isFinancePortal) {
+      document.title = access === "admin" ? "البوابة المالية | سنجوب لتكنولوجيا التوصيل" : "دخول المالية | سنجوب لتكنولوجيا التوصيل";
+    } else {
+      document.title = access === "admin" ? "لوحة الإدارة | سنجوب" : "دخول الإدارة | سنجوب";
+    }
   }, [access]);
 
   // ── Authentication & Admin Role Check ──────────────────────────────────────
@@ -345,6 +355,17 @@ export default function AdminApp() {
     setStores(prev => prev.map(s => s.id === updated.id ? updated : s));
   };
 
+  const staffDuty =
+    (profile as any)?.staff_duty ||
+    (profile as any)?.staffDuty ||
+    identity?.user_metadata?.staff_duty ||
+    "";
+  const isCallRoute =
+    typeof window !== "undefined" &&
+    /^\/(call|callcenter|call-center)(\/.*)?$/.test(window.location.pathname);
+  const isCallCenterStaff = staffDuty === "call_center";
+  const isStandaloneCallPortal = isCallRoute || isCallCenterStaff;
+
   return (
     <div className={access === "admin" ? "admin-app min-h-screen bg-slate-50 text-slate-900" : "admin-signin"} dir="rtl">
       <a
@@ -372,26 +393,119 @@ export default function AdminApp() {
             )}
           </div>
         </header>
+      ) : isStandaloneCallPortal ? (
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={logo}
+                alt="سنجوب"
+                className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl object-contain shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="font-black text-sm sm:text-base text-slate-950 truncate">
+                  كول سنتر سنجوب
+                </p>
+                <p className="hidden sm:block text-[11px] text-slate-500 truncate">
+                  سنجوب لتكنولوجيا التوصيل · متابعة الطلبات والمكالمات
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-xs shrink-0">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold border text-[11px] ${
+                  connected
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200"
+                }`}
+              >
+                <Radio size={13} />
+                <span className="sm:hidden">{connected ? "حي" : "يتصل"}</span>
+                <span className="hidden sm:inline">
+                  {connected ? "متصل بالطلبات الحية" : "جارٍ الاتصال بالطلبات"}
+                </span>
+              </span>
+
+              {!isCallCenterStaff && (
+                <a
+                  href="/admin"
+                  className="h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-bold inline-flex items-center"
+                >
+                  الإدارة
+                </a>
+              )}
+
+              <a
+                href="/"
+                className="hidden sm:inline-flex h-9 px-2.5 rounded-xl text-slate-600 hover:bg-slate-50 items-center underline"
+              >
+                الموقع الرئيسي
+              </a>
+
+              {identity && (
+                <>
+                  <span className="hidden md:inline-block max-w-48 truncate text-slate-500" dir="ltr">
+                    {identity.email || identity.phone || identity.id}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => action(async () => {
+                      try {
+                        if (access === "admin") await adminApi("data", { action: "session", event: "logout" });
+                      } finally {
+                        await signOutFromSupabase();
+                      }
+                    })}
+                    className="h-9 px-2.5 sm:px-3 border border-slate-200 rounded-xl inline-flex gap-1.5 items-center font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <LogOut size={14} />
+                    <span className="sm:hidden">خروج</span>
+                    <span className="hidden sm:inline">تسجيل الخروج</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </header>
       ) : (
         <header className="admin-global-header border-b border-slate-200 bg-white">
           <div className="px-5 py-3 flex flex-wrap gap-4 items-center justify-between">
             <div className="flex items-center gap-3">
-              <img src={logo} alt="سنجوب" className="w-14 h-14 rounded-2xl object-contain" />
+              <img src={logo} alt="سنجوب" className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-contain" />
               <div>
-                <p className="font-black text-lg">سنجوب</p>
-                <p className="text-xs text-slate-500">لوحة الإدارة العامة · منصة سنجوب</p>
+                <p className="font-black text-base sm:text-lg">سنجوب لتكنولوجيا التوصيل</p>
+                <p className="text-xs text-slate-500">
+                  {isStandaloneCallPortal
+                    ? "بوابة الكول سنتر ومتابعة الطلبات والمكالمات"
+                    : "لوحة الإدارة العامة · منصة سنجوب"}
+                </p>
               </div>
             </div>
-            <div id="admin-header-search" className="admin-header-search-slot" />
+            {!isStandaloneCallPortal && <div id="admin-header-search" className="admin-header-search-slot" />}
             <div className="flex flex-wrap gap-3 items-center text-xs">
-              {/* Admin Live Operational Notifications Bell */}
-              {(() => {
-                const pendingOrders = orders.filter(o => !o.orderStatus || o.orderStatus === 'received' || o.orderStatus === 'pending');
-                const pendingOffers = products.filter(p => p.offerStatus === 'pending_approval');
-                const pendingJobs = jobs.filter(j => j.status === 'pending');
-                const totalNotifs = pendingOrders.length + pendingOffers.length + pendingJobs.length;
-                return (
-              <div className="relative">
+              {isStandaloneCallPortal ? (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-bold border ${
+                    connected
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
+                  }`}
+                >
+                  <Radio size={14} />
+                  <span>{connected ? "متصل بالطلبات الحية" : "جارٍ الاتصال بالطلبات"}</span>
+                </span>
+              ) : (
+                <>
+                  {/* Admin Live Operational Notifications Bell */}
+                  {(() => {
+                    const pendingOrders = orders.filter(o => !o.orderStatus || o.orderStatus === 'received' || o.orderStatus === 'pending');
+                    const pendingOffers = products.filter(p => p.offerStatus === 'pending_approval');
+                    const pendingJobs = jobs.filter(j => j.status === 'pending');
+                    const totalNotifs = pendingOrders.length + pendingOffers.length + pendingJobs.length;
+                    return (
+                  <div className="relative">
                 <button
                   type="button"
                   onClick={() => setShowAdminNotifs(!showAdminNotifs)}
@@ -535,9 +649,14 @@ export default function AdminApp() {
                 );
               })()}
 
-              <span className="inline-flex gap-2 items-center text-orange-700 bg-orange-50 px-3 py-2 rounded-full">
-                <ShieldCheck size={15} />بوابة الإدارة فقط
-              </span>
+                  <span className="inline-flex gap-2 items-center text-orange-700 bg-orange-50 px-3 py-2 rounded-full">
+                    <ShieldCheck size={15} />بوابة الإدارة فقط
+                  </span>
+                </>
+              )}
+              {isStandaloneCallPortal && !isCallCenterStaff && (
+                <a href="/admin" className="text-slate-700 font-bold underline">لوحة الإدارة</a>
+              )}
               <a href="/" className="text-slate-600 underline">الموقع الرئيسي</a>
               {identity && (
                 <>
@@ -579,33 +698,66 @@ export default function AdminApp() {
               {notice && <p role="status" className="bg-emerald-50 text-emerald-800 rounded-xl p-3">{notice}</p>}
             </div>
           )}
-          <AdminWorkspace
-            orders={orders}
-            stores={stores}
-            products={products}
-            couriers={staff.filter((p) => p.role === "courier")}
-            staff={staff}
-            coupons={coupons}
-            pendingJobsCount={jobs.filter((j) => j.status === "pending").length}
-            connected={connected}
-            onError={report}
-            onProductUpdate={handleProductUpdate}
-            onProductDelete={handleProductDelete}
-            onStoreUpdate={handleStoreUpdate}
-            onProductsRefresh={loadAdminCatalog}
-          >
-            <AdminDashboard
-              couriers={staff.filter((p) => p.role === "courier")}
+          {isStandaloneCallPortal ? (
+            <main id="admin-content" tabIndex={-1} className="max-w-7xl mx-auto px-2 sm:px-6 py-2.5 sm:py-5 space-y-4">
+              <CallCenterWorkspace
+                orders={orders}
+                stores={stores}
+                couriers={staff.filter((p) => p.role === "courier")}
+                staff={staff}
+                currentUser={{
+                  id: profile.id,
+                  name: profile.fullName || identity?.email || "موظف الكول سنتر",
+                  role: profile.role,
+                  staffDuty,
+                }}
+                standalone={true}
+                canManageTeam={!isCallCenterStaff}
+                onOrderRefresh={loadAdminCatalog}
+              />
+              <footer className="text-center text-xs text-slate-400 pt-4 pb-6">
+                © 2026 سنجوب لتكنولوجيا التوصيل · شركة ميسك للتكنولوجيا
+              </footer>
+            </main>
+          ) : (
+            <AdminWorkspace
               orders={orders}
-              partnerApplications={partners}
-              jobApplications={jobs}
-              onUpdateOrderStatus={(id, status) => updateOrderRecord(id, { orderStatus: status })}
-              onAssignCourier={assignCourier}
-              onUpdatePartnerStatus={(id, status) => updateApplication("partnerApplications", id, status)}
-              onApprovePartnerAsStore={approveStore}
-              onUpdateJobStatus={(id, status) => updateApplication("jobApplications", id, status)}
-            />
-          </AdminWorkspace>
+              stores={stores}
+              products={products}
+              couriers={staff.filter((p) => p.role === "courier")}
+              staff={staff}
+              coupons={coupons}
+              currentUser={
+                profile
+                  ? {
+                      id: profile.id,
+                      name: profile.fullName || identity?.email || "موظف الإدارة",
+                      role: profile.role,
+                      staffDuty,
+                    }
+                  : undefined
+              }
+              pendingJobsCount={jobs.filter((j) => j.status === "pending").length}
+              connected={connected}
+              onError={report}
+              onProductUpdate={handleProductUpdate}
+              onProductDelete={handleProductDelete}
+              onStoreUpdate={handleStoreUpdate}
+              onProductsRefresh={loadAdminCatalog}
+            >
+              <AdminDashboard
+                couriers={staff.filter((p) => p.role === "courier")}
+                orders={orders}
+                partnerApplications={partners}
+                jobApplications={jobs}
+                onUpdateOrderStatus={(id, status) => updateOrderRecord(id, { orderStatus: status })}
+                onAssignCourier={assignCourier}
+                onUpdatePartnerStatus={(id, status) => updateApplication("partnerApplications", id, status)}
+                onApprovePartnerAsStore={approveStore}
+                onUpdateJobStatus={(id, status) => updateApplication("jobApplications", id, status)}
+              />
+            </AdminWorkspace>
+          )}
         </>
       ) : (
         <AdminLoginLayout>
@@ -617,8 +769,18 @@ export default function AdminApp() {
           ) : access === "login" ? (
             <>
               <p className="admin-signin-welcome">مرحبًا بعودتك</p>
-              <h2 className="admin-signin-title">تسجيل دخول الإدارة</h2>
-              <p className="text-sm text-slate-500">استخدم الحساب المعتمد للإدارة.</p>
+              <h2 className="admin-signin-title">
+                {typeof window !== "undefined" && /^\/(call|callcenter|call-center|admin\/call-center)(\/.*)?$/.test(window.location.pathname)
+                  ? "تسجيل دخول بوابة الكول سنتر"
+                  : typeof window !== "undefined" && /^\/(finance|admin\/finance)(\/.*)?$/.test(window.location.pathname)
+                  ? "تسجيل دخول البوابة المالية"
+                  : "تسجيل دخول الإدارة"}
+              </h2>
+              <p className="text-sm text-slate-500">
+                {typeof window !== "undefined" && /^\/(call|callcenter|call-center|admin\/call-center)(\/.*)?$/.test(window.location.pathname)
+                  ? "ادخل بحساب موظف الكول سنتر لمتابعة الطلبات والمكالمات."
+                  : "استخدم الحساب المعتمد للإدارة."}
+              </p>
               <button
                 disabled={busy}
                 onClick={() => action(async () => { await signInWithSupabaseGoogle(window.location.origin + '/admin'); })}
