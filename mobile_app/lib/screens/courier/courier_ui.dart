@@ -41,8 +41,11 @@ TextStyle courierText(
 
 String courierMoney(num value) => '${value.toStringAsFixed(2)} ج.م';
 
-String courierShortMoney(num value) =>
-    '${value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(2)} ج.م';
+/// 96 stays 96, 95.9 shows as 95.90: never rounds money away.
+String courierAmount(num value) =>
+    value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(2);
+
+String courierShortMoney(num value) => '${courierAmount(value)} ج.م';
 
 String courierClock(DateTime time) {
   final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;

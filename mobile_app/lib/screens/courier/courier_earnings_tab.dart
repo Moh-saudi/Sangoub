@@ -131,6 +131,10 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
           ),
         ],
       ),
+      if (bucket.tips > 0) ...[
+        const SizedBox(height: 10),
+        CourierRow('إكراميات العملاء لك', courierMoney(bucket.tips), valueColor: CourierColors.green),
+      ],
       const SizedBox(height: 18),
       Text('التوصيلات', style: courierText(15, weight: FontWeight.w800)),
       const SizedBox(height: 8),

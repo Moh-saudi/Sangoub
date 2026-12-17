@@ -39,7 +39,7 @@ jobs:
       # clear any half-installed NDK, wait and try again before failing.
       - run: |
           for attempt in 1 2 3; do
-            flutter build apk --profile --target-platform android-arm64,android-x64 && exit 0
+            flutter build apk --profile --split-per-abi --target-platform android-arm64,android-x64 && exit 0
             echo "Build attempt $attempt failed; retrying in 60 seconds."
             for ndk in "$ANDROID_HOME"/ndk/*/; do
               [ -f "${ndk}source.properties" ] || rm -rf "$ndk"
@@ -47,8 +47,14 @@ jobs:
             sleep 60
           done
           exit 1
+      # One small APK per device type: x86_64 for the emulator, arm64 for phones.
       - uses: actions/upload-artifact@v4
         with:
-          name: sangoub-test-apk
-          path: mobile_app/build/app/outputs/flutter-apk/app-profile.apk
+          name: sangoub-emulator-apk
+          path: mobile_app/build/app/outputs/flutter-apk/app-x86_64-profile.apk
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sangoub-phone-apk
+          path: mobile_app/build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk
           retention-days: 7

@@ -172,6 +172,10 @@ class _HistoryCard extends StatelessWidget {
                     Text(courierDateTime(order.deliveredAt!), style: courierText(11, color: CourierColors.muted)),
                 ],
               ),
+              if (order.delivered && (order.pickedUpAt != null || order.tip > 0)) ...[
+                const SizedBox(height: 12),
+                _TripStrip(order: order),
+              ],
               if (open) ...[
                 const Divider(height: 20, color: CourierColors.line),
                 CourierRow('طريقة الدفع', courierPaymentName(order.paymentMethod)),
@@ -180,6 +184,17 @@ class _HistoryCard extends StatelessWidget {
                   CourierRow('رسوم التوصيل', courierMoney(order.deliveryFee)),
                 ],
                 CourierRow('الإجمالي', courierMoney(order.total), strong: true, valueColor: CourierColors.green),
+                if (order.tip > 0)
+                  CourierRow('إكرامية العميل لك', courierMoney(order.tip), valueColor: CourierColors.green),
+                const Divider(height: 20, color: CourierColors.line),
+                if (order.createdAt != null) CourierRow('وقت الطلب', courierClock(order.createdAt!)),
+                if (order.readyAt != null) CourierRow('جاهز في المتجر', courierClock(order.readyAt!)),
+                if (order.pickedUpAt != null) CourierRow('الاستلام من المتجر', courierClock(order.pickedUpAt!)),
+                if (order.deliveredAt != null && order.delivered)
+                  CourierRow('التسليم للعميل', courierClock(order.deliveredAt!)),
+                if (order.tripMinutes != null) CourierRow('مدة المشوار', _minutes(order.tripMinutes!)),
+                if (order.totalMinutes != null)
+                  CourierRow('من الطلب حتى التسليم', _minutes(order.totalMinutes!), strong: true),
                 const SizedBox(height: 6),
                 Text(
                   'بيانات اتصال العميل تُخفى بعد التسليم لحماية خصوصيته.',
@@ -196,4 +211,85 @@ class _HistoryCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String _minutes(int minutes) {
+  if (minutes < 60) return '$minutes دقيقة';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  return rest == 0 ? '$hours ساعة' : '$hours ساعة و$rest د';
+}
+
+/// Pickup and delivery times with the trip length between them, and the tip.
+class _TripStrip extends StatelessWidget {
+  const _TripStrip({required this.order});
+
+  final CourierHistoryOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    final trip = order.tripMinutes;
+    return Container(
+      key: ValueKey('courier-trip-${order.id}'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: CourierColors.canvas,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          _Point(label: 'استلام', time: order.pickedUpAt, color: CourierColors.orange),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                children: [
+                  Text(
+                    trip == null ? '' : _minutes(trip),
+                    style: courierText(11, weight: FontWeight.w800, color: CourierColors.body),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(height: 2, color: CourierColors.line),
+                ],
+              ),
+            ),
+          ),
+          _Point(label: 'تسليم', time: order.deliveredAt, color: CourierColors.green),
+          if (order.tip > 0) ...[
+            const SizedBox(width: 10),
+            CourierBadge(
+              'إكرامية ${courierShortMoney(order.tip)}',
+              color: CourierColors.green,
+              background: CourierColors.greenSoft,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Point extends StatelessWidget {
+  const _Point({required this.label, required this.time, required this.color});
+
+  final String label;
+  final DateTime? time;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text(label, style: courierText(11, color: CourierColors.muted)),
+        ],
+      ),
+      const SizedBox(height: 2),
+      Text(time == null ? '-' : courierClock(time!), style: courierText(13, weight: FontWeight.w800)),
+    ],
+  );
 }

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/constants/colors.dart';
+import '../../core/services/app_update_checker.dart';
 import '../client/client_home_screen.dart';
 
 /// Opening sequence: the Sangoub courier rides in on his scooter, brakes in
@@ -74,6 +75,7 @@ class _SplashScreenState extends State<SplashScreen>
         transitionDuration: const Duration(milliseconds: 450),
       ),
     );
+    AppUpdateChecker.schedule();
   }
 
   @override

@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/services/courier_contact.dart';
@@ -30,6 +33,12 @@ class CourierOrderScreen extends StatefulWidget {
 class _CourierOrderScreenState extends State<CourierOrderScreen> {
   final _code = TextEditingController();
   final _reference = TextEditingController();
+
+  /// Photo of the transfer on the customer's phone, sent instead of typing
+  /// the long reference number.
+  String? _receipt;
+  Uint8List? _receiptPreview;
+  bool _typeReference = false;
   bool _itemsChecked = false;
   bool _collected = false;
   bool _working = false;
@@ -39,6 +48,43 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     _code.dispose();
     _reference.dispose();
     super.dispose();
+  }
+
+  Future<void> _photoReceipt() async {
+    final overlay = courierOverlay(context);
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1280,
+        maxHeight: 1600,
+        imageQuality: 65,
+      );
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      final type = _imageType(bytes);
+      if (type == null || bytes.length > 1000 * 1024) {
+        showCourierToast(overlay, 'تعذر استخدام الصورة. صوّر الإيصال مرة أخرى.', kind: CourierToastKind.error);
+        return;
+      }
+      setState(() {
+        _receipt = 'data:image/$type;base64,${base64Encode(bytes)}';
+        _receiptPreview = bytes;
+        _collected = false;
+      });
+    } on PlatformException {
+      showCourierToast(overlay, 'اسمح لسنجوب باستخدام الكاميرا لتصوير الإيصال.', kind: CourierToastKind.error);
+    }
+  }
+
+  static String? _imageType(Uint8List bytes) {
+    if (bytes.length < 12) return null;
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8) return 'jpeg';
+    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) return 'png';
+    if (ascii.decode(bytes.sublist(0, 4), allowInvalid: true) == 'RIFF' &&
+        ascii.decode(bytes.sublist(8, 12), allowInvalid: true) == 'WEBP') {
+      return 'webp';
+    }
+    return null;
   }
 
   CourierTask? get _task => widget.controller.tasks
@@ -208,7 +254,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     final ready =
         RegExp(r'^[0-9]{4}$').hasMatch(code) &&
         _collected &&
-        (!task.needsTransferConfirmation || reference.isNotEmpty);
+        (!task.needsTransferConfirmation || _receipt != null || reference.isNotEmpty);
     return [
       CourierPanel(
         color: CourierColors.amberSoft,
@@ -254,6 +300,27 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
       ),
       if (task.needsTransferConfirmation) ...[
         const SizedBox(height: 10),
+        _ReceiptPhoto(
+          preview: _receiptPreview,
+          onTake: _working ? null : _photoReceipt,
+          onRemove: () => setState(() {
+            _receipt = null;
+            _receiptPreview = null;
+            _collected = false;
+          }),
+        ),
+        if (!_typeReference)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const ValueKey('courier-type-reference'),
+              onPressed: () => setState(() => _typeReference = true),
+              child: Text('أو اكتب الرقم المرجعي بدل الصورة', style: courierText(12, weight: FontWeight.w700, color: CourierColors.blue)),
+            ),
+          ),
+      ],
+      if (task.needsTransferConfirmation && _typeReference) ...[
+        const SizedBox(height: 10),
         TextField(
           key: const ValueKey('courier-transfer-reference'),
           controller: _reference,
@@ -290,7 +357,8 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                 () => widget.controller.deliver(
                   task,
                   code: code,
-                  transferReference: task.needsTransferConfirmation ? reference : null,
+                  transferReference: task.needsTransferConfirmation && reference.isNotEmpty ? reference : null,
+                  transferReceipt: task.needsTransferConfirmation ? _receipt : null,
                 ),
                 'تم تسليم الطلب #${task.orderNumber}. أحسنت!',
                 close: true,
@@ -632,7 +700,7 @@ class _MoneyPanel extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'لم تتأكد سنجوب من التحويل بعد. لا تحصّل نقدًا: اطلب من العميل رقم عملية التحويل واكتبه عند التسليم.',
+                    'لم تتأكد سنجوب من التحويل بعد. لا تحصّل نقدًا: عند التسليم صوّر إيصال التحويل من هاتف العميل.',
                     style: courierText(13, weight: FontWeight.w800, color: CourierColors.blue, height: 1.6),
                   ),
                 ),
@@ -700,4 +768,67 @@ class _CheckLine extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Camera button for the transfer receipt, then its thumbnail.
+class _ReceiptPhoto extends StatelessWidget {
+  const _ReceiptPhoto({required this.preview, required this.onTake, required this.onRemove});
+
+  final Uint8List? preview;
+  final VoidCallback? onTake;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = preview;
+    if (photo == null) {
+      return OutlinedButton.icon(
+        key: const ValueKey('courier-receipt-photo'),
+        onPressed: onTake,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: CourierColors.blue,
+          backgroundColor: CourierColors.blueSoft,
+          side: const BorderSide(color: Color(0xFFBFDBFE), width: 1.5),
+          minimumSize: const Size.fromHeight(64),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: courierText(15, weight: FontWeight.w800),
+        ),
+        icon: const Icon(Icons.photo_camera_rounded, size: 24),
+        label: const Text('صوّر إيصال التحويل'),
+      );
+    }
+    return CourierPanel(
+      color: CourierColors.greenSoft,
+      borderColor: const Color(0xFFA7F3D0),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(photo, width: 56, height: 72, fit: BoxFit.cover),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('تم تصوير الإيصال', style: courierText(14, weight: FontWeight.w800, color: CourierColors.green)),
+                const SizedBox(height: 2),
+                Text('يظهر للإدارة مع الطلب في لوحة التحكم.', style: courierText(11, color: CourierColors.body)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'إعادة التصوير',
+            onPressed: onTake,
+            icon: const Icon(Icons.refresh_rounded, color: CourierColors.blue),
+          ),
+          IconButton(
+            tooltip: 'حذف الصورة',
+            onPressed: onRemove,
+            icon: const Icon(Icons.close_rounded, color: CourierColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
 }
