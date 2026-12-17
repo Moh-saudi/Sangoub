@@ -47,6 +47,14 @@ jobs:
             sleep 60
           done
           exit 1
+      # What Google Play reads to decide which phones can install the app:
+      # SDK levels, required features and native code.
+      - name: Show what the app asks of a device
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
+            | grep -E "^(package|sdkVersion|targetSdkVersion|uses-feature|uses-implied-feature|uses-library|native-code|supports-screens|compatible-screens|uses-gl-es)" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       # One small APK per device type: x86_64 for the emulator, arm64 for phones.
       - uses: actions/upload-artifact@v4
         with:
