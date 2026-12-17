@@ -24,10 +24,12 @@ import { CustomerAndPriceIntelligence } from "./CustomerAndPriceIntelligence";
 import { NotificationCenter } from "./NotificationCenter";
 import { AdminProductGalleryManager } from "./AdminProductGalleryManager";
 import { AdminServiceZonesManager } from "./AdminServiceZonesManager";
-import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon } from "lucide-react";
+import { CallCenterWorkspace } from "./CallCenterWorkspace";
+import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon, Headset } from "lucide-react";
 
 const sections = [
   { id: "operations", group: "التشغيل اليومي", label: "مركز العمليات", hint: "ملخص اليوم ومؤشرات التشغيل", icon: LayoutDashboard },
+  { id: "call-center", label: "الكول سنتر والمتابعة", hint: "المكالمة الأولى والثانية والواتساب", icon: Headset },
   { id: "couriers-map", label: "خريطة المناديب الحية", hint: "تتبع مواقع المناديب والطلبات النشطة", icon: Bike },
   { id: "fleet-intelligence", label: "مؤشرات الأسطول والمناديب", hint: "المتصدرون ومعدل الكيلومتر والإنتاجية", icon: Gauge },
   { id: "finance", label: "التقارير المالية والمتاجر", hint: "الإيرادات والعمولات وتسوية الشركاء", icon: Banknote },
@@ -85,9 +87,9 @@ function getInitialSection(): string {
   return "operations";
 }
 
-export function AdminWorkspace({ orders, stores, products, couriers, staff, coupons, pendingJobsCount = 0, initialManagementTab, connected, onError, onProductUpdate, onProductDelete, onStoreUpdate, onProductsRefresh, children }: {
+export function AdminWorkspace({ orders, stores, products, couriers, staff, coupons, currentUser, pendingJobsCount = 0, initialManagementTab, connected, onError, onProductUpdate, onProductDelete, onStoreUpdate, onProductsRefresh, children }: {
   orders: Order[]; stores: Store[]; products: Product[]; couriers: OperationsCourier[]; connected: boolean;
-  staff: AdminStaff[]; coupons: Coupon[]; pendingJobsCount?: number; initialManagementTab?: string;
+  staff: AdminStaff[]; coupons: Coupon[]; currentUser?: { id: string; name: string; role: string }; pendingJobsCount?: number; initialManagementTab?: string;
   onError: (error: unknown) => void; children: ReactNode;
   onProductUpdate?: (product: Product) => void;
   onProductDelete?: (id: string) => void;
@@ -261,6 +263,16 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
           <AdminNearbyDispatchSettings />
           <VoltAdminOperations onCoverage={() => navigate("service-zones")} />
         </>}
+        {tab === "call-center" && (
+          <CallCenterWorkspace
+            orders={orders}
+            stores={stores}
+            couriers={couriers}
+            staff={staff}
+            currentUser={currentUser}
+            onOrderRefresh={onProductsRefresh}
+          />
+        )}
         {tab === "couriers-map" && <CouriersLiveMap orders={orders} stores={stores} couriers={couriers} connected={connected} />}
         {tab === "fleet-intelligence" && (
           <FleetIntelligence orders={orders} stores={stores} couriers={couriers} onNavigate={navigate} />

@@ -586,6 +586,7 @@ export default function AdminApp() {
             couriers={staff.filter((p) => p.role === "courier")}
             staff={staff}
             coupons={coupons}
+            currentUser={profile ? { id: profile.id, name: profile.fullName || identity?.email || "موظف الإدارة", role: profile.role } : undefined}
             pendingJobsCount={jobs.filter((j) => j.status === "pending").length}
             connected={connected}
             onError={report}
