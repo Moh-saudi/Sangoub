@@ -75,7 +75,7 @@ class _SplashScreenState extends State<SplashScreen>
         transitionDuration: const Duration(milliseconds: 450),
       ),
     );
-    Future<void>.delayed(const Duration(seconds: 2), AppUpdateChecker.check);
+    AppUpdateChecker.schedule();
   }
 
   @override

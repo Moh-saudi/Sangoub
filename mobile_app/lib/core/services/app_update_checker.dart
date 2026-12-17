@@ -40,9 +40,17 @@ class AppUpdateChecker {
 
   static bool _asked = false;
 
-  /// Asks once per app start, after the first screen is up.
+  static bool get _supported =>
+      !kIsWeb && Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// Asks a moment after the first screen is up, once per app start.
+  static void schedule() {
+    if (_asked || !_supported) return;
+    Future<void>.delayed(const Duration(seconds: 2), check);
+  }
+
   static Future<void> check() async {
-    if (_asked || kIsWeb || !Platform.isAndroid || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (_asked || !_supported) return;
     _asked = true;
     try {
       final response = await http
