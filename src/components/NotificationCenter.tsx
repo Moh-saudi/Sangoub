@@ -332,8 +332,10 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
 
       const emailBlockedOnly =
         sendEmail && data.emailDeliveryStatus === 'unconfigured' && !sendPush;
+      // Saved in the inbox but reached no signed-in phone: say so, not "sent".
+      const reachedNoPhone = sendPush && !sendEmail && !(Number(data.successCount) > 0);
       setFeedback({
-        success: !emailBlockedOnly,
+        success: !emailBlockedOnly && !reachedNoPhone,
         message: data.message || 'تم تنفيذ حملة الإشعارات.',
         count: data.recipientCount,
       });
@@ -1063,7 +1065,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
 
                       <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-bold">
                         <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700">
-                          Push: {item.successCount || 0} جهاز · المستلمون: {item.recipientCount || 0}
+                          وصل إلى {item.successCount || 0} هاتف · المستلمون: {item.recipientCount || 0}
                         </span>
                         {(item.channels?.includes('email') || emailAttempted > 0 || item.emailDeliveryStatus === 'unconfigured') && (
                           <span className="px-2 py-0.5 rounded-lg bg-orange-50 border border-orange-200 text-orange-800 inline-flex items-center gap-1">

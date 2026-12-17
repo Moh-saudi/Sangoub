@@ -873,9 +873,9 @@ export default async function handler(req: any, res: any) {
       if (pushResult.successCount > 0) {
         summaryParts.push(`وصل إشعار Push إلى ${pushResult.successCount} من أصل ${pushResult.deviceCount} جهاز`);
       } else if (pushResult.fcmDeliveryStatus === 'delivered') {
-        summaryParts.push('تم إرسال إشعار Push إلى قناة الزوار (sangoub_guests)');
+        summaryParts.push(`لم يصل الإشعار لأي هاتف مسجّل الدخول: لا يوجد جهاز مسجّل للإشعارات عند ${userIds.length} مستخدم في هذه الفئة. أُرسل فقط للهواتف التي تستخدم التطبيق كزائر، ويظهر للباقين في صندوق التنبيهات عند فتح التطبيق`);
       } else if (pushResult.fcmDeliveryStatus === 'recorded_only') {
-        summaryParts.push('تم حفظ الإشعار في سجل المستخدمين (لا توجد أجهزة Push مسجلة لهذه الفئة)');
+        summaryParts.push('لم يصل الإشعار لأي هاتف: لا يوجد جهاز مسجّل للإشعارات في هذه الفئة. حُفظ في صندوق التنبيهات ويظهر عند فتح التطبيق');
       } else {
         summaryParts.push(pushResult.fcmError || 'تعذر إرسال إشعار Push للأجهزة');
       }
