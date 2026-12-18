@@ -17,6 +17,22 @@ const supabaseAnonKey =
   ((globalThis as any).process?.env?.VITE_SUPABASE_ANON_KEY) ||
   'sb_publishable_9ORqYV9HK0AbacKtYSRZiA_K7hcJ4yI';
 
+// A password-reset link lands with type=recovery in the URL. Read it before
+// the client consumes the URL, so the set-new-password screen still opens.
+const PASSWORD_RECOVERY_KEY = 'sangoub:password-recovery';
+export const PASSWORD_RECOVERY_EVENT = 'sangoub:password-recovery';
+if (typeof window !== 'undefined' && /type=recovery/.test(window.location.hash + window.location.search)) {
+  try { sessionStorage.setItem(PASSWORD_RECOVERY_KEY, '1'); } catch { /* storage blocked */ }
+}
+
+export function isPasswordRecoveryPending(): boolean {
+  try { return typeof window !== 'undefined' && sessionStorage.getItem(PASSWORD_RECOVERY_KEY) === '1'; } catch { return false; }
+}
+
+export function clearPasswordRecovery(): void {
+  try { sessionStorage.removeItem(PASSWORD_RECOVERY_KEY); } catch { /* storage blocked */ }
+}
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
@@ -29,6 +45,14 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     },
   },
 });
+
+if (typeof window !== 'undefined') {
+  supabase.auth.onAuthStateChange((event) => {
+    if (event !== 'PASSWORD_RECOVERY') return;
+    try { sessionStorage.setItem(PASSWORD_RECOVERY_KEY, '1'); } catch { /* storage blocked */ }
+    window.dispatchEvent(new Event(PASSWORD_RECOVERY_EVENT));
+  });
+}
 
 // Cleanly handle browser Back-Forward Cache (bfcache) navigation lifecycle
 if (typeof window !== 'undefined') {

@@ -86,6 +86,32 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
 
   if (!isOpen) return null;
 
+  const handleForgotPassword = async () => {
+    const target = email.trim();
+    setError(null);
+    setSuccessNotice(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
+      setError('اكتب بريدك الإلكتروني في خانة البريد، ثم اضغط "نسيت كلمة المرور؟" مرة أخرى.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(target, {
+        redirectTo: supabaseAuthRedirectUrl(),
+      });
+      if (resetError && /rate|seconds|too many/i.test(resetError.message)) {
+        setError('طلبت رابطاً منذ قليل. انتظر دقيقة ثم حاول مرة أخرى.');
+        return;
+      }
+      if (resetError) throw resetError;
+      setSuccessNotice(`إذا كان ${target} مسجلاً لدينا فستصله رسالة فيها رابط لتغيير كلمة المرور. افحص البريد غير المرغوب أيضاً.`);
+    } catch {
+      setError('تعذر إرسال رابط تغيير كلمة المرور الآن. حاول بعد قليل.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // 1. Supabase Login with Email & Password
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -760,7 +786,17 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-black text-[#374151] mb-1.5">كلمة المرور:</label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-black text-[#374151]">كلمة المرور:</label>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleForgotPassword()}
+                    className="h-8 px-1 border-0 bg-transparent text-[#FF5900] hover:text-[#E04E00] disabled:opacity-50 cursor-pointer"
+                  >
+                    <span className="text-xs font-bold">نسيت كلمة المرور؟</span>
+                  </button>
+                </div>
                 <div className="relative">
                   <Lock size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
                   <input
