@@ -11,7 +11,7 @@ class CustomerAccountView extends StatelessWidget {
   static const _orange = Color(0xFFFF5900);
   static const _subtle = Color(0xFF9CA3AF);
   static const _red = Color(0xFFDC2626);
-  static const _purple = Color(0xFF6D28D9);
+  static const _plus = Color(0xFF0F766E);
 
   const CustomerAccountView({
     super.key,
@@ -80,10 +80,10 @@ class CustomerAccountView extends StatelessWidget {
     child: Text(text, style: _style(size, color: foreground)),
   );
 
-  Widget _soon({bool purple = false}) => _chip(
+  Widget _soon({bool plus = false}) => _chip(
     'قريباً',
-    background: purple ? const Color(0xFFFAF5FF) : const Color(0xFFF1F5F9),
-    foreground: purple ? const Color(0xFF7E22CE) : const Color(0xFF64748B),
+    background: plus ? const Color(0xFFF0FDFA) : const Color(0xFFF1F5F9),
+    foreground: plus ? const Color(0xFF0F766E) : const Color(0xFF64748B),
   );
 
   Widget _row({
@@ -280,9 +280,9 @@ class CustomerAccountView extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: ShapeDecoration(
-                          color: const Color(0xFFF3E8FF),
+                          color: const Color(0xFFF0FDFA),
                           shape: StadiumBorder(
-                            side: const BorderSide(color: Color(0xFFE9D5FF)),
+                            side: const BorderSide(color: Color(0xFF99F6E4)),
                           ),
                         ),
                         child: Row(
@@ -291,14 +291,14 @@ class CustomerAccountView extends StatelessWidget {
                             const StorefrontIcon(
                               'shield-check',
                               size: 11,
-                              color: Color(0xFF7E22CE),
+                              color: Color(0xFF0F766E),
                             ),
                             const SizedBox(width: 3),
                             Text(
                               'مدير النظام',
                               style: _style(
                                 9.5,
-                                color: const Color(0xFF7E22CE),
+                                color: const Color(0xFF0F766E),
                               ),
                             ),
                           ],
@@ -329,7 +329,7 @@ class CustomerAccountView extends StatelessWidget {
       gradient: const LinearGradient(
         begin: AlignmentDirectional.centerStart,
         end: AlignmentDirectional.centerEnd,
-        colors: [Color(0xFFFF7A2E), Color(0xFFFF5900), Color(0xFFE04E00)],
+        colors: [Color(0xFF0D9488), Color(0xFF0F766E), Color(0xFF115E59)],
       ),
     ),
     child: Row(
@@ -347,7 +347,7 @@ class CustomerAccountView extends StatelessWidget {
                 'توصيل سريع وخصومات حصرية على كافة طلباتك ومشترياتك اليومية.',
                 style: _style(
                   11,
-                  color: const Color(0xFFFFF2EB),
+                  color: const Color(0xFFCCFBF1),
                   weight: FontWeight.w500,
                 ),
               ),
@@ -367,7 +367,7 @@ class CustomerAccountView extends StatelessWidget {
                     const StorefrontIcon(
                       'sparkles',
                       size: 13,
-                      color: Colors.white,
+                      color: Color(0xFFFCD34D),
                     ),
                     const SizedBox(width: 6),
                     Flexible(
@@ -534,7 +534,7 @@ class CustomerAccountView extends StatelessWidget {
         icon: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
           decoration: BoxDecoration(
-            color: _purple,
+            color: _plus,
             borderRadius: BorderRadius.circular(2),
           ),
           child: Text(
@@ -544,7 +544,7 @@ class CustomerAccountView extends StatelessWidget {
             style: _style(9, color: Colors.white, weight: FontWeight.w900),
           ),
         ),
-        trailing: _soon(purple: true),
+        trailing: _soon(plus: true),
       ),
       _row(
         title: 'المساعدة وخدمة العملاء',

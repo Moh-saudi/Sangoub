@@ -36,7 +36,7 @@ class AppColors {
   // Status Colors (Orders)
   static const Color statusPending = Color(0xFFF59E0B); // أصفر: بانتظار الشيف
   static const Color statusCooking = Color(0xFF3B82F6); // أزرق: جاري التحضير
-  static const Color statusReady = Color(0xFF8B5CF6); // بنفسجي: جاهز للتسليم
+  static const Color statusReady = Color(0xFF0891B2); // سماوي: جاهز للتسليم
   static const Color statusOnTheWay = Color(0xFFFF5A00); // برتقالي: مع المندوب
   static const Color statusDelivered = Color(0xFF10B981); // أخضر: تم التسليم
   static const Color statusCancelled = Color(0xFFEF4444); // أحمر: ملغي

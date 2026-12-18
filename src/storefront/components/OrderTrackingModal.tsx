@@ -601,19 +601,19 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
               </span>
             </div>
           ) : (
-            <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between text-purple-900">
+            <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-between text-teal-900">
               <div className="flex items-center gap-2">
-                <CheckCircle2 size={16} className="text-purple-600 shrink-0" />
+                <CheckCircle2 size={16} className="text-teal-600 shrink-0" />
                 <div>
                   <strong className="text-xs font-black block">
                     {paymentMethod === 'instapay' ? 'الدفع عبر إنستاباي' : 'المحفظة الإلكترونية (فودافون كاش)'}
                   </strong>
-                  <span className="text-[10px] text-purple-700">
+                  <span className="text-[10px] text-teal-700">
                     {paymentStatus === 'paid' ? 'تم تأكيد استلام التحويل بنجاح ✓' : (hasReceipt ? 'تم رفع إيصال التحويل للمراجعة' : 'يرجى التأكد من إتمام التحويل')}
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded-md text-purple-800 border border-purple-100">
+              <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded-md text-teal-800 border border-teal-100">
                 {paymentStatus === 'paid' ? 'تم استلام المبلغ ✓' : 'إلكتروني'}
               </span>
             </div>
@@ -622,10 +622,10 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
 
         {/* 2.3 Upload InstaPay / Wallet Receipt (ONLY for pending non-card orders) */}
         {(paymentStatus !== 'paid' && !isPaymentCollected && (paymentMethod === 'instapay' || paymentMethod === 'vodafone_cash')) && (
-          <section className="bg-purple-50/70 border border-purple-200 rounded-2xl p-3 space-y-2">
+          <section className="bg-teal-50/70 border border-teal-200 rounded-2xl p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-black text-purple-900 flex items-center gap-1.5">
-                <Upload size={14} className="text-purple-600" />
+              <span className="text-xs font-black text-teal-900 flex items-center gap-1.5">
+                <Upload size={14} className="text-teal-600" />
                 <span>إيصال تحويل إنستاباي / فودافون كاش</span>
               </span>
               {hasReceipt && (
@@ -638,8 +638,8 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
             {hasReceipt && liveOrderId ? (
               <TransferReceiptPreview key={liveOrderId} orderId={liveOrderId} />
             ) : (
-              <label className="w-full py-2 px-3 bg-white hover:bg-purple-100/50 border border-dashed border-purple-300 rounded-xl text-xs font-bold text-purple-800 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98">
-                <Camera size={14} className="text-purple-600" />
+              <label className="w-full py-2 px-3 bg-white hover:bg-teal-100/50 border border-dashed border-teal-300 rounded-xl text-xs font-bold text-teal-800 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98">
+                <Camera size={14} className="text-teal-600" />
                 <span>{uploadingReceipt ? 'جارٍ الرفع…' : 'رفع صورة الإيصال'}</span>
                 <input type="file" accept="image/*" onChange={handleFileUpload} disabled={!liveOrderId || uploadingReceipt} className="sr-only" />
               </label>

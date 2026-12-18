@@ -1434,7 +1434,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 {user && !user.isGuest ? user.fullName : 'زائر سنجوب الكريم'}
               </h1>
               {isAdmin && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
                   <ShieldCheck size={11} />
                   مدير النظام
                 </span>
@@ -1486,16 +1486,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       </div>
 
       {/* Perks / Sangoub Plus Banner Card */}
-      <div className="my-3 rounded-2xl bg-gradient-to-r from-[#FF7A2E] via-[#FF5900] to-[#E04E00] text-white p-4 relative overflow-hidden shadow-sm">
+      <div className="my-3 rounded-2xl bg-gradient-to-r from-[#0D9488] via-[#0F766E] to-[#115E59] text-white p-4 relative overflow-hidden shadow-sm">
         <div className="relative z-10 max-w-[70%]">
           <h2 className="text-sm sm:text-base font-black leading-tight mb-1">
             مزايا حصرية لجميع أفراد العائلة
           </h2>
-          <p className="text-[11px] text-[#FFF2EB] font-medium leading-relaxed mb-2.5">
+          <p className="text-[11px] text-[#CCFBF1] font-medium leading-relaxed mb-2.5">
             توصيل سريع وخصومات حصرية على كافة طلباتك ومشترياتك اليومية.
           </p>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-xs text-white text-[11px] font-bold">
-            <Sparkles size={13} className="text-white" />
+            <Sparkles size={13} className="text-amber-300" />
             <span>مفعل تلقائياً لجميع عملاء سنجوب</span>
           </div>
         </div>
@@ -1631,12 +1631,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         {/* Sangoub Plus - Solid */}
         <div className="w-full flex items-center justify-between p-4 bg-white text-right cursor-default select-none">
           <div className="flex items-center gap-3">
-            <span className="px-1.5 py-0.5 rounded-sm bg-[#6D28D9] text-white text-[10px] font-black">
+            <span className="px-1.5 py-0.5 rounded-sm bg-[#0F766E] text-white text-[10px] font-black">
               بلس
             </span>
             <span className="text-sm font-bold text-[#111827]">سنجوب بلس</span>
           </div>
-          <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-md">
+          <span className="text-[11px] font-bold text-teal-700 bg-teal-50 px-2.5 py-0.5 rounded-md">
             قريباً
           </span>
         </div>

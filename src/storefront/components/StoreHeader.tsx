@@ -221,7 +221,7 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
                 <div className="flex flex-col leading-tight">
                   <span className="text-[10px] text-[#9CA3AF] flex items-center gap-1">
                     {user ? (isAdmin ? 'مدير النظام' : 'أهلاً بك،') : 'تسجيل'}
-                    {isAdmin && <ShieldCheck size={10} className="text-purple-600 inline" />}
+                    {isAdmin && <ShieldCheck size={10} className="text-teal-600 inline" />}
                   </span>
                   <span className="text-xs font-black text-[#111827] truncate max-w-[85px]">
                     {user ? user.fullName?.split(' ')[0] || 'حسابي' : 'الدخول'}

@@ -34,7 +34,7 @@ const STATUS_MAP: Record<string, { label: string; color: string }> = {
   pending: { label: 'قيد المراجعة', color: 'bg-amber-50 text-amber-800 border-amber-200' },
   confirmed: { label: 'تم التأكيد', color: 'bg-blue-50 text-blue-800 border-blue-200' },
   preparing: { label: 'جاري التجهيز', color: 'bg-orange-50 text-orange-800 border-orange-200' },
-  picked_up: { label: 'استلم المندوب الطلب', color: 'bg-purple-50 text-purple-800 border-purple-200' },
+  picked_up: { label: 'استلم المندوب الطلب', color: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
   delivering: { label: 'في الطريق للتسليم', color: 'bg-amber-50 text-amber-900 border-amber-300' },
   delivered: { label: 'تم التسليم بنجاح', color: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   cancelled: { label: 'ملغي', color: 'bg-red-50 text-red-800 border-red-200' },
