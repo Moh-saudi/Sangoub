@@ -42,6 +42,8 @@ function safeHttpsOrRelativeUrl(url?: string | null): string | null {
   }
 }
 
+export type SangoubEmailKind = 'promo' | 'operational' | 'alert' | 'general' | 'welcome';
+
 export interface SangoubEmailHtmlParams {
   title: string;
   body: string;
@@ -51,86 +53,88 @@ export interface SangoubEmailHtmlParams {
   audienceLabel?: string;
   typeLabel?: string;
   appOrigin?: string;
+  /** Picks the Sangoub pose at the top of the email. */
+  kind?: SangoubEmailKind;
 }
+
+/** One pose of the Sangoub mascot per kind of message (public/brand/email). */
+const MASCOT_BY_KIND: Record<SangoubEmailKind, string> = {
+  promo: 'celebrate',
+  operational: 'quick',
+  alert: 'reset',
+  general: 'welcome',
+  welcome: 'welcome',
+};
+
+export const SANGOUB_SIGNATURE = {
+  name: 'محمد سعودي',
+  role: 'مدير سنجوب لتكنولوجيا التوصيل',
+};
 
 export function buildSangoubNotificationEmailHtml(params: SangoubEmailHtmlParams): string {
   const origin = (params.appOrigin || 'https://sangoub.el7lm.com').replace(/\/+$/, '');
-  const logoUrl = `${origin}/brand/sangoub-mark-white-256.png`;
+  const font = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
   const playStoreUrl = 'https://play.google.com/store/apps/details?id=com.el7lm.sangoub';
-  const safeTitle = escapeHtml(params.title || 'إشعار جديد من سنجوب');
+  const mascot = MASCOT_BY_KIND[params.kind || 'general'] || 'welcome';
+  const mascotUrl = `${origin}/brand/email/sangoub-${mascot}.png`;
+  const safeTitle = escapeHtml(params.title || 'رسالة جديدة من سنجوب');
   const safeBody = escapeHtml(params.body || '').replace(/\r?\n/g, '<br />');
-  const safeCtaLabel = escapeHtml(params.ctaLabel || 'فتح سنجوب');
+  const preheader = escapeHtml((params.body || '').replace(/\s+/g, ' ').slice(0, 110));
+  const safeCtaLabel = escapeHtml(params.ctaLabel || 'افتح سنجوب');
   const safeCtaUrl = escapeHtml(safeHttpsOrRelativeUrl(params.ctaUrl) || origin);
   const safeImageUrl = safeHttpsOrRelativeUrl(params.imageUrl);
-  const metaBadge = [params.typeLabel, params.audienceLabel].filter(Boolean).map(escapeHtml).join(' · ');
+  const typeLabel = params.typeLabel ? escapeHtml(params.typeLabel) : '';
 
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${safeTitle}</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>${safeTitle}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Tahoma,Arial,sans-serif;color:#0f172a;direction:rtl;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:24px 12px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e2e8f0;">
-          <tr>
-            <td style="background-color:#15323E;padding:20px 24px;border-bottom:4px solid #FF5900;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                <tr>
-                  <td style="vertical-align:middle;">
-                    <table role="presentation" cellspacing="0" cellpadding="0">
-                      <tr>
-                        <td style="padding-left:12px;vertical-align:middle;">
-                          <img src="${escapeHtml(logoUrl)}" alt="سنجوب" width="44" height="44" style="display:block;width:44px;height:44px;border-radius:12px;background:#FF5900;object-fit:contain;" />
-                        </td>
-                        <td style="vertical-align:middle;">
-                          <div style="font-size:17px;font-weight:800;color:#ffffff;line-height:1.3;">سنجوب لتكنولوجيا التوصيل</div>
-                          <div style="font-size:12px;color:#cbd5e1;margin-top:2px;">العاصمة الإدارية الجديدة · خدمات التوصيل الذكي</div>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                  ${metaBadge ? `<td align="left" style="vertical-align:middle;"><span style="display:inline-block;background:rgba(255,89,0,0.18);border:1px solid rgba(255,89,0,0.45);color:#fed7aa;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;">${metaBadge}</span></td>` : ''}
-                </tr>
-              </table>
-            </td>
-          </tr>
-          ${
-            safeImageUrl
-              ? `<tr><td style="padding:0;background-color:#0f172a;"><img src="${escapeHtml(safeImageUrl)}" alt="${safeTitle}" style="display:block;width:100%;max-height:260px;object-fit:cover;" /></td></tr>`
-              : ''
-          }
-          <tr>
-            <td style="padding:28px 24px;text-align:right;">
-              <h1 style="margin:0 0 14px 0;font-size:20px;line-height:1.45;font-weight:800;color:#0f172a;">${safeTitle}</h1>
-              <p style="margin:0 0 24px 0;font-size:15px;line-height:1.75;color:#334155;">${safeBody}</p>
-              <table role="presentation" cellspacing="0" cellpadding="0">
-                <tr>
-                  <td style="border-radius:12px;background-color:#FF5900;">
-                    <a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:800;color:#ffffff;text-decoration:none;border-radius:12px;">${safeCtaLabel}</a>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:18px 24px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:right;">
-              <div style="font-size:12px;color:#475569;margin-bottom:6px;">
-                تطبيق سنجوب على الأندرويد:
-                <a href="${playStoreUrl}" target="_blank" rel="noopener noreferrer" style="color:#FF5900;font-weight:700;text-decoration:underline;">التحميل والتحديث من Google Play</a>
-              </div>
-              <div style="font-size:11px;color:#94a3b8;">© سنجوب لتكنولوجيا التوصيل · هذه الرسالة مرسلة من منصة سنجوب عبر ${escapeHtml(origin)}</div>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
+<body style="margin:0;padding:0;background-color:#F3F4F6;direction:rtl;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${preheader}</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F3F4F6;">
+<tr><td align="center" style="padding:28px 12px;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:28px;border:1px solid #E5E7EB;">
+${
+  safeImageUrl
+    ? `<tr><td style="padding:0;"><img src="${escapeHtml(safeImageUrl)}" alt="${safeTitle}" width="560" style="display:block;width:100%;max-width:560px;height:auto;border:0;border-radius:28px 28px 0 0;"></td></tr>`
+    : `<tr><td align="center" style="padding:28px 28px 0 28px;"><img src="${escapeHtml(mascotUrl)}" width="140" height="140" alt="سنجوب" style="display:block;width:140px;height:140px;border:0;"></td></tr>`
+}
+<tr><td style="padding:22px 32px 0 32px;text-align:right;">
+${typeLabel ? `<p style="margin:0 0 8px 0;font-family:${font};font-size:13px;font-weight:bold;color:#FF5900;">${typeLabel}</p>` : ''}
+<h1 style="margin:0;font-family:${font};font-size:22px;line-height:1.5;font-weight:bold;color:#111827;">${safeTitle}</h1>
+<p style="margin:12px 0 0 0;font-family:${font};font-size:15px;line-height:1.9;color:#374151;">${safeBody}</p>
+</td></tr>
+<tr><td style="padding:24px 32px 0 32px;text-align:right;">
+<table role="presentation" cellspacing="0" cellpadding="0"><tr>
+<td style="border-radius:999px;background-color:#FF5900;">
+<a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 30px;font-family:${font};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">${safeCtaLabel}</a>
+</td></tr></table>
+</td></tr>
+<tr><td style="padding:28px 32px 0 32px;text-align:right;">
+<p style="margin:0;font-family:${font};font-size:14px;line-height:1.8;color:#374151;">مع خالص التحية،</p>
+<p style="margin:2px 0 0 0;font-family:${font};font-size:15px;line-height:1.6;font-weight:bold;color:#111827;">${escapeHtml(SANGOUB_SIGNATURE.name)}</p>
+<p style="margin:0;font-family:${font};font-size:13px;line-height:1.6;color:#6B7280;">${escapeHtml(SANGOUB_SIGNATURE.role)}</p>
+</td></tr>
+<tr><td style="padding:24px 32px 0 32px;"><div style="height:1px;background-color:#F3F4F6;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
+<tr><td align="center" style="padding:16px 28px 26px 28px;">
+<p style="margin:0 0 6px 0;font-family:${font};font-size:12px;line-height:1.7;color:#6B7280;">اطلب أسرع من تطبيق سنجوب: <a href="${playStoreUrl}" target="_blank" rel="noopener noreferrer" style="color:#FF5900;font-weight:bold;">Google Play</a></p>
+<p style="margin:0;font-family:${font};font-size:12px;line-height:1.7;color:#9CA3AF;"><span style="color:#FF5900;font-weight:bold;">سنجوب لتكنولوجيا التوصيل</span> · <a href="${escapeHtml(origin)}" style="color:#9CA3AF;">sangoub.el7lm.com</a></p>
+</td></tr>
+</table>
+</td></tr>
+</table>
 </body>
 </html>`;
+}
+
+/** Plain text twin of the HTML email, with the same signature. */
+export function buildSangoubEmailText(title: string, body: string, ctaLabel: string, ctaUrl: string): string {
+  return `${title}\n\n${body}\n\n${ctaLabel}: ${ctaUrl}\n\nمع خالص التحية،\n${SANGOUB_SIGNATURE.name}\n${SANGOUB_SIGNATURE.role}`;
 }
 
 export interface SendResendEmailsOptions {

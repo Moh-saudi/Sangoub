@@ -6,6 +6,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from '../customerNotificationDelivery.ts';
 import {
   buildSangoubNotificationEmailHtml,
+  buildSangoubEmailText,
   getResendFromAddress,
   isResendConfigured,
   normalizeValidEmail,
@@ -592,11 +593,10 @@ export default async function handler(req: any, res: any) {
         ctaLabel,
         ctaUrl,
         imageUrl: typeof input.imageUrl === 'string' ? input.imageUrl : null,
-        audienceLabel: 'رسالة تجريبية',
-        typeLabel: 'اختبار Resend',
+        typeLabel: 'رسالة تجريبية',
         appOrigin,
       });
-      const text = `${cleanTitle}\n\n${cleanBody}\n\n${ctaLabel}: ${ctaUrl}`;
+      const text = buildSangoubEmailText(cleanTitle, cleanBody, ctaLabel, ctaUrl);
       const result = await sendResendEmails({
         recipients: [targetEmail],
         subject: `[تجربة سنجوب] ${cleanTitle}`,
@@ -782,9 +782,10 @@ export default async function handler(req: any, res: any) {
         imageUrl: cleanImageUrl,
         audienceLabel: AUDIENCE_LABELS[audience as (typeof audiences)[number]],
         typeLabel: TYPE_LABELS[type as (typeof types)[number]],
+        kind: type as (typeof types)[number],
         appOrigin,
       });
-      const text = `${cleanTitle}\n\n${cleanBody}\n\n${ctaLabel}: ${ctaUrl}`;
+      const text = buildSangoubEmailText(cleanTitle, cleanBody, ctaLabel, ctaUrl);
 
       emailResult = await sendResendEmails({
         recipients: mergedRecipients,
