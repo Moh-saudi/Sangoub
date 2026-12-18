@@ -2,10 +2,10 @@ import { writeFileSync } from 'node:fs';
 const out = new URL('../supabase/email-templates', import.meta.url).pathname;
 const SITE = 'https://sangoub.el7lm.com';
 
-const MASCOT = 'https://sangoub.el7lm.com/brand/email/sangoub-mascot.png';
+const MASCOT_BASE = 'https://sangoub.el7lm.com/brand/email/';
 const FONT = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
 
-function page({ title, intro, button, after, note, code }) {
+function page({ title, intro, button, after, note, code, mascot }) {
   const action = code
     ? `<tr><td align="center" style="padding:4px 28px 8px 28px;">
 <div style="display:inline-block;padding:14px 26px;border-radius:16px;background-color:#FFF4ED;border:1px solid #FFD3B8;font-size:30px;font-weight:bold;letter-spacing:8px;color:#15323E;direction:ltr;font-family:${FONT};">${code}</div>
@@ -37,7 +37,7 @@ function page({ title, intro, button, after, note, code }) {
 <tr><td align="center" style="padding:28px 12px;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#ffffff;border-radius:28px;border:1px solid #E5E7EB;">
 <tr><td align="center" style="padding:28px 28px 0 28px;">
-<img src="${MASCOT}" width="120" height="144" alt="سنجوب" style="display:block;width:120px;height:144px;border:0;">
+<img src="${MASCOT_BASE}sangoub-${mascot}.png" width="150" height="150" alt="سنجوب" style="display:block;width:150px;height:150px;border:0;">
 </td></tr>
 <tr><td align="center" style="padding:14px 28px 0 28px;">
 <h1 style="margin:0;font-family:${FONT};font-size:22px;line-height:1.5;font-weight:bold;color:#111827;">${title}</h1>
@@ -63,19 +63,19 @@ ${fallback}
 
 const ignore = 'إذا لم تطلب هذا، تجاهل الرسالة ولن يتغير شيء في حسابك.';
 const templates = [
-  { file: 'confirm-signup.html', subject: 'فعّل حسابك في سنجوب',
+  { file: 'confirm-signup.html', mascot: 'welcome', subject: 'فعّل حسابك في سنجوب',
     title: 'أهلاً بك في سنجوب!', intro: 'اضغط الزر لتأكيد بريدك الإلكتروني وتفعيل حسابك، ثم ابدأ طلبك.',
     button: 'تأكيد البريد الإلكتروني', after: 'الرابط صالح لفترة محدودة. إذا انتهت صلاحيته، اطلب رابطاً جديداً من التطبيق.', note: 'إذا لم تنشئ حساباً في سنجوب، تجاهل هذه الرسالة.' },
-  { file: 'reset-password.html', subject: 'تغيير كلمة المرور في سنجوب',
+  { file: 'reset-password.html', mascot: 'reset', subject: 'تغيير كلمة المرور في سنجوب',
     title: 'تغيير كلمة المرور', intro: 'وصلنا طلب لتغيير كلمة المرور لحسابك <span dir="ltr" style="unicode-bidi:embed;">{{ .Email }}</span>. اضغط الزر واختر كلمة مرور جديدة.',
     button: 'اختيار كلمة مرور جديدة', after: 'الرابط يعمل مرة واحدة ولفترة محدودة.', note: ignore },
-  { file: 'magic-link.html', subject: 'رابط الدخول إلى سنجوب',
+  { file: 'magic-link.html', mascot: 'quick', subject: 'رابط الدخول إلى سنجوب',
     title: 'رابط الدخول إلى حسابك', intro: 'اضغط الزر لتسجيل الدخول إلى سنجوب دون كلمة مرور.',
     button: 'تسجيل الدخول', after: 'الرابط يعمل مرة واحدة ولفترة محدودة.', note: ignore },
-  { file: 'change-email.html', subject: 'تأكيد تغيير البريد في سنجوب',
+  { file: 'change-email.html', mascot: 'new-address', subject: 'تأكيد تغيير البريد في سنجوب',
     title: 'تأكيد البريد الجديد', intro: 'طلبت تغيير بريد حسابك من <span dir="ltr" style="unicode-bidi:embed;">{{ .Email }}</span> إلى <span dir="ltr" style="unicode-bidi:embed;">{{ .NewEmail }}</span>. اضغط الزر لتأكيد التغيير.',
     button: 'تأكيد البريد الجديد', after: 'لن يتغير البريد قبل الضغط على الزر.', note: 'إذا لم تطلب هذا التغيير، تجاهل الرسالة وغيّر كلمة مرورك.' },
-  { file: 'invite-user.html', subject: 'دعوة للانضمام إلى سنجوب',
+  { file: 'invite-user.html', mascot: 'celebrate', subject: 'دعوة للانضمام إلى سنجوب',
     title: 'لديك دعوة إلى سنجوب', intro: 'تمت دعوتك لإنشاء حساب في سنجوب. اضغط الزر لقبول الدعوة واختيار كلمة المرور.',
     button: 'قبول الدعوة', after: 'الرابط صالح لفترة محدودة. إذا انتهت صلاحيته، اطلب رابطاً جديداً من التطبيق.', note: 'إذا لم تكن تتوقع هذه الدعوة، تجاهل الرسالة.' },
 ];
@@ -83,7 +83,7 @@ for (const t of templates) writeFileSync(`${out}/${t.file}`, page(t));
 
 writeFileSync(`${out}/reauthentication.html`, page({
   title: 'رمز التحقق', intro: 'استخدم هذا الرمز لتأكيد العملية في سنجوب.',
-  code: '{{ .Token }}', after: 'لا تشارك هذا الرمز مع أي شخص، حتى لو قال إنه من سنجوب.', note: ignore,
+  code: '{{ .Token }}', mascot: 'secret', after: 'لا تشارك هذا الرمز مع أي شخص، حتى لو قال إنه من سنجوب.', note: ignore,
 }));
 
 const subjects = [...templates.map(t => [t.file, t.subject]), ['reauthentication.html', 'رمز التحقق من سنجوب']];
