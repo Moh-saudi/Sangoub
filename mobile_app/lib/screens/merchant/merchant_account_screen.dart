@@ -5,11 +5,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../providers/auth_provider.dart';
 
-/// Shown when a merchant account signs in to the customer app. The store
-/// dashboard lives on the website, so the app points there instead of
-/// opening the customer store under the merchant's account.
+/// Shown when a merchant account signs in to the app. Stores have no mobile
+/// app: their dashboard is on the website. The screen opens it in the
+/// browser straight away, and stays as a way back if the browser is closed.
 class MerchantAccountScreen extends StatefulWidget {
-  const MerchantAccountScreen({super.key});
+  const MerchantAccountScreen({super.key, this.opener});
+
+  /// Opens a link outside the app. Tests pass their own.
+  final Future<bool> Function(Uri url)? opener;
 
   static final dashboardUrl = Uri.parse('https://sangoub.el7lm.com/merchant');
 
@@ -24,6 +27,14 @@ class _MerchantAccountScreenState extends State<MerchantAccountScreen> {
 
   bool _signingOut = false;
   String? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openDashboard();
+    });
+  }
 
   TextStyle _text(
     double size, {
@@ -40,10 +51,10 @@ class _MerchantAccountScreenState extends State<MerchantAccountScreen> {
     setState(() => _problem = null);
     var opened = false;
     try {
-      opened = await launchUrl(
-        MerchantAccountScreen.dashboardUrl,
-        mode: LaunchMode.externalApplication,
-      );
+      final url = MerchantAccountScreen.dashboardUrl;
+      opened =
+          await (widget.opener?.call(url) ??
+              launchUrl(url, mode: LaunchMode.externalApplication));
     } catch (_) {
       opened = false;
     }
@@ -109,7 +120,7 @@ class _MerchantAccountScreenState extends State<MerchantAccountScreen> {
                   ],
                   const SizedBox(height: 14),
                   Text(
-                    'تطبيق سنجوب مخصص للطلب كعميل. إدارة متجرك وطلباته من لوحة المتجر على الموقع.',
+                    'حساب المتجر يعمل من المتصفح، وليس من التطبيق. فتحنا لك لوحة المتجر في المتصفح. إن لم تُفتح، اضغط الزر.',
                     textAlign: TextAlign.center,
                     style: _text(14, color: _muted, weight: FontWeight.w600),
                   ),

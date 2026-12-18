@@ -28,38 +28,46 @@ class _MerchantAuth extends Fake with ChangeNotifier implements AuthProvider {
 void main() {
   setUpAll(loadBundledTestFonts);
 
-  testWidgets('a store account is pointed to the dashboard and can sign out', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 760);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final auth = _MerchantAuth();
-    addTearDown(auth.dispose);
-    await tester.pumpWidget(
-      ChangeNotifierProvider<AuthProvider>.value(
-        value: auth,
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          builder: (_, page) =>
-              Directionality(textDirection: TextDirection.rtl, child: page!),
-          home: const MerchantAccountScreen(),
+  testWidgets(
+    'a store account opens the dashboard in the browser and can sign out',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final auth = _MerchantAuth();
+      final opened = <Uri>[];
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>.value(
+          value: auth,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            builder: (_, page) =>
+                Directionality(textDirection: TextDirection.rtl, child: page!),
+            home: MerchantAccountScreen(
+              opener: (url) async {
+                opened.add(url);
+                return true;
+              },
+            ),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('هذا حساب متجر'), findsOneWidget);
-    expect(find.text('store@example.test'), findsOneWidget);
-    expect(find.text('فتح لوحة المتجر'), findsOneWidget);
-    if (_shots) {
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('volt_shots/merchant_account.png'),
       );
-    }
-    await tester.tap(find.text('تسجيل الخروج والدخول بحساب عميل'));
-    await tester.pumpAndSettle();
-    expect(auth.signedOut, isTrue);
-  });
+      await tester.pumpAndSettle();
+      expect(opened, [MerchantAccountScreen.dashboardUrl]);
+      expect(find.text('هذا حساب متجر'), findsOneWidget);
+      expect(find.text('store@example.test'), findsOneWidget);
+      expect(find.text('فتح لوحة المتجر'), findsOneWidget);
+      if (_shots) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('volt_shots/merchant_account.png'),
+        );
+      }
+      await tester.tap(find.text('تسجيل الخروج والدخول بحساب عميل'));
+      await tester.pumpAndSettle();
+      expect(auth.signedOut, isTrue);
+    },
+  );
 }
