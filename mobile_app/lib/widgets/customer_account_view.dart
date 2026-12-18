@@ -329,7 +329,7 @@ class CustomerAccountView extends StatelessWidget {
       gradient: const LinearGradient(
         begin: AlignmentDirectional.centerStart,
         end: AlignmentDirectional.centerEnd,
-        colors: [Color(0xFF7C3AED), Color(0xFF6D28D9), Color(0xFF5B21B6)],
+        colors: [Color(0xFFFF7A2E), Color(0xFFFF5900), Color(0xFFE04E00)],
       ),
     ),
     child: Row(
@@ -347,7 +347,7 @@ class CustomerAccountView extends StatelessWidget {
                 'توصيل سريع وخصومات حصرية على كافة طلباتك ومشترياتك اليومية.',
                 style: _style(
                   11,
-                  color: const Color(0xFFF3E8FF),
+                  color: const Color(0xFFFFF2EB),
                   weight: FontWeight.w500,
                 ),
               ),
@@ -367,7 +367,7 @@ class CustomerAccountView extends StatelessWidget {
                     const StorefrontIcon(
                       'sparkles',
                       size: 13,
-                      color: Color(0xFFFCD34D),
+                      color: Colors.white,
                     ),
                     const SizedBox(width: 6),
                     Flexible(

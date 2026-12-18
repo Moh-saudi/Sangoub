@@ -1486,16 +1486,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       </div>
 
       {/* Perks / Sangoub Plus Banner Card */}
-      <div className="my-3 rounded-2xl bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#5B21B6] text-white p-4 relative overflow-hidden shadow-sm">
+      <div className="my-3 rounded-2xl bg-gradient-to-r from-[#FF7A2E] via-[#FF5900] to-[#E04E00] text-white p-4 relative overflow-hidden shadow-sm">
         <div className="relative z-10 max-w-[70%]">
           <h2 className="text-sm sm:text-base font-black leading-tight mb-1">
             مزايا حصرية لجميع أفراد العائلة
           </h2>
-          <p className="text-[11px] text-purple-100 font-medium leading-relaxed mb-2.5">
+          <p className="text-[11px] text-[#FFF2EB] font-medium leading-relaxed mb-2.5">
             توصيل سريع وخصومات حصرية على كافة طلباتك ومشترياتك اليومية.
           </p>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-xs text-white text-[11px] font-bold">
-            <Sparkles size={13} className="text-amber-300" />
+            <Sparkles size={13} className="text-white" />
             <span>مفعل تلقائياً لجميع عملاء سنجوب</span>
           </div>
         </div>
