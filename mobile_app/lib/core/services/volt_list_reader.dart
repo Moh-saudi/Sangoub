@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -45,10 +46,11 @@ class VoltListReader {
         'التسجيل طويل. سجّل قائمة أقصر أو اكتبها.',
       );
     }
-    final data = await _post('list-voice', {
-      'audioBase64': encoded,
-      'mimeType': mimeType,
-    }, fallback: 'تعذر تحويل الصوت إلى طلب.');
+    final data = await _post(
+      'list-voice',
+      {'audioBase64': encoded, 'mimeType': mimeType},
+      fallback: 'تعذر تحويل صوتك لطلب الآن. حاول مرة تانية أو اكتب طلبك.',
+    );
     return (data['text'] ?? '').toString();
   }
 
@@ -123,10 +125,14 @@ class VoltListReader {
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 60));
+          .timeout(const Duration(seconds: 45));
+    } on TimeoutException {
+      throw const ApiRequestException(
+        'المساعد اتأخر في الرد. حاول مرة تانية أو اكتب طلبك.',
+      );
     } on Exception {
       throw const ApiRequestException(
-        'تعذر الاتصال بسنجوب. تحقق من الإنترنت وحاول مرة أخرى.',
+        'تعذر الوصول للمساعد. تحقق من الإنترنت وحاول مرة تانية.',
       );
     }
     Map<String, dynamic> data = const {};

@@ -49,7 +49,7 @@ class CustomerSettingsView extends StatelessWidget {
         onTap: enabled ? () => onChanged(!value) : retry,
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 8, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: [
               ExcludeSemantics(child: icon),
@@ -83,12 +83,24 @@ class CustomerSettingsView extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Switch(
-                value: value ?? false,
-                onChanged: enabled ? onChanged : null,
-                activeThumbColor: Colors.white,
-                activeTrackColor: AppColors.primary,
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: Checkbox(
+                  value: value ?? true,
+                  onChanged: enabled
+                      ? (next) => onChanged(next ?? false)
+                      : null,
+                  activeColor: AppColors.primary,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  side: const BorderSide(color: Color(0xFF9CA3AF)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
               ),
+              const SizedBox(width: 6),
             ],
           ),
         ),

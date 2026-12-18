@@ -523,16 +523,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             { key: 'notifications', title: 'إشعارات الطلبات والعروض', on: notificationsEnabled, ready: true,
               busy: isNotificationBusy, toggle: () => void handleNotificationToggle() },
             ...(user && !user.isGuest ? ([
-              { key: 'invoices', title: 'الفاتورة على البريد', on: emailPrefs?.invoices ?? false, ready: Boolean(emailPrefs),
+              { key: 'invoices', title: 'الفاتورة على البريد', on: emailPrefs?.invoices ?? true, ready: Boolean(emailPrefs),
                 busy: emailPrefsBusy === 'invoices', toggle: () => void updateEmailPref('invoices') },
-              { key: 'offers', title: 'العروض على البريد', on: emailPrefs?.offers ?? false, ready: Boolean(emailPrefs),
+              { key: 'offers', title: 'العروض على البريد', on: emailPrefs?.offers ?? true, ready: Boolean(emailPrefs),
                 busy: emailPrefsBusy === 'offers', toggle: () => void updateEmailPref('offers') },
             ] as const) : []),
           ]).map((row) => (
             <button
               key={row.key}
               type="button"
-              role="switch"
+              role="checkbox"
               aria-checked={row.on}
               disabled={!row.ready || row.busy || isNotificationBusy || emailPrefsBusy !== ''}
               onClick={row.toggle}
@@ -542,8 +542,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <span className="text-sm font-bold text-[#111827]">{row.title}</span>
                 {row.busy && <span className="text-[11px] text-[#6B7280]">جارٍ الحفظ…</span>}
               </span>
-              <span aria-hidden="true" className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${row.on ? 'bg-[#FF5900]' : 'bg-[#D1D5DB]'} ${row.ready ? '' : 'opacity-50'}`}>
-                <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${row.on ? 'left-0.5' : 'left-[22px]'}`} />
+              <span aria-hidden="true" className={`shrink-0 w-5 h-5 rounded-[4px] border flex items-center justify-center transition-colors ${row.on ? 'bg-[#FF5900] border-[#FF5900]' : 'bg-white border-[#9CA3AF]'} ${row.ready ? '' : 'opacity-60'}`}>
+                {row.on && <Check size={14} strokeWidth={3} className="text-white" />}
               </span>
             </button>
           ))}

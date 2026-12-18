@@ -20,30 +20,26 @@ class CustomerProfileForm extends StatelessWidget {
     this.uploading = false,
     required this.gender,
     required this.hasWhatsApp,
-    required this.receiveOffers,
-    required this.newsletter,
     required this.onPickAvatar,
     required this.onRemoveAvatar,
     required this.onDate,
     this.onClearDate,
     required this.onGender,
     required this.onWhatsApp,
-    required this.onOffers,
-    required this.onNewsletter,
     required this.onDelete,
   });
   final Map<String, TextEditingController> controllers;
   final Map<String, GlobalKey> fieldAnchors;
   final Map<String, String> errors;
   final ValueChanged<String>? onFieldChanged;
-  final bool editing, busy, uploading, hasWhatsApp, receiveOffers, newsletter;
+  final bool editing, busy, uploading, hasWhatsApp;
   final String initial, gender;
   final String? avatarUrl;
   final Uint8List? avatarBytes;
   final VoidCallback onPickAvatar, onRemoveAvatar, onDate, onDelete;
   final VoidCallback? onClearDate;
   final ValueChanged<String> onGender;
-  final ValueChanged<bool> onWhatsApp, onOffers, onNewsletter;
+  final ValueChanged<bool> onWhatsApp;
   TextStyle _style(
     double size, {
     Color color = AppColors.accountInk,
@@ -392,18 +388,6 @@ class CustomerProfileForm extends StatelessWidget {
             children: [_radio('male', 'ذكر'), _radio('female', 'أنثى')],
           ),
           if (errors['gender'] case final error?) _fieldError(error),
-          const SizedBox(height: 12),
-          _checkbox(
-            'استلام العروض والخصومات',
-            receiveOffers,
-            busy ? null : onOffers,
-          ),
-          const SizedBox(height: 10),
-          _checkbox(
-            'الاشتراك في النشرة الإخبارية',
-            newsletter,
-            busy ? null : onNewsletter,
-          ),
           const SizedBox(height: 24),
           OutlinedButton(
             onPressed: busy ? null : onDelete,

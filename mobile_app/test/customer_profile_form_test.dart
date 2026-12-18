@@ -40,8 +40,6 @@ void main() {
                     initial: 'س',
                     gender: '',
                     hasWhatsApp: whatsApp,
-                    receiveOffers: true,
-                    newsletter: true,
                     onPickAvatar: () {},
                     onRemoveAvatar: () {},
                     onDate: () {
@@ -49,8 +47,6 @@ void main() {
                     },
                     onGender: (_) {},
                     onWhatsApp: (value) => setState(() => whatsApp = value),
-                    onOffers: (_) {},
-                    onNewsletter: (_) {},
                     onDelete: () {
                       deletions++;
                     },
@@ -154,11 +150,10 @@ void main() {
     await tester.ensureVisible(find.text('الفاتورة على البريد'));
     await tester.tap(find.text('الفاتورة على البريد'));
     expect(invoices, [false]);
-    expect(tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value), [
-      false,
-      true,
-      false,
-    ]);
+    expect(
+      tester.widgetList<Checkbox>(find.byType(Checkbox)).map((c) => c.value),
+      [false, true, false],
+    );
     expect(find.text('إضافة بطاقة'), findsNothing);
     expect(find.text('العربية'), findsOneWidget);
     expect(find.text('مصر'), findsOneWidget);

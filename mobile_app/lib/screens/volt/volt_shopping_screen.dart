@@ -82,6 +82,8 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
   String? _error;
   String? _photoNotice;
   Timer? _recordLimit;
+  Timer? _slowTimer;
+  bool _slow = false;
   int _readRequest = 0;
   SharedPreferences? _preferences;
 
@@ -563,7 +565,16 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
     final recorder = _recorder;
     if (recorder == null || _busy != _Busy.recording) return;
     final request = ++_readRequest;
-    setState(() => _busy = _Busy.transcribing);
+    setState(() {
+      _busy = _Busy.transcribing;
+      _slow = false;
+    });
+    _slowTimer?.cancel();
+    _slowTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && request == _readRequest && _busy == _Busy.transcribing) {
+        setState(() => _slow = true);
+      }
+    });
     try {
       final path = await recorder.stop();
       if (path == null) {
@@ -590,10 +601,26 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
         _error = 'تعذر قراءة التسجيل. حاول مرة أخرى.';
       }
     } finally {
+      _slowTimer?.cancel();
       if (mounted && request == _readRequest) {
-        setState(() => _busy = _Busy.none);
+        setState(() {
+          _busy = _Busy.none;
+          _slow = false;
+        });
       }
     }
+  }
+
+  /// Drops the recording without sending it.
+  Future<void> _cancelRecording() async {
+    _recordLimit?.cancel();
+    final recorder = _recorder;
+    if (recorder == null || _busy != _Busy.recording) return;
+    _readRequest++;
+    setState(() => _busy = _Busy.none);
+    try {
+      await recorder.cancel();
+    } catch (_) {}
   }
 
   // ── Cart ───────────────────────────────────────────────────────────────
@@ -834,6 +861,8 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
               onPhoto: _pickPhoto,
               onMic: _startRecording,
               onStop: _stopRecording,
+              onCancelRecording: _cancelRecording,
+              slow: _slow,
             ),
           ],
         ),
@@ -1789,6 +1818,8 @@ class _Composer extends StatelessWidget {
     required this.onPhoto,
     required this.onMic,
     required this.onStop,
+    required this.onCancelRecording,
+    this.slow = false,
   });
 
   final TextEditingController controller;
@@ -1800,11 +1831,14 @@ class _Composer extends StatelessWidget {
   final VoidCallback onPhoto;
   final VoidCallback onMic;
   final VoidCallback onStop;
+  final VoidCallback onCancelRecording;
+  final bool slow;
 
   String? get _status => switch (busy) {
     _Busy.micStarting => 'اسمح باستخدام الميكروفون…',
-    _Busy.recording => 'بنسجّل… اضغط المربع لما تخلص',
-    _Busy.transcribing => 'بنحوّل صوتك لقائمة…',
+    _Busy.recording => 'بنسجّل… اضغط إرسال لما تخلص',
+    _Busy.transcribing =>
+      slow ? 'بياخد وقت أطول شوية… لسه بنحوّل صوتك لطلب' : 'بنحوّل صوتك لطلب…',
     _Busy.readingPhoto => 'بنقرأ الصورة…',
     _Busy.none => null,
   };
@@ -1817,9 +1851,10 @@ class _Composer extends StatelessWidget {
     if (busy == _Busy.recording) {
       action = _RoundAction(
         key: const ValueKey('volt-shopping-stop'),
-        tooltip: 'إيقاف التسجيل',
-        color: _danger,
-        icon: Icons.stop_rounded,
+        tooltip: 'إرسال التسجيل',
+        color: AppColors.primary,
+        icon: Icons.send_rounded,
+        flip: true,
         onTap: onStop,
       );
     } else if (hasText) {
@@ -1881,6 +1916,22 @@ class _Composer extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (busy == _Busy.recording)
+                        TextButton(
+                          key: const ValueKey('volt-shopping-cancel-recording'),
+                          onPressed: onCancelRecording,
+                          style: TextButton.styleFrom(
+                            foregroundColor: _danger,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: Text(
+                            'إلغاء',
+                            style: GoogleFonts.cairo(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),

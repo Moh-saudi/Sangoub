@@ -380,8 +380,6 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
               avatarBytes: _avatarBytes,
               gender: _gender,
               hasWhatsApp: _whatsApp,
-              receiveOffers: _offers,
-              newsletter: _newsletter,
               onPickAvatar: _pickAvatar,
               onRemoveAvatar: () => setState(() {
                 _avatar = null;
@@ -399,14 +397,6 @@ class _AccountInfoScreenState extends State<AccountInfoScreen> {
                 _errors.remove('gender');
               }),
               onWhatsApp: (value) => setState(() => _whatsApp = value),
-              onOffers: (value) => setState(() {
-                _offers = value;
-                _editing = true;
-              }),
-              onNewsletter: (value) => setState(() {
-                _newsletter = value;
-                _editing = true;
-              }),
               onDelete: _delete,
             )
           : auth.isLoading
