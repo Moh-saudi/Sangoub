@@ -9,6 +9,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../auth/customer_auth_gate.dart';
 import 'account_info_screen.dart';
+import 'email_preferences_screen.dart';
 import 'saved_addresses_screen.dart';
 import 'account_resources_screen.dart';
 import '../../providers/cart_provider.dart';
@@ -335,6 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             if (owner != null) await _open(CustomerCardsScreen(ownerId: owner));
           },
           onNotifications: _showNotificationInfo,
+          onEmails: () => _open(const EmailPreferencesScreen()),
           onLogout: context.watch<AuthProvider>().isAuthenticated
               ? _logout
               : null,

@@ -120,6 +120,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     return typeof Notification !== 'undefined' && Notification.permission === 'granted';
   });
   const [isNotificationBusy, setIsNotificationBusy] = useState(false);
+  const [emailPrefs, setEmailPrefs] = useState<{ invoices: boolean; offers: boolean } | null>(null);
+  const [emailPrefsBusy, setEmailPrefsBusy] = useState<'' | 'invoices' | 'offers'>('');
+  const [emailPrefsError, setEmailPrefsError] = useState('');
+  const signedInCustomerId = user && !user.isGuest ? user.id : '';
+  useEffect(() => {
+    if (currentView !== 'settings' || !signedInCustomerId) return;
+    let alive = true;
+    setEmailPrefsError('');
+    authenticatedApi('/api/customer-emails', { action: 'preferences' })
+      .then((prefs) => { if (alive) setEmailPrefs({ invoices: prefs.invoices !== false, offers: prefs.offers !== false }); })
+      .catch((error) => { if (alive) setEmailPrefsError(error instanceof Error && error.message ? error.message : 'تعذر قراءة إعدادات البريد الآن.'); });
+    return () => { alive = false; };
+  }, [currentView, signedInCustomerId]);
   const [language, setLanguage] = useState<'ar' | 'en'>('ar');
   const [busy, setBusy] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -415,6 +428,20 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   // ══════════════════════════════════════════════════════════════════
   // 1. SCREEN: SETTINGS (طابق لقطة الإعدادات في أندرويد بالكامل)
   // ══════════════════════════════════════════════════════════════════
+  const updateEmailPref = async (key: 'invoices' | 'offers') => {
+    if (!emailPrefs || emailPrefsBusy) return;
+    setEmailPrefsBusy(key);
+    setEmailPrefsError('');
+    try {
+      const saved = await authenticatedApi('/api/customer-emails', { action: 'set-preferences', [key]: !emailPrefs[key] });
+      setEmailPrefs({ invoices: saved.invoices !== false, offers: saved.offers !== false });
+    } catch (error) {
+      setEmailPrefsError(error instanceof Error && error.message ? error.message : 'تعذر حفظ الإعداد الآن. حاول بعد قليل.');
+    } finally {
+      setEmailPrefsBusy('');
+    }
+  };
+
   if (currentView === 'settings') {
     return (
       <div className={`w-full ${isMobile ? 'px-4 py-3' : 'max-w-xl mx-auto px-6 py-8'} select-none`} dir="rtl">
@@ -539,6 +566,47 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <ChevronLeft size={18} className="text-red-400" />
           </button>
         </div>
+
+        {user && !user.isGuest && (
+          <section aria-labelledby="email-prefs-title" className="mt-4 bg-white rounded-2xl border border-[#F0F1F3] overflow-hidden shadow-xs">
+            <div className="px-4 pt-4 pb-2">
+              <h2 id="email-prefs-title" className="m-0"><span className="text-sm font-black text-[#111827]">رسائل البريد الإلكتروني</span></h2>
+              <p className="m-0 mt-1"><span className="text-[11px] text-[#6B7280]">{emailPrefs ? `تصل إلى ${user.email || 'بريدك'}` : 'اختر ما يصلك على بريدك.'}</span></p>
+            </div>
+            {([
+              { key: 'invoices', title: 'فاتورة كل طلب', desc: 'تصلك الفاتورة تلقائياً بعد توصيل الطلب.' },
+              { key: 'offers', title: 'العروض والأخبار', desc: 'خصومات سنجوب والمتاجر الجديدة.' },
+            ] as const).map((row) => {
+              const on = emailPrefs?.[row.key] ?? false;
+              return (
+                <button
+                  key={row.key}
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  disabled={!emailPrefs || emailPrefsBusy !== ''}
+                  onClick={() => void updateEmailPref(row.key)}
+                  className="w-full flex items-center justify-between gap-3 border-t border-[#F0F1F3] text-right hover:bg-[#F9FAFB] disabled:cursor-default cursor-pointer transition-colors"
+                  style={{ padding: '14px 16px' }}
+                >
+                  <span className="flex flex-col">
+                    <span className="text-sm font-bold text-[#111827]">{row.title}</span>
+                    <span className="text-[11px] text-[#6B7280]">{emailPrefsBusy === row.key ? 'جارٍ الحفظ…' : row.desc}</span>
+                  </span>
+                  <span aria-hidden="true" className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${on ? 'bg-[#FF5900]' : 'bg-[#D1D5DB]'} ${emailPrefs ? '' : 'opacity-50'}`}>
+                    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${on ? 'left-0.5' : 'left-[22px]'}`} />
+                  </span>
+                </button>
+              );
+            })}
+            <p className="m-0 border-t border-[#F0F1F3]" style={{ padding: '10px 16px' }}>
+              <span className="text-[11px] text-[#6B7280]">رسائل الأمان مثل تغيير كلمة المرور تصلك دائماً.</span>
+            </p>
+            {emailPrefsError && (
+              <p role="alert" className="m-0" style={{ padding: '0 16px 12px' }}><span className="text-xs font-bold text-rose-700">{emailPrefsError}</span></p>
+            )}
+          </section>
+        )}
       </div>
     );
   }
@@ -799,33 +867,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <span>أنثى</span>
               </label>
             </div>
-          </div>
-
-          {/* Checkboxes */}
-          <div className="pt-3 space-y-2.5">
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={receiveOffers}
-                onChange={(e) => { setReceiveOffers(e.target.checked); setIsEditingInfo(true); }}
-                className="w-4 h-4 mt-0.5 text-[#FF5900] rounded-sm focus:ring-[#FF5900]"
-              />
-              <span className="text-xs font-bold text-[#374151] leading-relaxed">
-                نعم، أود استلام العروض والخصومات الحصرية
-              </span>
-            </label>
-
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={subscribeNewsletter}
-                onChange={(e) => { setSubscribeNewsletter(e.target.checked); setIsEditingInfo(true); }}
-                className="w-4 h-4 mt-0.5 text-[#FF5900] rounded-sm focus:ring-[#FF5900]"
-              />
-              <span className="text-xs font-bold text-[#374151] leading-relaxed">
-                الاشتراك في النشرة الإخبارية
-              </span>
-            </label>
           </div>
 
           {/* Delete Account Outline Pill Button */}

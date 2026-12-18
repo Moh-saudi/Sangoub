@@ -18,7 +18,6 @@ import {
   Upload, 
   AlertCircle,
   KeyRound,
-  Mail,
   CreditCard
 } from 'lucide-react';
 import type { OrderStatus } from '../../types';
@@ -85,8 +84,6 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const receiptScope = useRef(0);
   const [otpCode, setOtpCode] = useState<string>('');
-  const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
-  const [emailError, setEmailError] = useState('');
 
   // Fetch the secret delivery code for the customer from the server
   useEffect(() => {
@@ -322,24 +319,6 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   const matchedStore = stores.find(s => s.id === firstStoreId || s.name === order.items?.[0]?.storeName);
   const storeDisplayName = order.items?.[0]?.storeName || matchedStore?.name || 'متجر سنجوب إكسبريس';
   const storeLogo = matchedStore?.logoUrl || matchedStore?.imageUrl || (firstStoreId && KNOWN_STORE_ASSETS[firstStoreId]?.logoUrl) || '/brand/sangoub-market-logo.jpg';
-
-  const handleSendEmailInvoice = async () => {
-    const rawId = (order?.orderId || '').trim().replace(/^(ord-|order-)/i, '');
-    const orderUuid = liveOrderId || rawId;
-    setEmailError('');
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderUuid)) {
-      setEmailError('تعذر تحديد الطلب. أغلق النافذة وافتحها مرة أخرى.');
-      return;
-    }
-    setEmailStatus('sending');
-    try {
-      await authenticatedApi('/api/customer-emails', { action: 'invoice', orderId: orderUuid });
-      setEmailStatus('sent');
-    } catch (error) {
-      setEmailStatus('idle');
-      setEmailError(error instanceof Error && error.message ? error.message : 'تعذر إرسال الفاتورة الآن. حاول بعد قليل.');
-    }
-  };
 
   // Receipt image upload handler for InstaPay / Wallet
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -736,41 +715,8 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
           </div>
         </section>
 
-        {/* 2.5 Delivered Action: Email Invoice + WhatsApp Support */}
+        {/* 2.5 WhatsApp Support */}
         <div className="pt-1 space-y-2">
-          {currentStatus === 'delivered' && (
-            <button
-              type="button"
-              onClick={handleSendEmailInvoice}
-              disabled={emailStatus !== 'idle'}
-              className={`w-full py-2.5 px-3 rounded-xl text-xs font-black transition flex items-center justify-center gap-2 shadow-2xs border cursor-pointer active:scale-98 ${
-                emailStatus === 'sent'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                  : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
-              }`}
-            >
-              {emailStatus === 'sent' ? (
-                <>
-                  <CheckCircle2 size={15} className="text-emerald-600" />
-                  <span>أرسلنا الفاتورة إلى بريدك الإلكتروني</span>
-                </>
-              ) : emailStatus === 'sending' ? (
-                <>
-                  <span className="w-3.5 h-3.5 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-                  <span>جارٍ إرسال الفاتورة عبر البريد...</span>
-                </>
-              ) : (
-                <>
-                  <Mail size={15} className="text-orange-500" />
-                  <span>إرسال الفاتورة إلى بريدي الإلكتروني</span>
-                </>
-              )}
-            </button>
-          )}
-          {currentStatus === 'delivered' && emailError && (
-            <p role="alert" className="m-0 text-center"><span className="text-xs font-bold text-rose-700">{emailError}</span></p>
-          )}
-
           <a
             href={whatsappUrl}
             target="_blank"

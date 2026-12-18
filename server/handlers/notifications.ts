@@ -1,3 +1,4 @@
+import { sendOrderInvoiceEmail } from '../orderInvoiceEmail.ts';
 import { operationIdentity } from '../operations.ts';
 import { requireAdmin, AdminError, adminError } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
@@ -395,7 +396,14 @@ export async function sendCustomerOrderStage(
     .maybeSingle<{ recipient_id: string; message_title: string; message_body: string }>();
   if (error) throw error;
   if (!data) return;
-  return sendPushToUsers([data.recipient_id], {
+  // The claim succeeds once per order and stage, so the invoice goes once.
+  const invoice = stage === 'delivered'
+    ? sendOrderInvoiceEmail(orderId).catch((invoiceError) => {
+      console.warn('Invoice email failed:', invoiceError?.message || invoiceError);
+      return 'failed' as const;
+    })
+    : null;
+  const push = await sendPushToUsers([data.recipient_id], {
     title: data.message_title,
     body: data.message_body,
     type: 'operational',
@@ -403,6 +411,8 @@ export async function sendCustomerOrderStage(
     targetId: orderId,
     data: { orderId, customerOrderStage: stage },
   }, { inboxAlreadyRecorded: true });
+  if (invoice) await invoice;
+  return push;
 }
 
 export async function sendPushToUsers(

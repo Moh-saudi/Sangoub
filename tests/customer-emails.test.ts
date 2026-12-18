@@ -1,28 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCustomerEmailsHandler, resetCustomerEmailLimits } from '../server/handlers/customer-emails.ts';
+import { sendOrderInvoiceEmail } from '../server/orderInvoiceEmail.ts';
 
 const USER = { id: 'u-1', email: 'Client@Example.com', user_metadata: {} };
 const ORDER_ID = '11111111-2222-4333-8444-555555555555';
 
-function fakeClient(opts: { order?: any; profile?: any; claimRows?: any[] } = {}) {
-  const updates: any[] = [];
+type Db = { order?: any; profile?: any; unsubscribed?: boolean; claimRows?: any[] };
+
+function fakeClient(db: Db = {}) {
+  const writes: any[] = [];
   const query = (table: string) => {
-    const state: any = { table, filters: [] as any[], update: null };
+    const state: any = { filters: [] as any[], op: 'select', values: null };
+    const result = () => {
+      if (state.op === 'update' && table === 'profiles') {
+        if (state.filters.some(([k]: any) => k === 'welcome_email_sent_at')) return { data: db.claimRows ?? [{ id: USER.id }], error: null };
+        Object.assign(db.profile ||= {}, state.values);
+        return { data: null, error: null };
+      }
+      if (table === 'email_unsubscribes' && state.op === 'upsert') { db.unsubscribed = true; return { data: null, error: null }; }
+      if (table === 'email_unsubscribes' && state.op === 'delete') { db.unsubscribed = false; return { data: null, error: null }; }
+      return { data: null, error: null };
+    };
     const chain: any = {
       select: () => chain,
       eq: (k: string, v: any) => { state.filters.push([k, v]); return chain; },
       is: (k: string, v: any) => { state.filters.push([k, v]); return chain; },
-      update: (values: any) => { state.update = values; updates.push({ table, values }); return chain; },
-      maybeSingle: async () => ({ data: table === 'orders' ? opts.order ?? null : opts.profile ?? null, error: null }),
-      then: (resolve: any) => resolve({ data: state.update && state.filters.some(([k]: any) => k === 'welcome_email_sent_at') ? opts.claimRows ?? [{ id: USER.id }] : null, error: null }),
+      update: (values: any) => { state.op = 'update'; state.values = values; writes.push({ table, op: 'update', values }); return chain; },
+      upsert: (values: any) => { state.op = 'upsert'; writes.push({ table, op: 'upsert', values }); return chain; },
+      delete: () => { state.op = 'delete'; writes.push({ table, op: 'delete' }); return chain; },
+      maybeSingle: async () => {
+        if (table === 'orders') return { data: db.order ?? null, error: null };
+        if (table === 'email_unsubscribes') return { data: db.unsubscribed ? { email: 'client@example.com' } : null, error: null };
+        return { data: db.profile ?? null, error: null };
+      },
+      then: (resolve: any, reject: any) => Promise.resolve(result()).then(resolve, reject),
     };
     return chain;
   };
   return {
-    updates,
+    db,
+    writes,
     client: {
-      auth: { getUser: async (token: string) => (token === 'good' ? { data: { user: USER }, error: null } : { data: { user: null }, error: new Error('bad') }) },
+      auth: {
+        getUser: async (token: string) => (token === 'good' ? { data: { user: USER }, error: null } : { data: { user: null }, error: new Error('bad') }),
+        admin: { getUserById: async () => ({ data: { user: USER }, error: null }) },
+      },
       from: query,
     } as any,
   };
@@ -46,53 +69,60 @@ function withFetch(ok: boolean) {
   const original = globalThis.fetch;
   process.env.RESEND_API_KEY = 're_test';
   globalThis.fetch = (async (_url: any, init: any) => {
-    sent.push(JSON.parse(init.body));
+    const body = JSON.parse(init.body);
+    sent.push(Array.isArray(body) ? body[0] : body);
     return new Response(JSON.stringify(ok ? { id: 'm1' } : { message: 'no' }), { status: ok ? 200 : 500 });
   }) as any;
   return { sent, restore() { globalThis.fetch = original; delete process.env.RESEND_API_KEY; } };
 }
 
+const ORDER = {
+  id: ORDER_ID, customer_id: USER.id, order_number: 'SN-100', created_at: '2026-12-01T10:00:00Z',
+  subtotal: 100, delivery_fee: 20, discount: 0, tip: 0, additional_tax: 0, total_amount: 125, payment_method: 'cash',
+  order_items: [{ product_name: 'Burger', price: 50, extra_price: 0, quantity: 2 }],
+};
+
 test('rejects calls without a valid session', async () => {
   resetCustomerEmailLimits();
   const { client } = fakeClient();
-  const handler = createCustomerEmailsHandler(() => client);
-  assert.equal((await call(handler, { action: 'invoice', orderId: ORDER_ID }, 'bad')).status, 401);
+  assert.equal((await call(createCustomerEmailsHandler(() => client), { action: 'preferences' }, 'bad')).status, 401);
 });
 
-test('sends the invoice of the customer own order to their own email', async () => {
-  resetCustomerEmailLimits();
-  const fetch = withFetch(true);
-  try {
-    const order = { id: ORDER_ID, customer_id: USER.id, order_number: 'SN-100', created_at: '2026-12-01T10:00:00Z', subtotal: 100, delivery_fee: 20, discount: 0, tip: 0, additional_tax: 0, total_amount: 125, payment_method: 'cash', order_items: [{ product_name: 'Burger', price: 50, extra_price: 0, quantity: 2 }] };
-    const { client } = fakeClient({ order });
-    const result = await call(createCustomerEmailsHandler(() => client), { action: 'invoice', orderId: ORDER_ID });
-    assert.equal(result.status, 200);
-    assert.equal(fetch.sent.length, 1);
-    const payload = Array.isArray(fetch.sent[0]) ? fetch.sent[0][0] : fetch.sent[0];
-    assert.deepEqual(payload.to, ['client@example.com']);
-    assert.match(payload.subject, /SN-100/);
-    assert.match(payload.html, /Burger/);
-  } finally { fetch.restore(); }
-});
-
-test('refuses an order that belongs to someone else', async () => {
-  resetCustomerEmailLimits();
-  const fetch = withFetch(true);
-  try {
-    const { client } = fakeClient({ order: { id: ORDER_ID, customer_id: 'other', order_items: [] } });
-    const result = await call(createCustomerEmailsHandler(() => client), { action: 'invoice', orderId: ORDER_ID });
-    assert.equal(result.status, 404);
-    assert.equal(fetch.sent.length, 0);
-  } finally { fetch.restore(); }
-});
-
-test('limits invoice requests per account', async () => {
+test('the per-order invoice request is gone', async () => {
   resetCustomerEmailLimits();
   const { client } = fakeClient();
-  const handler = createCustomerEmailsHandler(() => client);
-  const statuses = [];
-  for (let i = 0; i < 4; i += 1) statuses.push((await call(handler, { action: 'invoice', orderId: 'not-a-uuid' })).status);
-  assert.deepEqual(statuses, [400, 400, 400, 429]);
+  assert.equal((await call(createCustomerEmailsHandler(() => client), { action: 'invoice', orderId: ORDER_ID })).status, 400);
+});
+
+test('reads and saves the email preferences', async () => {
+  resetCustomerEmailLimits();
+  const fake = fakeClient({ profile: { email_invoices: true } });
+  const handler = createCustomerEmailsHandler(() => fake.client);
+  assert.deepEqual((await call(handler, { action: 'preferences' })).json, { email: 'client@example.com', invoices: true, offers: true });
+  assert.deepEqual((await call(handler, { action: 'set-preferences', invoices: false, offers: false })).json, { email: 'client@example.com', invoices: false, offers: false });
+  assert.deepEqual((await call(handler, { action: 'set-preferences', offers: true })).json, { email: 'client@example.com', invoices: false, offers: true });
+  assert.equal((await call(handler, { action: 'set-preferences', invoices: 'no' })).status, 400);
+});
+
+test('delivered orders email the invoice to the customer', async () => {
+  const fetch = withFetch(true);
+  try {
+    const fake = fakeClient({ order: ORDER, profile: { email_invoices: true } });
+    assert.equal(await sendOrderInvoiceEmail(ORDER_ID, fake.client, process.env), 'sent');
+    assert.equal(fetch.sent.length, 1);
+    assert.deepEqual(fetch.sent[0].to, ['client@example.com']);
+    assert.match(fetch.sent[0].subject, /SN-100/);
+    assert.match(fetch.sent[0].html, /Burger/);
+  } finally { fetch.restore(); }
+});
+
+test('no invoice email when the customer turned it off', async () => {
+  const fetch = withFetch(true);
+  try {
+    const fake = fakeClient({ order: ORDER, profile: { email_invoices: false } });
+    assert.equal(await sendOrderInvoiceEmail(ORDER_ID, fake.client, process.env), 'skipped');
+    assert.equal(fetch.sent.length, 0);
+  } finally { fetch.restore(); }
 });
 
 test('sends the welcome once to new customers only', async () => {
@@ -110,6 +140,15 @@ test('sends the welcome once to new customers only', async () => {
   } finally { fetch.restore(); }
 });
 
+test('limits welcome requests per account', async () => {
+  resetCustomerEmailLimits();
+  const { client } = fakeClient({ profile: { id: USER.id, role: 'employee', welcome_email_sent_at: '2026-12-01' } });
+  const handler = createCustomerEmailsHandler(() => client);
+  const statuses = [];
+  for (let i = 0; i < 3; i += 1) statuses.push((await call(handler, { action: 'welcome' })).status);
+  assert.deepEqual(statuses, [200, 200, 429]);
+});
+
 test('releases the welcome claim when sending fails', async () => {
   resetCustomerEmailLimits();
   const fetch = withFetch(false);
@@ -117,6 +156,6 @@ test('releases the welcome claim when sending fails', async () => {
     const fresh = fakeClient({ profile: { id: USER.id, role: 'employee', welcome_email_sent_at: null } });
     const result = await call(createCustomerEmailsHandler(() => fresh.client), { action: 'welcome' });
     assert.deepEqual(result.json, { ok: true, sent: false });
-    assert.deepEqual(fresh.updates.at(-1).values, { welcome_email_sent_at: null });
+    assert.deepEqual(fresh.writes.at(-1).values, { welcome_email_sent_at: null });
   } finally { fetch.restore(); }
 });

@@ -12,11 +12,13 @@ class CustomerSettingsView extends StatelessWidget {
     required this.onAddresses,
     required this.onCards,
     required this.onNotifications,
+    this.onEmails,
     this.onLogout,
   });
 
   final String notifications;
   final VoidCallback onAccount, onAddresses, onCards, onNotifications;
+  final VoidCallback? onEmails;
   final VoidCallback? onLogout;
 
   Widget _row(
@@ -122,6 +124,12 @@ class CustomerSettingsView extends StatelessWidget {
           value: notifications,
           onTap: onNotifications,
         ),
+        if (onEmails != null)
+          _row(
+            'رسائل البريد الإلكتروني',
+            const StorefrontIcon('mail', size: 19),
+            onTap: onEmails,
+          ),
         _row(
           'اللغة',
           const Icon(Icons.translate_rounded, size: 19),

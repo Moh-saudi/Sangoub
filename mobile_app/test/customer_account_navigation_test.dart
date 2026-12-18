@@ -645,7 +645,8 @@ void main() {
     expect(tester.getTopLeft(address), addressPosition);
     expect(tester.getTopLeft(find.text('الإعدادات')), titlePosition);
     expect(find.byTooltip('بحث في المنتجات'), findsNothing);
-    await tester.ensureVisible(find.text('عناوين التوصيل'));
+    await tester.drag(body, const Offset(0, 400));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('عناوين التوصيل'));
     await tester.pumpAndSettle();
     expect(find.text('العنوان المعتمد'), findsOneWidget);
