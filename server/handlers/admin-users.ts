@@ -396,7 +396,7 @@ export default async function handler(req: any, res: any) {
     const search = typeof input.search === 'string' ? input.search.trim().toLowerCase() : '';
     if (search.length > 160) throw new AdminError(400, 'نص البحث طويل.');
 
-    const [authResult, profileResult, assignmentResult, verificationResult, storesResult] = await Promise.all([
+    const [authResult, profileResult, assignmentResult, verificationResult, storesResult, unsubscribeResult, deviceResult] = await Promise.all([
       client.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch((error: any) => ({ data: { users: [] }, error })),
       client.from('profiles').select('*'),
       client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)').then(
@@ -411,7 +411,18 @@ export default async function handler(req: any, res: any) {
         (res) => res,
         (error: any) => ({ data: [], error })
       ),
+      client.from('email_unsubscribes').select('email').then(
+        (res) => res,
+        (error: any) => ({ data: [], error })
+      ),
+      client.from('notification_devices').select('user_id').eq('enabled', true).then(
+        (res) => res,
+        (error: any) => ({ data: [], error })
+      ),
     ]);
+    const unsubscribed = new Set((!unsubscribeResult.error ? unsubscribeResult.data || [] : []).map((row: any) => String(row.email || '').toLowerCase()));
+    const pushUsers = new Set((!deviceResult.error ? deviceResult.data || [] : []).map((row: any) => row.user_id));
+    const preferencesKnown = !unsubscribeResult.error && !deviceResult.error;
     if (profileResult.error) {
       console.error('[admin-users] profiles query failed:', profileResult.error);
       throw new AdminError(503, `تعذر تحميل الحسابات (${profileResult.error.code || 'PROFILES_ERR'}).`);
@@ -479,6 +490,13 @@ export default async function handler(req: any, res: any) {
         floorNumber: profile.floor_number || '',
         roomNumber: profile.room_number || '',
         walletBalance: Number(profile.wallet_balance) || 0,
+        contactPreferences: preferencesKnown
+          ? {
+            push: pushUsers.has(uid),
+            invoiceEmails: profile.email_invoices !== false,
+            offerEmails: Boolean(email) && !unsubscribed.has(email.toLowerCase()),
+          }
+          : null,
         vehicleType: profile.vehicle_type || '',
         vehicleMake: profile.vehicle_make || '',
         vehicleModel: profile.vehicle_model || '',

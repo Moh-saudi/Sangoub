@@ -519,20 +519,34 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleNotificationToggle()}
-            disabled={isNotificationBusy}
-            className="w-full flex items-center justify-between p-4 hover:bg-[#F9FAFB] active:bg-[#F3F4F6] transition-colors cursor-pointer text-right"
-          >
-            <span className="text-sm font-bold text-[#111827]">الإشعارات</span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-[#6B7280]">
-                {isNotificationBusy ? 'جارٍ التحديث…' : notificationsEnabled ? 'مفعلة' : 'غير مفعلة'}
+          {([
+            { key: 'notifications', title: 'إشعارات الطلبات والعروض', on: notificationsEnabled, ready: true,
+              busy: isNotificationBusy, toggle: () => void handleNotificationToggle() },
+            ...(user && !user.isGuest ? ([
+              { key: 'invoices', title: 'الفاتورة على البريد', on: emailPrefs?.invoices ?? false, ready: Boolean(emailPrefs),
+                busy: emailPrefsBusy === 'invoices', toggle: () => void updateEmailPref('invoices') },
+              { key: 'offers', title: 'العروض على البريد', on: emailPrefs?.offers ?? false, ready: Boolean(emailPrefs),
+                busy: emailPrefsBusy === 'offers', toggle: () => void updateEmailPref('offers') },
+            ] as const) : []),
+          ]).map((row) => (
+            <button
+              key={row.key}
+              type="button"
+              role="switch"
+              aria-checked={row.on}
+              disabled={!row.ready || row.busy || isNotificationBusy || emailPrefsBusy !== ''}
+              onClick={row.toggle}
+              className="w-full flex items-center justify-between gap-3 p-4 hover:bg-[#F9FAFB] disabled:cursor-default cursor-pointer transition-colors text-right"
+            >
+              <span className="flex flex-col">
+                <span className="text-sm font-bold text-[#111827]">{row.title}</span>
+                {row.busy && <span className="text-[11px] text-[#6B7280]">جارٍ الحفظ…</span>}
               </span>
-              <ChevronLeft size={18} className="text-[#9CA3AF]" />
-            </div>
-          </button>
+              <span aria-hidden="true" className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${row.on ? 'bg-[#FF5900]' : 'bg-[#D1D5DB]'} ${row.ready ? '' : 'opacity-50'}`}>
+                <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${row.on ? 'left-0.5' : 'left-[22px]'}`} />
+              </span>
+            </button>
+          ))}
 
           <button
             type="button"
@@ -566,47 +580,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <ChevronLeft size={18} className="text-red-400" />
           </button>
         </div>
-
-        {user && !user.isGuest && (
-          <section aria-labelledby="email-prefs-title" className="mt-4 bg-white rounded-2xl border border-[#F0F1F3] overflow-hidden shadow-xs">
-            <div className="px-4 pt-4 pb-2">
-              <h2 id="email-prefs-title" className="m-0"><span className="text-sm font-black text-[#111827]">رسائل البريد الإلكتروني</span></h2>
-              <p className="m-0 mt-1"><span className="text-[11px] text-[#6B7280]">{emailPrefs ? `تصل إلى ${user.email || 'بريدك'}` : 'اختر ما يصلك على بريدك.'}</span></p>
-            </div>
-            {([
-              { key: 'invoices', title: 'فاتورة كل طلب', desc: 'تصلك الفاتورة تلقائياً بعد توصيل الطلب.' },
-              { key: 'offers', title: 'العروض والأخبار', desc: 'خصومات سنجوب والمتاجر الجديدة.' },
-            ] as const).map((row) => {
-              const on = emailPrefs?.[row.key] ?? false;
-              return (
-                <button
-                  key={row.key}
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  disabled={!emailPrefs || emailPrefsBusy !== ''}
-                  onClick={() => void updateEmailPref(row.key)}
-                  className="w-full flex items-center justify-between gap-3 border-t border-[#F0F1F3] text-right hover:bg-[#F9FAFB] disabled:cursor-default cursor-pointer transition-colors"
-                  style={{ padding: '14px 16px' }}
-                >
-                  <span className="flex flex-col">
-                    <span className="text-sm font-bold text-[#111827]">{row.title}</span>
-                    <span className="text-[11px] text-[#6B7280]">{emailPrefsBusy === row.key ? 'جارٍ الحفظ…' : row.desc}</span>
-                  </span>
-                  <span aria-hidden="true" className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${on ? 'bg-[#FF5900]' : 'bg-[#D1D5DB]'} ${emailPrefs ? '' : 'opacity-50'}`}>
-                    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${on ? 'left-0.5' : 'left-[22px]'}`} />
-                  </span>
-                </button>
-              );
-            })}
-            <p className="m-0 border-t border-[#F0F1F3]" style={{ padding: '10px 16px' }}>
-              <span className="text-[11px] text-[#6B7280]">رسائل الأمان مثل تغيير كلمة المرور تصلك دائماً.</span>
-            </p>
-            {emailPrefsError && (
-              <p role="alert" className="m-0" style={{ padding: '0 16px 12px' }}><span className="text-xs font-bold text-rose-700">{emailPrefsError}</span></p>
-            )}
-          </section>
+        {emailPrefsError && (
+          <p role="alert" className="m-0 mt-3 text-center"><span className="text-xs font-bold text-rose-700">{emailPrefsError}</span></p>
         )}
+
       </div>
     );
   }

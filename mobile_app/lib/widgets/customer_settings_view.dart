@@ -38,7 +38,6 @@ class CustomerSettingsView extends StatelessWidget {
   Widget _switchRow(
     String key,
     String label,
-    String description,
     Widget icon, {
     required bool? value,
     required ValueChanged<bool>? onChanged,
@@ -49,7 +48,7 @@ class CustomerSettingsView extends StatelessWidget {
       child: InkWell(
         onTap: enabled ? () => onChanged(!value) : retry,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 60),
+          constraints: const BoxConstraints(minHeight: 52),
           padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 8, 8),
           child: Row(
             children: [
@@ -69,18 +68,17 @@ class CustomerSettingsView extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      saving == key
-                          ? 'جارٍ الحفظ...'
-                          : retry != null
-                          ? 'تعذر التحميل. اضغط للمحاولة مرة أخرى.'
-                          : description,
-                      style: GoogleFonts.cairo(
-                        fontSize: 11,
-                        height: 1.35,
-                        color: AppColors.accountMuted,
+                    if (saving == key || retry != null)
+                      Text(
+                        saving == key
+                            ? 'جارٍ الحفظ...'
+                            : 'تعذر التحميل. اضغط للمحاولة مرة أخرى.',
+                        style: GoogleFonts.cairo(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: AppColors.accountMuted,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -198,7 +196,6 @@ class CustomerSettingsView extends StatelessWidget {
         _switchRow(
           'notifications',
           'إشعارات الطلبات والعروض',
-          'على هذا الجهاز',
           const StorefrontIcon('bell', size: 19),
           value: notificationsOn,
           onChanged: onNotificationsChanged,
@@ -207,7 +204,6 @@ class CustomerSettingsView extends StatelessWidget {
           _switchRow(
             'invoices',
             'الفاتورة على البريد',
-            'تصلك بعد توصيل كل طلب',
             const StorefrontIcon('file-text', size: 19),
             value: invoicesOn,
             onChanged: onInvoicesChanged,
@@ -216,7 +212,6 @@ class CustomerSettingsView extends StatelessWidget {
           _switchRow(
             'offers',
             'العروض على البريد',
-            'خصومات سنجوب والمتاجر الجديدة',
             const StorefrontIcon('mail', size: 19),
             value: offersOn,
             onChanged: onOffersChanged,

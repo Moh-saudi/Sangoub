@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, useMemo } from 'react';
 import {
   Plus, Search, RefreshCw, Users, X, ShieldCheck, ChevronLeft, ChevronRight,
   Copy, Check, MapPin, Bike, Navigation, AlertCircle, FileCheck, Stethoscope,
-  Shield, Car, ExternalLink, Store as StoreIcon, UserCheck, PhoneCall, Building2,
+  Shield, Car, ExternalLink, Store as StoreIcon, UserCheck, Bell, PhoneCall, Building2,
   Calendar, Award, Eye, EyeOff, Edit3, Power, Trash2, Camera, Upload, User, Lock,
   Clock, CheckCircle2, Wallet, DollarSign, Coins, ChevronDown, Send, Sparkles, Key
 } from 'lucide-react';
@@ -88,6 +88,8 @@ export interface AccountRecord {
   createdAt: string;
   walletBalance: number;
   avatarUrl?: string;
+  /** What the customer chose to receive; null when it could not be read. */
+  contactPreferences?: { push: boolean; invoiceEmails: boolean; offerEmails: boolean } | null;
   // Courier KYC Fields
   nickname?: string;
   nationalId?: string;
@@ -2917,6 +2919,33 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                   </div>
                 </div>
               </div>
+
+              {viewingUser.role === 'employee' && (
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+                    <Bell size={14} className="text-teal-700" />
+                    <span>رغبات التواصل</span>
+                  </h4>
+                  {viewingUser.contactPreferences ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {([
+                        ['إشعارات الطلبات والعروض', viewingUser.contactPreferences.push],
+                        ['الفاتورة على البريد', viewingUser.contactPreferences.invoiceEmails],
+                        ['العروض على البريد', viewingUser.contactPreferences.offerEmails],
+                      ] as const).map(([label, on]) => (
+                        <div key={label} className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-700">{label}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${on ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-300'}`}>
+                            {on ? 'موافق' : 'رافض'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="m-0 text-slate-500 font-bold">تعذر قراءة رغبات التواصل الآن.</p>
+                  )}
+                </div>
+              )}
 
               {/* Section 2: Safety & Clearances (KYC) */}
               {viewingUser.role === 'courier' && (
