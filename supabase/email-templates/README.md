@@ -17,6 +17,8 @@
 
 ## ملاحظات
 
+- صورة شخصية سنجوب في أعلى كل رسالة تُحمَّل من `https://sangoub.el7lm.com/brand/email/sangoub-mascot.png` (الملف `public/brand/email/sangoub-mascot.png`، حجمه 20KB). إذا حجب برنامج البريد الصور تبقى الرسالة مفهومة والزر يعمل.
+
 - المتغيرات `{{ .ConfirmationURL }}` و`{{ .Email }}` و`{{ .NewEmail }}` و`{{ .Token }}` يستبدلها Supabase. لا تغيّرها.
 - عناوين إعادة التوجيه المسموحة في Authentication ← URL Configuration يجب أن تحتوي على:
   - `https://sangoub.el7lm.com`
