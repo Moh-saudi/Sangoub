@@ -27,6 +27,8 @@ import {
   type ServiceZonesConfig,
 } from '../../utils/serviceZones';
 
+const welcomeRequestedFor = new Set<string>();
+
 export interface ServiceArea {
   id: string;
   name: string;
@@ -1523,6 +1525,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     let active = true;
 
+    // The server sends the welcome email once per account; this only asks once per page.
+    const requestWelcomeEmail = (userId: string) => {
+      if (welcomeRequestedFor.has(userId)) return;
+      welcomeRequestedFor.add(userId);
+      authenticatedApi('/api/customer-emails', { action: 'welcome' }).catch(() => undefined);
+    };
+
     const syncUser = async (sbUser: any) => {
       if (!sbUser) {
         if (active) setUser(null);
@@ -1544,6 +1553,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
 
         if (prof) {
+          if (!prof.welcome_email_sent_at && !portal && (prof.role || 'employee') === 'employee') requestWelcomeEmail(sbUser.id);
           if (active) {
             setUser({
               id: sbUser.id,
@@ -1570,6 +1580,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             wallet_balance: 0,
           };
           await supabase.from('profiles').upsert(newProfile);
+          requestWelcomeEmail(sbUser.id);
           if (active) {
             setUser({
               id: sbUser.id,

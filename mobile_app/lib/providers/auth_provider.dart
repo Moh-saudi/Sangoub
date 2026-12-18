@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/services/api_service.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/supabase_service.dart';
 import '../models/user_model.dart';
@@ -168,6 +169,9 @@ class AuthProvider with ChangeNotifier {
       }
       _errorMessage = null;
       unawaited(NotificationService.instance.syncTokenWithUser(authUser.id));
+      if (profile?.role == UserRole.employee) {
+        unawaited(_requestWelcomeEmail(authUser.id));
+      }
     } catch (error) {
       if (request != _profileRequest ||
           _supabase.currentUser?.id != authUser.id) {
@@ -180,6 +184,33 @@ class AuthProvider with ChangeNotifier {
         _isLoading = false;
         notifyListeners();
       }
+    }
+  }
+
+  static final Set<String> _welcomeRequestedFor = <String>{};
+
+  /// Asks the server for the welcome email. The server sends it only once per
+  /// account, so this asks at most once per account each time the app runs.
+  Future<void> _requestWelcomeEmail(String userId) async {
+    if (!_welcomeRequestedFor.add(userId)) return;
+    final token = _supabase.client.auth.currentSession?.accessToken;
+    if (token == null) return;
+    final base = ApiService.baseUrl;
+    try {
+      await http
+          .post(
+            Uri.parse('$base/api/customer-emails'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+              'Origin': Uri.parse(base).origin,
+            },
+            body: jsonEncode({'action': 'welcome'}),
+          )
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      // The welcome is optional; a later run asks again.
+      _welcomeRequestedFor.remove(userId);
     }
   }
 

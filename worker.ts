@@ -17,6 +17,7 @@ import { onRequest as orders } from './functions/api/orders.ts';
 import { onRequest as osm } from './functions/api/osm/[action].ts';
 import { onRequest as partnerApplication } from './functions/api/partner-application.ts';
 import { onRequest as authEmailStatus } from './functions/api/auth-email-status.ts';
+import { onRequest as customerEmails } from './functions/api/customer-emails.ts';
 import { onRequest as jobApplication } from './functions/api/job-application.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
 import {
@@ -30,6 +31,8 @@ import {
 import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
 import { authConfirmRedirect } from './server/authConfirmRedirect.ts';
+import { handleUnsubscribe, unsubscribeSecret } from './server/emailUnsubscribe.ts';
+import { supabaseAdminClient } from './server/supabaseAdmin.ts';
 
 type Env = {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -68,6 +71,7 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/orders', orders],
   ['/api/partner-application', partnerApplication],
   ['/api/auth/email-status', authEmailStatus],
+  ['/api/customer-emails', customerEmails],
   ['/api/job-application', jobApplication],
   ['/api/user-avatar', userAvatar],
 ]);
@@ -84,6 +88,18 @@ export default {
     const { pathname } = url;
     const origin = normalizeSiteOrigin(env.APP_URL || url.origin);
 
+    if (pathname === '/api/email/unsubscribe' && (request.method === 'GET' || request.method === 'POST')) {
+      const response = await handleUnsubscribe(request, {
+        secret: unsubscribeSecret(),
+        async record(email) {
+          const { error } = await supabaseAdminClient()
+            .from('email_unsubscribes')
+            .upsert({ email }, { onConflict: 'email', ignoreDuplicates: true });
+          if (error) throw error;
+        },
+      });
+      return withSecurityHeaders(response);
+    }
     if (pathname === '/auth/confirm' && (request.method === 'GET' || request.method === 'HEAD')) {
       const supabaseUrl = env.SUPABASE_URL || 'https://tvnsqatkaqyubeznhnmu.supabase.co';
       return authConfirmRedirect(url, supabaseUrl, origin);

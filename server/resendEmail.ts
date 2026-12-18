@@ -71,19 +71,34 @@ export const SANGOUB_SIGNATURE = {
   role: 'مدير سنجوب لتكنولوجيا التوصيل',
 };
 
-export function buildSangoubNotificationEmailHtml(params: SangoubEmailHtmlParams): string {
-  const origin = (params.appOrigin || 'https://sangoub.el7lm.com').replace(/\/+$/, '');
-  const font = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
-  const playStoreUrl = 'https://play.google.com/store/apps/details?id=com.el7lm.sangoub';
-  const mascot = MASCOT_BY_KIND[params.kind || 'general'] || 'welcome';
-  const mascotUrl = `${origin}/brand/email/sangoub-${mascot}.png`;
-  const safeTitle = escapeHtml(params.title || 'رسالة جديدة من سنجوب');
-  const safeBody = escapeHtml(params.body || '').replace(/\r?\n/g, '<br />');
-  const preheader = escapeHtml((params.body || '').replace(/\s+/g, ' ').slice(0, 110));
-  const safeCtaLabel = escapeHtml(params.ctaLabel || 'افتح سنجوب');
-  const safeCtaUrl = escapeHtml(safeHttpsOrRelativeUrl(params.ctaUrl) || origin);
-  const safeImageUrl = safeHttpsOrRelativeUrl(params.imageUrl);
-  const typeLabel = params.typeLabel ? escapeHtml(params.typeLabel) : '';
+const EMAIL_FONT = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.el7lm.sangoub';
+
+export interface SangoubEmailFrame {
+  origin?: string;
+  title: string;
+  preheader?: string;
+  /** Mascot pose file name under /brand/email, e.g. 'welcome'. */
+  mascot?: string;
+  imageUrl?: string | null;
+  label?: string;
+  /** Trusted HTML placed under the title. Escape any user text before passing it. */
+  bodyHtml: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  /** Adds a footer link that stops campaign emails to this address. */
+  unsubscribeUrl?: string;
+}
+
+/** The one Sangoub email frame: mascot or banner, title, body, button, signature, footer. */
+export function renderSangoubEmail(frame: SangoubEmailFrame): string {
+  const origin = (frame.origin || 'https://sangoub.el7lm.com').replace(/\/+$/, '');
+  const font = EMAIL_FONT;
+  const safeTitle = escapeHtml(frame.title);
+  const safeImageUrl = safeHttpsOrRelativeUrl(frame.imageUrl);
+  const mascotUrl = `${origin}/brand/email/sangoub-${frame.mascot || 'welcome'}.png`;
+  const ctaUrl = frame.ctaLabel ? safeHttpsOrRelativeUrl(frame.ctaUrl) || origin : null;
+  const unsubscribeUrl = safeHttpsOrRelativeUrl(frame.unsubscribeUrl);
 
   return `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -95,7 +110,7 @@ export function buildSangoubNotificationEmailHtml(params: SangoubEmailHtmlParams
 <title>${safeTitle}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#F3F4F6;direction:rtl;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${preheader}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(frame.preheader || '')}</div>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F3F4F6;">
 <tr><td align="center" style="padding:28px 12px;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:28px;border:1px solid #E5E7EB;">
@@ -105,16 +120,20 @@ ${
     : `<tr><td align="center" style="padding:28px 28px 0 28px;"><img src="${escapeHtml(mascotUrl)}" width="140" height="140" alt="سنجوب" style="display:block;width:140px;height:140px;border:0;"></td></tr>`
 }
 <tr><td style="padding:22px 32px 0 32px;text-align:right;">
-${typeLabel ? `<p style="margin:0 0 8px 0;font-family:${font};font-size:13px;font-weight:bold;color:#FF5900;">${typeLabel}</p>` : ''}
+${frame.label ? `<p style="margin:0 0 8px 0;font-family:${font};font-size:13px;font-weight:bold;color:#FF5900;">${escapeHtml(frame.label)}</p>` : ''}
 <h1 style="margin:0;font-family:${font};font-size:22px;line-height:1.5;font-weight:bold;color:#111827;">${safeTitle}</h1>
-<p style="margin:12px 0 0 0;font-family:${font};font-size:15px;line-height:1.9;color:#374151;">${safeBody}</p>
+${frame.bodyHtml}
 </td></tr>
-<tr><td style="padding:24px 32px 0 32px;text-align:right;">
+${
+  ctaUrl
+    ? `<tr><td style="padding:24px 32px 0 32px;text-align:right;">
 <table role="presentation" cellspacing="0" cellpadding="0"><tr>
 <td style="border-radius:999px;background-color:#FF5900;">
-<a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 30px;font-family:${font};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">${safeCtaLabel}</a>
+<a href="${escapeHtml(ctaUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 30px;font-family:${font};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">${escapeHtml(frame.ctaLabel || '')}</a>
 </td></tr></table>
-</td></tr>
+</td></tr>`
+    : ''
+}
 <tr><td style="padding:28px 32px 0 32px;text-align:right;">
 <p style="margin:0;font-family:${font};font-size:14px;line-height:1.8;color:#374151;">مع خالص التحية،</p>
 <p style="margin:2px 0 0 0;font-family:${font};font-size:15px;line-height:1.6;font-weight:bold;color:#111827;">${escapeHtml(SANGOUB_SIGNATURE.name)}</p>
@@ -122,14 +141,39 @@ ${typeLabel ? `<p style="margin:0 0 8px 0;font-family:${font};font-size:13px;fon
 </td></tr>
 <tr><td style="padding:24px 32px 0 32px;"><div style="height:1px;background-color:#F3F4F6;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
 <tr><td align="center" style="padding:16px 28px 26px 28px;">
-<p style="margin:0 0 6px 0;font-family:${font};font-size:12px;line-height:1.7;color:#6B7280;">اطلب أسرع من تطبيق سنجوب: <a href="${playStoreUrl}" target="_blank" rel="noopener noreferrer" style="color:#FF5900;font-weight:bold;">Google Play</a></p>
+<p style="margin:0 0 6px 0;font-family:${font};font-size:12px;line-height:1.7;color:#6B7280;">اطلب أسرع من تطبيق سنجوب: <a href="${PLAY_STORE_URL}" target="_blank" rel="noopener noreferrer" style="color:#FF5900;font-weight:bold;">Google Play</a></p>
 <p style="margin:0;font-family:${font};font-size:12px;line-height:1.7;color:#9CA3AF;"><span style="color:#FF5900;font-weight:bold;">سنجوب لتكنولوجيا التوصيل</span> · <a href="${escapeHtml(origin)}" style="color:#9CA3AF;">sangoub.el7lm.com</a></p>
+${
+  unsubscribeUrl
+    ? `<p style="margin:10px 0 0 0;font-family:${font};font-size:11px;line-height:1.7;color:#9CA3AF;">وصلتك هذه الرسالة لأن لديك حساباً في سنجوب. <a href="${escapeHtml(unsubscribeUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6B7280;">إلغاء الاشتراك في رسائل العروض</a></p>`
+    : ''
+}
 </td></tr>
 </table>
 </td></tr>
 </table>
 </body>
 </html>`;
+}
+
+/** A paragraph of user text: escaped, with line breaks kept. */
+export function emailParagraph(text: string): string {
+  return `<p style="margin:12px 0 0 0;font-family:${EMAIL_FONT};font-size:15px;line-height:1.9;color:#374151;">${escapeHtml(text).replace(/\r?\n/g, '<br />')}</p>`;
+}
+
+export function buildSangoubNotificationEmailHtml(params: SangoubEmailHtmlParams & { unsubscribeUrl?: string }): string {
+  return renderSangoubEmail({
+    origin: params.appOrigin,
+    title: params.title || 'رسالة جديدة من سنجوب',
+    preheader: (params.body || '').replace(/\s+/g, ' ').slice(0, 110),
+    mascot: MASCOT_BY_KIND[params.kind || 'general'] || 'welcome',
+    imageUrl: params.imageUrl,
+    label: params.typeLabel,
+    bodyHtml: emailParagraph(params.body || ''),
+    ctaLabel: params.ctaLabel || 'افتح سنجوب',
+    ctaUrl: params.ctaUrl,
+    unsubscribeUrl: params.unsubscribeUrl,
+  });
 }
 
 /** Plain text twin of the HTML email, with the same signature. */
@@ -146,6 +190,8 @@ export interface SendResendEmailsOptions {
   replyTo?: string;
   apiKey?: string;
   fetchImpl?: typeof fetch;
+  /** Per-recipient HTML, text or headers, such as a personal unsubscribe link. */
+  personalize?: (email: string) => { html?: string; text?: string; headers?: Record<string, string> };
 }
 
 export interface SendResendEmailsResult {
@@ -196,6 +242,18 @@ export async function sendResendEmails(
   const from = getResendFromAddress(options.from);
   const replyTo = normalizeValidEmail(options.replyTo);
   const fetcher = options.fetchImpl ?? fetch;
+  const message = (email: string) => {
+    const custom = options.personalize?.(email) || {};
+    return {
+      from,
+      to: [email],
+      subject: options.subject,
+      html: custom.html ?? options.html,
+      text: custom.text ?? options.text,
+      ...(custom.headers ? { headers: custom.headers } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
+    };
+  };
   const headers = {
     Authorization: `Bearer ${resolvedApiKey}`,
     'Content-Type': 'application/json',
@@ -206,14 +264,7 @@ export async function sendResendEmails(
       const response = await fetcher('https://api.resend.com/emails', {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          from,
-          to: [valid[0]],
-          subject: options.subject,
-          html: options.html,
-          text: options.text,
-          ...(replyTo ? { reply_to: replyTo } : {}),
-        }),
+        body: JSON.stringify(message(valid[0])),
       });
       const data: any = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -253,14 +304,7 @@ export async function sendResendEmails(
 
   for (let i = 0; i < valid.length; i += RESEND_BATCH_SIZE) {
     const batch = valid.slice(i, i + RESEND_BATCH_SIZE);
-    const payload = batch.map((email) => ({
-      from,
-      to: [email],
-      subject: options.subject,
-      html: options.html,
-      text: options.text,
-      ...(replyTo ? { reply_to: replyTo } : {}),
-    }));
+    const payload = batch.map(message);
     try {
       const response = await fetcher('https://api.resend.com/emails/batch', {
         method: 'POST',

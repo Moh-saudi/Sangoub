@@ -4,6 +4,7 @@ import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from '../customerNotificationDelivery.ts';
+import { unsubscribeHeaders, unsubscribeSecret, unsubscribeUrl, withoutUnsubscribed } from '../emailUnsubscribe.ts';
 import {
   buildSangoubNotificationEmailHtml,
   buildSangoubEmailText,
@@ -771,7 +772,15 @@ export default async function handler(req: any, res: any) {
               .filter((v): v is string => Boolean(v))
           : directory[audience as (typeof audiences)[number]].emailList;
 
-      const mergedRecipients = [...new Set([...bucketEmails, ...extraEmailList])];
+      const mergedRecipients = await withoutUnsubscribed(
+        [...new Set([...bucketEmails, ...extraEmailList])],
+        async (chunk) => {
+          const { data, error } = await admin.from('email_unsubscribes').select('email').in('email', chunk);
+          if (error) throw new AdminError(503, 'تعذر التحقق من قائمة إلغاء الاشتراك. أعد المحاولة.');
+          return (data || []).map((row: any) => String(row.email));
+        },
+      );
+      const optOutSecret = unsubscribeSecret();
       const ctaUrl = notificationWebLink(targetScreen || 'home', targetId);
       const ctaLabel = notificationCtaLabel(targetScreen || 'home');
       const html = buildSangoubNotificationEmailHtml({
@@ -795,6 +804,25 @@ export default async function handler(req: any, res: any) {
         from: resendFromEmail,
         apiKey: resendApiKey,
         replyTo: actor.email,
+        personalize(email) {
+          const link = unsubscribeUrl(appOrigin, email, optOutSecret);
+          if (!link) return {};
+          return {
+            html: buildSangoubNotificationEmailHtml({
+              title: cleanTitle,
+              body: cleanBody,
+              ctaLabel,
+              ctaUrl,
+              imageUrl: cleanImageUrl,
+              typeLabel: TYPE_LABELS[type as (typeof types)[number]],
+              kind: type as (typeof types)[number],
+              appOrigin,
+              unsubscribeUrl: link,
+            }),
+            text: `${text}\n\nإلغاء الاشتراك في رسائل العروض: ${link}`,
+            headers: unsubscribeHeaders(link),
+          };
+        },
       });
 
       if (!emailResult.configured) emailDeliveryStatus = 'unconfigured';
