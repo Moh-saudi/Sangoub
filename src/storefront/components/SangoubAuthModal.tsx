@@ -6,6 +6,7 @@ import { LAUNCH_CONFIG } from '../../config/launchConfig';
 import { supabase } from '../../lib/supabase';
 import { supabaseAuthRedirectUrl } from '../../lib/nativeAuth';
 import { checkEmailStatus, EmailStatusLimitError } from '../../lib/authEmailStatus';
+import { portalForRole } from '../../lib/portalForRole';
 import type { Profile } from '../../types';
 import { cleanDisplayAddress } from '../../utils/orderCalculations';
 import { BRAND } from '../../brand';
@@ -151,6 +152,13 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
           .select('*')
           .eq('id', data.user.id)
           .maybeSingle();
+
+        const portal = portalForRole(prof?.role);
+        if (portal && !Capacitor.isNativePlatform()) {
+          setSuccessNotice(`هذا حساب ${portal.account}. جارٍ فتح ${portal.label}…`);
+          window.location.replace(portal.path);
+          return;
+        }
 
         if (prof) {
           setUser({

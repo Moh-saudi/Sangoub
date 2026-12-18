@@ -5,7 +5,9 @@ import type { Product, Store, CartItem, Coupon, Profile } from '../../types';
 import { BRAND } from '../../brand';
 import { calculateCartSubtotal, calculateOrderTotal, applyCouponDiscount, calculateServiceFee, cleanDisplayAddress } from '../../utils/orderCalculations';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
-import { getSupabaseStores, getSupabaseProducts, KNOWN_STORE_ASSETS, subscribeToCatalog, supabase } from '../../lib/supabase';
+import { getSupabaseStores, getSupabaseProducts, KNOWN_STORE_ASSETS, subscribeToCatalog, supabase, isPasswordRecoveryPending } from '../../lib/supabase';
+import { portalForRole } from '../../lib/portalForRole';
+import { Capacitor } from '@capacitor/core';
 import { observeAppForeground } from '../../lib/appForeground';
 import { nextOfferBoundary, offerIsActive } from '../../utils/productOffers';
 import { getStoreSlug, matchStoreId } from '../../utils/storeAssets';
@@ -1533,6 +1535,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .select('*')
           .eq('id', sbUser.id)
           .maybeSingle();
+
+        // Merchant and courier accounts belong in their own portals, not the customer store.
+        const portal = prof && (prof.role === 'restaurant' || prof.role === 'courier') ? portalForRole(prof.role) : null;
+        if (portal && !Capacitor.isNativePlatform() && !isPasswordRecoveryPending()) {
+          window.location.replace(portal.path);
+          return;
+        }
 
         if (prof) {
           if (active) {
