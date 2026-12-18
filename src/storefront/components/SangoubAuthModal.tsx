@@ -50,6 +50,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [resetSentTo, setResetSentTo] = useState<string | null>(null);
   const [unregisteredEmail, setUnregisteredEmail] = useState<string | null>(null);
+  const [emailFormatHint, setEmailFormatHint] = useState(false);
 
   // Form Fields (Exact Firebase / Flutter User Schema)
   const [fullName, setFullName] = useState('');
@@ -70,6 +71,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
       setSuccessNotice(null);
       setResetSentTo(null);
       setUnregisteredEmail(null);
+      setEmailFormatHint(false);
       return;
     }
 
@@ -97,8 +99,9 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     setSuccessNotice(null);
     setResetSentTo(null);
     setUnregisteredEmail(null);
+    setEmailFormatHint(false);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
-      setError('اكتب بريدك الإلكتروني في خانة البريد، ثم اضغط "نسيت كلمة المرور؟" مرة أخرى.');
+      setEmailFormatHint(true);
       return;
     }
     setBusy(true);
@@ -539,26 +542,6 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
             </div>
           )}
 
-          {unregisteredEmail && !error && (
-            <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-right">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white">
-                <AlertCircle size={14} strokeWidth={3} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="m-0"><span className="text-sm font-bold text-amber-900">هذا البريد غير مسجل لدينا</span></p>
-                <p className="m-0 mt-1"><bdi dir="ltr" className="block truncate text-right text-sm font-semibold text-amber-950">{unregisteredEmail}</bdi></p>
-                <p className="m-0 mt-1.5"><span className="text-xs leading-relaxed text-amber-800">تأكد من كتابته، أو أنشئ حساباً جديداً بهذا البريد.</span></p>
-                <button
-                  type="button"
-                  onClick={() => { setTab('register'); setUnregisteredEmail(null); setError(null); }}
-                  className="mt-2.5 inline-flex min-h-[40px] items-center rounded-full bg-[#FF5900] px-4 text-white hover:bg-[#E64F00] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5900] focus-visible:ring-offset-2"
-                >
-                  <span className="text-sm font-bold">إنشاء حساب جديد</span>
-                </button>
-              </div>
-            </div>
-          )}
-
           {successNotice && (
             <div className="p-3 rounded-2xl bg-green-50 border border-green-200 text-green-700 text-xs sm:text-sm font-bold text-center flex items-center justify-center gap-2">
               <Check size={16} className="shrink-0" />
@@ -829,11 +812,34 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
                     autoComplete="email"
                     dir="ltr"
                     value={email}
-                    onChange={(e) => { setEmail(e.target.value); setUnregisteredEmail(null); setResetSentTo(null); }}
+                    onChange={(e) => { setEmail(e.target.value); setUnregisteredEmail(null); setResetSentTo(null); setEmailFormatHint(false); }}
                     placeholder="name@example.com"
-                    className="w-full h-9 pr-10 pl-3 text-xs sm:text-sm bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl focus:border-[#FF5900] focus:bg-white outline-none font-bold text-[#111827] transition-all"
+                    aria-invalid={unregisteredEmail || emailFormatHint ? true : undefined}
+                    aria-describedby={unregisteredEmail || emailFormatHint ? 'login-email-hint' : undefined}
+                    className={`w-full h-9 pr-10 pl-3 text-xs sm:text-sm border rounded-xl focus:bg-white outline-none font-bold text-[#111827] transition-all ${unregisteredEmail || emailFormatHint ? 'bg-white border-[#E11D48] focus:border-[#E11D48]' : 'bg-[#F9FAFB] border-[#E5E7EB] focus:border-[#FF5900]'}`}
                   />
                 </div>
+                {emailFormatHint && (
+                  <p id="login-email-hint" role="alert" className="m-0 mt-1.5 flex items-start gap-1.5 text-right">
+                    <AlertCircle size={14} className="mt-0.5 shrink-0 text-[#E11D48]" />
+                    <span className="text-xs leading-relaxed text-[#BE123C]">اكتب بريدك هنا أولاً، ثم اضغط "نسيت كلمة المرور؟".</span>
+                  </p>
+                )}
+                {unregisteredEmail && (
+                  <p id="login-email-hint" role="alert" className="m-0 mt-1.5 flex items-start gap-1.5 text-right">
+                    <AlertCircle size={14} className="mt-0.5 shrink-0 text-[#E11D48]" />
+                    <span className="text-xs leading-relaxed text-[#BE123C]">
+                      لا يوجد حساب بهذا البريد. راجع كتابته، أو{' '}
+                      <button
+                        type="button"
+                        onClick={() => { setTab('register'); setUnregisteredEmail(null); setError(null); }}
+                        className="inline border-0 bg-transparent p-0 font-bold text-[#FF5900] underline underline-offset-2 hover:text-[#E04E00] cursor-pointer"
+                      >
+                        <span className="text-xs">أنشئ حساباً جديداً</span>
+                      </button>
+                    </span>
+                  </p>
+                )}
               </div>
 
               <div>
