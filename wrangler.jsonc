@@ -61,6 +61,13 @@
     "GEIDEA_CALLBACK_URL": "https://sangoub.el7lm.com/api/geidea/callback",
     "GEIDEA_RETURN_URL": "https://sangoub.el7lm.com/checkout/success"
   },
+  "ratelimits": [
+    {
+      "name": "AUTH_EMAIL_LIMITER",
+      "namespace_id": "4101",
+      "simple": { "limit": 5, "period": 60 }
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "CATALOG_IMAGES",

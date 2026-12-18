@@ -16,6 +16,7 @@ import { onRequest as orderDelivery } from './functions/api/order-delivery.ts';
 import { onRequest as orders } from './functions/api/orders.ts';
 import { onRequest as osm } from './functions/api/osm/[action].ts';
 import { onRequest as partnerApplication } from './functions/api/partner-application.ts';
+import { onRequest as authEmailStatus } from './functions/api/auth-email-status.ts';
 import { onRequest as jobApplication } from './functions/api/job-application.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
 import {
@@ -36,6 +37,7 @@ type Env = {
   PAYMENT_RECEIPTS?: TransferReceiptBucket;
   APP_URL?: string;
   RESEND_API_KEY?: string;
+  AUTH_EMAIL_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   RESEND_FROM_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
@@ -64,6 +66,7 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/order-delivery', orderDelivery],
   ['/api/orders', orders],
   ['/api/partner-application', partnerApplication],
+  ['/api/auth/email-status', authEmailStatus],
   ['/api/job-application', jobApplication],
   ['/api/user-avatar', userAvatar],
 ]);

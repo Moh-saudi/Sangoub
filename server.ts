@@ -2,6 +2,7 @@ import customerAccountHandler from './server/handlers/customer-account.ts';
 import avatarHandler from './server/handlers/user-avatar.ts';
 import portalAuthHandler from './server/handlers/portal-auth.ts';
 import partnerApplicationHandler from './server/handlers/partner-application.ts';
+import authEmailStatusHandler from './server/handlers/auth-email-status.ts';
 import express from "express";
 import visitorsHandler from "./api/visitors.ts";
 import operationsHandler from "./api/operations.ts";
@@ -44,6 +45,7 @@ async function startServer() {
   app.post("/api/admin-data", adminDataHandler);
   app.options("/api/admin-data", adminDataHandler);
   app.post("/api/partner-application", partnerApplicationHandler);
+  app.post("/api/auth/email-status", authEmailStatusHandler);
   app.post("/api/customer-account", customerAccountHandler);
   app.options("/api/customer-account", customerAccountHandler);
   app.post("/api/user-avatar", avatarHandler);

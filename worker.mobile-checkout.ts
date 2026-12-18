@@ -13,6 +13,7 @@ import { onRequest as operations } from './functions/api/operations.ts';
 import { onRequest as orderDelivery } from './functions/api/order-delivery.ts';
 import { onRequest as osm } from './functions/api/osm/[action].ts';
 import { onRequest as partnerApplication } from './functions/api/partner-application.ts';
+import { onRequest as authEmailStatus } from './functions/api/auth-email-status.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
 import type { PagesRequestContext } from './functions/api/_express.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
@@ -39,6 +40,7 @@ const routes = new Map<string, (context: Context) => Response | Promise<Response
   ['/api/osm/search', mapRequest('search')],
   ['/api/osm/route', mapRequest('route')],
   ['/api/partner-application', partnerApplication],
+  ['/api/auth/email-status', authEmailStatus],
   ['/api/user-avatar', userAvatar],
 ]);
 

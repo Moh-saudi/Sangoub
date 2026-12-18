@@ -5,6 +5,7 @@ import { useStore } from '../context/StoreContext';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
 import { supabase } from '../../lib/supabase';
 import { supabaseAuthRedirectUrl } from '../../lib/nativeAuth';
+import { checkEmailStatus, EmailStatusLimitError } from '../../lib/authEmailStatus';
 import type { Profile } from '../../types';
 import { cleanDisplayAddress } from '../../utils/orderCalculations';
 import { BRAND } from '../../brand';
@@ -48,6 +49,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [resetSentTo, setResetSentTo] = useState<string | null>(null);
+  const [unregisteredEmail, setUnregisteredEmail] = useState<string | null>(null);
 
   // Form Fields (Exact Firebase / Flutter User Schema)
   const [fullName, setFullName] = useState('');
@@ -67,6 +69,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
       setError(null);
       setSuccessNotice(null);
       setResetSentTo(null);
+      setUnregisteredEmail(null);
       return;
     }
 
@@ -93,12 +96,18 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     setError(null);
     setSuccessNotice(null);
     setResetSentTo(null);
+    setUnregisteredEmail(null);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
       setError('اكتب بريدك الإلكتروني في خانة البريد، ثم اضغط "نسيت كلمة المرور؟" مرة أخرى.');
       return;
     }
     setBusy(true);
     try {
+      const status = await checkEmailStatus(target);
+      if (status === 'unregistered') {
+        setUnregisteredEmail(target);
+        return;
+      }
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(target, {
         redirectTo: supabaseAuthRedirectUrl(),
       });
@@ -108,7 +117,11 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
       }
       if (resetError) throw resetError;
       setResetSentTo(target);
-    } catch {
+    } catch (resetFailure) {
+      if (resetFailure instanceof EmailStatusLimitError) {
+        setError(resetFailure.message);
+        return;
+      }
       setError('تعذر إرسال رابط تغيير كلمة المرور الآن. حاول بعد قليل.');
     } finally {
       setBusy(false);
@@ -121,6 +134,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     setBusy(true);
     setError(null);
     setResetSentTo(null);
+    setUnregisteredEmail(null);
     try {
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
@@ -518,9 +532,29 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
                 <Check size={14} strokeWidth={3} />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="m-0"><span className="text-sm font-bold text-green-800">أرسلنا رابط تغيير كلمة المرور</span></p>
+                <p className="m-0"><span className="text-sm font-bold text-green-800">تم إرسال رسالة إلى بريدك</span></p>
                 <p className="m-0 mt-1"><bdi dir="ltr" className="block truncate text-right text-sm font-semibold text-green-900">{resetSentTo}</bdi></p>
-                <p className="m-0 mt-1.5"><span className="text-xs leading-relaxed text-green-700">افتح الرسالة واضغط الزر. إن لم تجدها خلال دقائق، افحص البريد غير المرغوب.</span></p>
+                <p className="m-0 mt-1.5"><span className="text-xs leading-relaxed text-green-700">افتح الرسالة واضغط الزر لاختيار كلمة مرور جديدة. إن لم تجدها خلال دقائق، افحص البريد غير المرغوب.</span></p>
+              </div>
+            </div>
+          )}
+
+          {unregisteredEmail && !error && (
+            <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-right">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white">
+                <AlertCircle size={14} strokeWidth={3} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="m-0"><span className="text-sm font-bold text-amber-900">هذا البريد غير مسجل لدينا</span></p>
+                <p className="m-0 mt-1"><bdi dir="ltr" className="block truncate text-right text-sm font-semibold text-amber-950">{unregisteredEmail}</bdi></p>
+                <p className="m-0 mt-1.5"><span className="text-xs leading-relaxed text-amber-800">تأكد من كتابته، أو أنشئ حساباً جديداً بهذا البريد.</span></p>
+                <button
+                  type="button"
+                  onClick={() => { setTab('register'); setUnregisteredEmail(null); setError(null); }}
+                  className="mt-2.5 inline-flex min-h-[40px] items-center rounded-full bg-[#FF5900] px-4 text-white hover:bg-[#E64F00] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5900] focus-visible:ring-offset-2"
+                >
+                  <span className="text-sm font-bold">إنشاء حساب جديد</span>
+                </button>
               </div>
             </div>
           )}
@@ -795,7 +829,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
                     autoComplete="email"
                     dir="ltr"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => { setEmail(e.target.value); setUnregisteredEmail(null); setResetSentTo(null); }}
                     placeholder="name@example.com"
                     className="w-full h-9 pr-10 pl-3 text-xs sm:text-sm bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl focus:border-[#FF5900] focus:bg-white outline-none font-bold text-[#111827] transition-all"
                   />
