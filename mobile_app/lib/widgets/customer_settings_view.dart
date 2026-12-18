@@ -7,19 +7,96 @@ import 'storefront_icon.dart';
 class CustomerSettingsView extends StatelessWidget {
   const CustomerSettingsView({
     super.key,
-    required this.notifications,
+    required this.notificationsOn,
     required this.onAccount,
     required this.onAddresses,
     required this.onCards,
-    required this.onNotifications,
-    this.onEmails,
+    this.onNotificationsChanged,
+    this.invoicesOn,
+    this.offersOn,
+    this.onInvoicesChanged,
+    this.onOffersChanged,
+    this.saving = '',
+    this.onEmailRetry,
     this.onLogout,
   });
 
-  final String notifications;
-  final VoidCallback onAccount, onAddresses, onCards, onNotifications;
-  final VoidCallback? onEmails;
+  final bool notificationsOn;
+  final bool? invoicesOn, offersOn;
+  final VoidCallback onAccount, onAddresses, onCards;
+  final ValueChanged<bool>? onNotificationsChanged,
+      onInvoicesChanged,
+      onOffersChanged;
+
+  /// Which switch is being saved: 'notifications', 'invoices' or 'offers'.
+  final String saving;
+
+  /// Set when the email choices could not be loaded; tapping a row retries.
+  final VoidCallback? onEmailRetry;
   final VoidCallback? onLogout;
+
+  Widget _switchRow(
+    String key,
+    String label,
+    String description,
+    Widget icon, {
+    required bool? value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    final enabled = value != null && onChanged != null && saving.isEmpty;
+    final retry = key != 'notifications' && value == null ? onEmailRetry : null;
+    return MergeSemantics(
+      child: InkWell(
+        onTap: enabled ? () => onChanged(!value) : retry,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 8, 8),
+          child: Row(
+            children: [
+              ExcludeSemantics(child: icon),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: GoogleFonts.cairo(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: AppColors.accountInk,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      saving == key
+                          ? 'جارٍ الحفظ...'
+                          : retry != null
+                          ? 'تعذر التحميل. اضغط للمحاولة مرة أخرى.'
+                          : description,
+                      style: GoogleFonts.cairo(
+                        fontSize: 11,
+                        height: 1.35,
+                        color: AppColors.accountMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch(
+                value: value ?? false,
+                onChanged: enabled ? onChanged : null,
+                activeThumbColor: Colors.white,
+                activeTrackColor: AppColors.primary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _row(
     String label,
@@ -118,18 +195,35 @@ class CustomerSettingsView extends StatelessWidget {
       ]),
       const SizedBox(height: 12),
       _group([
-        _row(
-          'الإشعارات',
+        _switchRow(
+          'notifications',
+          'إشعارات الطلبات والعروض',
+          'على هذا الجهاز',
           const StorefrontIcon('bell', size: 19),
-          value: notifications,
-          onTap: onNotifications,
+          value: notificationsOn,
+          onChanged: onNotificationsChanged,
         ),
-        if (onEmails != null)
-          _row(
-            'رسائل البريد الإلكتروني',
-            const StorefrontIcon('mail', size: 19),
-            onTap: onEmails,
+        if (onInvoicesChanged != null)
+          _switchRow(
+            'invoices',
+            'الفاتورة على البريد',
+            'تصلك بعد توصيل كل طلب',
+            const StorefrontIcon('file-text', size: 19),
+            value: invoicesOn,
+            onChanged: onInvoicesChanged,
           ),
+        if (onOffersChanged != null)
+          _switchRow(
+            'offers',
+            'العروض على البريد',
+            'خصومات سنجوب والمتاجر الجديدة',
+            const StorefrontIcon('mail', size: 19),
+            value: offersOn,
+            onChanged: onOffersChanged,
+          ),
+      ]),
+      const SizedBox(height: 12),
+      _group([
         _row(
           'اللغة',
           const Icon(Icons.translate_rounded, size: 19),

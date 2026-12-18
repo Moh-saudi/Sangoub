@@ -102,6 +102,7 @@ void main() {
     tester,
   ) async {
     var cards = 0;
+    final invoices = <bool>[];
     tester.view.physicalSize = const Size(320, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -114,13 +115,17 @@ void main() {
             data: const MediaQueryData(textScaler: TextScaler.linear(2)),
             child: SingleChildScrollView(
               child: CustomerSettingsView(
-                notifications: 'غير مفعلة',
+                notificationsOn: false,
+                invoicesOn: true,
+                offersOn: false,
                 onAccount: () {},
                 onAddresses: () {},
                 onCards: () {
                   cards++;
                 },
-                onNotifications: () {},
+                onNotificationsChanged: (_) {},
+                onInvoicesChanged: (on) => invoices.add(on),
+                onOffersChanged: (_) {},
                 onLogout: () {},
               ),
             ),
@@ -132,7 +137,9 @@ void main() {
       'بيانات الحساب',
       'عناوين التوصيل',
       'طرق الدفع',
-      'الإشعارات',
+      'إشعارات الطلبات والعروض',
+      'الفاتورة على البريد',
+      'العروض على البريد',
       'اللغة',
       'الدولة',
       'تسجيل الخروج',
@@ -144,6 +151,14 @@ void main() {
     await tester.ensureVisible(find.text(labels[2]));
     await tester.tap(find.text(labels[2]));
     expect(cards, 1);
+    await tester.ensureVisible(find.text('الفاتورة على البريد'));
+    await tester.tap(find.text('الفاتورة على البريد'));
+    expect(invoices, [false]);
+    expect(tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value), [
+      false,
+      true,
+      false,
+    ]);
     expect(find.text('إضافة بطاقة'), findsNothing);
     expect(find.text('العربية'), findsOneWidget);
     expect(find.text('مصر'), findsOneWidget);

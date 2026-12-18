@@ -4,12 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/email_preferences_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../auth/customer_auth_gate.dart';
 import 'account_info_screen.dart';
-import 'email_preferences_screen.dart';
 import 'saved_addresses_screen.dart';
 import 'account_resources_screen.dart';
 import '../../providers/cart_provider.dart';
@@ -18,7 +18,9 @@ import '../../widgets/customer_page_frame.dart';
 import '../../widgets/customer_settings_view.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.emailService});
+
+  final EmailPreferencesService? emailService;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -28,6 +30,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
   bool _previewing = false;
   String _notificationPermission = 'unknown';
+  late final EmailPreferencesService _emails =
+      widget.emailService ?? EmailPreferencesService();
+  EmailPreferences? _emailPrefs;
+  String? _emailPrefsOwner;
+  String _saving = '';
+  bool _emailLoadFailed = false;
   static const _showLocalTestTools =
       kDebugMode && bool.fromEnvironment('SANGOUB_ENABLE_LOCAL_TEST_TOOLS');
 
@@ -205,84 +213,74 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  void _showNotificationInfo() {
-    final signedIn = context.read<AuthProvider>().isAuthenticated;
-    final allowed =
-        signedIn &&
-        (_notificationPermission == 'authorized' ||
-            _notificationPermission == 'provisional');
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          'إشعارات سنجوب',
-          style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
-        ),
-        content: Text(
-          allowed
-              ? 'إشعارات الطلبات والعروض مفعلة على هذا الجهاز. يمكنك إيقافها لحسابك هنا.'
-              : !signedIn
-              ? 'سجّل الدخول لربط إشعارات الطلبات والعروض بحسابك.'
-              : _notificationPermission == 'disabled'
-              ? 'أوقفت إشعارات سنجوب لهذا الحساب على هذا الجهاز. يمكنك تفعيلها من هنا.'
-                : 'فعّل الإشعارات لتلقي تحديثات الطلب.',
-          style: GoogleFonts.cairo(),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('إغلاق'),
-          ),
-          if (allowed)
-            TextButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                final owner = context.read<AuthProvider>().authenticatedUserId;
-                if (owner == null) return;
-                try {
-                  await NotificationService.instance
-                      .setDeviceNotificationsEnabled(owner, false);
-                } catch (_) {}
-                _refreshPermission();
-              },
-              child: const Text('إيقاف إشعارات هذا الجهاز'),
-            ),
-          if (allowed)
-            FilledButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                await openAppSettings();
-              },
-              child: const Text('إعدادات الجهاز'),
-            ),
-          if (!allowed)
-            FilledButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                if (!context.mounted) return;
-                if (!await ensureCustomerSignIn(context) || !context.mounted) {
-                  return;
-                }
-                final status = await NotificationService.instance
-                    .permissionStatusName();
-                if (!context.mounted) return;
-                if (status == 'denied') {
-                  await openAppSettings();
-                } else {
-                  await _requestNotificationPermission();
-                }
-              },
-              child: Text(
-                !signedIn
-                    ? 'تسجيل الدخول'
-                    : _notificationPermission == 'denied'
-                    ? 'فتح إعدادات الجهاز'
-                    : 'تفعيل الإشعارات',
-              ),
-            ),
-        ],
-      ),
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message, style: GoogleFonts.cairo())),
     );
+  }
+
+  Future<void> _setNotifications(bool on) async {
+    if (_saving.isNotEmpty) return;
+    if (!await ensureCustomerSignIn(context) || !mounted) return;
+    final owner = context.read<AuthProvider>().authenticatedUserId;
+    if (owner == null) return;
+    setState(() => _saving = 'notifications');
+    try {
+      if (on) {
+        final status = await NotificationService.instance
+            .permissionStatusName();
+        if (status == 'denied') {
+          _toast('اسمح لسنجوب بالإشعارات من إعدادات الجهاز ثم عد هنا.');
+          await openAppSettings();
+        } else {
+          await _requestNotificationPermission();
+        }
+      } else {
+        await NotificationService.instance.setDeviceNotificationsEnabled(
+          owner,
+          false,
+        );
+      }
+    } catch (_) {
+      _toast('تعذر تغيير الإشعارات الآن. حاول مرة أخرى.');
+    } finally {
+      if (mounted) setState(() => _saving = '');
+      _refreshPermission();
+    }
+  }
+
+  void _loadEmailPrefs(String owner) {
+    _emailPrefsOwner = owner;
+    _emailPrefs = null;
+    _emailLoadFailed = false;
+    _emails
+        .load()
+        .then((prefs) {
+          if (mounted && _emailPrefsOwner == owner) {
+            setState(() => _emailPrefs = prefs);
+          }
+        })
+        .catchError((Object _) {
+          if (mounted && _emailPrefsOwner == owner) {
+            setState(() => _emailLoadFailed = true);
+          }
+        });
+  }
+
+  Future<void> _setEmailPref(String key, bool on) async {
+    if (_saving.isNotEmpty || _emailPrefs == null) return;
+    setState(() => _saving = key);
+    try {
+      final prefs = key == 'invoices'
+          ? await _emails.save(invoices: on)
+          : await _emails.save(offers: on);
+      if (mounted) setState(() => _emailPrefs = prefs);
+    } on EmailPreferencesException catch (error) {
+      _toast(error.message);
+    } finally {
+      if (mounted) setState(() => _saving = '');
+    }
   }
 
   Future<void> _open(Widget page) async {
@@ -314,65 +312,89 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   @override
-  Widget build(BuildContext context) => CustomerPageFrame(
-    title: 'الإعدادات',
-    child: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        CustomerSettingsView(
-          notifications:
-              context.watch<AuthProvider>().isAuthenticated &&
-                  (_notificationPermission == 'authorized' ||
-                      _notificationPermission == 'provisional')
-              ? 'مفعلة'
-              : 'غير مفعلة',
-          onAccount: () => _open(const AccountInfoScreen()),
-          onAddresses: () => _open(const SavedAddressesScreen()),
-          onCards: () async {
-            if (!await ensureCustomerSignIn(context) || !context.mounted) {
-              return;
-            }
-            final owner = context.read<AuthProvider>().authenticatedUserId;
-            if (owner != null) await _open(CustomerCardsScreen(ownerId: owner));
-          },
-          onNotifications: _showNotificationInfo,
-          onEmails: () => _open(const EmailPreferencesScreen()),
-          onLogout: context.watch<AuthProvider>().isAuthenticated
-              ? _logout
-              : null,
-        ),
-        if (_showLocalTestTools) ...[
-          const SizedBox(height: 24),
-          ExpansionTile(
-            title: Text(
-              'أدوات الاختبار المحلي',
-              style: GoogleFonts.cairo(fontSize: 12),
-            ),
-            children: [
-              ListTile(
-                title: const Text('معاينة صوت وشكل الإشعار'),
-                enabled: !_previewing,
-                onTap: () => _previewNotification(),
-              ),
-              ListTile(
-                title: const Text('معاينة إشعار النظام'),
-                enabled: !_previewing,
-                onTap: () => _previewNotification(system: true),
-              ),
-              ListTile(
-                title: const Text('معاينة تنبيه متجر'),
-                enabled: !_previewing,
-                onTap: () => _previewNotification(store: true),
-              ),
-              ListTile(
-                title: const Text('اختبار اتصال Firebase'),
-                enabled: !_previewing,
-                onTap: _testRemoteNotification,
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final signedIn = auth.isAuthenticated;
+    final owner = signedIn ? auth.authenticatedUserId : null;
+    if (owner != null && _emailPrefsOwner != owner) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _emailPrefsOwner != owner) {
+          setState(() => _loadEmailPrefs(owner));
+        }
+      });
+    } else if (owner == null && _emailPrefsOwner != null) {
+      _emailPrefsOwner = null;
+      _emailPrefs = null;
+    }
+    return CustomerPageFrame(
+      title: 'الإعدادات',
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          CustomerSettingsView(
+            notificationsOn:
+                signedIn &&
+                (_notificationPermission == 'authorized' ||
+                    _notificationPermission == 'provisional'),
+            onAccount: () => _open(const AccountInfoScreen()),
+            onAddresses: () => _open(const SavedAddressesScreen()),
+            onCards: () async {
+              if (!await ensureCustomerSignIn(context) || !context.mounted) {
+                return;
+              }
+              final owner = context.read<AuthProvider>().authenticatedUserId;
+              if (owner != null) {
+                await _open(CustomerCardsScreen(ownerId: owner));
+              }
+            },
+            onNotificationsChanged: _setNotifications,
+            invoicesOn: _emailPrefs?.invoices,
+            offersOn: _emailPrefs?.offers,
+            onInvoicesChanged: signedIn
+                ? (on) => _setEmailPref('invoices', on)
+                : null,
+            onOffersChanged: signedIn
+                ? (on) => _setEmailPref('offers', on)
+                : null,
+            saving: _saving,
+            onEmailRetry: _emailLoadFailed && owner != null
+                ? () => setState(() => _loadEmailPrefs(owner))
+                : null,
+            onLogout: signedIn ? _logout : null,
           ),
+          if (_showLocalTestTools) ...[
+            const SizedBox(height: 24),
+            ExpansionTile(
+              title: Text(
+                'أدوات الاختبار المحلي',
+                style: GoogleFonts.cairo(fontSize: 12),
+              ),
+              children: [
+                ListTile(
+                  title: const Text('معاينة صوت وشكل الإشعار'),
+                  enabled: !_previewing,
+                  onTap: () => _previewNotification(),
+                ),
+                ListTile(
+                  title: const Text('معاينة إشعار النظام'),
+                  enabled: !_previewing,
+                  onTap: () => _previewNotification(system: true),
+                ),
+                ListTile(
+                  title: const Text('معاينة تنبيه متجر'),
+                  enabled: !_previewing,
+                  onTap: () => _previewNotification(store: true),
+                ),
+                ListTile(
+                  title: const Text('اختبار اتصال Firebase'),
+                  enabled: !_previewing,
+                  onTap: _testRemoteNotification,
+                ),
+              ],
+            ),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

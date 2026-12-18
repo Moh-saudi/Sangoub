@@ -44,9 +44,14 @@ class EmailPreferencesService {
   });
 
   Future<EmailPreferences> _call(Map<String, Object> body) async {
-    final token =
-        (tokenProvider ??
-        () => Supabase.instance.client.auth.currentSession?.accessToken)();
+    String? token;
+    try {
+      token =
+          (tokenProvider ??
+          () => Supabase.instance.client.auth.currentSession?.accessToken)();
+    } catch (_) {
+      token = null;
+    }
     if (token == null) {
       throw const EmailPreferencesException('سجّل الدخول أولاً.');
     }
