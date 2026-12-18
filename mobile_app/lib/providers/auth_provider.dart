@@ -128,9 +128,17 @@ class AuthProvider with ChangeNotifier {
     return null;
   }
 
+  /// A store account signed in to the customer app. The store dashboard is on
+  /// the website, so the app shows a screen that points there.
+  bool get isMerchantAccount =>
+      isAuthenticated &&
+      !isCourierMode &&
+      _currentUser?.role == UserRole.restaurant;
+
   UserRole get currentRole =>
       isCourierMode ? UserRole.courier : UserRole.employee;
-  bool get isCustomer => isAuthenticated && !isCourierMode;
+  bool get isCustomer =>
+      isAuthenticated && !isCourierMode && !isMerchantAccount;
 
   Future<void> reloadUserSession() async {
     if (isRecoveringPassword) return;

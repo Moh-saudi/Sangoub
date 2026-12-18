@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
+import '../../core/services/auth_email_status_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../widgets/delivery_location_dialog.dart';
@@ -13,17 +14,23 @@ import '../profile/customer_legal_screen.dart';
 
 enum _NoticeKind { success, info, error }
 
+enum _ResetOutcome { sent, register }
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
     this.onAuthenticated,
     this.checkoutRequired = false,
+    this.emailStatusService,
   });
 
   /// Called after Supabase has authenticated the customer and loaded their profile.
   /// Checkout uses this callback to return to the preserved cart/checkout route.
   final Future<void> Function()? onAuthenticated;
   final bool checkoutRequired;
+
+  /// Checks whether an email has an account before a reset link is sent.
+  final AuthEmailStatusService? emailStatusService;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -245,58 +252,28 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _showPasswordReset() async {
-    final email = _emailController.text.trim();
-    final controller = TextEditingController(text: email);
-    final formKey = GlobalKey<FormState>();
-    final shouldSend = await showDialog<bool>(
+    final result = await showDialog<({_ResetOutcome outcome, String email})>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('استعادة كلمة المرور'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: controller,
-            keyboardType: TextInputType.emailAddress,
-            textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
-            validator: _validateEmail,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('رجوع'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.pop(dialogContext, true);
-              }
-            },
-            child: const Text('إرسال الرابط'),
-          ),
-        ],
+      builder: (_) => _PasswordResetDialog(
+        initialEmail: _emailController.text.trim(),
+        statusService: widget.emailStatusService ?? AuthEmailStatusService(),
+        auth: context.read<AuthProvider>(),
+        text: _text,
+        validateEmail: _validateEmail,
+        plain: _plain,
       ),
     );
-
-    if (shouldSend != true || !mounted) {
-      controller.dispose();
-      return;
-    }
-    try {
-      await context.read<AuthProvider>().sendPasswordResetEmail(
-        controller.text,
-      );
-      if (mounted) _showNotice('أرسلنا رابط استعادة كلمة المرور إلى بريدك.');
-    } catch (error) {
-      if (mounted) {
+    if (!mounted || result == null) return;
+    switch (result.outcome) {
+      case _ResetOutcome.sent:
         _showNotice(
-          context.read<AuthProvider>().errorMessage ?? _plain(error),
-          kind: _NoticeKind.error,
+          'تم إرسال رسالة إلى بريدك\n\u2066${result.email}\u2069\n'
+          'افتح الرسالة واضغط الزر لاختيار كلمة مرور جديدة. '
+          'إن لم تجدها خلال دقائق، افحص البريد غير المرغوب.',
         );
-      }
-    } finally {
-      controller.dispose();
+      case _ResetOutcome.register:
+        _emailController.text = result.email;
+        _selectRegistration(true);
     }
   }
 
@@ -1058,6 +1035,191 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Asks for the email, checks that it has an account, then sends the link.
+/// It owns its text field, so the field lives until the dialog has closed.
+class _PasswordResetDialog extends StatefulWidget {
+  const _PasswordResetDialog({
+    required this.initialEmail,
+    required this.statusService,
+    required this.auth,
+    required this.text,
+    required this.validateEmail,
+    required this.plain,
+  });
+
+  final String initialEmail;
+  final AuthEmailStatusService statusService;
+  final AuthProvider auth;
+  final TextStyle Function(double size, {Color color, FontWeight weight}) text;
+  final String? Function(String?) validateEmail;
+  final String Function(Object) plain;
+
+  @override
+  State<_PasswordResetDialog> createState() => _PasswordResetDialogState();
+}
+
+class _PasswordResetDialogState extends State<_PasswordResetDialog> {
+  static const _muted = Color(0xFF6B7280);
+  static const _orange = Color(0xFFFF5900);
+  static const _error = Color(0xFFBE123C);
+
+  late final _controller = TextEditingController(text: widget.initialEmail);
+  final _formKey = GlobalKey<FormState>();
+  bool _sending = false;
+  bool _unregistered = false;
+  String? _problem;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _close(_ResetOutcome outcome) => Navigator.pop(context, (
+    outcome: outcome,
+    email: _controller.text.trim(),
+  ));
+
+  Future<void> _submit() async {
+    if (_sending || !(_formKey.currentState?.validate() ?? false)) return;
+    final email = _controller.text.trim();
+    setState(() {
+      _sending = true;
+      _problem = null;
+      _unregistered = false;
+    });
+    try {
+      final status = await widget.statusService.check(email);
+      if (!mounted) return;
+      if (status == EmailStatus.unregistered) {
+        setState(() {
+          _sending = false;
+          _unregistered = true;
+        });
+        return;
+      }
+      await widget.auth.sendPasswordResetEmail(email);
+      if (mounted) _close(_ResetOutcome.sent);
+    } on EmailStatusLimitException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _problem = error.message;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _problem = widget.auth.errorMessage ?? widget.plain(error);
+      });
+    }
+  }
+
+  Widget _errorLine(String message) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        style: widget.text(12, color: _error, weight: FontWeight.w600),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final hasProblem = _unregistered || _problem != null;
+    return AlertDialog(
+      title: Text('استعادة كلمة المرور', style: widget.text(17)),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'اكتب بريدك، وسنرسل لك رابطًا لاختيار كلمة مرور جديدة.',
+              style: widget.text(12, color: _muted, weight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _controller,
+              enabled: !_sending,
+              autofocus: widget.initialEmail.isEmpty,
+              keyboardType: TextInputType.emailAddress,
+              textDirection: TextDirection.ltr,
+              textInputAction: TextInputAction.send,
+              onFieldSubmitted: (_) => _submit(),
+              onChanged: (_) {
+                if (hasProblem) {
+                  setState(() {
+                    _problem = null;
+                    _unregistered = false;
+                  });
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'البريد الإلكتروني',
+                enabledBorder: hasProblem
+                    ? OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE11D48)),
+                      )
+                    : null,
+              ),
+              validator: widget.validateEmail,
+            ),
+            if (_unregistered) ...[
+              _errorLine(
+                'لا يوجد حساب بهذا البريد. راجع كتابته، أو أنشئ حسابًا جديدًا.',
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    foregroundColor: _orange,
+                  ),
+                  onPressed: () => _close(_ResetOutcome.register),
+                  child: Text(
+                    'إنشاء حساب جديد',
+                    style: widget.text(
+                      13,
+                      color: _orange,
+                      weight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (_problem != null) _errorLine(_problem!),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _sending ? null : () => Navigator.pop(context),
+          child: const Text('رجوع'),
+        ),
+        FilledButton(
+          onPressed: _sending ? null : _submit,
+          child: _sending
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('إرسال الرابط'),
+        ),
+      ],
     );
   }
 }

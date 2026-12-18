@@ -59,6 +59,8 @@ class _SignedInCustomer extends Fake
     implements AuthProvider {
   @override
   bool get isCourierMode => false;
+  @override
+  bool get isMerchantAccount => false;
 
   @override
   UserModel currentUser = UserModel(

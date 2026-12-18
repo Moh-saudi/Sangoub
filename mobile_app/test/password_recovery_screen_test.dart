@@ -9,6 +9,8 @@ import 'bundled_fonts.dart';
 class _RecoveryAuth extends Fake with ChangeNotifier implements AuthProvider {
   @override
   bool get isCourierMode => false;
+  @override
+  bool get isMerchantAccount => false;
 
   final saved = <String>[];
   int cancellations = 0;

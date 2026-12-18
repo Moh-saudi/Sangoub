@@ -13,6 +13,8 @@ class _RegistrationAuth extends Fake
     implements AuthProvider {
   @override
   bool get isCourierMode => false;
+  @override
+  bool get isMerchantAccount => false;
 
   ({String address, String floor, String room, String phone})? delivery;
   UserModel? _customer;
