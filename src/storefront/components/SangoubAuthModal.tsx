@@ -47,6 +47,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
   const [verificationPending, setVerificationPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [resetSentTo, setResetSentTo] = useState<string | null>(null);
 
   // Form Fields (Exact Firebase / Flutter User Schema)
   const [fullName, setFullName] = useState('');
@@ -65,6 +66,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     if (!isOpen) {
       setError(null);
       setSuccessNotice(null);
+      setResetSentTo(null);
       return;
     }
 
@@ -90,6 +92,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     const target = email.trim();
     setError(null);
     setSuccessNotice(null);
+    setResetSentTo(null);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
       setError('اكتب بريدك الإلكتروني في خانة البريد، ثم اضغط "نسيت كلمة المرور؟" مرة أخرى.');
       return;
@@ -104,7 +107,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
         return;
       }
       if (resetError) throw resetError;
-      setSuccessNotice(`إذا كان ${target} مسجلاً لدينا فستصله رسالة فيها رابط لتغيير كلمة المرور. افحص البريد غير المرغوب أيضاً.`);
+      setResetSentTo(target);
     } catch {
       setError('تعذر إرسال رابط تغيير كلمة المرور الآن. حاول بعد قليل.');
     } finally {
@@ -117,6 +120,7 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setResetSentTo(null);
     try {
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
@@ -505,6 +509,19 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
             <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-xs sm:text-sm font-bold text-center flex items-center justify-center gap-2">
               <AlertCircle size={16} className="shrink-0" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {resetSentTo && !error && (
+            <div role="status" className="flex items-start gap-3 rounded-2xl border border-green-200 bg-green-50 p-3.5 text-right">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-600 text-white">
+                <Check size={14} strokeWidth={3} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="m-0"><span className="text-sm font-bold text-green-800">أرسلنا رابط تغيير كلمة المرور</span></p>
+                <p className="m-0 mt-1"><bdi dir="ltr" className="block truncate text-right text-sm font-semibold text-green-900">{resetSentTo}</bdi></p>
+                <p className="m-0 mt-1.5"><span className="text-xs leading-relaxed text-green-700">افتح الرسالة واضغط الزر. إن لم تجدها خلال دقائق، افحص البريد غير المرغوب.</span></p>
+              </div>
             </div>
           )}
 
