@@ -5,7 +5,11 @@ const SITE = 'https://sangoub.el7lm.com';
 const MASCOT_BASE = 'https://sangoub.el7lm.com/brand/email/';
 const FONT = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
 
-function page({ title, intro, button, after, note, code, mascot }) {
+// Links point at our own domain (see server/authConfirmRedirect.ts), so every
+// link in the email matches the sending domain.
+const link = (type) => `${SITE}/auth/confirm?token_hash={{ .TokenHash }}&type=${type}&redirect_to={{ .RedirectTo }}`;
+
+function page({ title, intro, button, after, note, code, mascot, type }) {
   const action = code
     ? `<tr><td align="center" style="padding:4px 28px 8px 28px;">
 <div style="display:inline-block;padding:14px 26px;border-radius:16px;background-color:#FFF4ED;border:1px solid #FFD3B8;font-size:30px;font-weight:bold;letter-spacing:8px;color:#15323E;direction:ltr;font-family:${FONT};">${code}</div>
@@ -13,7 +17,7 @@ function page({ title, intro, button, after, note, code, mascot }) {
     : `<tr><td align="center" style="padding:4px 28px 8px 28px;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:360px;"><tr>
 <td align="center" style="border-radius:999px;background-color:#FF5900;">
-<a href="{{ .ConfirmationURL }}" target="_blank" style="display:block;padding:15px 24px;font-family:${FONT};font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">${button}</a>
+<a href="${link(type)}" target="_blank" style="display:block;padding:15px 24px;font-family:${FONT};font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">${button}</a>
 </td></tr></table>
 </td></tr>`;
   return `<!doctype html>
@@ -56,19 +60,19 @@ ${action}
 
 const ignore = 'إذا لم تطلب هذا، تجاهل الرسالة ولن يتغير شيء في حسابك.';
 const templates = [
-  { file: 'confirm-signup.html', mascot: 'welcome', subject: 'فعّل حسابك في سنجوب',
+  { file: 'confirm-signup.html', type: 'signup', mascot: 'welcome', subject: 'فعّل حسابك في سنجوب',
     title: 'أهلاً بك في سنجوب!', intro: 'اضغط الزر لتأكيد بريدك الإلكتروني وتفعيل حسابك، ثم ابدأ طلبك.',
     button: 'تأكيد البريد الإلكتروني', after: 'الرابط صالح لفترة محدودة. إذا انتهت صلاحيته، اطلب رابطاً جديداً من التطبيق.', note: 'إذا لم تنشئ حساباً في سنجوب، تجاهل هذه الرسالة.' },
-  { file: 'reset-password.html', mascot: 'reset', subject: 'تغيير كلمة المرور في سنجوب',
+  { file: 'reset-password.html', type: 'recovery', mascot: 'reset', subject: 'تغيير كلمة المرور في سنجوب',
     title: 'تغيير كلمة المرور', intro: 'وصلنا طلب لتغيير كلمة المرور لحسابك <span dir="ltr" style="unicode-bidi:embed;">{{ .Email }}</span>. اضغط الزر واختر كلمة مرور جديدة.',
     button: 'اختيار كلمة مرور جديدة', after: 'الرابط يعمل مرة واحدة ولفترة محدودة.', note: ignore },
-  { file: 'magic-link.html', mascot: 'quick', subject: 'رابط الدخول إلى سنجوب',
+  { file: 'magic-link.html', type: 'magiclink', mascot: 'quick', subject: 'رابط الدخول إلى سنجوب',
     title: 'رابط الدخول إلى حسابك', intro: 'اضغط الزر لتسجيل الدخول إلى سنجوب دون كلمة مرور.',
     button: 'تسجيل الدخول', after: 'الرابط يعمل مرة واحدة ولفترة محدودة.', note: ignore },
-  { file: 'change-email.html', mascot: 'new-address', subject: 'تأكيد تغيير البريد في سنجوب',
+  { file: 'change-email.html', type: 'email_change', mascot: 'new-address', subject: 'تأكيد تغيير البريد في سنجوب',
     title: 'تأكيد البريد الجديد', intro: 'طلبت تغيير بريد حسابك من <span dir="ltr" style="unicode-bidi:embed;">{{ .Email }}</span> إلى <span dir="ltr" style="unicode-bidi:embed;">{{ .NewEmail }}</span>. اضغط الزر لتأكيد التغيير.',
     button: 'تأكيد البريد الجديد', after: 'لن يتغير البريد قبل الضغط على الزر.', note: 'إذا لم تطلب هذا التغيير، تجاهل الرسالة وغيّر كلمة مرورك.' },
-  { file: 'invite-user.html', mascot: 'celebrate', subject: 'دعوة للانضمام إلى سنجوب',
+  { file: 'invite-user.html', type: 'invite', mascot: 'celebrate', subject: 'دعوة للانضمام إلى سنجوب',
     title: 'لديك دعوة إلى سنجوب', intro: 'تمت دعوتك لإنشاء حساب في سنجوب. اضغط الزر لقبول الدعوة واختيار كلمة المرور.',
     button: 'قبول الدعوة', after: 'الرابط صالح لفترة محدودة. إذا انتهت صلاحيته، اطلب رابطاً جديداً من التطبيق.', note: 'إذا لم تكن تتوقع هذه الدعوة، تجاهل الرسالة.' },
 ];

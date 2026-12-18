@@ -29,6 +29,7 @@ import {
 } from './server/seo.ts';
 import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
+import { authConfirmRedirect } from './server/authConfirmRedirect.ts';
 
 type Env = {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -83,6 +84,10 @@ export default {
     const { pathname } = url;
     const origin = normalizeSiteOrigin(env.APP_URL || url.origin);
 
+    if (pathname === '/auth/confirm' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const supabaseUrl = env.SUPABASE_URL || 'https://tvnsqatkaqyubeznhnmu.supabase.co';
+      return authConfirmRedirect(url, supabaseUrl, origin);
+    }
     if (pathname === '/api/osm/search' || pathname === '/api/osm/route') {
       const { ASSETS, CATALOG_IMAGES, ...osmEnv } = env;
       const response = await osm({ request, env: osmEnv, params: { action: pathname.slice('/api/osm/'.length) } });
