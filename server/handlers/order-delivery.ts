@@ -102,7 +102,8 @@ export default async function handler(req: any, res: any) {
 
     const deliveryNotice = sendCustomerOrderStage(orderId, 'delivered')
       .catch(e => console.warn('Delivery completion notification failed:', e));
-    req.waitUntil?.(deliveryNotice);
+    if (req.waitUntil) req.waitUntil(deliveryNotice);
+    else await deliveryNotice;
 
     return res.status(200).json({ ok: true });
   } catch (error: any) {

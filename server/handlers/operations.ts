@@ -244,10 +244,17 @@ export default async function handler(req: any, res: any) {
    validId(input.orderId);
    if (!['preparing','ready'].includes(input.next)) throw new AdminError(400,'مرحلة التجهيز غير صالحة.');
    const result = await advanceStoreTicket(input.orderId, staff.storeId, actor.uid, input.next);
+   if (result.orderStatus === 'preparing' || result.orderStatus === 'ready') {
+    const customerNotice = sendCustomerOrderStage(input.orderId, result.orderStatus)
+     .catch(error => console.warn('Store stage customer notification failed:', error));
+    if (req.waitUntil) req.waitUntil(customerNotice);
+    else await customerNotice;
+   }
    if (result.ticket && input.next==='ready' && result.orderStatus==='ready') {
     const notifyCouriers = notifyCouriersOrderReady(input.orderId)
      .catch(error => console.warn('Ready order courier notification failed:', error));
-    req.waitUntil?.(notifyCouriers);
+    if (req.waitUntil) req.waitUntil(notifyCouriers);
+    else await notifyCouriers;
    }
    return res.status(200).json(result);
   }
@@ -259,7 +266,8 @@ export default async function handler(req: any, res: any) {
    if (action === 'courier-depart') {
     const notice = sendCustomerOrderStage(input.orderId, 'with_courier')
       .catch(error => console.warn('Courier departure notification failed:', error));
-    req.waitUntil?.(notice);
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
    }
    return res.status(200).json(result);
   }
@@ -286,7 +294,8 @@ export default async function handler(req: any, res: any) {
 
    const cancellationNotice = sendCustomerOrderStage(input.orderId, 'cancelled')
      .catch(error => console.warn('Cancellation notification failed:', error));
-   req.waitUntil?.(cancellationNotice);
+   if (req.waitUntil) req.waitUntil(cancellationNotice);
+   else await cancellationNotice;
 
    return res.status(200).json(data||{ok:true});
   }
@@ -319,11 +328,13 @@ export default async function handler(req: any, res: any) {
    if (input.action === 'prepare') {
     const notice = sendCustomerOrderStage(input.orderId, input.next)
       .catch(error => console.warn('Fulfillment transition push failed:', error));
-    req.waitUntil?.(notice);
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
     if (input.next === 'ready' && data?.orderStatus === 'ready') {
      const notifyCouriers = notifyCouriersOrderReady(input.orderId)
       .catch(error => console.warn('Ready order courier notification failed:', error));
-     req.waitUntil?.(notifyCouriers);
+     if (req.waitUntil) req.waitUntil(notifyCouriers);
+     else await notifyCouriers;
     }
    }
 

@@ -58,7 +58,32 @@ class NotificationService with WidgetsBindingObserver {
   StreamSubscription<String>? _tokenRefreshSubscription;
   Future<void>? _initializing;
   bool _localReady = false;
+  bool _androidPermissionRequested = false;
   final _binding = NotificationDeviceBinding();
+
+  bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<NotificationSettings> _ensureNotificationPermission({
+    bool forceAndroidPrompt = false,
+  }) async {
+    var settings = await _fcm.getNotificationSettings();
+    if (settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional) {
+      return settings;
+    }
+    final shouldRequest =
+        settings.authorizationStatus == AuthorizationStatus.notDetermined ||
+        (_isAndroid && (forceAndroidPrompt || !_androidPermissionRequested));
+    if (shouldRequest) {
+      if (_isAndroid) _androidPermissionRequested = true;
+      settings = await _fcm.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+    }
+    return settings;
+  }
 
   Future<void> initialize() {
     if (_localReady) return Future.value();
@@ -133,14 +158,7 @@ class NotificationService with WidgetsBindingObserver {
   Future<void> subscribeGuest() async {
     try {
       if (SupabaseService().currentUser != null) return;
-      var settings = await _fcm.getNotificationSettings();
-      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
-        settings = await _fcm.requestPermission(
-          alert: true,
-          badge: true,
-          sound: true,
-        );
-      }
+      final settings = await _ensureNotificationPermission();
       if (settings.authorizationStatus != AuthorizationStatus.authorized &&
           settings.authorizationStatus != AuthorizationStatus.provisional) {
         return;
@@ -303,9 +321,15 @@ class NotificationService with WidgetsBindingObserver {
       _binding.isCurrent(uid, epoch) &&
       SupabaseService().currentUser?.id == uid;
 
-  Future<String?> syncTokenWithUser(String uid) {
+  Future<String?> syncTokenWithUser(
+    String uid, {
+    bool forceAndroidPrompt = false,
+  }) {
     if (SupabaseService().currentUser?.id != uid) return Future.value(null);
-    return _binding.sync(uid, (epoch) => _syncToken(uid, epoch));
+    return _binding.sync(
+      uid,
+      (epoch) => _syncToken(uid, epoch, forceAndroidPrompt: forceAndroidPrompt),
+    );
   }
 
   /// Whether this phone gets the account's notifications with the app
@@ -315,7 +339,10 @@ class NotificationService with WidgetsBindingObserver {
     try {
       final status =
           (await _fcm.getNotificationSettings()).authorizationStatus;
-      if (status == AuthorizationStatus.denied) return false;
+      if (status == AuthorizationStatus.denied &&
+          (!_isAndroid || _androidPermissionRequested)) {
+        return false;
+      }
       return await syncTokenWithUser(uid) != null;
     } catch (_) {
       return null;
@@ -338,22 +365,20 @@ class NotificationService with WidgetsBindingObserver {
       await unregisterCurrentDeviceToken();
       return SupabaseService().currentUser?.id == owner;
     }
-    return await syncTokenWithUser(owner) != null;
+    return await syncTokenWithUser(owner, forceAndroidPrompt: true) != null;
   }
 
-  Future<String?> _syncToken(String uid, int epoch) async {
+  Future<String?> _syncToken(
+    String uid,
+    int epoch, {
+    bool forceAndroidPrompt = false,
+  }) async {
     try {
       if (!await _deviceEnabled(uid)) return null;
       if (!_ownsToken(uid, epoch)) return null;
-      var settings = await _fcm.getNotificationSettings();
-      if (!_ownsToken(uid, epoch)) return null;
-      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
-        settings = await _fcm.requestPermission(
-          alert: true,
-          badge: true,
-          sound: true,
-        );
-      }
+      final settings = await _ensureNotificationPermission(
+        forceAndroidPrompt: forceAndroidPrompt,
+      );
       if (!_ownsToken(uid, epoch) ||
           (settings.authorizationStatus != AuthorizationStatus.authorized &&
               settings.authorizationStatus !=

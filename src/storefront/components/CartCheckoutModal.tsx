@@ -164,9 +164,15 @@ export function CartCheckoutModal({
   const loadedTransferRef = useRef(false);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
+  const walletEnabled = !transferLoading && Boolean(transferInfo?.walletPhone);
+  const instapayEnabled =
+    !transferLoading && Boolean(transferInfo?.instapayHandle || transferInfo?.instapayLink);
+
   useEffect(() => {
-    if (!isOpen) return;
-    if (selectedPaymentMethod !== 'instapay' && selectedPaymentMethod !== 'vodafone_cash') return;
+    if (!isOpen) {
+      loadedTransferRef.current = false;
+      return;
+    }
     if (loadedTransferRef.current) return;
     let active = true;
     loadedTransferRef.current = true;
@@ -199,7 +205,16 @@ export function CartCheckoutModal({
     return () => {
       active = false;
     };
-  }, [isOpen, selectedPaymentMethod]);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (
+      (selectedPaymentMethod === 'vodafone_cash' && !walletEnabled) ||
+      (selectedPaymentMethod === 'instapay' && !instapayEnabled)
+    ) {
+      setSelectedPaymentMethod('cash');
+    }
+  }, [selectedPaymentMethod, walletEnabled, instapayEnabled]);
 
   const copyTransferValue = async (value: string, field: 'wallet' | 'instapay') => {
     try {
@@ -979,11 +994,16 @@ export function CartCheckoutModal({
 
                   {/* 2. Vodafone Cash */}
                   <div
-                    onClick={() => setSelectedPaymentMethod('vodafone_cash')}
-                    className={`p-2.5 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between ${
-                      selectedPaymentMethod === 'vodafone_cash'
-                        ? 'border-orange-500 bg-orange-50/50 shadow-xs'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    role="radio"
+                    aria-checked={selectedPaymentMethod === 'vodafone_cash'}
+                    aria-disabled={!walletEnabled}
+                    onClick={() => walletEnabled && setSelectedPaymentMethod('vodafone_cash')}
+                    className={`p-2.5 rounded-xl border-2 transition-all flex items-center justify-between ${
+                      !walletEnabled
+                        ? 'opacity-45 cursor-not-allowed border-slate-200 bg-slate-50'
+                        : selectedPaymentMethod === 'vodafone_cash'
+                        ? 'cursor-pointer border-orange-500 bg-orange-50/50 shadow-xs'
+                        : 'cursor-pointer border-slate-200 hover:border-slate-300 bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1005,11 +1025,16 @@ export function CartCheckoutModal({
 
                   {/* 3. InstaPay */}
                   <div
-                    onClick={() => setSelectedPaymentMethod('instapay')}
-                    className={`p-2.5 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between ${
-                      selectedPaymentMethod === 'instapay'
-                        ? 'border-orange-500 bg-orange-50/50 shadow-xs'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    role="radio"
+                    aria-checked={selectedPaymentMethod === 'instapay'}
+                    aria-disabled={!instapayEnabled}
+                    onClick={() => instapayEnabled && setSelectedPaymentMethod('instapay')}
+                    className={`p-2.5 rounded-xl border-2 transition-all flex items-center justify-between ${
+                      !instapayEnabled
+                        ? 'opacity-45 cursor-not-allowed border-slate-200 bg-slate-50'
+                        : selectedPaymentMethod === 'instapay'
+                        ? 'cursor-pointer border-orange-500 bg-orange-50/50 shadow-xs'
+                        : 'cursor-pointer border-slate-200 hover:border-slate-300 bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1057,87 +1082,67 @@ export function CartCheckoutModal({
                 </div>
 
                 {/* Subpanel for Vodafone Cash / Wallet transfer details */}
-                {selectedPaymentMethod === 'vodafone_cash' && (
+                {selectedPaymentMethod === 'vodafone_cash' && transferInfo?.walletPhone && (
                   <div className="mt-3 p-3 bg-slate-50 border border-orange-200 rounded-xl space-y-2 animate-fadeIn">
-                    {transferLoading ? (
-                      <p className="text-xs font-medium text-slate-600">جارٍ تحميل رقم المحفظة المسجّل…</p>
-                    ) : transferInfo?.walletPhone ? (
-                      <>
-                        <div className="text-xs font-bold text-slate-900">رقم التحويل (فودافون كاش / محفظة)</div>
-                        {transferInfo.accountName && (
-                          <div className="text-[11px] text-slate-600">باسم: {transferInfo.accountName}</div>
-                        )}
-                        <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
-                          <span dir="ltr" className="text-sm font-black font-mono text-slate-900 select-all">
-                            {transferInfo.walletPhone}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => copyTransferValue(transferInfo.walletPhone!, 'wallet')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                          >
-                            {copiedField === 'wallet' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                            <span>{copiedField === 'wallet' ? 'تم النسخ' : 'نسخ'}</span>
-                          </button>
-                        </div>
-                        <p className="text-[11px] text-slate-600">
-                          بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="text-xs text-slate-600">
-                        رقم المحفظة غير مسجّل في لوحة التحكم بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.
-                      </p>
+                    <div className="text-xs font-bold text-slate-900">رقم التحويل (فودافون كاش / محفظة)</div>
+                    {transferInfo.accountName && (
+                      <div className="text-[11px] text-slate-600">باسم: {transferInfo.accountName}</div>
                     )}
+                    <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                      <span dir="ltr" className="text-sm font-black font-mono text-slate-900 select-all">
+                        {transferInfo.walletPhone}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyTransferValue(transferInfo.walletPhone!, 'wallet')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        {copiedField === 'wallet' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedField === 'wallet' ? 'تم النسخ' : 'نسخ'}</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.
+                    </p>
                   </div>
                 )}
 
                 {/* Subpanel for InstaPay transfer details */}
-                {selectedPaymentMethod === 'instapay' && (
+                {selectedPaymentMethod === 'instapay' && (transferInfo?.instapayHandle || transferInfo?.instapayLink) && (
                   <div className="mt-3 p-3 bg-slate-50 border border-orange-200 rounded-xl space-y-2 animate-fadeIn">
-                    {transferLoading ? (
-                      <p className="text-xs font-medium text-slate-600">جارٍ تحميل بيانات إنستاباي المسجّلة…</p>
-                    ) : transferInfo?.instapayHandle || transferInfo?.instapayLink ? (
-                      <>
-                        <div className="text-xs font-bold text-slate-900">بيانات التحويل عبر إنستاباي (InstaPay)</div>
-                        {transferInfo.accountName && (
-                          <div className="text-[11px] text-slate-600">باسم: {transferInfo.accountName}</div>
-                        )}
-                        {transferInfo.instapayHandle && (
-                          <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
-                            <span dir="ltr" className="text-sm font-black font-mono text-slate-900 select-all">
-                              {transferInfo.instapayHandle}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyTransferValue(transferInfo.instapayHandle!, 'instapay')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                            >
-                              {copiedField === 'instapay' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                              <span>{copiedField === 'instapay' ? 'تم النسخ' : 'نسخ'}</span>
-                            </button>
-                          </div>
-                        )}
-                        {transferInfo.instapayLink && (
-                          <a
-                            href={transferInfo.instapayLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-600 hover:text-orange-700"
-                          >
-                            <ExternalLink size={13} />
-                            <span>فتح رابط إنستاباي</span>
-                          </a>
-                        )}
-                        <p className="text-[11px] text-slate-600">
-                          بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="text-xs text-slate-600">
-                        بيانات إنستاباي غير مسجّلة في لوحة التحكم بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.
-                      </p>
+                    <div className="text-xs font-bold text-slate-900">بيانات التحويل عبر إنستاباي (InstaPay)</div>
+                    {transferInfo.accountName && (
+                      <div className="text-[11px] text-slate-600">باسم: {transferInfo.accountName}</div>
                     )}
+                    {transferInfo.instapayHandle && (
+                      <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                        <span dir="ltr" className="text-sm font-black font-mono text-slate-900 select-all">
+                          {transferInfo.instapayHandle}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyTransferValue(transferInfo.instapayHandle!, 'instapay')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          {copiedField === 'instapay' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                          <span>{copiedField === 'instapay' ? 'تم النسخ' : 'نسخ'}</span>
+                        </button>
+                      </div>
+                    )}
+                    {transferInfo.instapayLink && (
+                      <a
+                        href={transferInfo.instapayLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-600 hover:text-orange-700"
+                      >
+                        <ExternalLink size={13} />
+                        <span>فتح رابط إنستاباي</span>
+                      </a>
+                    )}
+                    <p className="text-[11px] text-slate-600">
+                      بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.
+                    </p>
                   </div>
                 )}
 

@@ -15,12 +15,14 @@ class CheckoutPaymentMethods extends StatefulWidget {
     required this.onChanged,
     this.transferInfo,
     this.transferLoading = false,
+    this.enforceTransferAvailability = false,
   });
 
   final String selectedMethod;
   final ValueChanged<String>? onChanged;
   final StoreTransferInfo? transferInfo;
   final bool transferLoading;
+  final bool enforceTransferAvailability;
 
   @override
   State<CheckoutPaymentMethods> createState() => _CheckoutPaymentMethodsState();
@@ -65,10 +67,19 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
 
   @override
   Widget build(BuildContext context) {
+    final hasWallet = widget.transferInfo?.walletPhone != null;
+    final hasInstapay =
+        widget.transferInfo?.instapayHandle != null ||
+        widget.transferInfo?.instapayLink != null;
+    final walletEnabled =
+        !widget.enforceTransferAvailability ||
+        (!widget.transferLoading && hasWallet);
+    final instapayEnabled =
+        !widget.enforceTransferAvailability ||
+        (!widget.transferLoading && hasInstapay);
     final showTransferPanel =
-        (widget.selectedMethod == 'vodafone_cash' ||
-            widget.selectedMethod == 'instapay') &&
-        (widget.transferLoading || widget.transferInfo != null);
+        (widget.selectedMethod == 'vodafone_cash' && hasWallet) ||
+        (widget.selectedMethod == 'instapay' && hasInstapay);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -94,12 +105,14 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
           'vodafone_cash',
           'فودافون كاش ومحافظ',
           asset: 'assets/icons/payment/vodafone cach.png',
+          rowEnabled: walletEnabled,
         ),
         const Divider(height: 1, color: AppColors.border),
         _paymentRow(
           'instapay',
           'إنستاباي (InstaPay)',
           asset: 'assets/icons/payment/instapay.png',
+          rowEnabled: instapayEnabled,
         ),
         const Divider(height: 1, color: AppColors.border),
         _paymentRow(
@@ -132,191 +145,164 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.primary.withValues(alpha: .30)),
       ),
-      child: widget.transferLoading
-          ? Row(
+      child: isInstapay
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                Text(
+                  'بيانات التحويل عبر إنستاباي (InstaPay)',
+                  style: _text(11, weight: FontWeight.w800),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'جارٍ تحميل بيانات التحويل المسجّلة…',
-                    style: _text(11, color: AppColors.textSecondary),
+                if (accountName != null && accountName.isNotEmpty)
+                  Text(
+                    'باسم: $accountName',
+                    style: _text(10, color: AppColors.textSecondary),
                   ),
+                if (handle != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: SelectableText(
+                            handle,
+                            style: _text(
+                              13,
+                              weight: FontWeight.w800,
+                              color: AppColors.navy,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: const ValueKey('checkout-copy-instapay'),
+                        onPressed: () => _copy(handle, 'instapay'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: AppColors.navy,
+                          side: const BorderSide(color: AppColors.border),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                        ),
+                        icon: Icon(
+                          _copiedField == 'instapay'
+                              ? Icons.check_rounded
+                              : Icons.copy_outlined,
+                          size: 14,
+                        ),
+                        label: Text(
+                          _copiedField == 'instapay' ? 'تم النسخ' : 'نسخ',
+                          style: _text(10.5, weight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (link != null) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const ValueKey('checkout-open-instapay-link'),
+                      onPressed: () => launchUrl(
+                        link,
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.open_in_new_rounded,
+                        size: 14,
+                      ),
+                      label: Text(
+                        'فتح رابط إنستاباي',
+                        style: _text(
+                          11,
+                          weight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
+                  style: _text(10, color: AppColors.textSecondary),
                 ),
               ],
             )
-          : isInstapay
-          ? (handle != null || link != null
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'بيانات التحويل عبر إنستاباي (InstaPay)',
-                        style: _text(11, weight: FontWeight.w800),
-                      ),
-                      if (accountName != null && accountName.isNotEmpty)
-                        Text(
-                          'باسم: $accountName',
-                          style: _text(10, color: AppColors.textSecondary),
-                        ),
-                      if (handle != null) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Directionality(
-                                textDirection: TextDirection.ltr,
-                                child: SelectableText(
-                                  handle,
-                                  style: _text(
-                                    13,
-                                    weight: FontWeight.w800,
-                                    color: AppColors.navy,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              key: const ValueKey('checkout-copy-instapay'),
-                              onPressed: () => _copy(handle, 'instapay'),
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                foregroundColor: AppColors.navy,
-                                side: const BorderSide(color: AppColors.border),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                              ),
-                              icon: Icon(
-                                _copiedField == 'instapay'
-                                    ? Icons.check_rounded
-                                    : Icons.copy_outlined,
-                                size: 14,
-                              ),
-                              label: Text(
-                                _copiedField == 'instapay' ? 'تم النسخ' : 'نسخ',
-                                style: _text(10.5, weight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      if (link != null) ...[
-                        const SizedBox(height: 6),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            key: const ValueKey('checkout-open-instapay-link'),
-                            onPressed: () => launchUrl(
-                              link,
-                              mode: LaunchMode.externalApplication,
-                            ),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              foregroundColor: AppColors.primary,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                            ),
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 14,
-                            ),
-                            label: Text(
-                              'فتح رابط إنستاباي',
-                              style: _text(
-                                11,
-                                weight: FontWeight.w800,
-                                color: AppColors.primary,
-                              ),
-                            ),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'رقم التحويل (فودافون كاش / محفظة)',
+                  style: _text(11, weight: FontWeight.w800),
+                ),
+                if (accountName != null && accountName.isNotEmpty)
+                  Text(
+                    'باسم: $accountName',
+                    style: _text(10, color: AppColors.textSecondary),
+                  ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: SelectableText(
+                          wallet!,
+                          style: _text(
+                            13.5,
+                            weight: FontWeight.w800,
+                            color: AppColors.navy,
                           ),
                         ),
-                      ],
-                      const SizedBox(height: 4),
-                      Text(
-                        'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
-                        style: _text(10, color: AppColors.textSecondary),
                       ),
-                    ],
-                  )
-                : Text(
-                    'بيانات إنستاباي غير مسجّلة في لوحة التحكم بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.',
-                    style: _text(10.5, color: AppColors.textSecondary),
-                  ))
-          : (wallet != null
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'رقم التحويل (فودافون كاش / محفظة)',
-                        style: _text(11, weight: FontWeight.w800),
-                      ),
-                      if (accountName != null && accountName.isNotEmpty)
-                        Text(
-                          'باسم: $accountName',
-                          style: _text(10, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      key: const ValueKey('checkout-copy-wallet'),
+                      onPressed: () => _copy(wallet, 'wallet'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: AppColors.navy,
+                        side: const BorderSide(color: AppColors.border),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
                         ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Directionality(
-                              textDirection: TextDirection.ltr,
-                              child: SelectableText(
-                                wallet,
-                                style: _text(
-                                  13.5,
-                                  weight: FontWeight.w800,
-                                  color: AppColors.navy,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            key: const ValueKey('checkout-copy-wallet'),
-                            onPressed: () => _copy(wallet, 'wallet'),
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              foregroundColor: AppColors.navy,
-                              side: const BorderSide(color: AppColors.border),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                            ),
-                            icon: Icon(
-                              _copiedField == 'wallet'
-                                  ? Icons.check_rounded
-                                  : Icons.copy_outlined,
-                              size: 14,
-                            ),
-                            label: Text(
-                              _copiedField == 'wallet' ? 'تم النسخ' : 'نسخ',
-                              style: _text(10.5, weight: FontWeight.w700),
-                            ),
-                          ),
-                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
-                        style: _text(10, color: AppColors.textSecondary),
+                      icon: Icon(
+                        _copiedField == 'wallet'
+                            ? Icons.check_rounded
+                            : Icons.copy_outlined,
+                        size: 14,
                       ),
-                    ],
-                  )
-                : Text(
-                    'رقم المحفظة غير مسجّل في لوحة التحكم بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.',
-                    style: _text(10.5, color: AppColors.textSecondary),
-                  )),
+                      label: Text(
+                        _copiedField == 'wallet' ? 'تم النسخ' : 'نسخ',
+                        style: _text(10.5, weight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
+                  style: _text(10, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
     );
   }
 
@@ -326,9 +312,10 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
     IconData? icon,
     String? asset,
     String? detail,
+    bool rowEnabled = true,
   }) {
     final selected = widget.selectedMethod == id;
-    final enabled = widget.onChanged != null;
+    final enabled = widget.onChanged != null && rowEnabled;
     return Semantics(
       checked: selected,
       inMutuallyExclusiveGroup: true,
@@ -339,71 +326,74 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: !enabled ? null : () => widget.onChanged!(id),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            child: Row(
-              children: [
-                Container(
-                  width: id == 'geidea' ? 49 : 27,
-                  height: 27,
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: id == 'cash'
-                        ? const Color(0xFF059669)
-                        : Colors.white,
-                    border: Border.all(
+          child: Opacity(
+            opacity: rowEnabled ? 1.0 : 0.45,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: Row(
+                children: [
+                  Container(
+                    width: id == 'geidea' ? 49 : 27,
+                    height: 27,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
                       color: id == 'cash'
-                          ? Colors.transparent
-                          : AppColors.border,
+                          ? const Color(0xFF059669)
+                          : Colors.white,
+                      border: Border.all(
+                        color: id == 'cash'
+                            ? Colors.transparent
+                            : AppColors.border,
+                      ),
+                      borderRadius: BorderRadius.circular(7),
                     ),
-                    borderRadius: BorderRadius.circular(7),
+                    child: asset != null
+                        ? Image.asset(
+                            asset,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.payment_outlined, size: 14),
+                          )
+                        : Icon(icon, size: 16, color: Colors.white),
                   ),
-                  child: asset != null
-                      ? Image.asset(
-                          asset,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) =>
-                              const Icon(Icons.payment_outlined, size: 14),
-                        )
-                      : Icon(icon, size: 16, color: Colors.white),
-                ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: _text(11, weight: FontWeight.w700)),
-                      if (detail != null)
-                        Text(
-                          detail,
-                          style: _text(10, color: AppColors.textSecondary),
-                        ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: 13,
-                  height: 13,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected ? AppColors.primary : Colors.white,
-                    border: Border.all(
-                      color: selected
-                          ? AppColors.primary
-                          : const Color(0xFFCBD5E1),
-                    ),
-                  ),
-                  child: selected
-                      ? const Center(
-                          child: CircleAvatar(
-                            radius: 2.5,
-                            backgroundColor: Colors.white,
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: _text(11, weight: FontWeight.w700)),
+                        if (detail != null)
+                          Text(
+                            detail,
+                            style: _text(10, color: AppColors.textSecondary),
                           ),
-                        )
-                      : null,
-                ),
-              ],
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 13,
+                    height: 13,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: selected ? AppColors.primary : Colors.white,
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.primary
+                            : const Color(0xFFCBD5E1),
+                      ),
+                    ),
+                    child: selected
+                        ? const Center(
+                            child: CircleAvatar(
+                              radius: 2.5,
+                              backgroundColor: Colors.white,
+                            ),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

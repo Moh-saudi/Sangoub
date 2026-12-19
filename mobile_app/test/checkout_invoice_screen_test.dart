@@ -388,7 +388,10 @@ void main() {
         expect(cart.itemCount, 1);
         expect(requests, 0);
       },
-      () => MockClient((_) async {
+      () => MockClient((request) async {
+        if (request.url.path == '/api/app-content') {
+          return http.Response('{"transfer":{}}', 200);
+        }
         requests++;
         return http.Response('', 405);
       }),
@@ -536,5 +539,55 @@ void main() {
     expect(find.text('باسم: سنجوب لتكنولوجيا التوصيل'), findsOneWidget);
     expect(find.text('01012345678'), findsOneWidget);
     expect(find.byKey(const ValueKey('checkout-copy-wallet')), findsOneWidget);
+  });
+
+  testWidgets('unconfigured InstaPay and Vodafone Cash are disabled without fallback text', (
+    tester,
+  ) async {
+    final cart = CartProvider()..addProduct(_product, quantity: 1);
+    addTearDown(cart.dispose);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>(create: (_) => _GuestAuth()),
+          ChangeNotifierProvider<CatalogProvider>(
+            create: (_) => _CheckoutCatalog(),
+          ),
+          ChangeNotifierProvider<CartProvider>.value(value: cart),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (_, page) =>
+              Directionality(textDirection: TextDirection.rtl, child: page!),
+          home: CheckoutInvoiceScreen(
+            loadTransferInfo: () async => (
+              instapayHandle: null,
+              instapayLink: null,
+              walletPhone: null,
+              accountName: null,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('غير مسجّل'), findsNothing);
+
+    final instapay = find.text('إنستاباي (InstaPay)');
+    await tester.ensureVisible(instapay);
+    await tester.pumpAndSettle();
+    await tester.tap(instapay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('checkout-transfer-info')), findsNothing);
+    expect(find.textContaining('غير مسجّل'), findsNothing);
+
+    final wallet = find.text('فودافون كاش ومحافظ');
+    await tester.ensureVisible(wallet);
+    await tester.pumpAndSettle();
+    await tester.tap(wallet);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('checkout-transfer-info')), findsNothing);
+    expect(find.textContaining('غير مسجّل'), findsNothing);
   });
 }

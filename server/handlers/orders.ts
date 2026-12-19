@@ -399,7 +399,8 @@ export default async function handler(req: any, res: any) {
     };
     const customerNotice = sendCustomerOrderStage(row.id, 'received')
       .catch(err => console.warn('Customer order notification failed:', err));
-    req.waitUntil?.(customerNotice);
+    if (req.waitUntil) req.waitUntil(customerNotice);
+    else await customerNotice;
 
     const staffNotice = (async () => {
       try {

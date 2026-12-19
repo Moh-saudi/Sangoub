@@ -7,6 +7,7 @@ import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { instapayPaymentLink, isTransferPayment, readTransferReceipt, walletPaymentNumber } from '../transferPayments.ts';
 import { readServiceZonesConfig } from '../../src/utils/serviceZones.ts';
+import { sendCustomerOrderStage } from './notifications.ts';
 
 const fields:Record<string,string[]>={
   products:['id','storeId','storeName','name','nameEn','description','price','merchantPrice','originalPrice','category','categoryId','barcode','merchantPosSku','verticalId','imageType','imageUrl','imageKey','inStock','archived','badge','isPopular','optionGroups','stockQuantity','minStockAlert','maxPerOrder','catalogProductId','offerTitle','isOccasion','occasionName','offerStartDate','offerEndDate'],
@@ -289,7 +290,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
   }
   return {ok:true};
 }
-async function supabaseOrderMutation(input:any,actor:any){
+async function supabaseOrderMutation(req:any,input:any,actor:any){
   const client=supabaseAdminClient();
   if(input.action!=='save'||typeof input.id!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(input.id))bad('مرجع الطلب غير صالح.');
   const patch=input.data||{};
@@ -335,6 +336,12 @@ async function supabaseOrderMutation(input:any,actor:any){
     if(error.message?.includes('ORDER_NOT_FOUND'))throw new AdminError(404,'الطلب غير موجود.');
     if(error.code==='23514')throw new AdminError(409,'تغيرت حالة الطلب أو لا تسمح قواعد التشغيل بهذا التعديل.');
     throw new AdminError(503,'تعذر تحديث الطلب.');
+  }
+  if(patch.orderStatus==='cancelled'){
+    const notice=sendCustomerOrderStage(input.id,'cancelled')
+      .catch(err=>console.warn('Admin cancellation notification failed:',err));
+    if(req.waitUntil)req.waitUntil(notice);
+    else await notice;
   }
   return {ok:true,order:data};
 }
@@ -450,7 +457,7 @@ export default async function handler(req:any,res:any){
     }
     if(input.action==='save'&&input.collection==='orders'){
       const {actor}=await requireAdmin(req);
-      return res.status(200).json(await supabaseOrderMutation(input,actor));
+      return res.status(200).json(await supabaseOrderMutation(req,input,actor));
     }
     const {actor}=await requireAdmin(req);
     const client=supabaseAdminClient();

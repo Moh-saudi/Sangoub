@@ -1,4 +1,5 @@
 import '../profile/customer_legal_screen.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -108,6 +109,14 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     setState(() {
       _transferLoading = false;
       _transferInfo = info;
+      if (_selectedPaymentMethod == 'vodafone_cash' &&
+          info?.walletPhone == null) {
+        _selectedPaymentMethod = 'cash';
+      } else if (_selectedPaymentMethod == 'instapay' &&
+          info?.instapayHandle == null &&
+          info?.instapayLink == null) {
+        _selectedPaymentMethod = 'cash';
+      }
     });
   }
 
@@ -134,7 +143,9 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     super.initState();
     _couponController.text = context.read<CartProvider>().couponCode ?? '';
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && context.read<AuthProvider>().isAuthenticated) {
+      if (!mounted) return;
+      unawaited(_ensureTransferInfo());
+      if (context.read<AuthProvider>().isAuthenticated) {
         _loadSavedAddresses();
       }
     });
@@ -1348,6 +1359,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       selectedMethod: _selectedPaymentMethod,
       transferInfo: _transferInfo,
       transferLoading: _transferLoading,
+      enforceTransferAvailability: true,
       onChanged: _isProcessing
           ? null
           : (method) {
