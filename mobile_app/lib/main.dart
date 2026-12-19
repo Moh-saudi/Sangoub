@@ -112,7 +112,7 @@ class SangoubApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: appNavigatorKey,
-      title: 'سنجوب - Sangoub',
+      title: 'Sangoub',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       // Arabic RTL localization settings

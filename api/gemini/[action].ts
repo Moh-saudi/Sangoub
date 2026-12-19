@@ -128,7 +128,7 @@ Respond with valid JSON ONLY. No markdown backticks or commentary.`;
         try {
           const output = await ai.models.generateContent({
             model: ttsModel,
-            contents: [{ text: "اقرأ الجملة دي بلهجة مصرية ودودة وطبيعية ومن غير ما تضيف أي كلام: " + text }],
+            contents: [{ text }],
             config: {
               responseModalities: ["AUDIO"],
               speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.GEMINI_TTS_VOICE || "Kore" } } },
