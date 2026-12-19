@@ -23,6 +23,7 @@ typedef StoreTransferInfo = ({
   String? instapayHandle,
   Uri? instapayLink,
   String? walletPhone,
+  String? accountName,
 });
 
 class ApiService {
@@ -206,15 +207,11 @@ class ApiService {
     return wallet;
   }
 
-  Future<StoreTransferInfo?> storeTransferInfo(String storeId) async {
-    final id = storeId.trim();
-    if (id.isEmpty) return null;
+  Future<StoreTransferInfo?> storeTransferInfo([String? storeId]) async {
     try {
       final response = await http
           .get(
-            Uri.parse(
-              '$baseUrl/api/app-content?view=checkout&storeId=${Uri.encodeQueryComponent(id)}',
-            ),
+            Uri.parse('$baseUrl/api/app-content?view=checkout'),
             headers: const {'Accept': 'application/json'},
           )
           .timeout(const Duration(seconds: 10));
@@ -224,12 +221,16 @@ class ApiService {
       final transfer = decoded['transfer'];
       if (transfer is! Map<String, dynamic>) return null;
       final rawHandle = transfer['instapayHandle']?.toString().trim() ?? '';
+      final rawAccountName = transfer['accountName']?.toString().trim() ?? '';
       return (
         instapayHandle: rawHandle.isNotEmpty && rawHandle.length <= 120
             ? rawHandle
             : null,
         instapayLink: _validInstapayUri(transfer['instapayLink']),
         walletPhone: _validWalletNumber(transfer['walletPhone']),
+        accountName: rawAccountName.isNotEmpty && rawAccountName.length <= 120
+            ? rawAccountName
+            : null,
       );
     } catch (_) {
       return null;

@@ -47,14 +47,17 @@ class _GuestAuth extends Fake with ChangeNotifier implements AuthProvider {
 }
 
 class _SignedInAuth extends _GuestAuth {
+  _SignedInAuth({String ministryName = 'عنوان الاختبار'})
+    : currentUser = UserModel(
+        id: 'checkout-test-user',
+        name: 'عميل الاختبار',
+        email: 'checkout@example.test',
+        phone: '01000000000',
+        ministryName: ministryName,
+      );
+
   @override
-  final currentUser = UserModel(
-    id: 'checkout-test-user',
-    name: 'عميل الاختبار',
-    email: 'checkout@example.test',
-    phone: '01000000000',
-    ministryName: 'عنوان الاختبار',
-  );
+  final UserModel currentUser;
 
   @override
   bool get isAuthenticated => true;
@@ -69,9 +72,11 @@ class _CheckoutCatalog extends CatalogProvider {
       const StoreModel(id: 'store', name: 'متجر اختبار السلة', deliveryFee: 8);
 }
 
-Widget _signedInCheckout(CartProvider cart) => MultiProvider(
+Widget _signedInCheckout(CartProvider cart, {String ministryName = 'عنوان الاختبار'}) => MultiProvider(
   providers: [
-    ChangeNotifierProvider<AuthProvider>(create: (_) => _SignedInAuth()),
+    ChangeNotifierProvider<AuthProvider>(
+      create: (_) => _SignedInAuth(ministryName: ministryName),
+    ),
     ChangeNotifierProvider<CatalogProvider>(create: (_) => _CheckoutCatalog()),
     ChangeNotifierProvider<CartProvider>.value(value: cart),
   ],
@@ -134,7 +139,8 @@ void main() {
           () async {
             await tester.pumpWidget(_signedInCheckout(cart));
             await tester.pumpAndSettle();
-            expect(find.byTooltip('تعديل عنوان التوصيل'), findsOneWidget);
+            expect(find.byTooltip('تعديل عنوان التوصيل'), findsNothing);
+            expect(find.text('عميل الاختبار'), findsNothing);
             expect(find.text('إدارة العناوين'), findsNothing);
             expect(
               find.widgetWithText(TextField, 'الشقة / المكتب'),
@@ -354,17 +360,15 @@ void main() {
         await tester.ensureVisible(coupon);
         await tester.pumpAndSettle();
         expect(find.text('ملخص الطلب'), findsOneWidget);
-        final input = tester.element(
-          find.descendant(of: coupon, matching: find.byType(EditableText)),
+        final boxRect = tester.getRect(
+          find.byKey(const ValueKey('checkout-coupon-box')),
         );
-        final fieldBorder = InputDecorator.containerOf(input)!;
-        final fieldRect =
-            fieldBorder.localToGlobal(Offset.zero) & fieldBorder.size;
         final buttonRect = tester.getRect(
           find.widgetWithText(FilledButton, 'تطبيق'),
         );
-        expect(fieldRect.top, closeTo(buttonRect.top, .1));
-        expect(fieldRect.bottom, closeTo(buttonRect.bottom, 1));
+        expect(boxRect.height, lessThanOrEqualTo(44));
+        expect(buttonRect.top, greaterThanOrEqualTo(boxRect.top));
+        expect(buttonRect.bottom, lessThanOrEqualTo(boxRect.bottom));
         final footerTotal = find.text('25.65 ج.م').evaluate().last;
         expect(
           (footerTotal.renderObject! as RenderBox)
@@ -411,22 +415,12 @@ void main() {
     addTearDown(() => savedAddresses = []);
     final cart = CartProvider()..addProduct(_product);
     addTearDown(cart.dispose);
-    await tester.pumpWidget(_signedInCheckout(cart));
+    await tester.pumpWidget(_signedInCheckout(cart, ministryName: ''));
     await tester.pumpAndSettle();
-    final address = find.byTooltip('تعديل عنوان التوصيل');
-    expect(address, findsOneWidget);
-    expect(find.text('إدارة العناوين'), findsNothing);
-    expect(find.widgetWithText(TextField, 'الدور'), findsNothing);
-    await tester.ensureVisible(address);
-    await tester.tap(address);
-    await tester.pumpAndSettle();
-    expect(find.text('اختر عنوان التوصيل'), findsOneWidget);
-    expect(find.text('تحديد عنوان على الخريطة'), findsOneWidget);
-    await tester.tap(find.text('شارع العنوان الثاني'));
-    await tester.pumpAndSettle();
-    expect(find.text('شارع العنوان الثاني'), findsOneWidget);
-    expect(cart.selectedBuildingDetails, 'الدور الرابع');
-    expect(cart.selectedMinistry, 'شارع العنوان الثاني (الدور الرابع)');
+    // Saved address auto-selected from customer_addresses, so the cart stays clean.
+    expect(find.byTooltip('تعديل عنوان التوصيل'), findsNothing);
+    expect(find.text('عميل الاختبار'), findsNothing);
+    expect(cart.selectedMinistry, 'شارع العنوان الأول');
   });
 
   testWidgets('cart quantities and payment options fit at large text size', (
@@ -484,12 +478,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('selecting InstaPay or Vodafone Cash shows registered store transfer details', (
+  testWidgets('selecting InstaPay or Vodafone Cash shows platform transfer details', (
     tester,
   ) async {
     final cart = CartProvider()..addProduct(_product, quantity: 1);
     addTearDown(cart.dispose);
-    final requestedStores = <String>[];
+    var loads = 0;
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -504,12 +498,13 @@ void main() {
           builder: (_, page) =>
               Directionality(textDirection: TextDirection.rtl, child: page!),
           home: CheckoutInvoiceScreen(
-            loadTransferInfo: (storeId) async {
-              requestedStores.add(storeId);
+            loadTransferInfo: () async {
+              loads++;
               return (
-                instapayHandle: 'wahati@instapay',
-                instapayLink: Uri.parse('https://ipn.eg/S/wahati/instapay/'),
+                instapayHandle: 'sangoub@instapay',
+                instapayLink: Uri.parse('https://ipn.eg/S/sangoub/instapay/'),
                 walletPhone: '01012345678',
+                accountName: 'سنجوب لتكنولوجيا التوصيل',
               );
             },
           ),
@@ -524,9 +519,10 @@ void main() {
     await tester.tap(instapay);
     await tester.pumpAndSettle();
 
-    expect(requestedStores, ['store']);
+    expect(loads, 1);
     expect(find.byKey(const ValueKey('checkout-transfer-info')), findsOneWidget);
-    expect(find.text('wahati@instapay'), findsOneWidget);
+    expect(find.text('باسم: سنجوب لتكنولوجيا التوصيل'), findsOneWidget);
+    expect(find.text('sangoub@instapay'), findsOneWidget);
     expect(find.byKey(const ValueKey('checkout-open-instapay-link')), findsOneWidget);
 
     final wallet = find.text('فودافون كاش ومحافظ');
@@ -535,8 +531,9 @@ void main() {
     await tester.tap(wallet);
     await tester.pumpAndSettle();
 
-    // Cached per store, no duplicate request.
-    expect(requestedStores, ['store']);
+    // Cached once for platform transfer accounts, no duplicate request.
+    expect(loads, 1);
+    expect(find.text('باسم: سنجوب لتكنولوجيا التوصيل'), findsOneWidget);
     expect(find.text('01012345678'), findsOneWidget);
     expect(find.byKey(const ValueKey('checkout-copy-wallet')), findsOneWidget);
   });

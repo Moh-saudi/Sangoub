@@ -122,6 +122,7 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
     final wallet = info?.walletPhone;
     final handle = info?.instapayHandle;
     final link = info?.instapayLink;
+    final accountName = info?.accountName;
 
     return Container(
       key: const ValueKey('checkout-transfer-info'),
@@ -157,6 +158,11 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
                         'بيانات التحويل عبر إنستاباي (InstaPay)',
                         style: _text(11, weight: FontWeight.w800),
                       ),
+                      if (accountName != null && accountName.isNotEmpty)
+                        Text(
+                          'باسم: $accountName',
+                          style: _text(10, color: AppColors.textSecondary),
+                        ),
                       if (handle != null) ...[
                         const SizedBox(height: 6),
                         Row(
@@ -242,7 +248,7 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
                     ],
                   )
                 : Text(
-                    'بيانات إنستاباي غير مسجّلة لهذا المتجر بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.',
+                    'بيانات إنستاباي غير مسجّلة في لوحة التحكم بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.',
                     style: _text(10.5, color: AppColors.textSecondary),
                   ))
           : (wallet != null
@@ -253,6 +259,11 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
                         'رقم التحويل (فودافون كاش / محفظة)',
                         style: _text(11, weight: FontWeight.w800),
                       ),
+                      if (accountName != null && accountName.isNotEmpty)
+                        Text(
+                          'باسم: $accountName',
+                          style: _text(10, color: AppColors.textSecondary),
+                        ),
                       const SizedBox(height: 6),
                       Row(
                         children: [
@@ -303,7 +314,7 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
                     ],
                   )
                 : Text(
-                    'رقم المحفظة غير مسجّل لهذا المتجر بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.',
+                    'رقم المحفظة غير مسجّل في لوحة التحكم بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.',
                     style: _text(10.5, color: AppColors.textSecondary),
                   )),
     );

@@ -32,6 +32,18 @@ function readLocalAppContent() {
   };
 }
 
+function readPlatformTransfer(local: any) {
+  const raw = local?.platformTransferPayment;
+  const rawHandle = typeof raw?.instapayHandle === 'string' ? raw.instapayHandle.trim() : '';
+  const rawAccountName = typeof raw?.accountName === 'string' ? raw.accountName.trim() : '';
+  return {
+    instapayHandle: rawHandle && rawHandle.length <= 120 ? rawHandle : null,
+    instapayLink: instapayPaymentLink(raw?.instapayLink),
+    walletPhone: walletPaymentNumber(raw?.walletPhone),
+    accountName: rawAccountName && rawAccountName.length <= 120 ? rawAccountName : null,
+  };
+}
+
 async function readAppContent() {
   const { data, error } = await supabaseAdminClient().from('app_content').select('content').eq('id', true).maybeSingle();
   if (error) throw new AdminError(503, 'تعذر تحميل إعدادات الموقع.');
@@ -56,26 +68,9 @@ export default async function handler(req: any, res: any) {
           geideaAvailable: req.geideaEnabled !== false && GeideaGateway.isConfigured(),
           currency: 'EGP',
         };
-        const rawStoreId = typeof req.query?.storeId === 'string' ? req.query.storeId.trim() : '';
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawStoreId)) {
-          return res.status(200).json(base);
-        }
         try {
-          const { data: settings, error } = await supabaseAdminClient()
-            .from('store_transfer_payment_settings')
-            .select('instapay_handle,instapay_link,wallet_phone')
-            .eq('store_id', rawStoreId)
-            .maybeSingle();
-          if (error) return res.status(200).json({ ...base, transfer: null });
-          const rawHandle = typeof settings?.instapay_handle === 'string' ? settings.instapay_handle.trim() : '';
-          return res.status(200).json({
-            ...base,
-            transfer: {
-              instapayHandle: rawHandle && rawHandle.length <= 120 ? rawHandle : null,
-              instapayLink: instapayPaymentLink(settings?.instapay_link),
-              walletPhone: walletPaymentNumber(settings?.wallet_phone),
-            },
-          });
+          const local = await readAppContent();
+          return res.status(200).json({ ...base, transfer: readPlatformTransfer(local) });
         } catch {
           return res.status(200).json({ ...base, transfer: null });
         }
@@ -155,13 +150,35 @@ export default async function handler(req: any, res: any) {
         archivedStoreIds: Array.isArray(local.archivedStoreIds) ? local.archivedStoreIds : [],
         categoryOverrides: local.categoryOverrides || {},
         launchPopups: launchPopupList(local),
+        platformTransferPayment: readPlatformTransfer(local),
         operationsEnabled: true,
         operationsReady: true
       });
     }
 
-    if (!['save-home', 'save-campaign', 'delete-campaign', 'toggle-campaign', 'save-gallery', 'add-to-gallery', 'delete-from-gallery', 'save-operations', 'save-mart-banner', 'save-category-config', 'save-launch-popup', 'delete-launch-popup'].includes(input.action)) {
+    if (!['save-home', 'save-campaign', 'delete-campaign', 'toggle-campaign', 'save-gallery', 'add-to-gallery', 'delete-from-gallery', 'save-operations', 'save-mart-banner', 'save-category-config', 'save-launch-popup', 'delete-launch-popup', 'save-platform-transfer'].includes(input.action)) {
       throw new AdminError(400, 'عملية غير صالحة.');
+    }
+
+    if (input.action === 'save-platform-transfer') {
+      const { instapayHandle = '', instapayLink = '', walletPhone = '', accountName = '' } = input.settings || {};
+      if (typeof instapayHandle !== 'string' || typeof instapayLink !== 'string' ||
+          typeof walletPhone !== 'string' || typeof accountName !== 'string' ||
+          instapayHandle.length > 120 || accountName.length > 120) {
+        throw new AdminError(400, 'بيانات التحويل غير صالحة.');
+      }
+      const link = instapayPaymentLink(instapayLink);
+      const phone = walletPaymentNumber(walletPhone);
+      if (instapayLink.trim() && !link) throw new AdminError(400, 'أدخل رابط استلام إنستاباي الكامل من التطبيق.');
+      if (walletPhone.trim() && !phone) throw new AdminError(400, 'أدخل رقم محفظة مصريًا من 11 رقمًا.');
+      local.platformTransferPayment = {
+        instapayHandle: instapayHandle.trim() || null,
+        instapayLink: link,
+        walletPhone: phone,
+        accountName: accountName.trim() || null,
+      };
+      await saveAppContent(local);
+      return res.status(200).json({ ok: true, platformTransferPayment: readPlatformTransfer(local) });
     }
 
     if (input.action === 'save-launch-popup') {

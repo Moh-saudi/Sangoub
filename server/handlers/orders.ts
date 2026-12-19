@@ -219,18 +219,30 @@ export default async function handler(req: any, res: any) {
         return res.status(409).json({ error: 'تغيّرت حالة الطلب. حدّث الطلب أولًا.' });
       }
 
-      if (!order.store_id || order.store_ids?.some((id: string) => id !== order.store_id)) {
-        return res.status(409).json({ error: 'بيانات التحويل غير متاحة لهذا الطلب.' });
+      // Read central platform transfer accounts from Main Admin Dashboard first.
+      const { data: contentRow } = await supabaseAdminClient()
+        .from('app_content').select('content').eq('id', true).maybeSingle();
+      const platform = contentRow?.content?.platformTransferPayment;
+      let link = input.paymentMethod === 'instapay' ? instapayPaymentLink(platform?.instapayLink) : null;
+      const platformHandle = input.paymentMethod === 'instapay' && typeof platform?.instapayHandle === 'string'
+        ? platform.instapayHandle.trim() : '';
+      let instapayHandle = platformHandle && platformHandle.length <= 120 ? platformHandle : null;
+      let walletNumber = input.paymentMethod === 'vodafone_cash' ? walletPaymentNumber(platform?.walletPhone) : null;
+
+      // Optional fallback to per-store settings if the platform field is empty.
+      const missingRequested = input.paymentMethod === 'instapay' ? (!link && !instapayHandle) : !walletNumber;
+      if (missingRequested && order.store_id && !order.store_ids?.some((id: string) => id !== order.store_id)) {
+        const { data: settings } = await supabaseAdminClient()
+          .from('store_transfer_payment_settings').select('instapay_link,instapay_handle,wallet_phone')
+          .eq('store_id', order.store_id).maybeSingle();
+        if (input.paymentMethod === 'instapay') {
+          link = link || instapayPaymentLink(settings?.instapay_link);
+          const rawHandle = typeof settings?.instapay_handle === 'string' ? settings.instapay_handle.trim() : '';
+          instapayHandle = instapayHandle || (rawHandle && rawHandle.length <= 120 ? rawHandle : null);
+        } else {
+          walletNumber = walletNumber || walletPaymentNumber(settings?.wallet_phone);
+        }
       }
-      const { data: settings, error: settingsError } = await supabaseAdminClient()
-        .from('store_transfer_payment_settings').select('instapay_link,instapay_handle,wallet_phone')
-        .eq('store_id', order.store_id).maybeSingle();
-      if (settingsError) return res.status(503).json({ error: 'تعذر تحميل بيانات التحويل. حاول مجددًا.' });
-      const link = input.paymentMethod === 'instapay' ? instapayPaymentLink(settings?.instapay_link) : null;
-      const rawHandle = input.paymentMethod === 'instapay' && typeof settings?.instapay_handle === 'string'
-        ? settings.instapay_handle.trim() : '';
-      const instapayHandle = rawHandle && rawHandle.length <= 120 ? rawHandle : null;
-      const walletNumber = input.paymentMethod === 'vodafone_cash' ? walletPaymentNumber(settings?.wallet_phone) : null;
       return res.status(200).json({ orderId: order.id, paymentMethod: input.paymentMethod, link, instapayHandle, walletNumber });
     }
 

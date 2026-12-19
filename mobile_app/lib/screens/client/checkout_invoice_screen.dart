@@ -34,7 +34,7 @@ class CheckoutInvoiceScreen extends StatefulWidget {
   });
 
   final VoidCallback? onContinueShopping;
-  final Future<StoreTransferInfo?> Function(String storeId)? loadTransferInfo;
+  final Future<StoreTransferInfo?> Function()? loadTransferInfo;
 
   @override
   State<CheckoutInvoiceScreen> createState() => _CheckoutInvoiceScreenState();
@@ -89,23 +89,21 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
   String? _checkoutError;
   ({String key, CheckoutPricing pricing})? _reviewedQuote;
   bool _applyingCoupon = false;
-  String? _transferStoreId;
+  bool _transferLoaded = false;
   bool _transferLoading = false;
   StoreTransferInfo? _transferInfo;
   int _transferRequest = 0;
 
-  Future<void> _ensureTransferInfo(String? storeId) async {
-    if (storeId == null || storeId.isEmpty || _transferStoreId == storeId) {
-      return;
-    }
+  Future<void> _ensureTransferInfo() async {
+    if (_transferLoaded) return;
     final request = ++_transferRequest;
     setState(() {
-      _transferStoreId = storeId;
+      _transferLoaded = true;
       _transferLoading = true;
       _transferInfo = null;
     });
     final info = await (widget.loadTransferInfo ??
-        ApiService().storeTransferInfo)(storeId);
+        ApiService().storeTransferInfo)();
     if (!mounted || request != _transferRequest) return;
     setState(() {
       _transferLoading = false;
@@ -1345,11 +1343,11 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     ),
   );
 
-  Widget _paymentCard(String? storeId) => _surface(
+  Widget _paymentCard() => _surface(
     child: CheckoutPaymentMethods(
       selectedMethod: _selectedPaymentMethod,
-      transferInfo: _transferStoreId == storeId ? _transferInfo : null,
-      transferLoading: _transferStoreId == storeId && _transferLoading,
+      transferInfo: _transferInfo,
+      transferLoading: _transferLoading,
       onChanged: _isProcessing
           ? null
           : (method) {
@@ -1358,7 +1356,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
                 _selectedPaymentMethod = method;
               });
               if (method == 'instapay' || method == 'vodafone_cash') {
-                _ensureTransferInfo(storeId);
+                _ensureTransferInfo();
               }
             },
     ),
@@ -1400,28 +1398,81 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IntrinsicHeight(
+          Container(
+            key: const ValueKey('checkout-coupon-box'),
+            height: 40,
+            decoration: BoxDecoration(
+              color: _cartPaper,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
+            ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Padding(
+                  padding: EdgeInsetsDirectional.only(start: 10, end: 4),
+                  child: Icon(
+                    Icons.local_offer_outlined,
+                    size: 15,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
                 Expanded(
-                  child: _compactField(
-                    _couponController,
-                    'كود الخصم',
+                  child: TextField(
+                    controller: _couponController,
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _applyCartCoupon(context, cart, auth),
                     textCapitalization: TextCapitalization.characters,
-                    verticalPadding: 17,
-                    minHeight: 48,
+                    style: _cartText(11.5, weight: FontWeight.w700),
+                    decoration: InputDecoration(
+                      hintText: 'كود الخصم',
+                      hintStyle: _cartText(11, color: AppColors.textSecondary),
+                      filled: false,
+                      isDense: true,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 7),
-                _compactButton(
-                  _applyingCoupon ? 'جارٍ التحقق…' : 'تطبيق',
-                  _applyingCoupon || _couponController.text.trim().isEmpty
-                      ? null
-                      : () => _applyCartCoupon(context, cart, auth),
-                  minHeight: 48,
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: FilledButton(
+                    onPressed:
+                        _applyingCoupon || _couponController.text.trim().isEmpty
+                        ? null
+                        : () => _applyCartCoupon(context, cart, auth),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 0,
+                      ),
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: const Color(0xFFE2E8F0),
+                      disabledForegroundColor: AppColors.textSecondary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                    ),
+                    child: Text(
+                      _applyingCoupon ? 'جارٍ…' : 'تطبيق',
+                      style: _cartText(
+                        11,
+                        weight: FontWeight.w800,
+                        color:
+                            _applyingCoupon ||
+                                _couponController.text.trim().isEmpty
+                            ? AppColors.textSecondary
+                            : Colors.white,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1706,6 +1757,12 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final store = catalog.getStoreById(cart.storeId ?? '');
     final storeName = store?.name ?? 'المتجر';
     final displayed = _displayPricing(cart, store);
+    final customer = auth.currentUser;
+    final needsPhone = customer != null && customer.phone.trim().isEmpty;
+    final effectiveAddress = cart.selectedAddressLine.isNotEmpty
+        ? cart.selectedAddressLine
+        : (customer?.ministry ?? '');
+    final needsAddress = effectiveAddress.trim().isEmpty;
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
@@ -1721,13 +1778,15 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
                 children: [
                   _storeItems(cart, catalog, storeName),
                   const SizedBox(height: 10),
-                  if (auth.currentUser case final customer?) ...[
+                  if (needsPhone) ...[
                     _customerCard(context, customer),
                     const SizedBox(height: 10),
                   ],
-                  _addressCard(context, cart, auth),
-                  const SizedBox(height: 10),
-                  _paymentCard(cart.storeId),
+                  if (needsAddress) ...[
+                    _addressCard(context, cart, auth),
+                    const SizedBox(height: 10),
+                  ],
+                  _paymentCard(),
                   const SizedBox(height: 10),
                   _summary(context, cart, auth, store, displayed),
                 ],

@@ -1,4 +1,5 @@
 import { adminApi } from '../lib/adminApi';
+import { authenticatedApi } from '../lib/authenticatedApi';
 import { appPrompt } from '../lib/appDialog';
 import React, { useState, useMemo, useEffect } from "react";
 import {
@@ -72,6 +73,15 @@ export function FinancialReports({
     walletPhone: string;
     instapayLink?: string;
   } | null>(null);
+  const [platformTransfer, setPlatformTransfer] = useState({
+    instapayHandle: '',
+    walletPhone: '',
+    instapayLink: '',
+    accountName: '',
+  });
+  const [platformTransferLoading, setPlatformTransferLoading] = useState(true);
+  const [platformTransferSaving, setPlatformTransferSaving] = useState(false);
+  const [platformTransferStatus, setPlatformTransferStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function loadLedger() {
     try {
@@ -82,8 +92,57 @@ export function FinancialReports({
     }
   }
 
+  async function loadPlatformTransfer() {
+    setPlatformTransferLoading(true);
+    try {
+      const result = await authenticatedApi('/api/app-content', { action: 'admin' });
+      const pt = result?.platformTransferPayment;
+      if (pt && typeof pt === 'object') {
+        setPlatformTransfer({
+          instapayHandle: pt.instapayHandle || '',
+          walletPhone: pt.walletPhone || '',
+          instapayLink: pt.instapayLink || '',
+          accountName: pt.accountName || '',
+        });
+      }
+    } catch {
+      // Leave blank on load failure.
+    } finally {
+      setPlatformTransferLoading(false);
+    }
+  }
+
+  async function savePlatformTransfer() {
+    setPlatformTransferSaving(true);
+    setPlatformTransferStatus(null);
+    try {
+      const result = await authenticatedApi('/api/app-content', {
+        action: 'save-platform-transfer',
+        settings: platformTransfer,
+      });
+      const pt = result?.platformTransferPayment;
+      if (pt && typeof pt === 'object') {
+        setPlatformTransfer({
+          instapayHandle: pt.instapayHandle || '',
+          walletPhone: pt.walletPhone || '',
+          instapayLink: pt.instapayLink || '',
+          accountName: pt.accountName || '',
+        });
+      }
+      setPlatformTransferStatus({ ok: true, text: 'تم حفظ بيانات التحويل للمنصة وستظهر فوراً في التطبيق والموقع.' });
+    } catch (error) {
+      setPlatformTransferStatus({
+        ok: false,
+        text: error instanceof Error ? error.message : 'تعذر حفظ بيانات التحويل.',
+      });
+    } finally {
+      setPlatformTransferSaving(false);
+    }
+  }
+
   useEffect(() => {
     void loadLedger();
+    void loadPlatformTransfer();
   }, []);
 
   const settledStores = useMemo(() => Object.fromEntries(
@@ -417,6 +476,101 @@ export function FinancialReports({
           </button>
         </div>
       </header>
+
+      {/* Central Platform Transfer Accounts (InstaPay & Wallet) */}
+      <section className="bg-white p-5 rounded-3xl border border-orange-200 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-black text-slate-900 m-0 flex items-center gap-2">
+              <CreditCard size={17} className="text-orange-600" />
+              حسابات استلام التحويلات للمنصة (إنستاباي والمحفظة الإلكترونية)
+            </h2>
+            <p className="text-xs text-slate-500 m-0 mt-1">
+              تظهر هذه البيانات للعملاء في التطبيق والموقع فور اختيار إنستاباي أو فودافون كاش لجميع الطلبات.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={platformTransferLoading || platformTransferSaving}
+            onClick={savePlatformTransfer}
+            className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-black shadow-xs transition-colors cursor-pointer"
+          >
+            {platformTransferSaving ? 'جارٍ الحفظ…' : 'حفظ بيانات التحويل للمنصة'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              عنوان / رقم إنستاباي (InstaPay Handle)
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              placeholder="sangoub@instapay"
+              disabled={platformTransferLoading}
+              value={platformTransfer.instapayHandle}
+              onChange={(e) => setPlatformTransfer((prev) => ({ ...prev, instapayHandle: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              رقم المحفظة الإلكترونية (فودافون كاش / كاش فون)
+            </label>
+            <input
+              type="tel"
+              dir="ltr"
+              placeholder="010xxxxxxxx"
+              disabled={platformTransferLoading}
+              value={platformTransfer.walletPhone}
+              onChange={(e) => setPlatformTransfer((prev) => ({ ...prev, walletPhone: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              رابط الدفع المباشر لإنستاباي (اختياري)
+            </label>
+            <input
+              type="url"
+              dir="ltr"
+              placeholder="https://ipn.eg/S/..."
+              disabled={platformTransferLoading}
+              value={platformTransfer.instapayLink}
+              onChange={(e) => setPlatformTransfer((prev) => ({ ...prev, instapayLink: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              اسم الحساب / المستفيد (اختياري)
+            </label>
+            <input
+              type="text"
+              placeholder="سنجوب لتكنولوجيا التوصيل"
+              disabled={platformTransferLoading}
+              value={platformTransfer.accountName}
+              onChange={(e) => setPlatformTransfer((prev) => ({ ...prev, accountName: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20"
+            />
+          </div>
+        </div>
+
+        {platformTransferStatus && (
+          <p
+            role="status"
+            className={`text-xs font-bold m-0 ${
+              platformTransferStatus.ok ? 'text-emerald-700' : 'text-red-700'
+            }`}
+          >
+            {platformTransferStatus.text}
+          </p>
+        )}
+      </section>
 
       {/* Sub-Navigation Tabs: The 3 Financial Pillars */}
       <div className="flex items-center gap-2 bg-slate-200/70 p-1.5 rounded-2xl">
