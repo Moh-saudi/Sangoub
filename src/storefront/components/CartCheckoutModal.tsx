@@ -1,5 +1,5 @@
 import { responsiveImage } from '../../lib/responsiveImage';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   X,
   Minus,
@@ -19,8 +19,12 @@ import {
   Zap,
   Info,
   Pencil,
+  Copy,
+  Check,
+  ExternalLink,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { apiUrl } from '../../lib/apiUrl';
 import { usableDeliveryAddress } from '../../services/deliveryAddress';
 import { formatEGP, applyCouponDiscount } from '../../utils/orderCalculations';
 import { isCashPaymentAllowed, CASH_PAYMENT_LIMIT_MESSAGE } from '../../utils/paymentPolicy';
@@ -154,7 +158,66 @@ export function CartCheckoutModal({
   }, [user]);
 
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'cash' | 'vodafone_cash' | 'instapay' | 'card'>('cash');
+  const [transferInfo, setTransferInfo] = useState<{ instapayHandle: string | null; instapayLink: string | null; walletPhone: string | null } | null>(null);
+  const [transferLoading, setTransferLoading] = useState(false);
+  const [copiedField, setCopiedField] = useState<'wallet' | 'instapay' | null>(null);
+  const loadedTransferStoreRef = useRef<string | null>(null);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+
+  const singleStoreId = useMemo(() => {
+    const ids = new Set(cartItems.map((item) => item.product.storeId).filter(Boolean));
+    return ids.size === 1 ? Array.from(ids)[0] : null;
+  }, [cartItems]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (selectedPaymentMethod !== 'instapay' && selectedPaymentMethod !== 'vodafone_cash') return;
+    if (!singleStoreId) {
+      setTransferInfo(null);
+      return;
+    }
+    if (loadedTransferStoreRef.current === singleStoreId) return;
+    let active = true;
+    loadedTransferStoreRef.current = singleStoreId;
+    setTransferLoading(true);
+    setTransferInfo(null);
+    fetch(`${apiUrl('/api/app-content')}?view=checkout&storeId=${encodeURIComponent(singleStoreId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        const t = data?.transfer;
+        if (t && typeof t === 'object') {
+          setTransferInfo({
+            instapayHandle: typeof t.instapayHandle === 'string' ? t.instapayHandle : null,
+            instapayLink: typeof t.instapayLink === 'string' ? t.instapayLink : null,
+            walletPhone: typeof t.walletPhone === 'string' ? t.walletPhone : null,
+          });
+        } else {
+          setTransferInfo({ instapayHandle: null, instapayLink: null, walletPhone: null });
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        loadedTransferStoreRef.current = null;
+        setTransferInfo({ instapayHandle: null, instapayLink: null, walletPhone: null });
+      })
+      .finally(() => {
+        if (active) setTransferLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, selectedPaymentMethod, singleStoreId]);
+
+  const copyTransferValue = async (value: string, field: 'wallet' | 'instapay') => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2000);
+    } catch {
+      // Clipboard may be blocked in non-secure contexts.
+    }
+  };
 
   // User Profile Phone State
   const [profilePhoneInput, setProfilePhoneInput] = useState(user?.phone || '');
@@ -1000,6 +1063,85 @@ export function CartCheckoutModal({
                     </div>
                   </div>
                 </div>
+
+                {/* Subpanel for Vodafone Cash / Wallet transfer details */}
+                {selectedPaymentMethod === 'vodafone_cash' && (
+                  <div className="mt-3 p-3 bg-slate-50 border border-orange-200 rounded-xl space-y-2 animate-fadeIn">
+                    {transferLoading ? (
+                      <p className="text-xs font-medium text-slate-600">جارٍ تحميل رقم المحفظة المسجّل…</p>
+                    ) : transferInfo?.walletPhone ? (
+                      <>
+                        <div className="text-xs font-bold text-slate-900">رقم التحويل (فودافون كاش / محفظة)</div>
+                        <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                          <span dir="ltr" className="text-sm font-black font-mono text-slate-900 select-all">
+                            {transferInfo.walletPhone}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyTransferValue(transferInfo.walletPhone!, 'wallet')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                          >
+                            {copiedField === 'wallet' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                            <span>{copiedField === 'wallet' ? 'تم النسخ' : 'نسخ'}</span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-600">
+                        رقم المحفظة غير مسجّل لهذا المتجر بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Subpanel for InstaPay transfer details */}
+                {selectedPaymentMethod === 'instapay' && (
+                  <div className="mt-3 p-3 bg-slate-50 border border-orange-200 rounded-xl space-y-2 animate-fadeIn">
+                    {transferLoading ? (
+                      <p className="text-xs font-medium text-slate-600">جارٍ تحميل بيانات إنستاباي المسجّلة…</p>
+                    ) : transferInfo?.instapayHandle || transferInfo?.instapayLink ? (
+                      <>
+                        <div className="text-xs font-bold text-slate-900">بيانات التحويل عبر إنستاباي (InstaPay)</div>
+                        {transferInfo.instapayHandle && (
+                          <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                            <span dir="ltr" className="text-sm font-black font-mono text-slate-900 select-all">
+                              {transferInfo.instapayHandle}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyTransferValue(transferInfo.instapayHandle!, 'instapay')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              {copiedField === 'instapay' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                              <span>{copiedField === 'instapay' ? 'تم النسخ' : 'نسخ'}</span>
+                            </button>
+                          </div>
+                        )}
+                        {transferInfo.instapayLink && (
+                          <a
+                            href={transferInfo.instapayLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-600 hover:text-orange-700"
+                          >
+                            <ExternalLink size={13} />
+                            <span>فتح رابط إنستاباي</span>
+                          </a>
+                        )}
+                        <p className="text-[11px] text-slate-600">
+                          بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-600">
+                        بيانات إنستاباي غير مسجّلة لهذا المتجر بعد. يمكنك اختيار الدفع نقدًا أو التواصل مع الدعم.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Subpanel for Bank Card details & saved cards selection */}
                 {selectedPaymentMethod === 'card' && (

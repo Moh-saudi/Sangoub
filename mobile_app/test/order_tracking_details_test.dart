@@ -235,6 +235,7 @@ void main() {
           amount: 148.4,
           load: () async => (
             link: Uri.parse('https://ipn.eg/S/test-store/instapay/'),
+            instapayHandle: 'sangoub@instapay',
             walletNumber: null,
           ),
           submit: (_, _) async {},
@@ -242,6 +243,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('sangoub@instapay'), findsOneWidget);
     expect(find.text('فتح رابط إنستاباي'), findsOneWidget);
     expect(find.text('رفع صورة الإيصال'), findsOneWidget);
     expect(find.text('التواصل لإتمام التحويل'), findsNothing);
@@ -261,7 +263,7 @@ void main() {
             amount: 148.4,
             load: () async {
               if (++attempts == 1) throw StateError('offline');
-              return (link: null, walletNumber: null);
+              return (link: null, instapayHandle: null, walletNumber: null);
             },
             submit: (_, _) async {},
           ),

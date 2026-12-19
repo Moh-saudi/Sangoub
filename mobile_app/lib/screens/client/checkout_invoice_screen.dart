@@ -27,9 +27,14 @@ import '../../widgets/customer_skeleton.dart';
 typedef _DisplayedPricing = ({CheckoutPricing pricing, bool deliveryFeeKnown});
 
 class CheckoutInvoiceScreen extends StatefulWidget {
-  const CheckoutInvoiceScreen({super.key, this.onContinueShopping});
+  const CheckoutInvoiceScreen({
+    super.key,
+    this.onContinueShopping,
+    this.loadTransferInfo,
+  });
 
   final VoidCallback? onContinueShopping;
+  final Future<StoreTransferInfo?> Function(String storeId)? loadTransferInfo;
 
   @override
   State<CheckoutInvoiceScreen> createState() => _CheckoutInvoiceScreenState();
@@ -84,6 +89,29 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
   String? _checkoutError;
   ({String key, CheckoutPricing pricing})? _reviewedQuote;
   bool _applyingCoupon = false;
+  String? _transferStoreId;
+  bool _transferLoading = false;
+  StoreTransferInfo? _transferInfo;
+  int _transferRequest = 0;
+
+  Future<void> _ensureTransferInfo(String? storeId) async {
+    if (storeId == null || storeId.isEmpty || _transferStoreId == storeId) {
+      return;
+    }
+    final request = ++_transferRequest;
+    setState(() {
+      _transferStoreId = storeId;
+      _transferLoading = true;
+      _transferInfo = null;
+    });
+    final info = await (widget.loadTransferInfo ??
+        ApiService().storeTransferInfo)(storeId);
+    if (!mounted || request != _transferRequest) return;
+    setState(() {
+      _transferLoading = false;
+      _transferInfo = info;
+    });
+  }
 
   String get _deliveryNotes =>
       (_selectedSavedAddress?['notes'] as String?)?.trim() ?? '';
@@ -1317,15 +1345,22 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     ),
   );
 
-  Widget _paymentCard() => _surface(
+  Widget _paymentCard(String? storeId) => _surface(
     child: CheckoutPaymentMethods(
       selectedMethod: _selectedPaymentMethod,
+      transferInfo: _transferStoreId == storeId ? _transferInfo : null,
+      transferLoading: _transferStoreId == storeId && _transferLoading,
       onChanged: _isProcessing
           ? null
-          : (method) => setState(() {
-              if (_selectedPaymentMethod != method) _checkoutError = null;
-              _selectedPaymentMethod = method;
-            }),
+          : (method) {
+              setState(() {
+                if (_selectedPaymentMethod != method) _checkoutError = null;
+                _selectedPaymentMethod = method;
+              });
+              if (method == 'instapay' || method == 'vodafone_cash') {
+                _ensureTransferInfo(storeId);
+              }
+            },
     ),
   );
 
@@ -1692,7 +1727,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
                   ],
                   _addressCard(context, cart, auth),
                   const SizedBox(height: 10),
-                  _paymentCard(),
+                  _paymentCard(cart.storeId),
                   const SizedBox(height: 10),
                   _summary(context, cart, auth, store, displayed),
                 ],

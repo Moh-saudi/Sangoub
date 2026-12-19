@@ -21,7 +21,8 @@ class OrderTransferSheet extends StatefulWidget {
 
   final String method;
   final double amount;
-  final Future<({Uri? link, String? walletNumber})> Function() load;
+  final Future<({Uri? link, String? instapayHandle, String? walletNumber})>
+  Function() load;
   final Future<void> Function(Uint8List bytes, String type) submit;
 
   @override
@@ -34,6 +35,7 @@ class _OrderTransferSheetState extends State<OrderTransferSheet> {
   String? _error;
   bool _busy = false;
   bool _copiedWallet = false;
+  bool _copiedHandle = false;
 
   Future<void> _pickReceipt() async {
     if (_busy) return;
@@ -107,17 +109,27 @@ class _OrderTransferSheetState extends State<OrderTransferSheet> {
     if (mounted) setState(() => _error = 'تعذر فتح رابط إنستاباي.');
   }
 
-  Future<void> _copyWallet(String wallet) async {
+  Future<void> _copyText(String value, {required bool isHandle}) async {
     try {
-      await Clipboard.setData(ClipboardData(text: wallet));
+      await Clipboard.setData(ClipboardData(text: value));
       if (mounted) {
         setState(() {
-          _copiedWallet = true;
+          if (isHandle) {
+            _copiedHandle = true;
+          } else {
+            _copiedWallet = true;
+          }
           _error = null;
         });
       }
     } on Exception {
-      if (mounted) setState(() => _error = 'تعذر نسخ رقم المحفظة.');
+      if (mounted) {
+        setState(
+          () => _error = isHandle
+              ? 'تعذر نسخ عنوان إنستاباي.'
+              : 'تعذر نسخ رقم المحفظة.',
+        );
+      }
     }
   }
 
@@ -226,11 +238,66 @@ class _OrderTransferSheetState extends State<OrderTransferSheet> {
                   );
                 }
                 final link = data.link;
+                final handle = data.instapayHandle;
                 final wallet = data.walletNumber;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,
                   children: [
+                    if (instapay && handle != null && _receipt == null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryContainer,
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: .35),
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'عنوان / رقم إنستاباي',
+                                    style: text.labelMedium?.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: SelectableText(
+                                      handle,
+                                      style: text.titleSmall?.copyWith(
+                                        color: AppColors.navy,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _copyText(handle, isHandle: true),
+                              icon: Icon(
+                                _copiedHandle
+                                    ? Icons.check_rounded
+                                    : Icons.copy_outlined,
+                                size: 15,
+                              ),
+                              label: Text(_copiedHandle ? 'تم النسخ' : 'نسخ'),
+                            ),
+                          ],
+                        ),
+                      ),
                     if (instapay && link != null && _receipt == null)
                       FilledButton.icon(
                         style: primaryButton,
@@ -241,7 +308,9 @@ class _OrderTransferSheetState extends State<OrderTransferSheet> {
                     else if (!instapay && wallet != null && _receipt == null)
                       FilledButton.icon(
                         style: primaryButton,
-                        onPressed: _busy ? null : () => _copyWallet(wallet),
+                        onPressed: _busy
+                            ? null
+                            : () => _copyText(wallet, isHandle: false),
                         icon: Icon(
                           _copiedWallet
                               ? Icons.check_rounded
@@ -254,7 +323,9 @@ class _OrderTransferSheetState extends State<OrderTransferSheet> {
                               : 'نسخ رقم المحفظة $wallet',
                         ),
                       )
-                    else if ((instapay ? link : wallet) == null)
+                    else if (instapay
+                        ? (link == null && handle == null)
+                        : wallet == null)
                       Text(
                         instapay
                             ? 'رابط إنستاباي غير متاح لهذا الطلب. يمكنك تغيير طريقة الدفع.'

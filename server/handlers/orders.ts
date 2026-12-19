@@ -223,12 +223,15 @@ export default async function handler(req: any, res: any) {
         return res.status(409).json({ error: 'بيانات التحويل غير متاحة لهذا الطلب.' });
       }
       const { data: settings, error: settingsError } = await supabaseAdminClient()
-        .from('store_transfer_payment_settings').select('instapay_link,wallet_phone')
+        .from('store_transfer_payment_settings').select('instapay_link,instapay_handle,wallet_phone')
         .eq('store_id', order.store_id).maybeSingle();
       if (settingsError) return res.status(503).json({ error: 'تعذر تحميل بيانات التحويل. حاول مجددًا.' });
       const link = input.paymentMethod === 'instapay' ? instapayPaymentLink(settings?.instapay_link) : null;
+      const rawHandle = input.paymentMethod === 'instapay' && typeof settings?.instapay_handle === 'string'
+        ? settings.instapay_handle.trim() : '';
+      const instapayHandle = rawHandle && rawHandle.length <= 120 ? rawHandle : null;
       const walletNumber = input.paymentMethod === 'vodafone_cash' ? walletPaymentNumber(settings?.wallet_phone) : null;
-      return res.status(200).json({ orderId: order.id, paymentMethod: input.paymentMethod, link, walletNumber });
+      return res.status(200).json({ orderId: order.id, paymentMethod: input.paymentMethod, link, instapayHandle, walletNumber });
     }
 
     if (input.action === 'change-payment-method') {

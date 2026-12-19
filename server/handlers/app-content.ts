@@ -6,6 +6,7 @@ import { readHome, validateHome, validatePromotion } from '../appContent.ts';
 import { activeLaunchPopup, deleteLaunchPopup, launchPopupList, saveLaunchPopup } from '../launchPopup.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
+import { instapayPaymentLink, walletPaymentNumber } from '../transferPayments.ts';
 
 const contentFilePath = path.resolve(process.cwd(), 'data/app_content.json');
 
@@ -51,10 +52,33 @@ export default async function handler(req: any, res: any) {
     if (req.method === 'GET') {
       if (req.query?.view === 'checkout') {
         res.setHeader('Cache-Control', 'no-store');
-        return res.status(200).json({
+        const base = {
           geideaAvailable: req.geideaEnabled !== false && GeideaGateway.isConfigured(),
           currency: 'EGP',
-        });
+        };
+        const rawStoreId = typeof req.query?.storeId === 'string' ? req.query.storeId.trim() : '';
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawStoreId)) {
+          return res.status(200).json(base);
+        }
+        try {
+          const { data: settings, error } = await supabaseAdminClient()
+            .from('store_transfer_payment_settings')
+            .select('instapay_handle,instapay_link,wallet_phone')
+            .eq('store_id', rawStoreId)
+            .maybeSingle();
+          if (error) return res.status(200).json({ ...base, transfer: null });
+          const rawHandle = typeof settings?.instapay_handle === 'string' ? settings.instapay_handle.trim() : '';
+          return res.status(200).json({
+            ...base,
+            transfer: {
+              instapayHandle: rawHandle && rawHandle.length <= 120 ? rawHandle : null,
+              instapayLink: instapayPaymentLink(settings?.instapay_link),
+              walletPhone: walletPaymentNumber(settings?.wallet_phone),
+            },
+          });
+        } catch {
+          return res.status(200).json({ ...base, transfer: null });
+        }
       }
 
       const local = await readAppContent();

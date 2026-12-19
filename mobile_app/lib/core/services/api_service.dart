@@ -19,6 +19,12 @@ class ApiRequestException implements Exception {
   String toString() => message;
 }
 
+typedef StoreTransferInfo = ({
+  String? instapayHandle,
+  Uri? instapayLink,
+  String? walletPhone,
+});
+
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
@@ -179,10 +185,59 @@ class ApiService {
     return status as String;
   }
 
-  Future<({Uri? link, String? walletNumber})> orderTransferDetails(
-    String orderId,
-    String method,
-  ) async {
+  static Uri? _validInstapayUri(dynamic raw) {
+    final link = Uri.tryParse(raw?.toString() ?? '');
+    if (link == null ||
+        link.scheme != 'https' ||
+        link.host != 'ipn.eg' ||
+        link.userInfo.isNotEmpty ||
+        (link.hasPort && link.port != 443) ||
+        !link.path.startsWith('/S/')) {
+      return null;
+    }
+    return link;
+  }
+
+  static String? _validWalletNumber(dynamic raw) {
+    final wallet = raw?.toString().trim();
+    if (wallet == null || !RegExp(r'^01[0125][0-9]{8}$').hasMatch(wallet)) {
+      return null;
+    }
+    return wallet;
+  }
+
+  Future<StoreTransferInfo?> storeTransferInfo(String storeId) async {
+    final id = storeId.trim();
+    if (id.isEmpty) return null;
+    try {
+      final response = await http
+          .get(
+            Uri.parse(
+              '$baseUrl/api/app-content?view=checkout&storeId=${Uri.encodeQueryComponent(id)}',
+            ),
+            headers: const {'Accept': 'application/json'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final transfer = decoded['transfer'];
+      if (transfer is! Map<String, dynamic>) return null;
+      final rawHandle = transfer['instapayHandle']?.toString().trim() ?? '';
+      return (
+        instapayHandle: rawHandle.isNotEmpty && rawHandle.length <= 120
+            ? rawHandle
+            : null,
+        instapayLink: _validInstapayUri(transfer['instapayLink']),
+        walletPhone: _validWalletNumber(transfer['walletPhone']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({Uri? link, String? instapayHandle, String? walletNumber})>
+  orderTransferDetails(String orderId, String method) async {
     final details = await _orderPaymentAction({
       'action': 'transfer-details',
       'orderId': orderId,
@@ -191,24 +246,17 @@ class ApiService {
     if (details['orderId'] != orderId || details['paymentMethod'] != method) {
       throw const ApiRequestException('تعذر التحقق من بيانات التحويل.');
     }
-    final link = Uri.tryParse(details['link']?.toString() ?? '');
-    final wallet = details['walletNumber']?.toString();
+    final rawHandle = details['instapayHandle']?.toString().trim() ?? '';
     return (
-      link:
+      link: method == 'instapay' ? _validInstapayUri(details['link']) : null,
+      instapayHandle:
           method == 'instapay' &&
-              link != null &&
-              link.scheme == 'https' &&
-              link.host == 'ipn.eg' &&
-              link.userInfo.isEmpty &&
-              (!link.hasPort || link.port == 443) &&
-              link.path.startsWith('/S/')
-          ? link
+              rawHandle.isNotEmpty &&
+              rawHandle.length <= 120
+          ? rawHandle
           : null,
-      walletNumber:
-          method == 'vodafone_cash' &&
-              wallet != null &&
-              RegExp(r'^01[0125][0-9]{8}$').hasMatch(wallet)
-          ? wallet
+      walletNumber: method == 'vodafone_cash'
+          ? _validWalletNumber(details['walletNumber'])
           : null,
     );
   }

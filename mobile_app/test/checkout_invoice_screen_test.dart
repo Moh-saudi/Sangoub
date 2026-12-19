@@ -483,4 +483,61 @@ void main() {
     expect(find.text('تسجيل الدخول للمتابعة'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('selecting InstaPay or Vodafone Cash shows registered store transfer details', (
+    tester,
+  ) async {
+    final cart = CartProvider()..addProduct(_product, quantity: 1);
+    addTearDown(cart.dispose);
+    final requestedStores = <String>[];
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>(create: (_) => _GuestAuth()),
+          ChangeNotifierProvider<CatalogProvider>(
+            create: (_) => _CheckoutCatalog(),
+          ),
+          ChangeNotifierProvider<CartProvider>.value(value: cart),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (_, page) =>
+              Directionality(textDirection: TextDirection.rtl, child: page!),
+          home: CheckoutInvoiceScreen(
+            loadTransferInfo: (storeId) async {
+              requestedStores.add(storeId);
+              return (
+                instapayHandle: 'wahati@instapay',
+                instapayLink: Uri.parse('https://ipn.eg/S/wahati/instapay/'),
+                walletPhone: '01012345678',
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final instapay = find.text('إنستاباي (InstaPay)');
+    await tester.ensureVisible(instapay);
+    await tester.pumpAndSettle();
+    await tester.tap(instapay);
+    await tester.pumpAndSettle();
+
+    expect(requestedStores, ['store']);
+    expect(find.byKey(const ValueKey('checkout-transfer-info')), findsOneWidget);
+    expect(find.text('wahati@instapay'), findsOneWidget);
+    expect(find.byKey(const ValueKey('checkout-open-instapay-link')), findsOneWidget);
+
+    final wallet = find.text('فودافون كاش ومحافظ');
+    await tester.ensureVisible(wallet);
+    await tester.pumpAndSettle();
+    await tester.tap(wallet);
+    await tester.pumpAndSettle();
+
+    // Cached per store, no duplicate request.
+    expect(requestedStores, ['store']);
+    expect(find.text('01012345678'), findsOneWidget);
+    expect(find.byKey(const ValueKey('checkout-copy-wallet')), findsOneWidget);
+  });
 }
