@@ -33,13 +33,31 @@ class _Guest extends Fake with ChangeNotifier implements AuthProvider {
 }
 
 class _Reader extends VoltListReader {
+  _Reader({List<({String text, String intent})>? turns})
+    : _turns = turns ?? const [(text: '2 × معكرونة\nسكر\nفول سوداني', intent: 'items')];
+
+  final List<({String text, String intent})> _turns;
+  final awaitingFlags = <bool>[];
   final spoken = <({String store, int items, int missing, double total})>[];
+  int _turnIndex = 0;
+
+  @override
+  Future<({String text, String intent})> readVoiceTurn(
+    Uint8List audio, {
+    String mimeType = 'audio/mp4',
+    bool awaitingConfirmation = false,
+  }) async {
+    awaitingFlags.add(awaitingConfirmation);
+    final turn = _turns[_turnIndex < _turns.length ? _turnIndex : _turns.length - 1];
+    _turnIndex++;
+    return turn;
+  }
 
   @override
   Future<String> readVoice(
     Uint8List audio, {
     String mimeType = 'audio/mp4',
-  }) async => '2 × معكرونة\nسكر\nفول سوداني';
+  }) async => (await readVoiceTurn(audio, mimeType: mimeType)).text;
 
   @override
   Future<({String text, Uint8List? wav})> speak({
@@ -75,6 +93,11 @@ class _Recorder extends Fake implements AudioRecorder {
 }
 
 class _Catalog extends CatalogProvider {
+  _Catalog({List<ProductModel>? extraProducts})
+    : _extraProducts = extraProducts ?? const [];
+
+  final List<ProductModel> _extraProducts;
+
   @override
   Future<void> refresh() async {}
 
@@ -89,6 +112,13 @@ class _Catalog extends CatalogProvider {
       deliveryTime: '30 دقيقة',
       deliveryFee: 15,
     ),
+    StoreModel(
+      id: 'wahati',
+      name: 'الواحاتي',
+      status: 'open',
+      deliveryTime: '20 دقيقة',
+      deliveryFee: 25,
+    ),
     StoreModel(id: 'closed', name: 'بقالة مغلقة', status: 'closed'),
   ];
 
@@ -100,8 +130,8 @@ class _Catalog extends CatalogProvider {
       _stores.where((store) => store.id == storeId).firstOrNull;
 
   @override
-  List<ProductModel> get products => const [
-    ProductModel(
+  List<ProductModel> get products => [
+    const ProductModel(
       id: 'pasta',
       storeId: 'market',
       storeName: 'ماركت الحي',
@@ -110,7 +140,7 @@ class _Catalog extends CatalogProvider {
       price: 18.5,
       category: 'supermarket',
     ),
-    ProductModel(
+    const ProductModel(
       id: 'pasta-closed',
       storeId: 'closed',
       storeName: 'بقالة مغلقة',
@@ -119,7 +149,7 @@ class _Catalog extends CatalogProvider {
       price: 16,
       category: 'supermarket',
     ),
-    ProductModel(
+    const ProductModel(
       id: 'sugar',
       storeId: 'market',
       storeName: 'ماركت الحي',
@@ -128,13 +158,20 @@ class _Catalog extends CatalogProvider {
       price: 32,
       category: 'supermarket',
     ),
+    ..._extraProducts,
   ];
 }
 
-Widget _app(Widget home, CartProvider cart) => MultiProvider(
+Widget _app(
+  Widget home,
+  CartProvider cart, {
+  List<ProductModel>? extraProducts,
+}) => MultiProvider(
   providers: [
     ChangeNotifierProvider<AuthProvider>(create: (_) => _Guest()),
-    ChangeNotifierProvider<CatalogProvider>(create: (_) => _Catalog()),
+    ChangeNotifierProvider<CatalogProvider>(
+      create: (_) => _Catalog(extraProducts: extraProducts),
+    ),
     ChangeNotifierProvider<CartProvider>.value(value: cart),
   ],
   child: MaterialApp(
@@ -329,8 +366,11 @@ void main() {
 
     expect(find.text('سمعتك تقول:'), findsOneWidget);
     expect(find.byKey(const ValueKey('volt-shopping-reply')), findsOneWidget);
-    expect(find.textContaining('لقيت لك صنفين من ماركت الحي'), findsOneWidget);
+    expect(find.text('مساعد سنجوب الصوتي'), findsOneWidget);
+    expect(find.textContaining('أهلاً بك في سنجوب. لقيت لك صنفين من ماركت الحي'), findsOneWidget);
     expect(find.textContaining('شامل التوصيل والخدمة'), findsWidgets);
+    expect(find.textContaining('إصدار الفاتورة'), findsWidgets);
+    expect(find.byKey(const ValueKey('volt-shopping-confirm-invoice')), findsOneWidget);
     expect(reader.spoken.single.items, 2);
     expect(reader.spoken.single.missing, 1);
     expect(reader.spoken.single.total, closeTo(88.90, .001));
@@ -343,6 +383,78 @@ void main() {
     expect(find.byKey(const ValueKey('volt-shopping-replay')), findsNothing);
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.getBool('sangoub_volt_voice_muted_v1'), isTrue);
+  });
+
+  testWidgets('voice confirmation matches sandwich alias and opens invoice', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final audio = File('${Directory.systemTemp.path}/volt_test_confirm.m4a');
+    await tester.runAsync(() => audio.writeAsBytes([0, 1, 2]));
+    final reader = _Reader(
+      turns: const [
+        (text: '5 × ساندوتش فول', intent: 'items'),
+        (text: '', intent: 'confirm'),
+      ],
+    );
+    final cart = CartProvider();
+    final played = <Uint8List>[];
+    var checkoutOpened = 0;
+    await tester.pumpWidget(
+      _app(
+        VoltShoppingScreen(
+          reader: reader,
+          recorder: _Recorder(audio.path),
+          playAudio: (wav) async => played.add(wav),
+          openCheckout: (_) async => checkoutOpened++,
+        ),
+        cart,
+        extraProducts: const [
+          ProductModel(
+            id: 'ful',
+            storeId: 'wahati',
+            storeName: 'الواحاتي',
+            name: 'سندوتش فول مدمس',
+            description: '',
+            price: 16.5,
+            category: 'سندوتشات',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // First turn: customer orders "5 ساندوتش فول" (with alef).
+    await tester.tap(find.byKey(const ValueKey('volt-shopping-mic')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('volt-shopping-stop')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+
+    expect(reader.awaitingFlags, [false]);
+    expect(find.textContaining('لقيت لك صنف واحد من الواحاتي'), findsOneWidget);
+    expect(find.byKey(const ValueKey('volt-shopping-confirm-invoice')), findsOneWidget);
+    expect(played, hasLength(1));
+
+    // Second turn: customer replies "تمام" -> adds 5 items and opens invoice.
+    await tester.runAsync(() => audio.writeAsBytes([0, 1, 2]));
+    await tester.tap(find.byKey(const ValueKey('volt-shopping-mic')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('volt-shopping-stop')), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('volt-shopping-stop')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+
+    expect(reader.awaitingFlags, [false, true]);
+    expect(cart.itemCount, 5);
+    expect(cart.items.values.single.productId, 'ful');
+    expect(checkoutOpened, 1);
   });
 
   testWidgets('quantities outside 1 to 99 are refused', (tester) async {

@@ -49,6 +49,30 @@ void main() {
     test('unifies spellings, removes the article and filler', () {
       expect(ShoppingListMatcher.words('عايز علبة المعكرونة'), ['مكرونه']);
       expect(ShoppingListMatcher.words('رز أبيض'), ['ارز', 'ابيض']);
+      expect(ShoppingListMatcher.words('ساندوتش فول'), ['سندوتش', 'فول']);
+      expect(ShoppingListMatcher.words('ساندويتش فلافل'), ['سندوتش', 'طعميه']);
+    });
+
+    test('matches common Egyptian food spelling variants', () {
+      final menu = [
+        _product('ful', 'سندوتش فول مدمس'),
+        _product('taamiya', 'سندوتش طعمية'),
+        _product('bread', 'خبز فينو طازج'),
+        _product('milk', 'حليب كامل الدسم 1 لتر'),
+        _product('shawarma', 'شاورما دجاج سوري'),
+      ];
+      List<String> ids(String line) => ShoppingListMatcher.suggestions(
+        line,
+        menu,
+        orderable: (_) => true,
+      ).map((product) => product.id).toList();
+
+      expect(ids('ساندوتش فول'), contains('ful'));
+      expect(ids('5 × ساندوتش فول'.split('×').last), contains('ful'));
+      expect(ids('ساندويتش فلافل'), contains('taamiya'));
+      expect(ids('عيش فينو'), ['bread']);
+      expect(ids('لبن'), ['milk']);
+      expect(ids('شاورمة فراخ'), ['shawarma']);
     });
   });
 

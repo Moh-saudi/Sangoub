@@ -7,7 +7,7 @@ test("the reply names the store, the item count and the full total", () => {
   assert.ok(input);
   assert.equal(
     voltReplyText(input),
-    "تمام، لقيت لك 3 أصناف من هايبر وان. الإجمالي 245 جنيه و50 قرش شامل التوصيل والخدمة.",
+    "أهلاً بك في سنجوب. لقيت لك 3 أصناف من هايبر وان. الإجمالي 245 جنيه و50 قرش شامل التوصيل والخدمة. لو تمام، قول لي تمام أو اضغط تأكيد لإصدار الفاتورة.",
   );
 });
 
@@ -23,6 +23,13 @@ test("nothing found offers the courier", () => {
   const input = parseVoltReply({ store: "", items: 0, missing: 2, total: 0 });
   assert.ok(input);
   assert.match(voltReplyText(input), /مندوب سنجوب/);
+});
+
+test("store names with slash or parentheses are accepted while URLs are refused", () => {
+  const pharmacy = parseVoltReply({ store: "صيدلية العاصمة - 24/7", items: 1, missing: 0, total: 50 });
+  assert.ok(pharmacy);
+  assert.match(voltReplyText(pharmacy), /صيدلية العاصمة - 24\/7/);
+  assert.match(voltReplyText(pharmacy), /لإصدار الفاتورة/);
 });
 
 test("free text and out-of-range values are refused", () => {

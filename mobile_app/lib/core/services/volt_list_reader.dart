@@ -40,6 +40,18 @@ class VoltListReader {
     Uint8List audio, {
     String mimeType = 'audio/mp4',
   }) async {
+    final turn = await readVoiceTurn(audio, mimeType: mimeType);
+    return turn.text;
+  }
+
+  /// Reads one voice turn from the grouped order. When [awaitingConfirmation]
+  /// is true, short replies such as "تمام" return intent `confirm` so the app
+  /// can issue the invoice directly without requiring another tap.
+  Future<({String text, String intent})> readVoiceTurn(
+    Uint8List audio, {
+    String mimeType = 'audio/mp4',
+    bool awaitingConfirmation = false,
+  }) async {
     final encoded = base64Encode(audio);
     if (encoded.length > maxAudioBase64) {
       throw const ApiRequestException(
@@ -48,10 +60,18 @@ class VoltListReader {
     }
     final data = await _post(
       'list-voice',
-      {'audioBase64': encoded, 'mimeType': mimeType},
+      {
+        'audioBase64': encoded,
+        'mimeType': mimeType,
+        if (awaitingConfirmation) 'awaitingConfirmation': true,
+      },
       fallback: 'تعذر تحويل صوتك لطلب الآن. حاول مرة تانية أو اكتب طلبك.',
     );
-    return (data['text'] ?? '').toString();
+    final rawIntent = (data['intent'] ?? 'items').toString();
+    final intent = rawIntent == 'confirm' || rawIntent == 'cancel'
+        ? rawIntent
+        : 'items';
+    return (text: (data['text'] ?? '').toString(), intent: intent);
   }
 
   /// Spoken reply after a voice list: the server builds the sentence from

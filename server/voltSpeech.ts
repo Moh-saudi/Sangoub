@@ -9,7 +9,7 @@ export type VoltReplyInput = {
   total: number;
 };
 
-const STORE_NAME = /^[\p{L}\p{N} .'&\-]{1,60}$/u;
+const STORE_NAME = /^[\p{L}\p{N} .'&\-/()،]{1,60}$/u;
 
 function count(value: unknown, max: number): number | null {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max
@@ -43,10 +43,11 @@ function itemsPhrase(items: number): string {
 
 export function voltReplyText({ store, items, missing, total }: VoltReplyInput): string {
   if (items === 0) {
-    return "للأسف مالقيتش الأصناف دي دلوقتي. تقدر تخلّي مندوب سنجوب يجيبها لك.";
+    return "أهلاً بك في سنجوب. للأسف الأصناف دي مش متاحة في المتاجر المفتوحة دلوقتي، لكن تقدر تخلّي مندوب سنجوب يجيبها لك من أي مكان.";
   }
-  let text = `تمام، لقيت لك ${itemsPhrase(items)} من ${store}. الإجمالي ${spokenMoney(total)} شامل التوصيل والخدمة.`;
+  let text = `أهلاً بك في سنجوب. لقيت لك ${itemsPhrase(items)} من ${store}. الإجمالي ${spokenMoney(total)} شامل التوصيل والخدمة.`;
   if (missing === 1) text += " وفيه صنف مش لاقيينه، تقدر تخلّي مندوب سنجوب يجيبه.";
   else if (missing > 1) text += ` وفيه ${itemsPhrase(missing)} مش لاقيينهم، تقدر تخلّي مندوب سنجوب يجيبهم.`;
+  text += " لو تمام، قول لي تمام أو اضغط تأكيد لإصدار الفاتورة.";
   return text;
 }

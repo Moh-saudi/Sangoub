@@ -4,7 +4,7 @@ import { supabaseIdentity } from "../../server/supabaseIdentity.ts";
 import { parseVoltReply, voltReplyText } from "../../server/voltSpeech.ts";
 
 // gemini-2.5-flash is closed to new API keys; GEMINI_MODEL still overrides this.
-const DEFAULT_MODEL = "gemini-3.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 // Voice replies; GEMINI_TTS_MODEL overrides, the preview model is the fallback.
 const TTS_MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview"];
 const PUBLIC_ACTIONS = ["read-list", "list-voice", "speak"];
@@ -18,6 +18,16 @@ const LIST_SCHEMA = {
     items: { type: "ARRAY", items: { type: "OBJECT", required: ["name", "amount"],
       properties: { name: { type: "STRING" }, amount: { type: "STRING" } } } },
     needsReview: { type: "BOOLEAN" }
+  }
+};
+
+const VOICE_CONFIRM_SCHEMA = {
+  type: "OBJECT", required: ["items", "needsReview", "intent"],
+  properties: {
+    items: { type: "ARRAY", items: { type: "OBJECT", required: ["name", "amount"],
+      properties: { name: { type: "STRING" }, amount: { type: "STRING" } } } },
+    needsReview: { type: "BOOLEAN" },
+    intent: { type: "STRING", enum: ["items", "confirm", "cancel"] }
   }
 };
 
@@ -166,16 +176,30 @@ Respond with valid JSON ONLY. No markdown backticks or commentary.`;
           .status(400)
           .json({ error: "التسجيل غير صالح أو طويل جدًا." });
       if (action === "list-voice") {
+        const awaitingConfirmation = body.awaitingConfirmation === true;
+        const prompt = awaitingConfirmation
+          ? listPrompt + " إذا كان العميل يرد بالموافقة أو التأكيد فقط بدون أصناف جديدة (مثل: أيوة، تمام، موافق، أكد، أكد الطلب، ماشي، اوكي، كمل، اصدر الفاتورة)، اجعل intent تساوي confirm واترك items فارغة. وإذا قال إلغاء أو لا شكراً فقط، اجعل intent تساوي cancel واترك items فارغة. وإلا اجعل intent تساوي items واستخرج الأصناف."
+          : listPrompt;
         const output = await ai.models.generateContent({
           model,
           contents: [
-            { text: listPrompt },
+            { text: prompt },
             { inlineData: { mimeType: body.mimeType, data: body.audioBase64 } },
           ],
-          config: { temperature: 0, maxOutputTokens: 4096, responseMimeType: "application/json", responseSchema: LIST_SCHEMA },
+          config: {
+            temperature: 0,
+            maxOutputTokens: 4096,
+            responseMimeType: "application/json",
+            responseSchema: awaitingConfirmation ? VOICE_CONFIRM_SCHEMA : LIST_SCHEMA,
+          },
         });
         const result = JSON.parse(output.text || "{}");
-        return res.json({ text: formatListItems(result.items).slice(0, 2000), needsReview: result.needsReview === true });
+        const intent = awaitingConfirmation &&
+          (result.intent === "confirm" || result.intent === "cancel") &&
+          (!Array.isArray(result.items) || result.items.length === 0)
+          ? result.intent
+          : "items";
+        return res.json({ text: formatListItems(result.items).slice(0, 2000), needsReview: result.needsReview === true, intent });
       }
       const output = await ai.models.generateContent({
         model,

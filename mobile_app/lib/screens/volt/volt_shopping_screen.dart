@@ -51,6 +51,7 @@ class VoltShoppingScreen extends StatefulWidget {
     this.recorder,
     this.playAudio,
     this.courierScreen,
+    this.openCheckout,
   });
 
   final VoltListReader? reader;
@@ -61,6 +62,9 @@ class VoltShoppingScreen extends StatefulWidget {
 
   /// Opens the courier trip for lines no store has; tests replace it.
   final WidgetBuilder? courierScreen;
+
+  /// Opens the checkout invoice screen; tests replace it.
+  final Future<void> Function(BuildContext context)? openCheckout;
 
   @override
   State<VoltShoppingScreen> createState() => _VoltShoppingScreenState();
@@ -99,6 +103,10 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
   int _replyRequest = 0;
   AudioPlayer? _player;
   StreamSubscription<void>? _playerDone;
+
+  List<({ProductModel product, int quantity, int index})> _latestSelected =
+      const [];
+  List<ShoppingListLine> _latestLines = const [];
 
   bool get _isBusy => _busy != _Busy.none;
 
@@ -322,16 +330,17 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       _ => value <= 10 ? '$value أصناف' : '$value صنف',
     };
     if (items == 0) {
-      return 'للأسف مالقيتش الأصناف دي دلوقتي. تقدر تخلّي مندوب سنجوب يجيبها لك.';
+      return 'أهلاً بك في سنجوب. للأسف الأصناف دي مش متاحة في المتاجر المفتوحة دلوقتي، لكن تقدر تخلّي مندوب سنجوب يجيبها لك من أي مكان.';
     }
     var text =
-        'تمام، لقيت لك ${count(items)} من $store. الإجمالي ${formatCheckoutMoney(total)} شامل التوصيل والخدمة.';
+        'أهلاً بك في سنجوب. لقيت لك ${count(items)} من $store. الإجمالي ${formatCheckoutMoney(total)} شامل التوصيل والخدمة.';
     if (missing == 1) {
       text += ' وفيه صنف مش لاقيينه، تقدر تخلّي مندوب سنجوب يجيبه.';
     } else if (missing > 1) {
       text +=
           ' وفيه ${count(missing)} مش لاقيينهم، تقدر تخلّي مندوب سنجوب يجيبهم.';
     }
+    text += ' لو تمام، قول لي تمام أو اضغط تأكيد لإصدار الفاتورة.';
     return text;
   }
 
@@ -388,14 +397,14 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       });
       await player.setAudioContext(
         AudioContext(
-          // The notification stream follows the ringer, so silent mode mutes
-          // the reply; iOS ambient audio follows the silent switch.
+          // Use the media channel so the call-center reply stays clearly
+          // audible on phones and emulators regardless of ringer settings.
           android: const AudioContextAndroid(
-            usageType: AndroidUsageType.notification,
+            usageType: AndroidUsageType.media,
             contentType: AndroidContentType.speech,
             audioFocus: AndroidAudioFocus.gainTransientMayDuck,
           ),
-          iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
+          iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
         ),
       );
       await player.play(BytesSource(wav, mimeType: 'audio/wav'));
@@ -583,8 +592,32 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       final audioFile = File(path);
       final bytes = await audioFile.readAsBytes();
       unawaited(audioFile.delete().then((_) {}, onError: (_) {}));
-      final text = await _reader.readVoice(bytes);
+      final awaitingConfirmation = _latestSelected.isNotEmpty;
+      final turn = await _reader.readVoiceTurn(
+        bytes,
+        awaitingConfirmation: awaitingConfirmation,
+      );
       if (!mounted || request != _readRequest) return;
+      if (turn.intent == 'confirm' && _latestSelected.isNotEmpty) {
+        unawaited(_stopSpeaking());
+        final selected = _latestSelected;
+        final lines = _latestLines;
+        setState(() {
+          _heard = 'تمام، أكد الطلب';
+          _busy = _Busy.none;
+          _slow = false;
+        });
+        await _addSelection(selected, lines);
+        return;
+      }
+      if (turn.intent == 'cancel') {
+        unawaited(_stopSpeaking());
+        _clearReply();
+        _heard = 'إلغاء التأكيد';
+        _reply = 'تم إلغاء التأكيد. تقدر تعدّل الأصناف أو تسجّل طلب جديد.';
+        return;
+      }
+      final text = turn.text;
       if (text.trim().isEmpty) {
         throw const ApiRequestException(
           'ماسمعتش أسماء أصناف. قول الصنف والعدد، مثلًا: 2 سكر وكيس رز.',
@@ -665,7 +698,7 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       _error = null;
       _photoNotice = null;
     });
-    await showCheckoutModal(context);
+    await (widget.openCheckout ?? showCheckoutModal)(context);
   }
 
   // ── UI ─────────────────────────────────────────────────────────────────
@@ -702,6 +735,8 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       for (final MapEntry(key: index, value: product) in plan.picks.entries)
         (product: product, quantity: lines[index].quantity, index: index),
     ]..sort((a, b) => a.index.compareTo(b.index));
+    _latestSelected = selected;
+    _latestLines = lines;
     final missing = catalog.isLoading
         ? const <ShoppingListLine>[]
         : [
@@ -797,6 +832,13 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
                       onReplay: _replyAudio == null || _muted || _speaking
                           ? null
                           : () => _play(_replyAudio!),
+                      confirmTotal: selected.isEmpty ? null : estimate,
+                      onConfirmInvoice: selected.isEmpty || _isBusy
+                          ? null
+                          : () {
+                              unawaited(_stopSpeaking());
+                              unawaited(_addSelection(selected, lines));
+                            },
                     ),
                   if (_photoNotice != null) _Bubble(_photoNotice!),
                   if (lines.isNotEmpty) ...[
@@ -988,12 +1030,16 @@ class _ReplyBubble extends StatelessWidget {
     required this.speaking,
     required this.muted,
     required this.onReplay,
+    this.onConfirmInvoice,
+    this.confirmTotal,
   });
 
   final String text;
   final bool speaking;
   final bool muted;
   final VoidCallback? onReplay;
+  final VoidCallback? onConfirmInvoice;
+  final double? confirmTotal;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -1002,46 +1048,105 @@ class _ReplyBubble extends StatelessWidget {
       key: const ValueKey('volt-shopping-reply'),
       margin: const EdgeInsets.only(bottom: 12),
       constraints: const BoxConstraints(maxWidth: 440),
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 6, 10),
-      decoration: const BoxDecoration(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 12),
+      decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.fromBorderSide(BorderSide(color: _line)),
-        borderRadius: BorderRadiusDirectional.only(
+        border: Border.all(
+          color: onConfirmInvoice != null ? _chosen : _line,
+          width: onConfirmInvoice != null ? 1.5 : 1,
+        ),
+        borderRadius: const BorderRadiusDirectional.only(
           topStart: Radius.circular(4),
           topEnd: Radius.circular(16),
           bottomStart: Radius.circular(16),
           bottomEnd: Radius.circular(16),
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                text,
-                style: GoogleFonts.cairo(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: _ink,
-                  height: 1.7,
+          Row(
+            children: [
+              Icon(
+                Icons.support_agent_rounded,
+                size: 18,
+                color: speaking ? AppColors.primary : _chosen,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'مساعد سنجوب الصوتي',
+                  style: GoogleFonts.cairo(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: _chosen,
+                  ),
                 ),
+              ),
+              if (!muted)
+                IconButton(
+                  key: const ValueKey('volt-shopping-replay'),
+                  tooltip: speaking ? 'بيتكلم الآن' : 'اسمع الرد تاني',
+                  onPressed: onReplay,
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  icon: Icon(
+                    speaking ? Icons.graphic_eq_rounded : Icons.replay_rounded,
+                    size: 19,
+                    color: speaking ? AppColors.primary : _muted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              text,
+              style: GoogleFonts.cairo(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: _ink,
+                height: 1.7,
               ),
             ),
           ),
-          if (!muted)
-            IconButton(
-              key: const ValueKey('volt-shopping-replay'),
-              tooltip: speaking ? 'بيتكلم الآن' : 'اسمع الرد تاني',
-              onPressed: onReplay,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                speaking ? Icons.graphic_eq_rounded : Icons.replay_rounded,
-                size: 20,
-                color: speaking ? _chosen : _muted,
+          if (onConfirmInvoice != null && confirmTotal != null) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              key: const ValueKey('volt-shopping-confirm-invoice'),
+              onPressed: onConfirmInvoice,
+              icon: const Icon(Icons.receipt_long_rounded, size: 18),
+              label: Text(
+                'تأكيد الطلب وإصدار الفاتورة (${formatCheckoutMoney(confirmTotal!)})',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _chosen,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: GoogleFonts.cairo(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
+            if (!muted) ...[
+              const SizedBox(height: 6),
+              Text(
+                'أو اضغط الميكروفون وقول «تمام» للتأكيد بالصوت',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.cairo(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: _muted,
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     ),
