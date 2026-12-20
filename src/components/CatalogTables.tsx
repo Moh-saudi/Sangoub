@@ -1,4 +1,4 @@
-import { Archive, Image as ImageIcon, Pencil, RotateCcw, Sparkles, Store as StoreIcon, Trash2 } from 'lucide-react';
+import { Archive, Image as ImageIcon, Pencil, RotateCcw, SlidersHorizontal, Sparkles, Store as StoreIcon, Trash2 } from 'lucide-react';
 import type { Product, Store } from '../types';
 import { formatEGP } from '../utils/orderCalculations';
 import { matchStoreId } from '../utils/storeAssets';
@@ -44,6 +44,9 @@ export function CatalogProductTable({
         <tbody>
           {products.map(product => {
             const stats = performance.get(product.id);
+            const optionGroups = product.optionGroups || [];
+            const groupsCount = optionGroups.length;
+            const optionsCount = optionGroups.reduce((sum, g) => sum + (g.options?.length || 0), 0);
             const matchedStore = stores.find(s => s.id === product.storeId || matchStoreId(s.id, product.storeId) || (Boolean(product.storeName) && s.name === product.storeName));
             const storeName = matchedStore?.name || product.storeName || (product.storeId === 'b1111111-2222-3333-4444-555555555501' ? 'صيدلية العاصمة المركزية - 24/7' : 'سنجوب ماركت');
 
@@ -64,6 +67,28 @@ export function CatalogProductTable({
                             {product.barcode}
                           </span>
                         )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onEdit(product.id)}
+                          title={
+                            groupsCount > 0
+                              ? `مجموعات الإضافات: ${optionGroups.map(g => g.title).join('، ')}`
+                              : 'اضغط لإضافة إضافات أو خيارات لهذا الصنف'
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer disabled:opacity-50 ${
+                            groupsCount > 0
+                              ? 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'
+                              : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200/70'
+                          }`}
+                        >
+                          <SlidersHorizontal size={10} />
+                          <span>
+                            {groupsCount > 0
+                              ? `به إضافات (${groupsCount} · ${optionsCount} خيار)`
+                              : 'بدون إضافات'}
+                          </span>
+                        </button>
                       </div>
                       <strong className={`block text-sm font-black text-slate-900 ${product.archived ? 'line-through text-slate-400' : ''}`}>
                         {product.name}

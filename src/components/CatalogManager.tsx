@@ -103,6 +103,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   const [sort, setSort] = useState("name");
   const [onlyMissingImages, setOnlyMissingImages] = useState(false);
   const [onlyOffers, setOnlyOffers] = useState(false);
+  const [optionsFilter, setOptionsFilter] = useState<'all' | 'with' | 'without'>('all');
   const [storeStatusFilter, setStoreStatusFilter] = useState("");
   const [editor, setEditor] = useState<{ kind: "products" | "stores"; id?: string; enableOnSave?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -185,12 +186,14 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     const itemAvailable = item.inStock && isStoreOpen(item.storeId);
     const hasOffer = hasProductOffer(item);
     const isMissingImage = !item.imageUrl || item.imageUrl.trim() === '';
+    const hasOptions = (item.optionGroups?.length || 0) > 0;
 
     const matchesSearch = !search.trim() || text.includes(search.trim().toLocaleLowerCase("ar"));
     const matchesStore = !storeFilter || item.storeId === storeFilter || matchStoreId(item.storeId, storeFilter);
     const matchesCategory = !category || item.category === category;
     const matchesOffer = !onlyOffers || hasOffer;
     const matchesMissingImage = !onlyMissingImages || isMissingImage;
+    const matchesOptions = optionsFilter === 'all' || (optionsFilter === 'with' ? hasOptions : !hasOptions);
 
     const matchesAvailability = availability === "archived"
       ? item.archived
@@ -208,6 +211,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
       matchesCategory &&
       matchesOffer &&
       matchesMissingImage &&
+      matchesOptions &&
       matchesAvailability;
   }).sort((a,b) => {
     if (sort === "price_asc" || sort === "price") return a.price - b.price;
@@ -226,7 +230,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     return matchesSearch && matchesStatus;
   });
 
-  useEffect(() => { setPage(0); }, [search, storeFilter, category, availability, sort, onlyMissingImages, onlyOffers, storeStatusFilter, tab]);
+  useEffect(() => { setPage(0); }, [search, storeFilter, category, availability, sort, onlyMissingImages, onlyOffers, optionsFilter, storeStatusFilter, tab]);
   const resultCount = tab === "products" ? filtered.length : visibleStores.length;
   const lastPage = Math.max(0, Math.ceil(resultCount / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
@@ -234,7 +238,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
   const pagedStores = visibleStores.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const hasFilters = Boolean(
     search ||
-    (tab === "products" && (storeFilter || category || availability !== "active" || sort !== "name" || onlyMissingImages || onlyOffers)) ||
+    (tab === "products" && (storeFilter || category || availability !== "active" || sort !== "name" || onlyMissingImages || onlyOffers || optionsFilter !== "all")) ||
     (tab === "stores" && (search || storeStatusFilter))
   );
 
@@ -246,6 +250,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     setSort("name");
     setOnlyMissingImages(false);
     setOnlyOffers(false);
+    setOptionsFilter("all");
     setStoreStatusFilter("");
   }
   const selectedProduct = editor?.kind === "products" ? products.find((item) => item.id === editor.id) : undefined;
@@ -829,6 +834,33 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
               <Flame size={13} className={onlyOffers ? "text-white" : "text-rose-500"} />
               <span>عروض وخصومات ({discounted.length})</span>
             </button>
+
+            {/* Quick Filter: With Add-ons */}
+            <button
+              type="button"
+              onClick={() => setOptionsFilter(v => v === 'with' ? 'all' : 'with')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                optionsFilter === 'with'
+                  ? 'bg-violet-600 text-white shadow-xs'
+                  : 'bg-slate-100 hover:bg-violet-50 text-slate-700 hover:text-violet-800 border border-slate-200'
+              }`}
+            >
+              <SlidersHorizontal size={13} className={optionsFilter === 'with' ? "text-white" : "text-violet-600"} />
+              <span>به إضافات ({active.filter(p => (p.optionGroups?.length || 0) > 0).length})</span>
+            </button>
+
+            {/* Quick Filter: Without Add-ons */}
+            <button
+              type="button"
+              onClick={() => setOptionsFilter(v => v === 'without' ? 'all' : 'without')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                optionsFilter === 'without'
+                  ? 'bg-slate-700 text-white shadow-xs'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200'
+              }`}
+            >
+              <span>بدون إضافات ({active.filter(p => (p.optionGroups?.length || 0) === 0).length})</span>
+            </button>
           </div>
 
           {hasFilters && (
@@ -1072,7 +1104,10 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     ) : <>
     {tab === "products" ? <><p className="text-xs text-slate-500">{filtered.length} منتج · المبيعات من الأصناف المسلّمة في السجلات المتاحة، قبل خصم القسائم ورسوم التوصيل. التوافر يدوي؛ لا يمثل عدد القطع في المخزن.</p><div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">{visibleProducts.map((product) => {
       const stats = performance.get(product.id);
-      return <article key={product.id} className={`bg-white rounded-2xl border overflow-hidden ${product.archived ? 'border-amber-200 bg-amber-50/20' : 'border-slate-200'}`}><div className="flex gap-3 p-4"><div className="relative w-20 h-20 shrink-0 bg-slate-100 rounded-xl overflow-hidden"><ImageIcon className="absolute m-6 text-slate-300" />{product.imageUrl ? <img src={product.imageUrl} alt={product.name} className="relative w-full h-full object-cover" onLoad={(e) => { e.currentTarget.style.visibility = "visible"; }} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : null}</div><div className="min-w-0"><h2 className={`font-bold break-words ${product.archived ? 'line-through text-slate-500' : ''}`}>{product.name}</h2><p className="text-xs text-slate-500 mt-1">{stores.find((store) => store.id === product.storeId)?.name || product.storeName} · {product.category}</p><strong className="block text-orange-700 mt-2">{formatEGP(product.price)}</strong></div></div>
+      const optionGroups = product.optionGroups || [];
+      const groupsCount = optionGroups.length;
+      const optionsCount = optionGroups.reduce((sum, g) => sum + (g.options?.length || 0), 0);
+      return <article key={product.id} className={`bg-white rounded-2xl border overflow-hidden ${product.archived ? 'border-amber-200 bg-amber-50/20' : 'border-slate-200'}`}><div className="flex gap-3 p-4"><div className="relative w-20 h-20 shrink-0 bg-slate-100 rounded-xl overflow-hidden"><ImageIcon className="absolute m-6 text-slate-300" />{product.imageUrl ? <img src={product.imageUrl} alt={product.name} className="relative w-full h-full object-cover" onLoad={(e) => { e.currentTarget.style.visibility = "visible"; }} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : null}</div><div className="min-w-0"><h2 className={`font-bold break-words ${product.archived ? 'line-through text-slate-500' : ''}`}>{product.name}</h2><p className="text-xs text-slate-500 mt-1">{stores.find((store) => store.id === product.storeId)?.name || product.storeName} · {product.category}</p><div className="flex items-center flex-wrap gap-2 mt-2"><strong className="text-orange-700">{formatEGP(product.price)}</strong><button type="button" disabled={busy} onClick={() => open("products", product.id)} title={groupsCount > 0 ? `مجموعات الإضافات: ${optionGroups.map(g => g.title).join('، ')}` : 'اضغط لإضافة إضافات أو خيارات لهذا الصنف'} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer disabled:opacity-50 ${groupsCount > 0 ? 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200/70'}`}><SlidersHorizontal size={10} /><span>{groupsCount > 0 ? `به إضافات (${groupsCount} · ${optionsCount} خيار)` : 'بدون إضافات'}</span></button></div></div></div>
         <p className="px-4 text-xs text-slate-500 line-clamp-2 min-h-8">{product.description}</p><div className="grid grid-cols-3 text-center text-xs m-4 p-3 rounded-xl bg-slate-50 gap-2"><span><strong className="block">{stats?.sold || 0}</strong>قطعة مسلّمة</span><span><strong className="block">{stats?.pending || 0}</strong>قيد التنفيذ</span><span><strong className="block">{formatEGP(stats?.revenue || 0)}</strong>قيمة الأصناف</span></div>
 <div className="flex flex-wrap gap-2 border-t p-3">
           {!product.archived && (

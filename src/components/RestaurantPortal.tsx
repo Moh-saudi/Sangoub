@@ -755,7 +755,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   // Product sort & filter state
   const [productViewMode, setProductViewMode] = useState<'grid' | 'table'>('grid');
   const [productSort, setProductSort] = useState<'newest' | 'oldest' | 'name' | 'price_asc' | 'price_desc' | 'available'>('newest');
-  const [menuStatusFilter, setMenuStatusFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'discounted' | 'no_image'>('all');
+  const [menuStatusFilter, setMenuStatusFilter] = useState<'all' | 'in_stock' | 'out_of_stock' | 'discounted' | 'no_image' | 'with_options' | 'without_options'>('all');
   const [stockBusyId, setStockBusyId] = useState<string | null>(null);
 
   const storeProductStats = useMemo(() => {
@@ -765,7 +765,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     const outOfStock = active.length - inStock;
     const discounted = active.filter((p) => Boolean(p.originalPrice && p.originalPrice > p.price)).length;
     const noImage = active.filter((p) => !p.imageUrl || !p.imageUrl.trim()).length;
-    return { active: active.length, archived, inStock, outOfStock, discounted, noImage };
+    const withOptions = active.filter((p) => (p.optionGroups?.length || 0) > 0).length;
+    const withoutOptions = active.length - withOptions;
+    return { active: active.length, archived, inStock, outOfStock, discounted, noImage, withOptions, withoutOptions };
   }, [storeProducts]);
 
   const storeCategories = useMemo(() => {
@@ -789,6 +791,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       if (menuStatusFilter === 'out_of_stock' && p.inStock) return false;
       if (menuStatusFilter === 'discounted' && !(p.originalPrice && p.originalPrice > p.price)) return false;
       if (menuStatusFilter === 'no_image' && p.imageUrl && p.imageUrl.trim()) return false;
+      if (menuStatusFilter === 'with_options' && !(p.optionGroups?.length)) return false;
+      if (menuStatusFilter === 'without_options' && (p.optionGroups?.length || 0) > 0) return false;
       if (!query) return true;
       return (
         p.name.toLowerCase().includes(query) ||
@@ -1629,6 +1633,33 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
                     <button
                       type="button"
+                      onClick={() => { setInventoryView('active'); setMenuStatusFilter('with_options'); }}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        inventoryView === 'active' && menuStatusFilter === 'with_options'
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-violet-50/80 text-violet-800 hover:bg-violet-100 border border-violet-200/80'
+                      }`}
+                    >
+                      <SlidersHorizontal size={12} />
+                      <span>به إضافات</span>
+                      <span className="font-mono text-[11px] opacity-85">{storeProductStats.withOptions}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => { setInventoryView('active'); setMenuStatusFilter('without_options'); }}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        inventoryView === 'active' && menuStatusFilter === 'without_options'
+                          ? 'bg-slate-700 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                      }`}
+                    >
+                      <span>بدون إضافات</span>
+                      <span className="font-mono text-[11px] opacity-85">{storeProductStats.withoutOptions}</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => { setInventoryView('archived'); setMenuStatusFilter('all'); }}
                       className={`px-3 py-1.5 rounded-lg font-bold transition-colors cursor-pointer flex items-center gap-1.5 mr-auto ${
                         inventoryView === 'archived'
@@ -1902,12 +1933,36 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                 {prod.description}
                               </p>
                             )}
-                            {(prod.optionGroups?.length || 0) > 0 && (
-                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5900] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-md">
-                                <SlidersHorizontal size={10} />
-                                <span>إضافات ({prod.optionGroups!.length})</span>
-                              </span>
-                            )}
+                            {(() => {
+                              const groups = prod.optionGroups || [];
+                              const gCount = groups.length;
+                              const oCount = groups.reduce((s, g) => s + (g.options?.length || 0), 0);
+                              const canOpen = Boolean(canManage && connected && !prod.archived && onUpdateProductDetails);
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={!canOpen}
+                                  onClick={() => canOpen && setEditingProduct(prod)}
+                                  title={
+                                    gCount > 0
+                                      ? `مجموعات الإضافات: ${groups.map(g => g.title).join('، ')}`
+                                      : 'اضغط لإضافة إضافات أو خيارات لهذا الصنف'
+                                  }
+                                  className={`mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold border px-2 py-0.5 rounded-md transition disabled:cursor-default ${
+                                    gCount > 0
+                                      ? 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100 cursor-pointer'
+                                      : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200/70 cursor-pointer'
+                                  }`}
+                                >
+                                  <SlidersHorizontal size={10} />
+                                  <span>
+                                    {gCount > 0
+                                      ? `به إضافات (${gCount} · ${oCount} خيار)`
+                                      : 'بدون إضافات'}
+                                  </span>
+                                </button>
+                              );
+                            })()}
                           </div>
 
                           {/* Price Row */}
@@ -2121,12 +2176,36 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                     {prod.description}
                                   </div>
                                 )}
-                                {(prod.optionGroups?.length || 0) > 0 && (
-                                  <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5900] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-md">
-                                    <SlidersHorizontal size={10} />
-                                    <span>إضافات ({prod.optionGroups!.length})</span>
-                                  </span>
-                                )}
+                                {(() => {
+                                  const groups = prod.optionGroups || [];
+                                  const gCount = groups.length;
+                                  const oCount = groups.reduce((s, g) => s + (g.options?.length || 0), 0);
+                                  const canOpen = Boolean(canManage && connected && !prod.archived && onUpdateProductDetails);
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={!canOpen}
+                                      onClick={() => canOpen && setEditingProduct(prod)}
+                                      title={
+                                        gCount > 0
+                                          ? `مجموعات الإضافات: ${groups.map(g => g.title).join('، ')}`
+                                          : 'اضغط لإضافة إضافات أو خيارات لهذا الصنف'
+                                      }
+                                      className={`mt-1 inline-flex items-center gap-1 text-[10px] font-bold border px-2 py-0.5 rounded-md transition disabled:cursor-default ${
+                                        gCount > 0
+                                          ? 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100 cursor-pointer'
+                                          : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200/70 cursor-pointer'
+                                      }`}
+                                    >
+                                      <SlidersHorizontal size={10} />
+                                      <span>
+                                        {gCount > 0
+                                          ? `به إضافات (${gCount} · ${oCount} خيار)`
+                                          : 'بدون إضافات'}
+                                      </span>
+                                    </button>
+                                  );
+                                })()}
                               </td>
                               <td className="py-2.5 px-4">
                                 <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-md inline-block">
