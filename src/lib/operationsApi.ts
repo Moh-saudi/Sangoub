@@ -450,7 +450,7 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
       }
     }
 
-    if (body.action === 'create-merchant-product' || body.action === 'set-product-image' || body.action === 'link-catalog-product') {
+    if (body.action === 'create-merchant-product' || body.action === 'update-merchant-product' || body.action === 'set-product-image' || body.action === 'link-catalog-product') {
       return await authenticatedApi('/api/' + endpoint, body);
     }
 
