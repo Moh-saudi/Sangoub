@@ -89,6 +89,17 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
   if (endpoint === 'operations' && body.action === 'prepare') {
     return authenticatedApi('/api/operations', body);
   }
+  if (endpoint === 'operations' && body.action === 'profile') {
+    try {
+      return await authenticatedApi('/api/operations', body);
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 0;
+      if (status === 401 || status === 403) {
+        throw err;
+      }
+      // Fall back to direct Supabase only on 404 or transient network failure
+    }
+  }
   if (serverOrderWorkflow && endpoint === 'operations') {
     if (serverOrderActions.has(body.action)) {
       return authenticatedApi('/api/operations', body);
@@ -199,44 +210,88 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         };
       }
 
-      // Check merchant store strictly without blindly fallback to central supermarket!
+      // Check merchant store(s) strictly without blindly falling back to central supermarket!
       if (effectiveRole === 'restaurant') {
-        let store: any = null;
+        const collectedStoreIds: string[] = [];
 
-        // 1. Check assigned store by ID
-        if (effectiveStoreId) {
-          const { data: assignedStore } = await supabase
-            .from('stores')
-            .select('id, name, category, status')
-            .eq('id', resolveSupabaseStoreUuid(effectiveStoreId))
-            .maybeSingle();
-          if (assignedStore) store = assignedStore;
+        // 1. All assigned stores from user_roles (supports multi-store managers)
+        try {
+          const { data: roleRows } = await supabase
+            .from('user_roles')
+            .select('store_id')
+            .eq('user_id', user.id);
+          for (const row of roleRows || []) {
+            if (row?.store_id) {
+              const resolved = resolveSupabaseStoreUuid(String(row.store_id));
+              if (resolved && !collectedStoreIds.includes(resolved)) {
+                collectedStoreIds.push(resolved);
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('[operationsApi] user_roles fetch warning:', err);
         }
 
-        // 2. Direct owner check in database
-        if (!store) {
-          const { data: ownedStore } = await supabase
+        // 2. Direct owner check in database (may own multiple branches)
+        try {
+          const { data: ownedStores } = await supabase
             .from('stores')
             .select('id, name, category, status')
-            .or(`owner_id.eq.${user.id}${profile?.id ? `,owner_id.eq.${profile.id}` : ''}`)
-            .maybeSingle();
-          if (ownedStore) store = ownedStore;
+            .or(`owner_id.eq.${user.id}${profile?.id ? `,owner_id.eq.${profile.id}` : ''}`);
+          for (const owned of ownedStores || []) {
+            if (owned?.id && !collectedStoreIds.includes(String(owned.id))) {
+              collectedStoreIds.push(String(owned.id));
+            }
+          }
+        } catch (err) {
+          console.warn('[operationsApi] owned stores fetch warning:', err);
         }
 
-        const finalStoreId = store?.id || effectiveStoreId || null;
+        // 3. Fallback to profile.store_id when user_roles / owner_id returned nothing
+        if (collectedStoreIds.length === 0 && effectiveStoreId) {
+          const resolved = resolveSupabaseStoreUuid(effectiveStoreId);
+          if (resolved) collectedStoreIds.push(resolved);
+        }
+
+        let fetchedStores: any[] = [];
+        if (collectedStoreIds.length > 0) {
+          try {
+            const { data: rows } = await supabase
+              .from('stores')
+              .select('id, name, category, status')
+              .in('id', collectedStoreIds);
+            const rowMap = new Map((rows || []).map((r: any) => [String(r.id), r]));
+            fetchedStores = collectedStoreIds
+              .map((id) => rowMap.get(id))
+              .filter(Boolean);
+          } catch (err) {
+            console.warn('[operationsApi] stores fetch warning:', err);
+          }
+        }
+
+        const primaryStore = fetchedStores[0] || null;
+        const finalStoreId = primaryStore?.id || collectedStoreIds[0] || null;
 
         return {
           uid: user.id,
           role: 'restaurant',
-          duty: profile?.duty || systemAccount?.duty || 'manager',
+          duty: profile?.staff_duty || user.user_metadata?.staff_duty || profile?.duty || systemAccount?.duty || 'manager',
           storeId: finalStoreId,
-          store: store ? {
-            id: store.id,
-            name: store.name,
-            category: store.category,
-            status: store.status,
-            preparationType: store.category === 'supermarket' ? 'picking' : 'kitchen'
+          storeIds: collectedStoreIds,
+          store: primaryStore ? {
+            id: primaryStore.id,
+            name: primaryStore.name,
+            category: primaryStore.category,
+            status: primaryStore.status,
+            preparationType: primaryStore.category === 'supermarket' ? 'picking' : 'kitchen'
           } : null,
+          stores: fetchedStores.map((s: any) => ({
+            id: s.id,
+            name: s.name,
+            category: s.category,
+            status: s.status,
+            preparationType: s.category === 'supermarket' ? 'picking' : 'kitchen',
+          })),
           displayName: profile?.full_name || systemAccount?.fullName || 'مدير المتجر',
           destination: 'store_preparation',
           capabilities: ['operations_v2'],
