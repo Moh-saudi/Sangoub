@@ -234,8 +234,9 @@ class CartProvider with ChangeNotifier {
       return false;
     }
 
+    final sortedKeys = (options?.keys.toList() ?? const <String>[])..sort();
     final key = options != null && options.isNotEmpty
-        ? '${product.id}_${options.values.join('_')}'
+        ? '${product.id}_${sortedKeys.map((k) => '$k=${options[k]}').join('|')}'
         : product.id;
 
     double extra = 0.0;
@@ -243,11 +244,7 @@ class CartProvider with ChangeNotifier {
       for (final grp in product.optionGroups) {
         final selected = options[grp.title];
         if (selected != null) {
-          final opt = grp.options.firstWhere(
-            (o) => o.name == selected,
-            orElse: () => const ProductOptionItem(name: '', price: 0),
-          );
-          extra += opt.price;
+          extra += grp.extraPriceFor(selected);
         }
       }
     }

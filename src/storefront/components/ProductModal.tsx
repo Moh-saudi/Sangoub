@@ -6,6 +6,14 @@ import { formatEGP } from '../../utils/orderCalculations';
 import { getProductSpecifications } from '../../utils/productSpecifications';
 import { getStoreLogo, getStoreSlug, getProductSlug, matchStoreId } from '../../utils/storeAssets';
 import {
+  calculateOptionsExtraPrice,
+  initialSelectedOptions,
+  isMultiSelectGroup,
+  isOptionSelected,
+  parseSelectedOptionValues,
+  toggleOptionSelection,
+} from '../../utils/productOptions';
+import {
   X,
   Plus,
   Minus,
@@ -85,46 +93,30 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setQuantity(1);
       setSpecialInstructions('');
       setAddedSuccess(false);
-      const initial: Record<string, string> = {};
-      if (product.optionGroups && product.optionGroups.length > 0) {
-        product.optionGroups.forEach((group) => {
-          if (group.options && group.options.length > 0) {
-            initial[group.title] = group.options[0].name;
-          }
-        });
-      }
-      setSelectedOptions(initial);
+      setSelectedOptions(initialSelectedOptions(product.optionGroups));
     }
   }, [product]);
 
   // Calculate live total price with selected option price modifiers
-  const totalPrice = useMemo(() => {
-    if (!product) return 0;
-    let base = product.price;
-    if (product.optionGroups) {
-      product.optionGroups.forEach((group) => {
-        const selectedName = selectedOptions[group.title];
-        if (selectedName) {
-          const found = group.options?.find((o) => o.name === selectedName);
-          if (found) {
-            const add = found.price || (found as any).priceModifier || 0;
-            base += add;
-          }
-        }
-      });
-    }
-    return base * quantity;
-  }, [product, selectedOptions, quantity]);
+  const optionsExtraPrice = useMemo(
+    () => (product ? calculateOptionsExtraPrice(product.optionGroups, selectedOptions) : 0),
+    [product, selectedOptions],
+  );
+  const totalPrice = product ? (product.price + optionsExtraPrice) * quantity : 0;
 
   if (!product || !specs) return null;
 
   const wishlisted = isWishlisted(product.id);
 
-  const handleSelectOption = (groupTitle: string, optionName: string) => {
-    setSelectedOptions((prev) => ({
-      ...prev,
-      [groupTitle]: optionName,
-    }));
+  const handleSelectOption = (group: NonNullable<Product['optionGroups']>[number], optionName: string) => {
+    setSelectedOptions((prev) => {
+      const nextValue = toggleOptionSelection(group, prev[group.title], optionName);
+      if (nextValue === undefined) {
+        const { [group.title]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [group.title]: nextValue };
+    });
   };
 
   const productStore = stores.find((s) => matchStoreId(s.id, product.storeId) || s.id === product.storeId || (s.name && product.storeName === s.name));
@@ -135,7 +127,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       showToast(`عذراً، متجر (${productStore?.name || 'المحدد'}) مغلق حالياً ولا يستقبل طلبات جديدة.`, 'warning');
       return;
     }
-    addToCart(product, quantity, selectedOptions, 0);
+    const missing = product.optionGroups?.find(
+      (g) => g.required && parseSelectedOptionValues(g, selectedOptions[g.title]).length === 0,
+    );
+    if (missing) {
+      showToast(`يرجى اختيار ${missing.title} أولاً.`, 'warning');
+      return;
+    }
+    addToCart(product, quantity, selectedOptions, optionsExtraPrice);
     setAddedSuccess(true);
     setTimeout(() => {
       onClose();
@@ -345,41 +344,73 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   <span>تخصيص طلبك:</span>
                 </div>
 
-                {product.optionGroups.map((group) => (
-                  <div key={group.title} className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-black text-gray-900">{group.title}</span>
-                      <span className="text-[10px] text-gray-500 font-bold">
-                        {selectedOptions[group.title] ? `تم اختيار: ${selectedOptions[group.title]}` : 'اختر واحداً'}
-                      </span>
-                    </div>
+                {product.optionGroups.map((group) => {
+                  const multi = isMultiSelectGroup(group);
+                  const chosen = selectedOptions[group.title];
+                  return (
+                    <div key={group.title} className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                      <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-black text-gray-900">{group.title}</span>
+                          {group.required && (
+                            <span className="text-[9px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md">
+                              مطلوب
+                            </span>
+                          )}
+                          {multi && (
+                            <span className="text-[9px] font-bold text-[#FF5900] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-md">
+                              اختيار متعدد
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-gray-500 font-bold">
+                          {chosen
+                            ? `تم اختيار: ${chosen}`
+                            : multi
+                            ? 'يمكنك اختيار أكثر من إضافة'
+                            : 'اختر واحداً'}
+                        </span>
+                      </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {group.options.map((option) => {
-                        const isSelected = selectedOptions[group.title] === option.name;
-                        return (
-                          <button
-                            key={option.name}
-                            type="button"
-                            onClick={() => handleSelectOption(group.title, option.name)}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#FF5900] text-white shadow-xs'
-                                : 'bg-white text-gray-700 border border-gray-200 hover:border-[#FF5900]'
-                            }`}
-                          >
-                            <span>{option.name}</span>
-                            {(option.price > 0 || (option as any).priceModifier > 0) && (
-                              <span className={`text-[10px] ${isSelected ? 'text-white/90' : 'text-[#FF5900]'}`}>
-                                (+{formatEGP(option.price || (option as any).priceModifier)})
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
+                      <div className="flex flex-wrap gap-2">
+                        {group.options.map((option) => {
+                          const isSelected = isOptionSelected(group, chosen, option.name);
+                          return (
+                            <button
+                              key={option.name}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => handleSelectOption(group, option.name)}
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FF5900] text-white shadow-xs'
+                                  : 'bg-white text-gray-700 border border-gray-200 hover:border-[#FF5900]'
+                              }`}
+                            >
+                              {multi && (
+                                <span
+                                  className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
+                                    isSelected
+                                      ? 'bg-white border-white text-[#FF5900]'
+                                      : 'border-gray-300 bg-white'
+                                  }`}
+                                >
+                                  {isSelected && <Check size={10} strokeWidth={3} />}
+                                </span>
+                              )}
+                              <span>{option.name}</span>
+                              {(option.price > 0 || (option as any).priceModifier > 0) && (
+                                <span className={`text-[10px] ${isSelected ? 'text-white/90' : 'text-[#FF5900]'}`}>
+                                  (+{formatEGP(option.price || (option as any).priceModifier)})
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

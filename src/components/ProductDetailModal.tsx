@@ -3,6 +3,13 @@ import { X, Plus, Minus, ShoppingBag, Check } from 'lucide-react';
 import type { Product } from '../types/index.ts';
 import { SmartImage } from './SmartImage.tsx';
 import { formatEGP } from '../utils/orderCalculations.ts';
+import {
+  calculateOptionsExtraPrice,
+  initialSelectedOptions,
+  isMultiSelectGroup,
+  isOptionSelected,
+  toggleOptionSelection,
+} from '../utils/productOptions.ts';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -22,32 +29,16 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onAddToCartWithOptions,
 }) => {
   const [quantity, setQuantity] = useState(1);
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    if (product?.optionGroups) {
-      product.optionGroups.forEach((grp) => {
-        if (grp.options.length > 0) {
-          initial[grp.title] = grp.options[0].name;
-        }
-      });
-    }
-    return initial;
-  });
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() =>
+    initialSelectedOptions(product?.optionGroups),
+  );
   const [notes, setNotes] = useState('');
 
   // Reset modal state whenever the active product changes
   React.useEffect(() => {
     if (product) {
       setQuantity(1);
-      const initial: Record<string, string> = {};
-      if (product.optionGroups) {
-        product.optionGroups.forEach((grp) => {
-          if (grp.options.length > 0) {
-            initial[grp.title] = grp.options[0].name;
-          }
-        });
-      }
-      setSelectedOptions(initial);
+      setSelectedOptions(initialSelectedOptions(product.optionGroups));
       setNotes('');
     }
   }, [product?.id]);
@@ -55,25 +46,20 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   if (!product) return null;
 
   // Calculate extra price
-  let totalExtraPrice = 0;
-  if (product.optionGroups) {
-    product.optionGroups.forEach((grp) => {
-      const chosenName = selectedOptions[grp.title];
-      const match = grp.options.find((o) => o.name === chosenName);
-      if (match) {
-        totalExtraPrice += match.price;
-      }
-    });
-  }
+  const totalExtraPrice = calculateOptionsExtraPrice(product.optionGroups, selectedOptions);
 
   const finalUnitPrice = product.price + totalExtraPrice;
   const totalPrice = finalUnitPrice * quantity;
 
-  const handleOptionSelect = (groupTitle: string, optionName: string) => {
-    setSelectedOptions((prev) => ({
-      ...prev,
-      [groupTitle]: optionName,
-    }));
+  const handleOptionSelect = (group: NonNullable<Product['optionGroups']>[number], optionName: string) => {
+    setSelectedOptions((prev) => {
+      const nextValue = toggleOptionSelection(group, prev[group.title], optionName);
+      if (nextValue === undefined) {
+        const { [group.title]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [group.title]: nextValue };
+    });
   };
 
   const handleConfirm = () => {
@@ -125,50 +111,54 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {/* Option groups */}
           {product.optionGroups && product.optionGroups.length > 0 && (
             <div className="space-y-4 pt-2 border-t border-slate-100">
-              {product.optionGroups.map((group) => (
-                <div key={group.id} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-900">{group.title}</label>
-                    <span className="text-[11px] text-slate-400">
-                      {group.required ? 'إجباري' : 'اختياري'}
-                    </span>
-                  </div>
+              {product.optionGroups.map((group) => {
+                const multi = isMultiSelectGroup(group);
+                return (
+                  <div key={group.id} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-900">{group.title}</label>
+                      <span className="text-[11px] text-slate-400">
+                        {group.required ? 'إجباري' : 'اختياري'}
+                        {multi ? ' • اختيار متعدد' : ''}
+                      </span>
+                    </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {group.options.map((opt) => {
-                      const isSelected = selectedOptions[group.title] === opt.name;
-                      return (
-                        <button
-                          key={opt.name}
-                          type="button"
-                          onClick={() => handleOptionSelect(group.title, opt.name)}
-                          className={`flex items-center justify-between p-2.5 rounded-xl border text-right transition-all ${
-                            isSelected
-                              ? 'bg-orange-50 border-orange-500 text-orange-950 font-semibold'
-                              : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <div
-                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                                isSelected ? 'border-orange-600 bg-orange-600 text-white' : 'border-slate-300'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {group.options.map((opt) => {
+                        const isSelected = isOptionSelected(group, selectedOptions[group.title], opt.name);
+                        return (
+                          <button
+                            key={opt.name}
+                            type="button"
+                            onClick={() => handleOptionSelect(group, opt.name)}
+                            className={`flex items-center justify-between p-2.5 rounded-xl border text-right transition-all ${
+                              isSelected
+                                ? 'bg-orange-50 border-orange-500 text-orange-950 font-semibold'
+                                : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <div
+                                className={`w-4 h-4 ${multi ? 'rounded' : 'rounded-full'} border flex items-center justify-center ${
+                                  isSelected ? 'border-orange-600 bg-orange-600 text-white' : 'border-slate-300'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                              </div>
+                              <span className="text-xs">{opt.name}</span>
                             </div>
-                            <span className="text-xs">{opt.name}</span>
-                          </div>
-                          {opt.price > 0 && (
-                            <span className="text-xs text-orange-800 font-bold tabular-nums">
-                              +{formatEGP(opt.price)}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                            {opt.price > 0 && (
+                              <span className="text-xs text-orange-800 font-bold tabular-nums">
+                                +{formatEGP(opt.price)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

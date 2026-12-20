@@ -7,6 +7,7 @@ import {MerchantPaymentsStatement} from './MerchantPaymentsStatement';
 import { MerchantSettings } from './MerchantSettings';
 import {BRAND} from '../brand';
 import { MerchantCatalogPicker, type CreateMerchantProductInput } from './MerchantCatalogPicker';
+import { MerchantProductEditModal, type UpdateMerchantProductInput } from './MerchantProductEditModal';
 import { BulkProductImportModal } from './BulkProductImportModal';
 import { SmartProductImageModal } from './SmartProductImageModal';
 import { exportProductsToExcel } from '../utils/excelExport';
@@ -128,6 +129,7 @@ interface RestaurantPortalProps {
   onUpdateProductPrice: (productId: string, newPrice: number) => Promise<void>;
   onLinkProduct: (catalogId: string, price: number, existingProductId?:string) => Promise<void>;
   onCreateProduct?: (input: CreateMerchantProductInput, imageFile?: File | null) => Promise<Product | void>;
+  onUpdateProductDetails?: (productId: string, input: UpdateMerchantProductInput) => Promise<Product | void>;
   onArchiveProduct: (id: string, archived: boolean) => Promise<void>;
   onUpdateProductImage?: (productId: string, imageUrl: string) => Promise<void>;
   onProductUpdate?: (updatedProduct: Product) => void;
@@ -160,7 +162,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   onUpdateProductStock,
   onUpdateProductInventory,
   onUpdateProductPrice,
-  onLinkProduct, onCreateProduct, onArchiveProduct, onUpdateProductImage, onProductUpdate, productsNextCursor, onLoadMoreProducts, productsLoading,
+  onLinkProduct, onCreateProduct, onUpdateProductDetails, onArchiveProduct, onUpdateProductImage, onProductUpdate, productsNextCursor, onLoadMoreProducts, productsLoading,
   onToggleStoreStatus,
   feedOnline,
   feedLive,
@@ -744,6 +746,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
   // Inline price editing
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [tempPrice, setTempPrice] = useState<number>(0);
   const [priceSuccessId, setPriceSuccessId] = useState<string | null>(null);
 
@@ -1899,6 +1902,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                 {prod.description}
                               </p>
                             )}
+                            {(prod.optionGroups?.length || 0) > 0 && (
+                              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5900] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-md">
+                                <SlidersHorizontal size={10} />
+                                <span>إضافات ({prod.optionGroups!.length})</span>
+                              </span>
+                            )}
                           </div>
 
                           {/* Price Row */}
@@ -2004,6 +2013,19 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                               <span>{isStockBusy ? 'جارٍ التحديث…' : prod.inStock ? "متوفر للطلب" : "غير متوفر"}</span>
                             </button>
 
+                            {onUpdateProductDetails && (
+                              <button
+                                type="button"
+                                disabled={!canManage || !connected || prod.archived}
+                                onClick={() => setEditingProduct(prod)}
+                                className="w-9 h-9 rounded-xl bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 transition-colors flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+                                title="تعديل الصنف والاسم والتصنيف والإضافات"
+                                aria-label={`تعديل تفاصيل وإضافات ${prod.name}`}
+                              >
+                                <SlidersHorizontal size={15} />
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               disabled={!canManage || !connected || prod.archived}
@@ -2098,6 +2120,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                   <div className="text-xs text-slate-500 line-clamp-1 mt-0.5">
                                     {prod.description}
                                   </div>
+                                )}
+                                {(prod.optionGroups?.length || 0) > 0 && (
+                                  <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5900] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-md">
+                                    <SlidersHorizontal size={10} />
+                                    <span>إضافات ({prod.optionGroups!.length})</span>
+                                  </span>
                                 )}
                               </td>
                               <td className="py-2.5 px-4">
@@ -2199,6 +2227,19 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                               </td>
                               <td className="py-2.5 px-4 text-center">
                                 <div className="inline-flex items-center gap-1.5">
+                                  {onUpdateProductDetails && (
+                                    <button
+                                      type="button"
+                                      disabled={!canManage || !connected || prod.archived}
+                                      onClick={() => setEditingProduct(prod)}
+                                      className="w-8 h-8 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                                      title="تعديل الصنف والاسم والتصنيف والإضافات"
+                                      aria-label={`تعديل تفاصيل وإضافات ${prod.name}`}
+                                    >
+                                      <SlidersHorizontal size={13} />
+                                    </button>
+                                  )}
+
                                   <button
                                     type="button"
                                     disabled={!canManage || !connected || prod.archived}
@@ -3489,6 +3530,22 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               </div>
             </form>
         </MerchantModal>
+      )}
+
+      {editingProduct && onUpdateProductDetails && (
+        <MerchantProductEditModal
+          product={editingProduct}
+          categories={Array.from(
+            new Set(
+              storeProducts
+                .map((p) => String(p.category || '').trim())
+                .filter(Boolean),
+            ),
+          )}
+          storeCommissionRate={Number(userStore?.commissionRate || 0)}
+          onSave={onUpdateProductDetails}
+          onClose={() => setEditingProduct(null)}
+        />
       )}
 
       {smartImageProduct && (

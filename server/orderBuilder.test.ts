@@ -172,3 +172,130 @@ test("zone prices are the courier's guide fare: the customer pays the store fee"
   assert.equal((order as { deliveryZone?: unknown }).deliveryZone, undefined);
   assert.equal(order.storeSnapshots?.[0].deliveryFee, 10);
 });
+
+test("multi-select option group sums multiple extras from string or array and enforces validation", () => {
+  const koshary = {
+    id: "p-koshary",
+    storeId: "s1",
+    storeName: "كشري ابو طارق",
+    name: "كشري وسط",
+    description: "كشري مصري",
+    price: 40,
+    category: "كشري",
+    inStock: true,
+    optionGroups: [
+      {
+        id: "size",
+        title: "الحجم",
+        required: true,
+        multiple: false,
+        options: [
+          { name: "وسط", price: 0 },
+          { name: "كبير", price: 15 },
+        ],
+      },
+      {
+        id: "extras",
+        title: "إضافات الكشري",
+        required: false,
+        multiple: true,
+        options: [
+          { name: "عدس إضافي", price: 5 },
+          { name: "حمص إضافي", price: 7 },
+          { name: "تقلية إضافي", price: 4 },
+        ],
+      },
+    ],
+  } as Product;
+
+  const base = payload();
+  const fromString = buildOrder(
+    {
+      ...base,
+      items: [
+        {
+          product: { id: "p-koshary" },
+          quantity: 2,
+          selectedOptions: {
+            الحجم: "كبير",
+            "إضافات الكشري": "عدس إضافي + حمص إضافي",
+          },
+        },
+      ],
+    },
+    "user-1",
+    new Map([["p-koshary", koshary]]),
+    new Map([["s1", store]]),
+  );
+  assert.equal(fromString.items[0].extraPrice, 27);
+  assert.equal(fromString.subtotal, (40 + 27) * 2);
+  assert.equal(
+    fromString.items[0].selectedOptions["إضافات الكشري"],
+    "عدس إضافي + حمص إضافي",
+  );
+
+  const fromArray = buildOrder(
+    {
+      ...base,
+      items: [
+        {
+          product: { id: "p-koshary" },
+          quantity: 1,
+          selectedOptions: {
+            الحجم: "وسط",
+            "إضافات الكشري": ["عدس إضافي", "تقلية إضافي"],
+          },
+        },
+      ],
+    },
+    "user-1",
+    new Map([["p-koshary", koshary]]),
+    new Map([["s1", store]]),
+  );
+  assert.equal(fromArray.items[0].extraPrice, 9);
+  assert.equal(
+    fromArray.items[0].selectedOptions["إضافات الكشري"],
+    "عدس إضافي + تقلية إضافي",
+  );
+
+  assert.throws(() =>
+    buildOrder(
+      {
+        ...base,
+        items: [
+          {
+            product: { id: "p-koshary" },
+            quantity: 1,
+            selectedOptions: {
+              الحجم: "وسط",
+              "إضافات الكشري": ["عدس إضافي", "جبنة وهمية"],
+            },
+          },
+        ],
+      },
+      "user-1",
+      new Map([["p-koshary", koshary]]),
+      new Map([["s1", store]]),
+    ),
+  );
+
+  assert.throws(() =>
+    buildOrder(
+      {
+        ...base,
+        items: [
+          {
+            product: { id: "p-koshary" },
+            quantity: 1,
+            selectedOptions: {
+              الحجم: ["وسط", "كبير"],
+            },
+          },
+        ],
+      },
+      "user-1",
+      new Map([["p-koshary", koshary]]),
+      new Map([["s1", store]]),
+    ),
+  );
+});

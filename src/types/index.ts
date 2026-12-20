@@ -148,6 +148,7 @@ export interface ProductOptionGroup {
   title: string;
   type?: 'radio' | 'checkbox';
   required?: boolean;
+  multiple?: boolean;
   options: ProductOption[];
 }
 

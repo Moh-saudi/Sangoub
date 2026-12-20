@@ -1,6 +1,11 @@
 import {orderTaxSnapshots} from './orderTax.ts';
 import { productCandidateIds } from './productIdentity.ts';
 import { calculateServiceFee } from '../src/utils/orderCalculations.ts';
+import {
+  formatSelectedOptionValues,
+  isMultiSelectGroup,
+  parseSelectedOptionValues,
+} from '../src/utils/productOptions.ts';
 import type {
   Order,
   Product,
@@ -62,22 +67,40 @@ export function buildOrder(
       throw new OrderValidationError("خيارات الصنف غير صالحة.");
     const groups = product.optionGroups || [];
     if (Object.keys(selectedOptions).some(key => !groups.some(group => group.title === key))) throw new OrderValidationError("خيارات الصنف غير صالحة.");
+    const normalizedSelectedOptions: Record<string, string> = {};
     let extraPrice = 0;
     for (const group of groups) {
-      const selected = selectedOptions[group.title];
-      if (group.required && !selected) throw new OrderValidationError(`اختر ${group.title}`);
-      if (selected !== undefined && (typeof selected !== "string" || !selected)) throw new OrderValidationError("خيارات الصنف غير صالحة.");
-      if (selected) {
-        const option = group.options.find((o) => o.name === selected);
+      const raw = selectedOptions[group.title];
+      const multi = isMultiSelectGroup(group);
+      if (raw !== undefined) {
+        if (multi) {
+          if (Array.isArray(raw)) {
+            if (raw.some((entry) => typeof entry !== "string" || !entry.trim()))
+              throw new OrderValidationError("خيارات الصنف غير صالحة.");
+          } else if (typeof raw !== "string") {
+            throw new OrderValidationError("خيارات الصنف غير صالحة.");
+          }
+        } else if (typeof raw !== "string" || !raw.trim()) {
+          throw new OrderValidationError("خيارات الصنف غير صالحة.");
+        }
+      }
+      const chosen = parseSelectedOptionValues(group, raw);
+      if (group.required && chosen.length === 0) throw new OrderValidationError(`اختر ${group.title}`);
+      if (!multi && chosen.length > 1) throw new OrderValidationError("خيارات الصنف غير صالحة.");
+      for (const name of chosen) {
+        const option = group.options.find((o) => o.name === name);
         if (!option || !Number.isFinite(option.price) || option.price < 0) throw new OrderValidationError("اختيار الصنف غير متاح.");
         extraPrice += option.price;
+      }
+      if (chosen.length > 0) {
+        normalizedSelectedOptions[group.title] = formatSelectedOptionValues(chosen);
       }
     }
     return {
       id: `item-${index}`,
       product,
       quantity: item.quantity,
-      selectedOptions,
+      selectedOptions: normalizedSelectedOptions,
       extraPrice,
       notes: typeof item.notes === "string" ? item.notes.slice(0, 500) : "",
     };

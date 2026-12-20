@@ -12,6 +12,10 @@ import type { CartItem, Product, Store, Profile } from "../types";
 import { customerMessage } from "../utils/customerMessage";
 import { flushSync } from "react-dom";
 import { remainingCart, type CartLine } from "./cartState";
+import {
+  calculateOptionsExtraPrice,
+  parseSelectedOptionValues,
+} from "../utils/productOptions";
 const CART_KEY = "sangoub-web-cart-v1";
 function readCart(): CartLine[] {
   try {
@@ -380,13 +384,9 @@ function useShopState() {
     const product = products[line.productId];
     if (!product || !Number.isFinite(product.price) || product.price < 0)
       return [];
-    const extraPrice = (product.optionGroups || []).reduce(
-      (sum, group) =>
-        sum +
-        (group.options.find(
-          (option) => option.name === line.selectedOptions[group.title],
-        )?.price || 0),
-      0,
+    const extraPrice = calculateOptionsExtraPrice(
+      product.optionGroups,
+      line.selectedOptions,
     );
     return [{ ...line, product, extraPrice }];
   });
@@ -401,16 +401,18 @@ function useShopState() {
       !p.inStock ||
       !store ||
       store.status !== "open" ||
-      Object.entries(line.selectedOptions).some(
-        ([title, value]) =>
-          !p.optionGroups?.some(
-            (group) =>
-              group.title === title &&
-              group.options.some((option) => option.name === value),
-          ),
-      ) ||
+      Object.entries(line.selectedOptions).some(([title, value]) => {
+        const group = p.optionGroups?.find((g) => g.title === title);
+        if (!group) return true;
+        const chosen = parseSelectedOptionValues(group, value);
+        return chosen.some(
+          (name) => !group.options.some((option) => option.name === name),
+        );
+      }) ||
       p.optionGroups?.some(
-        (group) => group.required && !line.selectedOptions[group.title],
+        (group) =>
+          group.required &&
+          parseSelectedOptionValues(group, line.selectedOptions[group.title]).length === 0,
       )
     );
   });

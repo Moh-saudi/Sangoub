@@ -8,6 +8,7 @@ import { MerchantModal } from './components/ui/MerchantModal';
 import { operationsApi } from './lib/operationsApi';
 import { uploadCatalogImage } from './lib/catalogImages';
 import type { CreateMerchantProductInput } from './components/MerchantCatalogPicker';
+import type { UpdateMerchantProductInput } from './components/MerchantProductEditModal';
 import { sendOrderStageNotice } from './lib/orderStageNotice';
 import { triggerPwaUpdate } from './lib/pwaAutoUpdate';
 import { cleanCourierName, cleanCustomerName } from './utils/sanitizeName';
@@ -779,6 +780,26 @@ export default function MerchantApp() {
     return created;
   }
 
+  async function handleUpdateMerchantProduct(
+    id: string,
+    input: UpdateMerchantProductInput,
+  ): Promise<Product | void> {
+    setError('');
+    const targetStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+    const result = await operationsApi('operations', {
+      action: 'update-merchant-product',
+      ...(targetStoreId ? { storeId: targetStoreId } : {}),
+      id,
+      ...input,
+    });
+    const updated: Product | undefined = result?.product;
+    if (updated) {
+      updateProductsState((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    }
+    void refreshMerchant.current();
+    return updated;
+  }
+
   async function handleArchiveProduct(id: string, archived: boolean) {
     const previous = products.find((p) => p.id === id);
     updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, archived, inStock: !archived } : p)));
@@ -1276,6 +1297,7 @@ export default function MerchantApp() {
               onLoadMoreProducts={() => { if (catalogLoading) return; catalogPages.current++; setCatalogLoading(true); void refreshMerchant.current(); }}
               onLinkProduct={handleLinkProduct}
               onCreateProduct={handleCreateProduct}
+              onUpdateProductDetails={handleUpdateMerchantProduct}
               onArchiveProduct={handleArchiveProduct}
               onUpdateProductImage={handleUpdateProductImage}
               onProductUpdate={handleProductUpdated}

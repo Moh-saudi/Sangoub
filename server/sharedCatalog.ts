@@ -17,7 +17,7 @@ export function catalogDefinition(data: any) {
     if (!Array.isArray(data.optionGroups) || data.optionGroups.length > 10) throw new AdminError(400,'مجموعات خيارات المنتج غير صالحة.');
     definition.optionGroups = data.optionGroups.map((group: any,index: number) => {
       if (typeof group?.title !== 'string' || !group.title.trim() || group.title.length > 120 || !Array.isArray(group.options) || group.options.length < 1 || group.options.length > 30) throw new AdminError(400,'راجع خيارات المنتج العام.');
-      return { id: typeof group.id === 'string' ? group.id.slice(0,128) : 'group-'+index, title: group.title, required: group.required === true,
+      return { id: typeof group.id === 'string' ? group.id.slice(0,128) : 'group-'+index, title: group.title, required: group.required === true, multiple: group.multiple === true,
         options: group.options.map((option: any) => {
           if (typeof option?.name !== 'string' || !option.name.trim() || option.name.length > 120 || typeof option.price !== 'number' || !Number.isFinite(option.price) || option.price < 0 || option.price > 100000) throw new AdminError(400,'اسم أو سعر إضافة غير صالح.');
           return { name: option.name, price: option.price };

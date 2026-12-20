@@ -7,7 +7,7 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export const merchantActions = [
   'store-dashboard', 'store-products', 'shared-catalog', 'store-customers', 'store-payments',
-  'link-catalog-product', 'create-merchant-product', 'set-product-image',
+  'link-catalog-product', 'create-merchant-product', 'update-merchant-product', 'set-product-image',
   'set-product-archived', 'save-product', 'set-product-stock',
   'set-product-inventory', 'set-product-price', 'set-product-offer', 'set-store-status', 'legacy-prepare',
 ];
@@ -230,6 +230,72 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   if (!product) throw new AdminError(404, 'المنتج غير موجود في متجرك.');
   if (input.action === 'save-product') throw new AdminError(409, 'اختر المنتج من الكتالوج العام بدل إنشاء نسخة جديدة.');
   const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (input.action === 'update-merchant-product') {
+    if (product.archived) throw new AdminError(400, 'المنتج المؤرشف غير متاح للتعديل.');
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (name.length < 2 || name.length > 120) throw new AdminError(400, 'اسم المنتج يجب أن يكون بين حرفين و120 حرفًا.');
+    const nameEn = typeof input.nameEn === 'string' ? input.nameEn.trim().slice(0, 120) : '';
+    const category = typeof input.category === 'string' ? input.category.trim().slice(0, 120) : '';
+    if (!category) throw new AdminError(400, 'يرجى تحديد القسم أو التصنيف.');
+    const description = typeof input.description === 'string' ? input.description.trim().slice(0, 1000) : '';
+    const rawPrice = Number(input.merchantPrice ?? input.price);
+    if (!Number.isFinite(rawPrice) || rawPrice < 0 || rawPrice > 100000) throw new AdminError(400, 'أدخل سعر بيع صالح للمنتج.');
+    const merchantPrice = Math.round(rawPrice * 100) / 100;
+
+    const { data: existingDup } = await client
+      .from('products')
+      .select('id, name')
+      .eq('store_id', storeId)
+      .eq('archived', false)
+      .neq('id', product.id)
+      .ilike('name', name)
+      .limit(10);
+    if (Array.isArray(existingDup) && existingDup.some((row: any) => String(row.name || '').trim().toLowerCase() === name.toLowerCase())) {
+      throw new AdminError(409, 'يوجد منتج بنفس الاسم بالفعل في متجرك.');
+    }
+
+    patch.name = name;
+    patch.name_en = nameEn;
+    patch.category = category;
+    patch.description = description;
+    patch.merchant_price = merchantPrice;
+    if (product.original_price != null && Number(product.original_price) < merchantPrice) {
+      patch.original_price = null;
+    }
+    if (Array.isArray(input.optionGroups)) {
+      patch.options = input.optionGroups.length > 0
+        ? (catalogDefinition({ optionGroups: input.optionGroups }).optionGroups || [])
+        : [];
+    }
+
+    const { data: updated, error: updateError } = await client
+      .from('products')
+      .update(patch)
+      .eq('id', input.id)
+      .eq('store_id', storeId)
+      .select('*')
+      .single();
+    if (updateError || !updated) throw new AdminError(503, 'تعذر حفظ تعديلات المنتج.');
+
+    const { data: storeRow } = await client.from('stores').select('name').eq('id', storeId).maybeSingle();
+    try {
+      await client.from('audit_logs').insert({
+        actor_id: actor?.uid || null,
+        actor_email: actor?.email || '',
+        action: 'merchant-update-product',
+        entity_type: 'products',
+        entity_id: input.id,
+        after_state: { storeId, name, category, merchantPrice, optionGroupsCount: Array.isArray(patch.options) ? patch.options.length : undefined },
+        source: 'merchant-portal',
+        status: 'success',
+      });
+    } catch {}
+
+    return {
+      ok: true,
+      product: productView({ ...updated, store_name: storeRow?.name || '' }),
+    };
+  }
   if (input.action === 'set-product-archived') {
     if (typeof input.archived !== 'boolean') throw new AdminError(400, 'حالة الأرشفة غير صالحة.');
     patch.archived = input.archived;

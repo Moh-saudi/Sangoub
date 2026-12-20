@@ -16,17 +16,69 @@ class ProductOptionItem {
 }
 
 class ProductOptionGroup {
+  static const String multiSeparator = ' + ';
+
   final String id;
   final String title;
   final bool required;
+  final bool multiple;
   final List<ProductOptionItem> options;
 
   const ProductOptionGroup({
     required this.id,
     required this.title,
     this.required = false,
+    this.multiple = false,
     this.options = const [],
   });
+
+  List<String> parseSelected(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const [];
+    final trimmed = raw.trim();
+    if (options.any((opt) => opt.name == trimmed)) return [trimmed];
+    if (!multiple) return [trimmed];
+    final seen = <String>{};
+    final out = <String>[];
+    for (final part in trimmed.split(multiSeparator)) {
+      final name = part.trim();
+      if (name.isNotEmpty && seen.add(name)) out.add(name);
+    }
+    return out;
+  }
+
+  bool isSelected(String? raw, String optionName) =>
+      parseSelected(raw).contains(optionName);
+
+  String? toggleValue(String? currentRaw, String? optionName) {
+    if (optionName == null) return null;
+    if (!multiple) {
+      if (!required && currentRaw == optionName) return null;
+      return optionName;
+    }
+    final next = parseSelected(currentRaw).toSet();
+    if (!next.add(optionName)) next.remove(optionName);
+    if (next.isEmpty) return null;
+    final ordered = <String>[
+      for (final opt in options)
+        if (next.contains(opt.name)) opt.name,
+      for (final name in next)
+        if (!options.any((opt) => opt.name == name)) name,
+    ];
+    return ordered.join(multiSeparator);
+  }
+
+  double extraPriceFor(String? raw) {
+    var total = 0.0;
+    for (final name in parseSelected(raw)) {
+      for (final opt in options) {
+        if (opt.name == name) {
+          total += opt.price;
+          break;
+        }
+      }
+    }
+    return total;
+  }
 
   factory ProductOptionGroup.fromMap(Map<String, dynamic> map) {
     final rawOptions = map['options'] ?? map['choices'];
@@ -46,6 +98,11 @@ class ProductOptionGroup {
       required:
           map['required'] == true ||
           (map['min_selections'] is num && (map['min_selections'] as num) > 0),
+      multiple:
+          map['multiple'] == true ||
+          map['multi_select'] == true ||
+          map['type'] == 'checkbox' ||
+          (map['max_selections'] is num && (map['max_selections'] as num) > 1),
       options: options,
     );
   }

@@ -40,6 +40,7 @@ export interface CreateMerchantProductInput {
     id?: string;
     title: string;
     required?: boolean;
+    multiple?: boolean;
     options: Array<{ name: string; price: number }>;
   }>;
 }
@@ -48,6 +49,7 @@ interface DraftOptionGroup {
   id: string;
   title: string;
   required: boolean;
+  multiple: boolean;
   options: Array<{ id: string; name: string; price: string }>;
 }
 
@@ -283,6 +285,7 @@ export function MerchantCatalogPicker({
         id: `grp-${Date.now()}-${prev.length}`,
         title: '',
         required: false,
+        multiple: false,
         options: [{ id: `opt-${Date.now()}-0`, name: '', price: '0' }],
       },
     ]);
@@ -294,7 +297,7 @@ export function MerchantCatalogPicker({
 
   function updateOptionGroup(
     groupId: string,
-    patch: Partial<Pick<DraftOptionGroup, 'title' | 'required'>>,
+    patch: Partial<Pick<DraftOptionGroup, 'title' | 'required' | 'multiple'>>,
   ) {
     setOptionGroups((prev) =>
       prev.map((g) => (g.id === groupId ? { ...g, ...patch } : g)),
@@ -397,6 +400,7 @@ export function MerchantCatalogPicker({
         id: g.id,
         title: g.title.trim(),
         required: g.required,
+        multiple: g.multiple,
         options: g.options
           .map((o) => ({
             name: o.name.trim(),
@@ -933,6 +937,17 @@ export function MerchantCatalogPicker({
                               }
                             />
                             <span>إجباري</span>
+                          </label>
+                          <label className="merchant-catalog-inline-check">
+                            <input
+                              type="checkbox"
+                              disabled={busy}
+                              checked={group.multiple}
+                              onChange={(e) =>
+                                updateOptionGroup(group.id, { multiple: e.target.checked })
+                              }
+                            />
+                            <span>اختيار متعدد</span>
                           </label>
                           <button
                             type="button"

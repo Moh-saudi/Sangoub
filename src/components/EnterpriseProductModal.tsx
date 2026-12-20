@@ -350,6 +350,7 @@ export function EnterpriseProductModal({
         id: 'group-' + Date.now(),
         title: 'اختر الحجم أو الإضافة',
         required: false,
+        multiple: false,
         options: [
           { name: 'عادي / وسط', price: 0 },
           { name: 'كبير / دبل', price: 15 },
@@ -967,7 +968,7 @@ export function EnterpriseProductModal({
                         placeholder="عنوان المجموعة (مثال: اختر الحجم، الصوص المفضل)"
                         className="font-bold text-xs p-2 bg-white border border-slate-200 rounded-lg flex-1 focus:outline-none focus:border-orange-600"
                       />
-                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer whitespace-nowrap">
                         <input
                           type="checkbox"
                           checked={group.required || false}
@@ -975,6 +976,15 @@ export function EnterpriseProductModal({
                           className="rounded text-orange-600"
                         />
                         إجباري للعميل
+                      </label>
+                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={group.multiple || false}
+                          onChange={e => updateOptionGroup(groupIdx, { multiple: e.target.checked })}
+                          className="rounded text-orange-600"
+                        />
+                        اختيار متعدد
                       </label>
                       <button
                         type="button"

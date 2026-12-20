@@ -2,6 +2,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Product } from "../types";
 import { formatEGP } from "../utils/orderCalculations";
 import { getStoreSlug } from "../utils/storeAssets";
+import {
+  calculateOptionsExtraPrice,
+  isMultiSelectGroup,
+  isOptionSelected,
+  parseSelectedOptionValues,
+  toggleOptionSelection,
+} from "../utils/productOptions";
 import { useShop } from "./ShopContext";
 export function ProductPicker({
   product,
@@ -28,13 +35,7 @@ export function ProductPicker({
       document.body.style.overflow = before;
     };
   }, []);
-  const extra = (product.optionGroups || []).reduce(
-    (sum, group) =>
-      sum +
-      (group.options.find((option) => option.name === options[group.title])
-        ?.price || 0),
-    0,
-  );
+  const extra = calculateOptionsExtraPrice(product.optionGroups, options);
   return (
     <dialog
       className="shop-product-dialog"
@@ -62,7 +63,9 @@ export function ProductPicker({
           try {
             if (
               product.optionGroups?.some(
-                (group) => group.required && !options[group.title],
+                (group) =>
+                  group.required &&
+                  parseSelectedOptionValues(group, options[group.title]).length === 0,
               )
             )
               throw new Error("اختر الإضافات المطلوبة.");
@@ -98,49 +101,64 @@ export function ProductPicker({
               {error}
             </p>
           )}
-          {product.optionGroups?.map((group) => (
-            <fieldset key={group.id}>
-              <legend>
-                {group.title} {group.required ? "(مطلوب)" : "(اختياري)"}
-              </legend>
-              {!group.required && (
-                <label className="shop-option">
-                  <input
-                    type="radio"
-                    name={id + group.id}
-                    checked={!options[group.title]}
-                    onChange={() =>
-                      setOptions((old) => ({ ...old, [group.title]: "" }))
-                    }
-                  />
-                  بدون إضافة
-                </label>
-              )}
-              {group.options
-                .filter(
-                  (option) =>
-                    Number.isFinite(option.price) && option.price >= 0,
-                )
-                .map((option) => (
-                  <label className="shop-option" key={option.name}>
+          {product.optionGroups?.map((group) => {
+            const multi = isMultiSelectGroup(group);
+            return (
+              <fieldset key={group.id}>
+                <legend>
+                  {group.title} {group.required ? "(مطلوب)" : "(اختياري)"}
+                  {multi ? " • اختيار متعدد" : ""}
+                </legend>
+                {!group.required && !multi && (
+                  <label className="shop-option">
                     <input
                       type="radio"
                       name={id + group.id}
-                      required={group.required}
-                      checked={options[group.title] === option.name}
+                      checked={!options[group.title]}
                       onChange={() =>
-                        setOptions((old) => ({
-                          ...old,
-                          [group.title]: option.name,
-                        }))
+                        setOptions((old) => {
+                          const { [group.title]: _removed, ...rest } = old;
+                          return rest;
+                        })
                       }
                     />
-                    <span>{option.name}</span>
-                    <b>+ {formatEGP(option.price)}</b>
+                    بدون إضافة
                   </label>
-                ))}
-            </fieldset>
-          ))}
+                )}
+                {group.options
+                  .filter(
+                    (option) =>
+                      Number.isFinite(option.price) && option.price >= 0,
+                  )
+                  .map((option) => (
+                    <label className="shop-option" key={option.name}>
+                      <input
+                        type={multi ? "checkbox" : "radio"}
+                        name={id + group.id}
+                        required={!multi && group.required}
+                        checked={isOptionSelected(group, options[group.title], option.name)}
+                        onChange={() =>
+                          setOptions((old) => {
+                            const nextValue = toggleOptionSelection(
+                              group,
+                              old[group.title],
+                              option.name,
+                            );
+                            if (nextValue === undefined) {
+                              const { [group.title]: _removed, ...rest } = old;
+                              return rest;
+                            }
+                            return { ...old, [group.title]: nextValue };
+                          })
+                        }
+                      />
+                      <span>{option.name}</span>
+                      <b>+ {formatEGP(option.price)}</b>
+                    </label>
+                  ))}
+              </fieldset>
+            );
+          })}
           <label>
             الكمية
             <input

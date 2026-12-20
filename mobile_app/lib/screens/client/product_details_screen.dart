@@ -78,7 +78,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     _product = product;
     _selected = {
       for (final group in product.optionGroups)
-        if (group.options.isNotEmpty) group.title: group.options.first.name,
+        if (group.required && !group.multiple && group.options.isNotEmpty)
+          group.title: group.options.first.name,
     };
     _quantity = 1;
     _showNotes = false;
@@ -94,9 +95,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   double get _total {
     var amount = _product.price;
     for (final group in _product.optionGroups) {
-      for (final option in group.options) {
-        if (_selected[group.title] == option.name) amount += option.price;
-      }
+      amount += group.extraPriceFor(_selected[group.title]);
     }
     return amount * _quantity;
   }
@@ -139,7 +138,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     }
     if (fromDetails) {
       for (final group in product.optionGroups) {
-        if (group.required && !_selected.containsKey(group.title)) {
+        if (group.required &&
+            group.parseSelected(_selected[group.title]).isEmpty) {
           _message('اختر ${group.title} أولًا.');
           return;
         }
@@ -411,9 +411,23 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(group.title, style: _text(weight: FontWeight.w900)),
+            if (group.required)
+              Text(
+                'مطلوب',
+                style: _text(size: 10, weight: FontWeight.w800, color: _saleRed),
+              ),
+            if (group.multiple)
+              Text(
+                'اختيار متعدد',
+                style: _text(
+                  size: 10,
+                  weight: FontWeight.w800,
+                  color: AppColors.primary,
+                ),
+              ),
             Text(
               _selected[group.title] == null
-                  ? 'اختر واحداً'
+                  ? (group.multiple ? 'يمكنك اختيار أكثر من إضافة' : 'اختر واحداً')
                   : 'تم اختيار: ${_selected[group.title]}',
               style: _text(size: 10, color: AppColors.accountMuted),
             ),
@@ -431,7 +445,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     ? '${option.name} (+${formatCheckoutMoney(option.price)})'
                     : option.name,
               ),
-            if (!group.required) _optionChip(group, null, 'بدون إضافة'),
+            if (!group.required && !group.multiple)
+              _optionChip(group, null, 'بدون إضافة'),
           ],
         ),
       ],
@@ -439,7 +454,36 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   );
 
   Widget _optionChip(ProductOptionGroup group, String? value, String label) {
-    final selected = _selected[group.title] == value;
+    final selected = value == null
+        ? _selected[group.title] == null
+        : group.isSelected(_selected[group.title], value);
+    void onTap() => setState(() {
+      final next = group.toggleValue(_selected[group.title], value);
+      if (next == null) {
+        _selected.remove(group.title);
+      } else {
+        _selected[group.title] = next;
+      }
+    });
+    if (group.multiple && value != null) {
+      return FilterChip(
+        label: Text(
+          label,
+          style: _text(
+            size: AppTheme.filterLabelSize,
+            color: selected ? Colors.white : AppColors.navy,
+          ),
+        ),
+        selected: selected,
+        selectedColor: AppColors.primary,
+        backgroundColor: Colors.white,
+        checkmarkColor: Colors.white,
+        showCheckmark: true,
+        side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        onSelected: _adding ? null : (_) => onTap(),
+      );
+    }
     return ChoiceChip(
       label: Text(
         label,
@@ -454,15 +498,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       showCheckmark: false,
       side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      onSelected: _adding
-          ? null
-          : (_) => setState(() {
-              if (value == null) {
-                _selected.remove(group.title);
-              } else {
-                _selected[group.title] = value;
-              }
-            }),
+      onSelected: _adding ? null : (_) => onTap(),
     );
   }
 
