@@ -793,9 +793,10 @@ export default function MerchantApp() {
       ...input,
     });
     const updated: Product | undefined = result?.product;
-    if (updated) {
-      updateProductsState((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (!updated) {
+      throw new Error('لم يتم تأكيد حفظ التعديلات من الخادم.');
     }
+    updateProductsState((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
     void refreshMerchant.current();
     return updated;
   }

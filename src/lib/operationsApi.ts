@@ -82,7 +82,7 @@ const serverOrderActions = new Set([
   'profile', 'list', 'portal-active', 'portal-history', 'prepare', 'legacy-prepare', 'report-issue',
   'resolve-issue', 'inspect', 'courier-pickup', 'pickup', 'courier-depart', 'depart',
   'courier-location', 'merchant-tracking', 'cancel',
-  'shared-catalog', 'link-catalog-product', 'create-merchant-product', 'set-product-image',
+  'shared-catalog', 'link-catalog-product', 'create-merchant-product', 'update-merchant-product', 'set-product-image',
 ]);
 
 export async function operationsApi(endpoint: 'operations' | 'app-content', body: any) {
