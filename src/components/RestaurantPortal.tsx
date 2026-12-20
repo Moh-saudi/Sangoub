@@ -746,7 +746,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
   // Inline price editing
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editingProduct, setEditingProduct] = useState<{ product: Product; tab: 'details' | 'options' } | null>(null);
   const [tempPrice, setTempPrice] = useState<number>(0);
   const [priceSuccessId, setPriceSuccessId] = useState<string | null>(null);
 
@@ -1942,7 +1942,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                 <button
                                   type="button"
                                   disabled={!canOpen}
-                                  onClick={() => canOpen && setEditingProduct(prod)}
+                                  onClick={() => canOpen && setEditingProduct({ product: prod, tab: 'options' })}
                                   title={
                                     gCount > 0
                                       ? `مجموعات الإضافات: ${groups.map(g => g.title).join('، ')}`
@@ -2072,7 +2072,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                               <button
                                 type="button"
                                 disabled={!canManage || !connected || prod.archived}
-                                onClick={() => setEditingProduct(prod)}
+                                onClick={() => setEditingProduct({ product: prod, tab: 'details' })}
                                 className="w-9 h-9 rounded-xl bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 transition-colors flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
                                 title="تعديل الصنف والاسم والتصنيف والإضافات"
                                 aria-label={`تعديل تفاصيل وإضافات ${prod.name}`}
@@ -2185,7 +2185,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                     <button
                                       type="button"
                                       disabled={!canOpen}
-                                      onClick={() => canOpen && setEditingProduct(prod)}
+                                      onClick={() => canOpen && setEditingProduct({ product: prod, tab: 'options' })}
                                       title={
                                         gCount > 0
                                           ? `مجموعات الإضافات: ${groups.map(g => g.title).join('، ')}`
@@ -2310,7 +2310,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                     <button
                                       type="button"
                                       disabled={!canManage || !connected || prod.archived}
-                                      onClick={() => setEditingProduct(prod)}
+                                      onClick={() => setEditingProduct({ product: prod, tab: 'details' })}
                                       className="w-8 h-8 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-[#FF5900] border border-slate-200 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
                                       title="تعديل الصنف والاسم والتصنيف والإضافات"
                                       aria-label={`تعديل تفاصيل وإضافات ${prod.name}`}
@@ -3613,7 +3613,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
       {editingProduct && onUpdateProductDetails && (
         <MerchantProductEditModal
-          product={editingProduct}
+          product={editingProduct.product}
+          initialTab={editingProduct.tab}
           storeProducts={storeProducts}
           categories={Array.from(
             new Set(
