@@ -52,6 +52,15 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Remove any existing duplicate (user_id, role_id, store_id) rows (e.g. repeated NULL store_id)
+DELETE FROM public.user_roles a
+USING public.user_roles b
+WHERE a.ctid > b.ctid
+  AND a.user_id IS NOT DISTINCT FROM b.user_id
+  AND a.role_id IS NOT DISTINCT FROM b.role_id
+  AND COALESCE(a.store_id, '00000000-0000-0000-0000-000000000000'::uuid)
+    = COALESCE(b.store_id, '00000000-0000-0000-0000-000000000000'::uuid);
+
 -- Enforce uniqueness per (user_id, role_id, store_id), treating NULL store_id as zero UUID
 CREATE UNIQUE INDEX IF NOT EXISTS user_roles_user_role_store_uniq
   ON public.user_roles (
