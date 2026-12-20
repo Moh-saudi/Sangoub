@@ -7,11 +7,85 @@ import {
   Bike, 
   ChefHat, 
   Headset, 
-  ArrowLeft,
-  CreditCard,
-  Lock
+  ArrowLeft
 } from 'lucide-react';
-import { BRAND } from '../../brand';
+import {
+  LEGAL_COMPANY,
+  LEGAL_DOCUMENTS,
+  type LegalBlock,
+  type LegalDocument,
+  type LegalItem,
+} from '../../legal/legalContent';
+
+/** Links the official email address and phone numbers inside legal text. */
+const linkify = (text: string): React.ReactNode[] => {
+  const tokens = [LEGAL_COMPANY.email, ...LEGAL_COMPANY.phones];
+  const pattern = new RegExp(`(${tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+  return text.split(pattern).map((part, index) => {
+    if (part === LEGAL_COMPANY.email) {
+      return <a key={index} href={`mailto:${part}`} className="font-mono underline">{part}</a>;
+    }
+    if ((LEGAL_COMPANY.phones as readonly string[]).includes(part)) {
+      return <a key={index} href={`tel:+2${part}`} className="font-mono underline" dir="ltr">{part}</a>;
+    }
+    return part;
+  });
+};
+
+const LegalItemView: React.FC<{ item: LegalItem }> = ({ item }) =>
+  typeof item === 'string' ? (
+    <li>{linkify(item)}</li>
+  ) : (
+    <li>
+      <strong className="text-[#111827]">{item.lead}</strong> {linkify(item.text)}
+    </li>
+  );
+
+const LegalBlockView: React.FC<{ block: LegalBlock }> = ({ block }) => {
+  if (typeof block === 'string') return <p>{linkify(block)}</p>;
+  if ('list' in block) {
+    return (
+      <ul className="list-disc pr-5 space-y-1.5">
+        {block.list.map((item, index) => <LegalItemView key={index} item={item} />)}
+      </ul>
+    );
+  }
+  if ('note' in block) {
+    return (
+      <p className="p-4 rounded-xl bg-orange-50/60 border border-orange-100 text-slate-700">
+        {linkify(block.note)}
+      </p>
+    );
+  }
+  return (
+    <a href={block.link.href} className="inline-flex text-[#FF5900] font-bold underline">
+      {block.link.text}
+    </a>
+  );
+};
+
+const LegalDocumentView: React.FC<{ doc: LegalDocument }> = ({ doc }) => (
+  <div className="bg-white rounded-2xl border border-[#E5E7EB] p-5 sm:p-8 space-y-6 shadow-xs animate-in fade-in duration-150">
+    <div className="border-b border-[#E5E7EB] pb-4 space-y-2">
+      <div className={`flex items-center gap-1.5 text-xs font-bold ${doc.key === 'terms' ? 'text-[#FF5900]' : 'text-emerald-600'}`}>
+        {doc.key === 'terms' ? <FileText size={15} /> : <ShieldCheck size={16} />}
+        <span>آخر تحديث: {doc.updated}</span>
+      </div>
+      <h1 className="text-xl sm:text-2xl font-black text-[#111827]">{doc.title}</h1>
+      {doc.intro.map((paragraph, index) => (
+        <p key={index} className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">{linkify(paragraph)}</p>
+      ))}
+    </div>
+    <div className="space-y-6 text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+      {doc.sections.map((section) => (
+        <section key={section.title} id={section.id} className="space-y-2 scroll-mt-24">
+          <h2 className="text-sm sm:text-base font-bold text-[#111827]">{section.title}</h2>
+          {section.blocks.map((block, index) => <LegalBlockView key={index} block={block} />)}
+        </section>
+      ))}
+    </div>
+  </div>
+);
 
 interface LegalPolicyPageProps {
   initialTab?: 'terms' | 'privacy' | 'careers';
@@ -76,160 +150,8 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
         </div>
       </div>
 
-      {/* 1. TERMS & CONDITIONS */}
-      {activeTab === 'terms' && (
-        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-5 sm:p-8 space-y-6 shadow-xs animate-in fade-in duration-150">
-          <div className="border-b border-[#E5E7EB] pb-4 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#FF5900]">
-              <FileText size={15} />
-              <span>الوثيقة الرسمية</span>
-              <span className="text-gray-300">·</span>
-              <span>تنفيذ شركة ميسك للتكنولوجيا (Mesk Technology)</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-[#111827]">
-              الشروط والأحكام لمنصة وتطبيق سنجوب
-            </h1>
-            <p className="text-xs text-[#6B7280]">
-              سارية لعام 2026 · البريد الرسمي: sangoub@el7lm.com · هاتف وواتساب: <span dir="ltr">01029613338 / 01094974002</span>
-            </p>
-          </div>
-
-          <div className="space-y-5 text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                01. تعريف المنصة ونطاق الخدمة
-              </h2>
-              <p>
-                منصة وتطبيق <strong>سنجوب</strong> هي منصة إلكترونية وتطبيق هاتف محمول من تنفيذ وتطوير <strong>شركة ميسك للتكنولوجيا (Mesk Technology)</strong>، تهدف إلى توفير خدمات الطلب والتوصيل الذكي السريع داخل العاصمة الإدارية ومحيطها، وربط المستخدمين بالمطاعم والكافيهات والسوبرماركت المعتمدة، وتوصيل الطلبات مباشرة إلى مكاتب ومنازل العملاء.
-              </p>
-            </section>
-
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                02. شروط الحساب وتحديد موقع التوصيل
-              </h2>
-              <p>
-                يلتزم المستخدم بتسجيل بيانات صحيحة ودقيقة تشمل الاسم ورقم الهاتف الفعال وعنوان التوصيل التفصيلي (المنطقة، المبنى، رقم الدور أو المكتب) لضمان وصول مندوب التوصيل في أسرع وقت وتجنب أي تأخير.
-              </p>
-            </section>
-
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                03. الطلبات والتوصيل والتتبع المباشر
-              </h2>
-              <p>
-                تتيح المنصة توصيلاً فورياً وتتبعاً مباشراً للطلب عبر الخريطة لحظة بلحظة. يمكن للمستخدم إلغاء الطلب مجاناً طالما كان الطلب في مرحلة الاستلام وقبل بدء التجهيز الفعلي في المطبخ أو المتجر.
-              </p>
-            </section>
-
-            <section className="space-y-2.5 p-4 rounded-xl bg-orange-50/60 border border-orange-100">
-              <div className="flex items-center gap-1.5 text-xs font-black text-[#FF5900]">
-                <CreditCard size={16} />
-                <span>04. السياسة المالية، الدفع الإلكتروني، وحفظ البطاقات</span>
-              </div>
-              <p className="text-slate-700">
-                تدعم المنصة وسائل دفع متعددة ومعتمدة تشمل:
-              </p>
-              <ul className="list-disc pr-5 space-y-1 text-slate-700">
-                <li>
-                  <strong>الدفع الإلكتروني بالبطاقات البنكية:</strong> بطاقات (Visa / MasterCard / Meeza) عبر بوابة <strong>Geidea</strong> الآمنة والمرخصة من البنك المركزي المصري.
-                </li>
-                <li>
-                  <strong>التحويل اللحظي عبر InstaPay والمحافظ الإلكترونية:</strong> لضمان مرونة وسرعة التحويل.
-                </li>
-                <li>
-                  <strong>الدفع النقدي (كاش):</strong> عند استلام الطلب من مندوب التوصيل.
-                </li>
-                <li>
-                  <strong>حفظ البطاقات المشفرة (Saved Cards):</strong> عند تفعيل خيار حفظ البطاقة، يتم تخزين رمز توكن مشفر (Tokenized) مشفر بمعايير البنك المركزي دون تخزين أرقام البطاقة الأصلية، ويمكن للمستخدم حذف البطاقة في أي وقت من حسابه.
-                </li>
-                <li>
-                  <strong>سياسة الاسترجاع ورد الأموال (Refunds):</strong> في حال إلغاء الطلب المؤهل قبل التجهيز أو تعذر تسليمه، يتم رد كامل المبلغ المدفوع إلكترونياً إلى نفس وسيلة الدفع خلال دورة العمل البنكية المقررة.
-                </li>
-              </ul>
-            </section>
-
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                05. حقوق الملكية الفكرية والتواصل القانوني
-              </h2>
-              <p>
-                جميع حقوق التصميم والبرمجيات والعلامة التجارية وقواعد البيانات محفوظة لصالح منصة سنجوب و<strong>شركة ميسك للتكنولوجيا (Mesk Technology)</strong>. لأي استفسارات قانونية أو تعاقدية يرجى التواصل عبر البريد الرسمي <a href="mailto:sangoub@el7lm.com" className="font-mono underline">sangoub@el7lm.com</a> أو عبر الهاتف والواتساب <a href="tel:+201029613338" className="font-mono underline" dir="ltr">01029613338</a> / <a href="tel:+201094974002" className="font-mono underline" dir="ltr">01094974002</a>.
-              </p>
-            </section>
-          </div>
-        </div>
-      )}
-
-      {/* 2. PRIVACY POLICY */}
-      {activeTab === 'privacy' && (
-        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-5 sm:p-8 space-y-6 shadow-xs animate-in fade-in duration-150">
-          <div className="border-b border-[#E5E7EB] pb-4 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-600">
-              <ShieldCheck size={16} />
-              <span>حماية البيانات والخصوصية</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-[#111827]">
-              سياسة الخصوصية وحماية البيانات
-            </h1>
-            <p className="text-xs text-[#6B7280]">
-              سارية لعام 2026 · تنفيذ شركة ميسك للتكنولوجيا · البريد الرسمي: sangoub@el7lm.com · هاتف وواتساب: <span dir="ltr">01029613338 / 01094974002</span>
-            </p>
-          </div>
-
-          <div className="space-y-5 text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                01. البيانات التي نجمعها
-              </h2>
-              <p>
-                نستخدم بيانات الحساب، مثل الاسم والبريد الإلكتروني ورقم الهاتف، لإدارة الحساب والتواصل بشأن الطلب. ونحفظ عنوان التوصيل الذي تختاره وإحداثياته، وسجل الطلبات وطريقة السداد وحالته. يطلب تطبيق العميل إذن الموقع عند اختيار «موقعي الحالي»، ويمكنك أيضًا تحديد العنوان يدويًا.
-              </p>
-              <p>
-                عند تفعيل الإشعارات، نسجّل رمز الجهاز لإرسال تحديثات الطلب والإشعارات التي تختارها. نحفظ صورة الحساب أو صورة إيصال التحويل عندما تختار رفعها. تُستخدم صورة الإيصال للتحقق من السداد وربط التحويل بالطلب.
-              </p>
-            </section>
-
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                02. أمان وسرية البيانات وعدم مشاركتها
-              </h2>
-              <p>
-                تصل بيانات الطلب اللازمة للتجهيز إلى المتجر، وبيانات التسليم إلى المندوب المعني. نستعين بخدمات استضافة البيانات والملفات وإرسال الإشعارات، وبمزود الدفع عند اختيار البطاقة. لا نبيع بيانات الحساب أو نؤجرها لجهات إعلانية.
-              </p>
-            </section>
-
-            <section className="space-y-2.5 p-4 rounded-xl bg-emerald-50/60 border border-emerald-100">
-              <div className="flex items-center gap-1.5 text-xs font-black text-emerald-700">
-                <Lock size={16} />
-                <span>03. أمان بيانات الدفع والبطاقات البنكية (معايير PCI-DSS)</span>
-              </div>
-              <ul className="list-disc pr-5 space-y-1.5 text-slate-700">
-                <li>
-                  <strong>عدم تخزين أرقام البطاقات:</strong> منصة سنجوب <strong>لا تقوم مطلقاً</strong> بتخزين أرقام البطاقات الائتمانية الكاملة أو رمز التحقق السري (CVV/CVC) على خوادمها.
-                </li>
-                <li>
-                  <strong>المعالجة عبر Geidea والبنك المركزي:</strong> تتم جميع عمليات معالجة الدفع عبر قنوات اتصال بنكية مشفرة (TLS 1.3) وبوابة الدفع المعتمدة <strong>Geidea</strong> الخاضعة لرقابة البنك المركزي المصري والمطابقة لمعايير أمان بطاقات الدفع العالمية (PCI-DSS Level 1).
-                </li>
-                <li>
-                  <strong>حفظ البطاقات بتقنية الرموز (Tokenization):</strong> عند رغبة المستخدم في حفظ بطاقته، يتم إنشاء رمز تعريفي بنكي فريد (Token) دون كشف تفاصيل البطاقة الحساسة، ولا يمكن لأي مندوب أو مطعم أو موظف الاطلاع عليها.
-                </li>
-              </ul>
-            </section>
-
-            <section className="space-y-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-[#111827]">
-                04. حق المستخدم في حذف أو تعديل بياناته
-              </h2>
-              <p>
-                لحذف حساب عميل من التطبيق، افتح «حسابي» ثم «الإعدادات» ثم «بيانات الحساب» واختر «حذف الحساب». ويمكنك طلب حذف حسابك وبياناته خارج التطبيق من خلال البريد <a href="mailto:sangoub@el7lm.com" className="font-mono underline">sangoub@el7lm.com</a> أو عبر الهاتف والواتساب <a href="tel:+201029613338" className="font-mono underline" dir="ltr">01029613338</a> / <a href="tel:+201094974002" className="font-mono underline" dir="ltr">01094974002</a>. نتحقق من ملكية الحساب قبل تنفيذ الطلب. قد نحتفظ بسجلات الطلبات والفواتير والإيصالات بالقدر اللازم للالتزامات النظامية وتسوية المدفوعات والنزاعات.
-              </p>
-              <a href="https://sangoub.el7lm.com/privacy.html#account-deletion" className="inline-flex text-[#FF5900] font-bold underline">
-                طلب حذف حساب سنجوب خارج التطبيق
-              </a>
-            </section>
-          </div>
-        </div>
+      {(activeTab === 'terms' || activeTab === 'privacy') && (
+        <LegalDocumentView doc={LEGAL_DOCUMENTS[activeTab]} />
       )}
 
       {/* 3. CAREERS */}
