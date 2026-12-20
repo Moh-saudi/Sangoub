@@ -284,7 +284,7 @@ export function MerchantCatalogPicker({
       ...prev,
       {
         id: `grp-${Date.now()}-${prev.length}`,
-        title: '',
+        title: 'إضافات',
         required: false,
         multiple: false,
         options: [{ id: `opt-${Date.now()}-0`, name: '', price: '0' }],

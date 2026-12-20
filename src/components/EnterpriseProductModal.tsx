@@ -433,19 +433,14 @@ export function EnterpriseProductModal({
     const sanitizedGroups: ProductOptionGroup[] = [];
     for (let i = 0; i < optionGroups.length; i++) {
       const g = optionGroups[i];
-      const title = String(g.title || '').trim();
       const validOptions = (g.options || [])
         .map((o) => ({
           name: String(o.name || '').trim(),
           price: Number(o.price ?? 0),
         }))
         .filter((o) => o.name.length > 0);
+      const title = String(g.title || '').trim() || (validOptions.length > 0 ? 'إضافات' : '');
       if (!title && validOptions.length === 0) continue;
-      if (!title) {
-        setActiveTab('modifiers');
-        setErrorMsg('اكتب عنوانًا لكل مجموعة إضافات قبل الحفظ.');
-        return;
-      }
       if (validOptions.length === 0) {
         setActiveTab('modifiers');
         setErrorMsg(`أضف خيارًا واحدًا على الأقل داخل مجموعة «${title}».`);
@@ -1283,6 +1278,12 @@ export function EnterpriseProductModal({
           )}
 
           {/* ── Modal Footer ─────────────────────────────────────────────────── */}
+          {errorMsg && (
+            <div role="alert" className="p-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center gap-2">
+              <AlertCircle size={16} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <footer className="pt-4 border-t border-slate-100 flex items-center justify-between shrink-0">
             <span className="text-xs text-slate-400">
               {product?.id ? 'تحديث صنف موجود' : 'صنف جديد في الكتالوج'}

@@ -87,7 +87,7 @@ export function MerchantProductEditModal({
       ...prev,
       {
         id: `grp-${Date.now()}-${prev.length}`,
-        title: '',
+        title: 'إضافات',
         required: false,
         multiple: true,
         options: [{ id: `opt-${Date.now()}-0`, name: '', price: '0' }],
@@ -171,18 +171,14 @@ export function MerchantProductEditModal({
 
     const sanitizedGroups: UpdateMerchantProductInput['optionGroups'] = [];
     for (const g of optionGroups) {
-      const title = g.title.trim();
       const validOpts = g.options
         .map((o) => ({
           name: o.name.trim(),
           price: Number(o.price === '' ? 0 : o.price),
         }))
         .filter((o) => o.name.length > 0);
+      const title = g.title.trim() || (validOpts.length > 0 ? 'إضافات' : '');
       if (!title && validOpts.length === 0) continue;
-      if (!title) {
-        setError('اكتب عنوانًا لكل مجموعة إضافات.');
-        return;
-      }
       if (validOpts.length === 0) {
         setError(`أضف خيارًا واحدًا على الأقل داخل مجموعة «${title}».`);
         return;
@@ -475,6 +471,15 @@ export function MerchantProductEditModal({
             </div>
           )}
         </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold"
+          >
+            {error}
+          </div>
+        )}
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
           <button

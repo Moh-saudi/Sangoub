@@ -31,7 +31,7 @@ export async function operationIdentity(req: any): Promise<OperationBase> {
   const staff = profile ? {
     role,
     storeId,
-    duty: assignment?.duty,
+    duty: assignment?.duty ?? (role === 'restaurant' && storeId ? 'manager' : undefined),
     courierStatus: profile.courier_status,
     vehicleType: profile.vehicle_type,
     vehiclePlate: profile.vehicle_plate,

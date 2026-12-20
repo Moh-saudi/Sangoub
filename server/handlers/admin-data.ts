@@ -253,6 +253,9 @@ async function supabaseCatalogMutation(input:any,actor:any){
       ?(catalogDefinition({optionGroups:patch.optionGroups}).optionGroups||[])
       :[];
   }
+  if(type==='products'){
+    values.updated_at=new Date().toISOString();
+  }
   if(type==='products'&&patch.archived===true)values.is_available=false;
   if(type==='stores'){
     if(patch.taxRegistrationNumber!==undefined) {
@@ -281,12 +284,28 @@ async function supabaseCatalogMutation(input:any,actor:any){
     values.updated_at = new Date().toISOString();
   }
   if(current){
+    if(type==='products'){
+      const {data:savedRow,error}=await client.from(type).update(values).eq(idColumn,id).select('*').single();
+      if(error){
+        console.error('Supabase catalog update error for', type, id, error);
+        throw new AdminError(503, `تعذر حفظ التعديل: ${error.message || ''}`);
+      }
+      return {ok:true,product:toApp('products',savedRow)};
+    }
     const {error}=await client.from(type).update(values).eq(idColumn,id);
     if(error){
       console.error('Supabase catalog update error for', type, id, error);
       throw new AdminError(503, `تعذر حفظ التعديل: ${error.message || ''}`);
     }
   }else{
+    if(type==='products'){
+      const {data:savedRow,error}=await client.from(type).insert(values).select('*').single();
+      if(error){
+        console.error('Supabase catalog insert error for', type, id, error);
+        throw new AdminError(503, `تعذر إنشاء السجل: ${error.message || ''}`);
+      }
+      return {ok:true,product:toApp('products',savedRow)};
+    }
     const {error}=await client.from(type).insert(values);
     if(error){
       console.error('Supabase catalog insert error for', type, id, error);

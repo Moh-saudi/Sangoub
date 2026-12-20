@@ -1700,29 +1700,10 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
                 ...payload,
                 optionGroups: savedOptions,
               };
-              await saveRecord("products", id, productDoc);
+              const saved = await saveRecord("products", id, productDoc);
 
-              // Synchronize directly with Supabase products table and shared catalog
-              try {
-                await supabase.from("products").upsert({
-                  id,
-                  store_id: payload.storeId,
-                  name: payload.name,
-                  name_en: payload.nameEn || null,
-                  description: payload.description,
-                  price: payload.price,
-                  merchant_price: payload.merchantPrice ?? null,
-                  original_price: payload.originalPrice || null,
-                  category: payload.category,
-                  category_id: payload.categoryId || null,
-                  barcode: payload.barcode || null,
-                  merchant_pos_sku: payload.merchantPosSku || null,
-                  is_available: payload.inStock,
-                  image_url: payload.imageUrl || null,
-                  options: savedOptions,
-                });
-
-                if (payload.imageUrl) {
+              if (payload.imageUrl) {
+                try {
                   await supabase.from("catalog_products").update({
                     image_url: payload.imageUrl,
                     name: payload.name,
@@ -1734,11 +1715,12 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
                       image_url: payload.imageUrl
                     }).eq("id", selectedProduct.catalogProductId);
                   }
+                } catch (err) {
+                  console.error("Error syncing catalog image to Supabase:", err);
                 }
-              } catch (err) {
-                console.error("Error syncing product to Supabase:", err);
               }
 
+              const serverProduct = saved?.product as Product | undefined;
               const updatedProduct: Product = {
                 ...(selectedProduct || {
                   id,
@@ -1752,8 +1734,9 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
                   archived: false,
                 }),
                 ...payload,
+                ...(serverProduct || {}),
                 id,
-                optionGroups: savedOptions,
+                optionGroups: serverProduct?.optionGroups ?? savedOptions,
               } as Product;
               setLocalProducts((prev) =>
                 selectedProduct
