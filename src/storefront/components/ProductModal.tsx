@@ -35,7 +35,7 @@ interface ProductModalProps {
 }
 
 export const ProductModal: React.FC<ProductModalProps> = ({
-  product,
+  product: initialProduct,
   onClose,
   onSelectProduct,
 }) => {
@@ -49,6 +49,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     navigate,
     showToast,
   } = useStore();
+
+  // Always resolve against the latest catalog copy so realtime/refresh updates to optionGroups appear immediately
+  const product = useMemo(() => {
+    if (!initialProduct) return null;
+    return products.find((p) => p.id === initialProduct.id) || initialProduct;
+  }, [initialProduct, products]);
 
   const [quantity, setQuantity] = useState(1);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
@@ -87,7 +93,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       .slice(0, 8);
   }, [product, products]);
 
-  // Reset when product changes
+  // Reset when switching to a different product (avoid wiping selections on live catalog updates)
   React.useEffect(() => {
     if (product) {
       setQuantity(1);
@@ -95,7 +101,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setAddedSuccess(false);
       setSelectedOptions(initialSelectedOptions(product.optionGroups));
     }
-  }, [product]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product?.id]);
 
   // Calculate live total price with selected option price modifiers
   const optionsExtraPrice = useMemo(
@@ -320,23 +327,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               </div>
             )}
 
-            {/* Clean Specifications Grid (No SKU or Barcode) */}
-            <div className="space-y-1.5">
-              <h3 className="text-xs font-black text-gray-900 flex items-center gap-1">
-                <Tag size={13} className="text-[#FF5900]" />
-                <span>المواصفات والبيانات المسجلة:</span>
-              </h3>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {specs.customAttributes.map((attr, idx) => (
-                  <div key={idx} className="bg-gray-50 p-2.5 rounded-xl border border-gray-100">
-                    <span className="text-[10px] text-gray-400 block font-bold">{attr.label}</span>
-                    <span className="font-black text-gray-900 mt-0.5 block">{attr.value}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Option Groups (Modifiers, Sizes, Addons) */}
+            {/* Option Groups (Modifiers, Sizes, Addons) — shown before specs so customers see them immediately */}
             {product.optionGroups && product.optionGroups.length > 0 && (
               <div className="space-y-3 pt-2">
                 <div className="flex items-center gap-1.5 text-xs font-black text-gray-900">
@@ -413,6 +404,22 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 })}
               </div>
             )}
+
+            {/* Clean Specifications Grid (No SKU or Barcode) */}
+            <div className="space-y-1.5">
+              <h3 className="text-xs font-black text-gray-900 flex items-center gap-1">
+                <Tag size={13} className="text-[#FF5900]" />
+                <span>المواصفات والبيانات المسجلة:</span>
+              </h3>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {specs.customAttributes.map((attr, idx) => (
+                  <div key={idx} className="bg-gray-50 p-2.5 rounded-xl border border-gray-100">
+                    <span className="text-[10px] text-gray-400 block font-bold">{attr.label}</span>
+                    <span className="font-black text-gray-900 mt-0.5 block">{attr.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* Special Instructions Note */}
             <div>

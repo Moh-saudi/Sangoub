@@ -125,7 +125,7 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
       .slice(0, 8);
   }, [product, products, stores]);
 
-  // Reset / initialize options
+  // Reset / initialize options when switching to a different product
   React.useEffect(() => {
     if (product) {
       setQuantity(1);
@@ -133,7 +133,8 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
       setAddedSuccess(false);
       setSelectedOptions(initialSelectedOptions(product.optionGroups));
     }
-  }, [product]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product?.id]);
 
   // Live total price
   const optionsExtraPrice = useMemo(

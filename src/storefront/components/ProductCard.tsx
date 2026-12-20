@@ -125,6 +125,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenModal, 
               {product.badge}
             </span>
           )}
+          {product.optionGroups && product.optionGroups.length > 0 && (
+            <span className="bg-white/95 text-[#FF5900] border border-orange-200 text-[8.5px] font-black px-1.5 py-0.5 rounded-md shadow-xs">
+              + إضافات
+            </span>
+          )}
         </div>
       </div>
 

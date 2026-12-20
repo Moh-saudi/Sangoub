@@ -325,6 +325,12 @@ export const StoreDetailsPage: React.FC<StoreDetailsPageProps> = ({
                       {product.badge}
                     </span>
                   )}
+                  {product.optionGroups && product.optionGroups.length > 0 && (
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 bg-white/95 text-[#FF5900] border border-orange-200 text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs backdrop-blur-xs">
+                      <Sparkles size={9} />
+                      <span>إضافات متاحة</span>
+                    </span>
+                  )}
                 </div>
 
                 {/* Info */}
