@@ -3614,6 +3614,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       {editingProduct && onUpdateProductDetails && (
         <MerchantProductEditModal
           product={editingProduct}
+          storeProducts={storeProducts}
           categories={Array.from(
             new Set(
               storeProducts

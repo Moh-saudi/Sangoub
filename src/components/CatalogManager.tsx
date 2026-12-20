@@ -253,7 +253,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     setOptionsFilter("all");
     setStoreStatusFilter("");
   }
-  const selectedProduct = editor?.kind === "products" ? products.find((item) => item.id === editor.id) : undefined;
+  const selectedProduct = editor?.kind === "products" ? localProducts.find((item) => item.id === editor.id) : undefined;
   const selectedStore = editor?.kind === "stores" ? localStores.find((item) => item.id === editor.id) : undefined;
 
   async function perform(operation: () => Promise<void>, success: string) {
@@ -1685,54 +1685,91 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
       <EnterpriseProductModal
         product={selectedProduct}
         stores={stores}
+        storeProducts={localProducts}
         preselectedStoreId={storeFilter}
         busy={busy}
         onClose={() => { setEditor(null); setError(""); }}
         onSave={async (payload) => {
           const id = editor.id || crypto.randomUUID();
-          await perform(async () => {
-            const productDoc = {
-              ...(selectedProduct ? {} : { id, archived: false, imageType: "croissant" }),
-              ...payload,
-            };
-            await saveRecord("products", id, productDoc);
-
-            // Synchronize directly with Supabase products table and shared catalog
+          const savedOptions = Array.isArray(payload.optionGroups) ? payload.optionGroups : [];
+          let failure: unknown = null;
+          const ok = await perform(async () => {
             try {
-              await supabase.from("products").upsert({
-                id,
-                store_id: payload.storeId,
-                name: payload.name,
-                name_en: payload.nameEn || null,
-                description: payload.description,
-                price: payload.price,
-                merchant_price: payload.merchantPrice ?? null,
-                original_price: payload.originalPrice || null,
-                category: payload.category,
-                category_id: payload.categoryId || null,
-                barcode: payload.barcode || null,
-                merchant_pos_sku: payload.merchantPosSku || null,
-                is_available: payload.inStock,
-                image_url: payload.imageUrl || null,
-              });
+              const productDoc = {
+                ...(selectedProduct ? {} : { id, archived: false, imageType: "croissant" }),
+                ...payload,
+                optionGroups: savedOptions,
+              };
+              await saveRecord("products", id, productDoc);
 
-              if (payload.imageUrl) {
-                await supabase.from("catalog_products").update({
-                  image_url: payload.imageUrl,
+              // Synchronize directly with Supabase products table and shared catalog
+              try {
+                await supabase.from("products").upsert({
+                  id,
+                  store_id: payload.storeId,
                   name: payload.name,
-                  category: payload.category
-                }).eq("id", id);
+                  name_en: payload.nameEn || null,
+                  description: payload.description,
+                  price: payload.price,
+                  merchant_price: payload.merchantPrice ?? null,
+                  original_price: payload.originalPrice || null,
+                  category: payload.category,
+                  category_id: payload.categoryId || null,
+                  barcode: payload.barcode || null,
+                  merchant_pos_sku: payload.merchantPosSku || null,
+                  is_available: payload.inStock,
+                  image_url: payload.imageUrl || null,
+                  options: savedOptions,
+                });
 
-                if (selectedProduct?.catalogProductId) {
+                if (payload.imageUrl) {
                   await supabase.from("catalog_products").update({
-                    image_url: payload.imageUrl
-                  }).eq("id", selectedProduct.catalogProductId);
+                    image_url: payload.imageUrl,
+                    name: payload.name,
+                    category: payload.category
+                  }).eq("id", id);
+
+                  if (selectedProduct?.catalogProductId) {
+                    await supabase.from("catalog_products").update({
+                      image_url: payload.imageUrl
+                    }).eq("id", selectedProduct.catalogProductId);
+                  }
                 }
+              } catch (err) {
+                console.error("Error syncing product to Supabase:", err);
               }
+
+              const updatedProduct: Product = {
+                ...(selectedProduct || {
+                  id,
+                  storeId: payload.storeId || "",
+                  storeName: payload.storeName || "",
+                  name: payload.name || "",
+                  description: payload.description || "",
+                  price: payload.price || 0,
+                  category: payload.category || "عام",
+                  inStock: payload.inStock !== false,
+                  archived: false,
+                }),
+                ...payload,
+                id,
+                optionGroups: savedOptions,
+              } as Product;
+              setLocalProducts((prev) =>
+                selectedProduct
+                  ? prev.map((p) => (p.id === id ? updatedProduct : p))
+                  : [updatedProduct, ...prev.filter((p) => p.id !== id)],
+              );
+              onProductUpdate?.(updatedProduct);
+              onProductsRefresh?.();
             } catch (err) {
-              console.error("Error syncing product to Supabase:", err);
+              failure = err;
+              throw err;
             }
           }, selectedProduct ? "تم تحديث الصنف بنجاح!" : "تمت إضافة الصنف بنجاح إلى الكتالوج!");
+          if (!ok) {
+            throw (failure instanceof Error ? failure : new Error(customerMessage(failure, "تعذر حفظ تعديلات الصنف.")));
+          }
         }}
       />
     )}

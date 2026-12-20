@@ -1,4 +1,4 @@
-import { publishCatalogProduct } from '../sharedCatalog.ts';
+import { catalogDefinition, publishCatalogProduct } from '../sharedCatalog.ts';
 import { courierApprovalError } from '../../src/validation/accounts.ts';
 import {settlementAction} from '../settlements.ts';
 import { adminSangoubRequests } from '../sangoubRequests.ts';
@@ -248,6 +248,11 @@ async function supabaseCatalogMutation(input:any,actor:any){
   const columns=dbFields[type];
   const values:any={...(type==='coupons'?{code:id}:{id})};
   for(const [key,value] of Object.entries(patch))if(columns[key])values[columns[key]]=value;
+  if(type==='products'&&Array.isArray(patch.optionGroups)){
+    values.options=patch.optionGroups.length>0
+      ?(catalogDefinition({optionGroups:patch.optionGroups}).optionGroups||[])
+      :[];
+  }
   if(type==='products'&&patch.archived===true)values.is_available=false;
   if(type==='stores'){
     if(patch.taxRegistrationNumber!==undefined) {

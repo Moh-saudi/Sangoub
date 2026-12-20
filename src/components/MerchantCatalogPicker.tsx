@@ -21,6 +21,7 @@ import {
 } from '../utils/catalogFiltering';
 import { customerMessage } from '../utils/customerMessage';
 import { MerchantProductImage } from './MerchantProductImage';
+import { StoreProductOptionPicker } from './StoreProductOptionPicker';
 import './merchant-catalog.css';
 
 type Definition = Pick<Product, 'id' | 'name' | 'description' | 'category' | 'imageUrl'>;
@@ -979,7 +980,7 @@ export function MerchantCatalogPicker({
                                 type="number"
                                 min="0"
                                 max="100000"
-                                step="0.5"
+                                step="any"
                                 disabled={busy}
                                 value={opt.price}
                                 onChange={(e) =>
@@ -1009,6 +1010,39 @@ export function MerchantCatalogPicker({
                             <Plus size={13} />
                             <span>إضافة خيار</span>
                           </button>
+                          <StoreProductOptionPicker
+                            products={products.filter((p) => !p.archived)}
+                            existingNames={group.options.map((o) => o.name)}
+                            priceMode="merchant"
+                            disabled={busy}
+                            onPick={(item) => {
+                              setOptionGroups((prev) =>
+                                prev.map((g) => {
+                                  if (g.id !== group.id) return g;
+                                  if (
+                                    g.options.some(
+                                      (o) =>
+                                        o.name.trim().toLowerCase() ===
+                                        item.name.trim().toLowerCase(),
+                                    )
+                                  ) {
+                                    return g;
+                                  }
+                                  const onlyBlank =
+                                    g.options.length === 1 && !g.options[0].name.trim();
+                                  const newOpt = {
+                                    id: `opt-${Date.now()}-${g.options.length}`,
+                                    name: item.name,
+                                    price: String(item.price),
+                                  };
+                                  return {
+                                    ...g,
+                                    options: onlyBlank ? [newOpt] : [...g.options, newOpt],
+                                  };
+                                }),
+                              );
+                            }}
+                          />
                         </div>
                       </div>
                     ))}

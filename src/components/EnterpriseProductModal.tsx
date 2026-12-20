@@ -11,7 +11,9 @@ import {
   type DetectedCategoryResult,
 } from '../utils/aiProductGenerator';
 import { uploadCatalogImage } from '../lib/catalogImages';
+import { matchStoreId } from '../utils/storeAssets';
 import { ProductGalleryModal } from './ProductGalleryModal';
+import { StoreProductOptionPicker } from './StoreProductOptionPicker';
 import {
   X,
   Package,
@@ -38,6 +40,7 @@ import {
 interface EnterpriseProductModalProps {
   product?: Product | null;
   stores: Store[];
+  storeProducts?: Product[];
   preselectedStoreId?: string;
   busy?: boolean;
   onClose: () => void;
@@ -47,6 +50,7 @@ interface EnterpriseProductModalProps {
 export function EnterpriseProductModal({
   product,
   stores,
+  storeProducts = [],
   preselectedStoreId,
   busy = false,
   onClose,
@@ -108,7 +112,32 @@ export function EnterpriseProductModal({
   const [isPopular, setIsPopular] = useState<boolean>(product?.isPopular || false);
 
   // Form Modifiers
-  const [optionGroups, setOptionGroups] = useState<ProductOptionGroup[]>(product?.optionGroups || []);
+  const [optionGroups, setOptionGroups] = useState<ProductOptionGroup[]>(() =>
+    (product?.optionGroups || []).map((g) => ({
+      ...g,
+      options: (g.options || []).map((o) => ({ ...o })),
+    })),
+  );
+  useEffect(() => {
+    setOptionGroups(
+      (product?.optionGroups || []).map((g) => ({
+        ...g,
+        options: (g.options || []).map((o) => ({ ...o })),
+      })),
+    );
+  }, [product?.id]);
+
+  const sameStoreProducts = useMemo(
+    () =>
+      storeProducts.filter(
+        (p) =>
+          !p.archived &&
+          p.id !== product?.id &&
+          Boolean(storeId) &&
+          (p.storeId === storeId || matchStoreId(p.storeId, storeId)),
+      ),
+    [storeProducts, product?.id, storeId],
+  );
 
   // Form Media & Image Upload
   const [imageUrl, setImageUrl] = useState<string>(product?.imageUrl || '');
@@ -401,6 +430,41 @@ export function EnterpriseProductModal({
       return;
     }
 
+    const sanitizedGroups: ProductOptionGroup[] = [];
+    for (let i = 0; i < optionGroups.length; i++) {
+      const g = optionGroups[i];
+      const title = String(g.title || '').trim();
+      const validOptions = (g.options || [])
+        .map((o) => ({
+          name: String(o.name || '').trim(),
+          price: Number(o.price ?? 0),
+        }))
+        .filter((o) => o.name.length > 0);
+      if (!title && validOptions.length === 0) continue;
+      if (!title) {
+        setActiveTab('modifiers');
+        setErrorMsg('اكتب عنوانًا لكل مجموعة إضافات قبل الحفظ.');
+        return;
+      }
+      if (validOptions.length === 0) {
+        setActiveTab('modifiers');
+        setErrorMsg(`أضف خيارًا واحدًا على الأقل داخل مجموعة «${title}».`);
+        return;
+      }
+      if (validOptions.some((o) => !Number.isFinite(o.price) || o.price < 0 || o.price > 100000)) {
+        setActiveTab('modifiers');
+        setErrorMsg(`راجع أسعار الإضافات داخل مجموعة «${title}».`);
+        return;
+      }
+      sanitizedGroups.push({
+        id: String(g.id || `group-${Date.now()}-${i}`),
+        title,
+        required: g.required === true,
+        multiple: g.multiple === true,
+        options: validOptions,
+      });
+    }
+
     setSubmitting(true);
     setErrorMsg('');
 
@@ -423,7 +487,7 @@ export function EnterpriseProductModal({
         inStock,
         isPopular,
         imageUrl: imageUrl.trim() || undefined,
-        optionGroups: optionGroups.length ? optionGroups : undefined,
+        optionGroups: sanitizedGroups,
       };
 
       await onSave(payload);
@@ -509,7 +573,7 @@ export function EnterpriseProductModal({
         )}
 
         {/* ── Main Form Content ─────────────────────────────────────────────── */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* ═════════ TAB 1: BASIC INFO & TAXONOMY ═════════ */}
           {activeTab === 'info' && (
             <div className="space-y-5 animate-in fade-in duration-100">
@@ -1002,8 +1066,9 @@ export function EnterpriseProductModal({
                             type="text"
                             value={opt.name}
                             onChange={e => {
-                              const newOpts = [...group.options];
-                              newOpts[optIdx].name = e.target.value;
+                              const newOpts = group.options.map((o, i) =>
+                                i === optIdx ? { ...o, name: e.target.value } : o,
+                              );
                               updateOptionGroup(groupIdx, { options: newOpts });
                             }}
                             placeholder="اسم الخيار (مثال: حجم كبير، صوص جبنة)"
@@ -1013,11 +1078,13 @@ export function EnterpriseProductModal({
                             <span className="text-xs text-slate-400 font-bold">+</span>
                             <input
                               type="number"
-                              step="0.5"
+                              step="any"
+                              min="0"
                               value={opt.price}
                               onChange={e => {
-                                const newOpts = [...group.options];
-                                newOpts[optIdx].price = parseFloat(e.target.value) || 0;
+                                const newOpts = group.options.map((o, i) =>
+                                  i === optIdx ? { ...o, price: parseFloat(e.target.value) || 0 } : o,
+                                );
                                 updateOptionGroup(groupIdx, { options: newOpts });
                               }}
                               placeholder="0"
@@ -1035,14 +1102,34 @@ export function EnterpriseProductModal({
                         </div>
                       ))}
 
-                      <button
-                        type="button"
-                        onClick={() => addOptionToGroup(groupIdx)}
-                        className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-1 pt-1"
-                      >
-                        <Plus size={12} />
-                        إضافة خيار فرعي لهذه المجموعة
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => addOptionToGroup(groupIdx)}
+                          className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus size={12} />
+                          إضافة خيار فرعي لهذه المجموعة
+                        </button>
+                      </div>
+                      <StoreProductOptionPicker
+                        products={sameStoreProducts}
+                        existingNames={group.options.map(o => o.name)}
+                        priceMode="app"
+                        onPick={(item) => {
+                          const exists = group.options.some(
+                            (o) => o.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
+                          );
+                          if (exists) return;
+                          const onlyBlank =
+                            group.options.length === 1 && !String(group.options[0].name || '').trim();
+                          updateOptionGroup(groupIdx, {
+                            options: onlyBlank
+                              ? [{ name: item.name, price: item.price }]
+                              : [...group.options, { name: item.name, price: item.price }],
+                          });
+                        }}
+                      />
                     </div>
                   </div>
                 ))}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { Product } from '../types';
 import { MerchantModal } from './ui/MerchantModal';
+import { StoreProductOptionPicker } from './StoreProductOptionPicker';
 import { formatEGP } from '../utils/orderCalculations';
 
 export interface UpdateMerchantProductInput {
@@ -35,17 +36,23 @@ interface DraftOptionGroup {
 
 export function MerchantProductEditModal({
   product,
+  storeProducts = [],
   categories,
   storeCommissionRate = 0,
   onSave,
   onClose,
 }: {
   product: Product;
+  storeProducts?: Product[];
   categories: string[];
   storeCommissionRate?: number;
   onSave: (productId: string, input: UpdateMerchantProductInput) => Promise<Product | void>;
   onClose: () => void;
 }) {
+  const sameStoreProducts = React.useMemo(
+    () => storeProducts.filter((p) => !p.archived && p.id !== product.id),
+    [storeProducts, product.id],
+  );
   const [name, setName] = useState(product.name || '');
   const [nameEn, setNameEn] = useState(product.nameEn || '');
   const [category, setCategory] = useState(product.category || '');
@@ -220,7 +227,7 @@ export function MerchantProductEditModal({
       icon={<SlidersHorizontal size={18} className="text-[#FF5900]" />}
       size="lg"
     >
-      <form onSubmit={handleSubmit} className="space-y-4" dir="rtl">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4" dir="rtl">
         {error && (
           <div
             role="alert"
@@ -284,7 +291,7 @@ export function MerchantProductEditModal({
               required
               min="0"
               max="100000"
-              step="0.5"
+              step="any"
               disabled={busy}
               value={merchantPrice}
               onChange={(e) => setMerchantPrice(e.target.value)}
@@ -397,7 +404,7 @@ export function MerchantProductEditModal({
                         type="number"
                         min="0"
                         max="100000"
-                        step="0.5"
+                        step="any"
                         disabled={busy}
                         value={opt.price}
                         onChange={(e) => updateOptionItem(group.id, opt.id, { price: e.target.value })}
@@ -426,6 +433,38 @@ export function MerchantProductEditModal({
                   <Plus size={12} />
                   <span>إضافة خيار</span>
                 </button>
+                <StoreProductOptionPicker
+                  products={sameStoreProducts}
+                  existingNames={group.options.map((o) => o.name)}
+                  priceMode="merchant"
+                  disabled={busy}
+                  onPick={(item) => {
+                    setOptionGroups((prev) =>
+                      prev.map((g) => {
+                        if (g.id !== group.id) return g;
+                        if (
+                          g.options.some(
+                            (o) =>
+                              o.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
+                          )
+                        ) {
+                          return g;
+                        }
+                        const onlyBlank =
+                          g.options.length === 1 && !g.options[0].name.trim();
+                        const newOpt = {
+                          id: `opt-${Date.now()}-${g.options.length}`,
+                          name: item.name,
+                          price: String(item.price),
+                        };
+                        return {
+                          ...g,
+                          options: onlyBlank ? [newOpt] : [...g.options, newOpt],
+                        };
+                      }),
+                    );
+                  }}
+                />
               </div>
             </div>
           ))}
