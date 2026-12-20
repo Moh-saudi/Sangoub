@@ -81,6 +81,7 @@ export interface Profile extends CourierProfileData {
   isGuest?: boolean;
   authProvider?: "google" | "email" | "phone" | "guest";
   storeId?: string; // For restaurant role
+  storeIds?: string[]; // For multi-store managers
   duty?: string;
   vehicleType?: string; // For courier role
   vehiclePlate?: string; // For courier role

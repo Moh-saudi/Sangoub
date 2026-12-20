@@ -1,7 +1,7 @@
 import { courierApprovalError } from '../src/validation/accounts.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
-import { canPrepareOrder, requireOperationalAccess, type OperationIdentity } from './operations.ts';
+import { canPrepareOrder, requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { isTransferPayment } from './transferPayments.ts';
 
 export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart','courier-earnings'];
@@ -47,10 +47,9 @@ export function merchantOrderView(id: string, order: any, storeId: string) {
 
 export async function portalOrders(input: any, context: OperationIdentity) {
   requireOperationalAccess(context);
-  const { actor, role, staff } = context;
+  const { actor, role } = context;
   if (!['restaurant','courier','admin'].includes(role)) throw new AdminError(403, 'بوابة التشغيل لفريق المتجر والمندوب فقط.');
-  const storeId = staff?.storeId || (role === 'admin' && typeof input.storeId === 'string' ? input.storeId : undefined);
-  if ((role === 'restaurant' || role === 'admin') && !storeId) throw new AdminError(403, 'حساب المتجر غير مرتبط بفرع بعد.');
+  const storeId = role === 'courier' ? undefined : resolveAuthorizedStoreId(context, input.storeId);
 
   if (input.action === 'courier-earnings') {
     if (role !== 'courier') throw new AdminError(403, 'هذه الصفحة لحساب المندوب.');

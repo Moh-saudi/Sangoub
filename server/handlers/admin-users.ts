@@ -1,4 +1,4 @@
-import { requireAdmin, AdminError, adminError } from '../adminRequest.ts';
+import { requireAdminOrStoreManager, AdminError, adminError } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { validateAccount } from '../../src/validation/accounts.ts';
@@ -11,6 +11,9 @@ const roleDefinitions: Record<string, { role: string; duty?: string }> = {
   'مالك المتجر': { role: 'restaurant', duty: 'manager' },
   'store manager': { role: 'restaurant', duty: 'manager' },
   'مدير المتجر': { role: 'restaurant', duty: 'manager' },
+  'store cashier': { role: 'restaurant', duty: 'cashier' },
+  'كاشير المتجر': { role: 'restaurant', duty: 'cashier' },
+  'كاشير': { role: 'restaurant', duty: 'cashier' },
   'store accountant': { role: 'restaurant', duty: 'accountant' },
   'محاسب المتجر': { role: 'restaurant', duty: 'accountant' },
   'kitchen & prep staff': { role: 'restaurant', duty: 'kitchen' },
@@ -70,6 +73,47 @@ function normalizeAdminDuty(value: unknown): 'super_admin' | 'call_center' | 'ac
   return 'super_admin';
 }
 
+function normalizeRestaurantDuty(value: unknown): 'manager' | 'cashier' | 'accountant' | 'preparer' {
+  const clean = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (clean === 'cashier' || clean === 'كاشير') return 'cashier';
+  if (clean === 'accountant' || clean === 'محاسب') return 'accountant';
+  if (clean === 'kitchen' || clean === 'preparer' || clean === 'تحضير') return 'preparer';
+  return 'manager';
+}
+
+function resolveRestaurantDutyFromAssignments(
+  userAssignments: Array<{ role: string; duty?: string; storeId?: string }>,
+  profileDutyRaw: unknown,
+): string {
+  const profileDuty = typeof profileDutyRaw === 'string' ? profileDutyRaw.trim().toLowerCase() : '';
+  const restaurantAssignments = userAssignments.filter((item) => item.role === 'restaurant');
+  if (restaurantAssignments.some((item) => item.duty === 'manager')) {
+    return ['cashier', 'accountant', 'preparer'].includes(profileDuty) ? profileDuty : 'manager';
+  }
+  if (restaurantAssignments.some((item) => item.duty === 'cashier')) return 'cashier';
+  if (restaurantAssignments.some((item) => item.duty === 'accountant')) return 'accountant';
+  if (restaurantAssignments.some((item) => item.duty === 'kitchen' || item.duty === 'preparer')) {
+    return profileDuty === 'cashier' ? 'cashier' : 'preparer';
+  }
+  if (['manager', 'cashier', 'accountant', 'preparer'].includes(profileDuty)) return profileDuty;
+  if (profileDuty === 'kitchen') return 'preparer';
+  return 'manager';
+}
+
+function normalizeStoreIds(input: any): string[] {
+  const list: string[] = [];
+  if (Array.isArray(input.storeIds)) {
+    for (const raw of input.storeIds) {
+      if (typeof raw === 'string' && UUID_RE.test(raw.trim())) list.push(raw.trim());
+    }
+  }
+  if (typeof input.storeId === 'string' && UUID_RE.test(input.storeId.trim())) {
+    const first = input.storeId.trim();
+    if (!list.includes(first)) list.unshift(first);
+  }
+  return Array.from(new Set(list));
+}
+
 function matchesRequestedRole(name: string, role: string, duty: string, storeId = ''): boolean {
   const normalized = name.trim().toLowerCase();
   if (role === 'admin') return normalized === 'super admin';
@@ -79,6 +123,7 @@ function matchesRequestedRole(name: string, role: string, duty: string, storeId 
   if (role === 'employee') return normalized === 'customer';
   if (role !== 'restaurant') return false;
   if (duty === 'accountant') return normalized === 'store accountant';
+  if (duty === 'cashier') return normalized === 'store cashier';
   if (duty === 'kitchen' || duty === 'preparer') return normalized === 'kitchen & prep staff';
   return normalized === 'store owner' || normalized === 'store manager';
 }
@@ -89,14 +134,65 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
-    const { actor } = await requireAdmin(req);
+    const { actor, isAdmin, managedStoreIds } = await requireAdminOrStoreManager(req);
     const input = req.body || {};
     const client = supabaseAdminClient();
+
+    const assertStoreManagerCanManageTarget = async (targetUid: string) => {
+      if (targetUid === actor.uid) {
+        throw new AdminError(403, 'لا يمكنك تعديل أو إيقاف حسابك الحالي من هنا.');
+      }
+      const [{ data: targetProfile }, { data: targetRoles }] = await Promise.all([
+        client.from('profiles').select('id,role,store_id,staff_duty').eq('id', targetUid).maybeSingle(),
+        client.from('user_roles').select('store_id,roles(name_en,name_ar)').eq('user_id', targetUid),
+      ]);
+      const parsedAssignments = (targetRoles || []).flatMap((item: any) => {
+        const rel = Array.isArray(item.roles) ? item.roles[0] : item.roles;
+        const def = roleDefinitions[String(rel?.name_en || rel?.name_ar || '').trim().toLowerCase()];
+        return def ? [{ ...def, ...(item.store_id ? { storeId: String(item.store_id) } : {}) }] : [];
+      });
+      if (
+        parsedAssignments.some((a) => a.role === 'admin') ||
+        normalizeProfileRole(targetProfile?.role) === 'admin'
+      ) {
+        throw new AdminError(403, 'لا تملك صلاحية تعديل حسابات الإدارة.');
+      }
+      const targetRole =
+        ['restaurant', 'courier'].find((r) => parsedAssignments.some((a) => a.role === r)) ||
+        normalizeProfileRole(targetProfile?.role);
+      if (targetRole !== 'restaurant' && targetRole !== 'courier') {
+        throw new AdminError(403, 'يمكن لمدير الفروع إدارة طاقم ومناديب فروعه فقط.');
+      }
+      if (targetRole === 'restaurant') {
+        const targetDuty = resolveRestaurantDutyFromAssignments(parsedAssignments, targetProfile?.staff_duty);
+        if (targetDuty === 'manager') {
+          throw new AdminError(403, 'تعديل أو إيقاف حساب مدير فرع يتم من لوحة الإدارة فقط.');
+        }
+      }
+      const assignedStores = Array.from(
+        new Set(
+          parsedAssignments
+            .filter((a) => a.role === targetRole && a.storeId)
+            .map((a) => a.storeId as string),
+        ),
+      );
+      const effectiveTargetStores =
+        assignedStores.length > 0
+          ? assignedStores
+          : (targetProfile?.store_id ? [String(targetProfile.store_id)] : []);
+      if (
+        effectiveTargetStores.length === 0 ||
+        !effectiveTargetStores.every((sid) => managedStoreIds.includes(sid))
+      ) {
+        throw new AdminError(403, 'هذا الحساب خارج نطاق الفروع التي تديرها.');
+      }
+    };
 
     if (input.action === 'set-password') {
       if (typeof input.uid !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.uid)) {
         throw new AdminError(400, 'معرّف الحساب غير صالح.');
       }
+      if (!isAdmin) await assertStoreManagerCanManageTarget(input.uid);
       const password = typeof input.password === 'string' ? input.password : '';
       if (password.length < 6 || password.length > 128) {
         throw new AdminError(400, 'كلمة المرور يجب أن تكون بين 6 و128 حرفًا.');
@@ -114,8 +210,7 @@ export default async function handler(req: any, res: any) {
       const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
       const fullName = typeof input.fullName === 'string' ? input.fullName.trim().slice(0, 120) : '';
       const role = accountRole(input.role);
-      const duty = typeof input.duty === 'string' ? input.duty : 'manager';
-      const storeId = typeof input.storeId === 'string' ? input.storeId.trim() : '';
+      const duty = role === 'restaurant' ? normalizeRestaurantDuty(input.duty) : (typeof input.duty === 'string' ? input.duty : 'manager');
       const rawPassword = typeof input.password === 'string' ? input.password : '';
       if (!/^\S+@\S+\.\S+$/.test(email)) throw new AdminError(400, 'البريد الإلكتروني غير صالح.');
       if (!fullName) throw new AdminError(400, 'اسم المستخدم مطلوب.');
@@ -123,17 +218,41 @@ export default async function handler(req: any, res: any) {
       if (rawPassword.length > 0 && (rawPassword.length < 6 || rawPassword.length > 128)) {
         throw new AdminError(400, 'كلمة المرور يجب أن تكون بين 6 و128 حرفًا.');
       }
-      const validation = validateAccount({ ...input, email, fullName }, role);
+      const normalizedIds = normalizeStoreIds(input);
+      const safeStoreIds =
+        role === 'restaurant'
+          ? normalizedIds
+          : role === 'courier'
+          ? (normalizedIds.length > 0 ? [normalizedIds[0]] : [])
+          : [];
+      const safeStoreId = safeStoreIds[0] || null;
+      const validation = validateAccount({ ...input, email, fullName, storeId: safeStoreId || '' }, role);
       if (Object.keys(validation.errors).length) {
         const first = Object.values(validation.errors)[0];
         throw Object.assign(new AdminError(400, first), { fields: validation.errors });
       }
+      if (!isAdmin) {
+        if (role !== 'restaurant' && role !== 'courier') {
+          throw new AdminError(403, 'يمكن لمدير الفروع إنشاء وإدارة حسابات طاقم ومناديب فروعه فقط.');
+        }
+        if (role === 'restaurant' && !['cashier', 'accountant', 'preparer'].includes(duty)) {
+          throw new AdminError(403, 'إنشاء حساب مدير فرع يتم من لوحة الإدارة فقط.');
+        }
+        if (role === 'courier' && safeStoreIds.length !== 1) {
+          throw new AdminError(403, 'مندوب الفرع يجب ربطه بفرع واحد من فروعك.');
+        }
+        if (!safeStoreIds.length || !safeStoreIds.every((sid) => managedStoreIds.includes(sid))) {
+          throw new AdminError(403, 'يمكنك تعيين الموظفين لفروعك فقط.');
+        }
+        if (!isCreate && typeof input.uid === 'string' && UUID_RE.test(input.uid)) {
+          await assertStoreManagerCanManageTarget(input.uid);
+        }
+      }
       if (role === 'admin' && actor.uid !== input.uid && input.allowAdmin !== true) {
         throw new AdminError(403, 'لا يمكن إنشاء مدير آخر من هذا النموذج.');
       }
-      const safeStoreId = (role === 'restaurant' || role === 'courier') && UUID_RE.test(storeId) ? storeId : null;
-      if (role === 'restaurant' && !safeStoreId) throw new AdminError(400, 'حدد المتجر المرتبط بالحساب.');
-      if (!isCreate && (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || input.uid === actor.uid && role !== 'admin')) throw new AdminError(400, 'معرّف الحساب غير صالح.');
+      if (role === 'restaurant' && safeStoreIds.length === 0) throw new AdminError(400, 'حدد متجراً واحداً على الأقل للحساب.');
+      if (!isCreate && (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || (input.uid === actor.uid && role !== 'admin'))) throw new AdminError(400, 'معرّف الحساب غير صالح.');
 
       const { data: roleRows, error: roleError } = await client.from('roles').select('id,name_en,name_ar');
       if (roleError) {
@@ -144,6 +263,11 @@ export default async function handler(req: any, res: any) {
         (roleRows || []).find((row: any) =>
           matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, safeStoreId || '')
         ) ||
+        (role === 'restaurant' && duty === 'cashier'
+          ? (roleRows || []).find((row: any) =>
+              matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, 'preparer', safeStoreId || '')
+            )
+          : undefined) ||
         (role === 'courier' && safeStoreId
           ? (roleRows || []).find((row: any) =>
               matchesRequestedRole(String(row.name_en || row.name_ar || ''), role, duty, '')
@@ -161,6 +285,7 @@ export default async function handler(req: any, res: any) {
         : null;
 
       const safeAdminDuty = role === 'admin' ? normalizeAdminDuty(input.adminDuty || input.duty) : null;
+      const safeStaffDuty = safeAdminDuty || (role === 'restaurant' ? duty : null);
       const profile: Record<string, any> = {
         full_name: fullName,
         email,
@@ -178,13 +303,13 @@ export default async function handler(req: any, res: any) {
         has_thermal_box: role === 'courier' && input.hasThermalBox === true,
         has_thermal_backpack: role === 'courier' && input.hasThermalBackpack === true,
         courier_status: safeCourierStatus,
-        ...(safeAdminDuty ? { staff_duty: safeAdminDuty } : {}),
+        ...(safeStaffDuty ? { staff_duty: safeStaffDuty } : {}),
         updated_at: new Date().toISOString(),
       };
 
       const metadataPayload = {
         full_name: fullName,
-        ...(safeAdminDuty ? { staff_duty: safeAdminDuty } : {}),
+        ...(safeStaffDuty ? { staff_duty: safeStaffDuty } : {}),
       };
 
       let uid = input.uid as string | undefined;
@@ -277,79 +402,115 @@ export default async function handler(req: any, res: any) {
         return result;
       };
 
-      const insertUserRoleRow = async () => {
+      const insertUserRoleRow = async (targetStoreId: string | null) => {
         let result = await client
           .from('user_roles')
-          .insert({ user_id: uid, role_id: roleRow.id, store_id: safeStoreId, assigned_by: actor.uid })
+          .insert({ user_id: uid, role_id: roleRow.id, store_id: targetStoreId, assigned_by: actor.uid })
           .select('id')
           .single();
         if (result.error && isMissingColumnError(result.error, 'assigned_by')) {
           result = await client
             .from('user_roles')
-            .insert({ user_id: uid, role_id: roleRow.id, store_id: safeStoreId })
+            .insert({ user_id: uid, role_id: roleRow.id, store_id: targetStoreId })
             .select('id')
             .single();
         }
         return result;
       };
 
-      const { data: oldAssignments, error: oldAssignmentError } = await client.from('user_roles').select('id,role_id').eq('user_id', uid!);
+      const { data: oldAssignments, error: oldAssignmentError } = await client.from('user_roles').select('id,role_id,store_id').eq('user_id', uid!);
       if (oldAssignmentError) {
         console.error('[admin-users] user_roles read failed:', oldAssignmentError);
         throw new AdminError(503, `تعذر قراءة صلاحيات الحساب الحالية (${oldAssignmentError.code || 'ROLE_READ'}).`);
       }
-      const sameRole = (oldAssignments || []).find((item: any) => item.role_id === roleRow.id);
-      if (sameRole) {
-        const { error } = await updateUserRoleRow(sameRole.id, { store_id: safeStoreId });
-        if (error) {
-          console.error('[admin-users] user_roles update failed:', error);
-          throw new AdminError(503, `تعذر تحديث ارتباط الدور بالمتجر (${error.code || 'ROLE_UPD'}).`);
-        }
-        const obsoleteIds = (oldAssignments || []).map((item: any) => item.id).filter((id: string) => id && id !== sameRole.id);
-        if (obsoleteIds.length) {
-          const { error: cleanupError } = await client.from('user_roles').delete().in('id', obsoleteIds);
-          if (cleanupError) {
-            console.error('[admin-users] user_roles cleanup failed:', cleanupError);
-            throw new AdminError(503, 'تم تحديث الدور مع تعذر حذف التعيينات القديمة؛ راجع صلاحيات الحساب.');
-          }
-        }
-      } else {
-        const { data: inserted, error: assignmentError } = await insertUserRoleRow();
-        if (assignmentError) {
-          if (assignmentError.code === '23505' && (oldAssignments || []).length > 0) {
-            const firstId = oldAssignments![0].id;
-            const { error: fallbackUpdateErr } = await updateUserRoleRow(firstId, { role_id: roleRow.id, store_id: safeStoreId });
-            if (fallbackUpdateErr) {
-              console.error('[admin-users] user_roles fallback update failed:', fallbackUpdateErr);
-              throw new AdminError(503, `تعذر تحديث صلاحيات الحساب (${fallbackUpdateErr.code || 'ROLE_UNIQ'}).`);
-            }
-            const restIds = (oldAssignments || []).slice(1).map((item: any) => item.id).filter(Boolean);
-            if (restIds.length) {
-              await client.from('user_roles').delete().in('id', restIds).then(() => undefined, () => undefined);
-            }
-          } else {
-            console.error('[admin-users] user_roles insert failed:', assignmentError);
-            if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
-            throw new AdminError(503, `تعذر ربط الدور بالحساب (${assignmentError.code || 'ROLE_INS'}).`);
-          }
+
+      const targetStores: Array<string | null> = safeStoreIds.length > 0 ? safeStoreIds : [null];
+      const existingRows: Array<{ id: string; role_id: any; store_id: string | null }> = Array.isArray(oldAssignments) ? oldAssignments : [];
+      const keptIds = new Set<string>();
+      const insertedIds: string[] = [];
+
+      // Keep rows that already match (roleRow.id, targetStoreId)
+      const missingStores: Array<string | null> = [];
+      for (const targetStoreId of targetStores) {
+        const match = existingRows.find(
+          (item) =>
+            !keptIds.has(item.id) &&
+            item.role_id === roleRow.id &&
+            (item.store_id || null) === targetStoreId,
+        );
+        if (match) {
+          keptIds.add(match.id);
         } else {
-          const oldIds = (oldAssignments || []).map((item: any) => item.id).filter(Boolean);
-          if (oldIds.length) {
-            const { error } = await client.from('user_roles').delete().in('id', oldIds);
-            if (error) {
-              console.error('[admin-users] user_roles replace delete failed:', error);
-              await client.from('user_roles').delete().eq('id', inserted.id);
-              if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
-              throw new AdminError(503, 'لم تكتمل عملية استبدال صلاحيات الحساب؛ أُبقيت الصلاحيات السابقة.');
-            }
-          }
+          missingStores.push(targetStoreId);
         }
       }
-      return res.status(200).json({ ok: true, uid });
+
+      // If single-store and there is a reusable same-role row, update it directly
+      if (targetStores.length === 1 && missingStores.length === 1 && keptIds.size === 0) {
+        const reusableSameRole = existingRows.find((item) => item.role_id === roleRow.id);
+        if (reusableSameRole) {
+          const { error } = await updateUserRoleRow(reusableSameRole.id, { store_id: missingStores[0] });
+          if (error) {
+            console.error('[admin-users] user_roles update failed:', error);
+            throw new AdminError(503, `تعذر تحديث ارتباط الدور بالمتجر (${error.code || 'ROLE_UPD'}).`);
+          }
+          keptIds.add(reusableSameRole.id);
+          missingStores.length = 0;
+        }
+      }
+
+      for (const targetStoreId of missingStores) {
+        const { data: inserted, error: assignmentError } = await insertUserRoleRow(targetStoreId);
+        if (assignmentError) {
+          if (assignmentError.code === '23505') {
+            if (targetStores.length > 1) {
+              if (insertedIds.length) {
+                await client.from('user_roles').delete().in('id', insertedIds).then(() => undefined, () => undefined);
+              }
+              throw new AdminError(409, 'قاعدة البيانات تحتاج تشغيل تحديث تعدد الفروع (20261220210000_multi_store_manager_and_cashier.sql) قبل ربط أكثر من متجر بنفس الحساب.');
+            }
+            if (existingRows.length > 0 && keptIds.size === 0) {
+              const firstId = existingRows[0].id;
+              const { error: fallbackUpdateErr } = await updateUserRoleRow(firstId, { role_id: roleRow.id, store_id: targetStoreId });
+              if (fallbackUpdateErr) {
+                console.error('[admin-users] user_roles fallback update failed:', fallbackUpdateErr);
+                throw new AdminError(503, `تعذر تحديث صلاحيات الحساب (${fallbackUpdateErr.code || 'ROLE_UNIQ'}).`);
+              }
+              keptIds.add(firstId);
+              continue;
+            }
+          }
+          console.error('[admin-users] user_roles insert failed:', assignmentError);
+          if (insertedIds.length) {
+            await client.from('user_roles').delete().in('id', insertedIds).then(() => undefined, () => undefined);
+          }
+          if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
+          throw new AdminError(503, `تعذر ربط الدور بالحساب (${assignmentError.code || 'ROLE_INS'}).`);
+        }
+        if (inserted?.id) {
+          insertedIds.push(inserted.id);
+          keptIds.add(inserted.id);
+        }
+      }
+
+      const obsoleteIds = existingRows.map((item) => item.id).filter((id) => id && !keptIds.has(id));
+      if (obsoleteIds.length) {
+        const { error: cleanupError } = await client.from('user_roles').delete().in('id', obsoleteIds);
+        if (cleanupError) {
+          console.error('[admin-users] user_roles replace delete failed:', cleanupError);
+          if (insertedIds.length) {
+            await client.from('user_roles').delete().in('id', insertedIds).then(() => undefined, () => undefined);
+          }
+          if (isCreate && uid) await client.auth.admin.deleteUser(uid).catch(() => undefined);
+          throw new AdminError(503, 'لم تكتمل عملية استبدال صلاحيات الحساب؛ أُبقيت الصلاحيات السابقة.');
+        }
+      }
+      return res.status(200).json({ ok: true, uid, storeIds: safeStoreIds });
     }
 
     if (['disable', 'enable'].includes(input.action)) {
       if (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || input.uid === actor.uid) throw new AdminError(400, 'لا يمكن إيقاف حساب المدير الحالي.');
+      if (!isAdmin) await assertStoreManagerCanManageTarget(input.uid);
       const { error } = await client.auth.admin.updateUserById(input.uid, {
         ban_duration: input.action === 'disable' ? '876000h' : 'none',
       });
@@ -365,6 +526,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (input.action === 'courier-status') {
+      if (!isAdmin) throw new AdminError(403, 'هذه العملية متاحة لمدير المنظومة فقط.');
       if (typeof input.uid !== 'string' || !UUID_RE.test(input.uid)) throw new AdminError(400, 'معرّف الحساب غير صالح.');
       const status = String(input.status || '');
       if (!['active', 'pending', 'suspended'].includes(status)) throw new AdminError(400, 'حالة الاعتماد غير صالحة.');
@@ -380,6 +542,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (input.action === 'delete') {
+      if (!isAdmin) throw new AdminError(403, 'هذه العملية متاحة لمدير المنظومة فقط.');
       if (typeof input.uid !== 'string' || !UUID_RE.test(input.uid) || input.uid !== input.confirmation || input.uid === actor.uid) throw new AdminError(400, 'تأكيد حذف الحساب غير صالح.');
       const { count, error: ordersError } = await client.from('orders').select('id', { count: 'exact', head: true }).or(`customer_id.eq.${input.uid},courier_id.eq.${input.uid}`);
       if (ordersError) throw new AdminError(503, 'تعذر التحقق من ارتباطات الحساب.');
@@ -438,10 +601,12 @@ export default async function handler(req: any, res: any) {
     }
 
     const profiles = new Map((profileResult.data || []).map((profile: any) => [profile.id, profile]));
-    const storeOwnerMap = new Map<string, string>();
+    const storeOwnerMap = new Map<string, string[]>();
     for (const store of !storesResult.error ? storesResult.data || [] : []) {
-      if (store?.owner_id && store?.id && !storeOwnerMap.has(store.owner_id)) {
-        storeOwnerMap.set(store.owner_id, store.id);
+      if (store?.owner_id && store?.id) {
+        const owned = storeOwnerMap.get(store.owner_id) || [];
+        if (!owned.includes(store.id)) owned.push(store.id);
+        storeOwnerMap.set(store.owner_id, owned);
       }
     }
     const verifications = new Map(
@@ -465,7 +630,26 @@ export default async function handler(req: any, res: any) {
         userAssignments.some((item) => item.role === candidate)
       );
       const role = elevatedRole || normalizeProfileRole(profile.role) || (storeOwnerMap.has(uid) ? 'restaurant' : 'employee');
+      const roleStoreIds = Array.from(
+        new Set(
+          userAssignments
+            .filter((item) => item.role === role && item.storeId)
+            .map((item) => String(item.storeId)),
+        ),
+      );
+      const ownedStoreIds = role === 'restaurant' ? (storeOwnerMap.get(uid) || []) : [];
+      const userStoreIds = Array.from(
+        new Set([
+          ...roleStoreIds,
+          ...ownedStoreIds,
+          ...(roleStoreIds.length === 0 && ownedStoreIds.length === 0 && profile.store_id ? [String(profile.store_id)] : []),
+        ]),
+      );
       const assignment = userAssignments.find((item) => item.role === role);
+      const duty =
+        role === 'restaurant'
+          ? resolveRestaurantDutyFromAssignments(userAssignments, profile.staff_duty || authUser?.user_metadata?.staff_duty)
+          : (assignment?.duty || profile.staff_duty || authUser?.user_metadata?.staff_duty || '');
       const email = String(authUser?.email || profile.email || '');
       return {
         uid,
@@ -475,8 +659,9 @@ export default async function handler(req: any, res: any) {
         avatarUrl: profile.avatar_url || authUser?.user_metadata?.avatar_url || '',
         phone: profile.phone || authUser?.phone || '',
         role,
-        storeId: assignment?.storeId || profile.store_id || storeOwnerMap.get(uid) || '',
-        duty: assignment?.duty || profile.staff_duty || authUser?.user_metadata?.staff_duty || '',
+        storeId: userStoreIds[0] || '',
+        storeIds: userStoreIds,
+        duty,
         disabled: authUser
           ? Boolean(authUser.banned_until && new Date(authUser.banned_until).getTime() > Date.now())
           : profile.courier_status === 'suspended',
@@ -533,7 +718,16 @@ export default async function handler(req: any, res: any) {
       rawUsers.push(buildUserRow(profile.id));
     }
 
-    const users = rawUsers.filter(
+    const scopedUsers = isAdmin
+      ? rawUsers
+      : rawUsers.filter(
+          (user: any) =>
+            (user.role === 'restaurant' || user.role === 'courier') &&
+            Array.isArray(user.storeIds) &&
+            user.storeIds.some((sid: string) => managedStoreIds.includes(sid)),
+        );
+
+    const users = scopedUsers.filter(
       (user: any) =>
         !search ||
         [user.fullName, user.email, user.phone, user.vehiclePlate].some((value) =>
@@ -541,8 +735,8 @@ export default async function handler(req: any, res: any) {
         )
     );
 
-    if (!users.some((user: any) => user.uid === actor.uid)) {
-      users.unshift({ uid: actor.uid, id: actor.uid, email: actor.email, fullName: actor.name, avatarUrl: '', phone: actor.phone_number, role: 'admin', storeId: '', duty: '', disabled: false, emailVerified: actor.email_verified, providers: [], createdAt: '', lastSignInAt: '', ministry: '', floorNumber: '', roomNumber: '', walletBalance: 0, vehicleType: '', vehicleMake: '', vehicleModel: '', vehiclePlate: '', hasThermalBox: false, hasThermalBackpack: false, courierStatus: '', nationalId: '', emergencyPhone: '', currentAddress: '', idCardAddress: '', drivingLicenseNumber: '', licenseExpiryDate: '', licenseIssueDate: '', vehicleYear: '', drugTestStatus: 'pending', drugTestDate: '', criminalRecordStatus: 'pending', criminalRecordDate: '' });
+    if (isAdmin && !users.some((user: any) => user.uid === actor.uid)) {
+      users.unshift({ uid: actor.uid, id: actor.uid, email: actor.email, fullName: actor.name, avatarUrl: '', phone: actor.phone_number, role: 'admin', storeId: '', storeIds: [], duty: '', disabled: false, emailVerified: actor.email_verified, providers: [], createdAt: '', lastSignInAt: '', ministry: '', floorNumber: '', roomNumber: '', walletBalance: 0, vehicleType: '', vehicleMake: '', vehicleModel: '', vehiclePlate: '', hasThermalBox: false, hasThermalBackpack: false, courierStatus: '', nationalId: '', emergencyPhone: '', currentAddress: '', idCardAddress: '', drivingLicenseNumber: '', licenseExpiryDate: '', licenseIssueDate: '', vehicleYear: '', drugTestStatus: 'pending', drugTestDate: '', criminalRecordStatus: 'pending', criminalRecordDate: '' });
     }
 
     return res.status(200).json({ users, nextPageToken: null });

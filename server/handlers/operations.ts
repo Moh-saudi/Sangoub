@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
 import { AdminError, adminError, validId } from '../adminRequest.ts';
 import { mobileCors } from '../mobileCors.ts';
-import { operationIdentity, requireOperationalAccess, rolloutReady } from '../operations.ts';
+import { operationIdentity, requireOperationalAccess, resolveAuthorizedStoreId, rolloutReady } from '../operations.ts';
 import { sendCustomerOrderStage, sendPushToUsers } from './notifications.ts';
 
 /** The customer notification stage for an order status, if it has one. */
@@ -73,13 +73,21 @@ export default async function handler(req: any, res: any) {
   }
   if (input.action === 'profile') {
    let store: any = null;
-   if (role === 'restaurant' && staff?.storeId) {
-    const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status').eq('id',staff.storeId).maybeSingle();
+   let stores: any[] = [];
+   const allowedStoreIds: string[] = role === 'restaurant'
+    ? (Array.isArray(staff?.storeIds) && staff.storeIds.length > 0 ? staff.storeIds : (staff?.storeId ? [staff.storeId] : []))
+    : [];
+   if (role === 'restaurant' && allowedStoreIds.length > 0) {
+    const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status').in('id',allowedStoreIds);
     if (error) throw new AdminError(503,'تعذر قراءة المتجر.');
-    store = data;
+    const fetched = Array.isArray(data) ? data : [];
+    const orderMap = new Map(fetched.map((row: any) => [row.id, row]));
+    stores = allowedStoreIds.map((id: string) => orderMap.get(id)).filter(Boolean);
+    store = stores[0] || fetched[0] || null;
    }
-   return res.status(200).json({uid:actor.uid,role,duty:role==='restaurant'?staff?.duty||'manager':null,storeId:staff?.storeId||null,
-    store:store?{id:staff!.storeId,name:store.name,category:store.category,status:store.status,preparationType:store.category==='supermarket'?'picking':'kitchen'}:null,
+   return res.status(200).json({uid:actor.uid,role,duty:role==='restaurant'?staff?.duty||'manager':null,storeId:staff?.storeId||null,storeIds:allowedStoreIds,
+    store:store?{id:store.id,name:store.name,category:store.category,status:store.status,preparationType:store.category==='supermarket'?'picking':'kitchen'}:null,
+    stores:stores.map((s: any)=>({id:s.id,name:s.name,category:s.category,status:s.status,preparationType:s.category==='supermarket'?'picking':'kitchen'})),
     courierStatus:role==='courier'?staff?.courierStatus||null:null,courierApprovalError:role==='courier'?courierApprovalError(staff,context.profile):null,
     displayName:context.profile?.full_name||actor.name||'',needsVerification:!context.verified,
     destination:role==='admin'?'admin_web':role==='restaurant'?'store_preparation':role==='courier'?'courier_tasks':'customer_home',
@@ -96,8 +104,11 @@ export default async function handler(req: any, res: any) {
    if (error) throw new AdminError(503,'تعذر قراءة الطلب.');
    if (!order) throw new AdminError(404,'الطلب غير موجود.');
    const stores: string[] = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
+   const allowedStoreIds: string[] = Array.isArray(staff?.storeIds) && staff.storeIds.length > 0
+    ? staff.storeIds
+    : (staff?.storeId ? [staff.storeId] : []);
    const allowed = role === 'admin'
-    || (role === 'restaurant' && Boolean(staff?.storeId) && stores.includes(staff!.storeId!))
+    || (role === 'restaurant' && allowedStoreIds.some((sid: string) => stores.includes(sid)))
     || (role === 'courier' && order.courier_id === actor.uid);
    if (!allowed) throw new AdminError(403,'هذا الطلب ليس ضمن طلباتك.');
    if (order.courier_id && order.courier_id !== actor.uid) {
@@ -240,10 +251,11 @@ export default async function handler(req: any, res: any) {
   }
   if (input.action==='store-stage') {
    requireOperationalAccess(context);
-   if (role!=='restaurant' || !staff?.storeId) throw new AdminError(403,'هذه العملية متاحة للتاجر المرتبط بالمتجر.');
+   if (role!=='restaurant') throw new AdminError(403,'هذه العملية متاحة للتاجر المرتبط بالمتجر.');
+   const targetStoreId = resolveAuthorizedStoreId(context, input.storeId);
    validId(input.orderId);
    if (!['preparing','ready'].includes(input.next)) throw new AdminError(400,'مرحلة التجهيز غير صالحة.');
-   const result = await advanceStoreTicket(input.orderId, staff.storeId, actor.uid, input.next);
+   const result = await advanceStoreTicket(input.orderId, targetStoreId, actor.uid, input.next);
    if (result.orderStatus === 'preparing' || result.orderStatus === 'ready') {
     const customerNotice = sendCustomerOrderStage(input.orderId, result.orderStatus)
      .catch(error => console.warn('Store stage customer notification failed:', error));

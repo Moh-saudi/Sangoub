@@ -26,6 +26,46 @@ export async function requireAdmin(req: any): Promise<{ actor: AdminActor }> {
   return { actor: identity.actor };
 }
 
+export async function requireAdminOrStoreManager(req: any): Promise<{ actor: AdminActor; isAdmin: boolean; managedStoreIds: string[] }> {
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+  if (!token) throw new AdminError(401, 'يرجى تسجيل الدخول.');
+  let identity;
+  try {
+    identity = await supabaseIdentity(token);
+  } catch {
+    throw new AdminError(503, 'تعذر التحقق من صلاحية الإدارة حاليًا.');
+  }
+  if (!identity) throw new AdminError(401, 'جلسة الدخول غير صالحة. سجل الدخول من جديد.');
+  if (identity.actor.role === 'admin') {
+    attachAuditContext(req, identity.actor);
+    return { actor: identity.actor, isAdmin: true, managedStoreIds: [] };
+  }
+  if (identity.actor.role === 'restaurant') {
+    const profileDuty = String(identity.profile?.staff_duty || identity.profile?.staffDuty || '').trim().toLowerCase();
+    const isDowngraded = ['cashier', 'accountant', 'preparer', 'kitchen'].includes(profileDuty);
+    if (!isDowngraded) {
+      const restaurantAssignments = identity.roleAssignments.filter(a => a.role === 'restaurant');
+      const assignedManaged = Array.from(
+        new Set(
+          restaurantAssignments
+            .filter(a => a.duty === 'manager' && a.storeId)
+            .map(a => String(a.storeId).trim())
+            .filter(Boolean),
+        ),
+      );
+      const managedStoreIds =
+        assignedManaged.length > 0
+          ? assignedManaged
+          : (restaurantAssignments.length === 0 && identity.actor.store_id ? [identity.actor.store_id] : []);
+      if (managedStoreIds.length > 0) {
+        attachAuditContext(req, identity.actor);
+        return { actor: identity.actor, isAdmin: false, managedStoreIds };
+      }
+    }
+  }
+  throw new AdminError(403, 'لا تملك صلاحية إدارة الحسابات.');
+}
+
 /** Admins handle every catalog image. A store manager may only upload the
  * images of the store they manage and of its products. */
 export async function requireCatalogImageActor(req: any, input: any): Promise<{ actor: AdminActor }> {

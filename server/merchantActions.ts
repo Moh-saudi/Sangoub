@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { merchantReadModel } from './merchantReadModels.ts';
 import { sharedCatalogPage, linkCatalogProduct, catalogDefinition } from './sharedCatalog.ts';
 import { AdminError, validId } from './adminRequest.ts';
-import { canPrepareOrder, type OperationIdentity } from './operations.ts';
+import { canPrepareOrder, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export const merchantActions = [
@@ -39,8 +39,7 @@ const productView = (row: any) => ({
 export async function merchantAction(input: any, context: OperationIdentity) {
   const { actor, staff, role } = context;
   if (!context.verified || !['restaurant', 'admin'].includes(role)) throw new AdminError(403, 'الحساب غير مرتبط بمتجر معتمد.');
-  const storeId = input.storeId || staff?.storeId;
-  if (!storeId || (role === 'restaurant' && storeId !== staff?.storeId)) throw new AdminError(403, 'المتجر غير مرتبط بحسابك.');
+  const storeId = resolveAuthorizedStoreId(context, input.storeId);
   validId(storeId);
 
   if (input.action === 'store-customers' || input.action === 'store-payments') return merchantReadModel(input, context);

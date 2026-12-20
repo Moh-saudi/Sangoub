@@ -102,6 +102,7 @@ export default function MerchantApp() {
   // Store Switcher Custom Dropdown State
   const [isStoreSwitcherOpen, setIsStoreSwitcherOpen] = useState(false);
   const [storeSearchQuery, setStoreSearchQuery] = useState("");
+  const [authorityStores, setAuthorityStores] = useState<Store[]>([]);
 
   const feed = useActivePortalOrders(access === 'merchant' ? (identity?.uid || profile?.id) : undefined, profile?.storeId);
   const [catalogLoading, setCatalogLoading] = useState(() => {
@@ -231,9 +232,17 @@ export default function MerchantApp() {
       try {
         const authority = await operationsApi('operations', { action: 'profile' });
         if (authority.role === 'restaurant' || authority.role === 'admin') {
-          const storeId = authority.storeId
-            ? resolveSupabaseStoreUuid(authority.storeId)
-            : (authority.role === 'admin' ? 'a0000000-0000-0000-0000-000000000001' : '');
+          const authStoreIds: string[] = Array.isArray(authority.storeIds) && authority.storeIds.length > 0
+            ? Array.from(new Set(authority.storeIds.map((id: string) => resolveSupabaseStoreUuid(id)).filter(Boolean)))
+            : (authority.storeId ? [resolveSupabaseStoreUuid(authority.storeId)] : []);
+          const lastBranchKey = `sangoub_merchant_active_store_${uid}`;
+          let savedBranch = '';
+          try {
+            savedBranch = localStorage.getItem(lastBranchKey) || '';
+          } catch { }
+          const storeId =
+            (savedBranch && authStoreIds.includes(savedBranch) ? savedBranch : authStoreIds[0]) ||
+            (authority.role === 'admin' ? 'a0000000-0000-0000-0000-000000000001' : '');
 
           if (authority.role === 'restaurant' && !storeId) {
             if (active) {
@@ -242,6 +251,10 @@ export default function MerchantApp() {
               setError("حساب الشريك التجاري قيد الاعتماد وتعيين المتجر من قِبل الإدارة المركزية. يرجى مراجعة إدارة المنظومة لربط متجرك.");
             }
             return;
+          }
+
+          if (active) {
+            setAuthorityStores(Array.isArray(authority.stores) ? authority.stores : []);
           }
 
           const { data: prof } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
@@ -255,6 +268,7 @@ export default function MerchantApp() {
               phone: prof?.phone || '',
               role: authority.role === 'admin' ? 'admin' : 'restaurant',
               storeId,
+              storeIds: authStoreIds.length > 0 ? authStoreIds : (storeId ? [storeId] : []),
               duty: authority.duty || 'manager',
               walletBalance: 0,
             } as any);
@@ -582,7 +596,17 @@ export default function MerchantApp() {
     }
   }
 
-  async function merchantMutation(input: object) { setError(''); try { await operationsApi('operations', input); await Promise.all([refreshMerchant.current(), feed.refresh()]); } catch (e) { setError(customerMessage(e, 'تعذر حفظ التعديل.')); throw e; } }
+  async function merchantMutation(input: Record<string, any>) {
+    setError('');
+    const activeStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+    try {
+      await operationsApi('operations', { ...(activeStoreId && !input.storeId ? { storeId: activeStoreId } : {}), ...input });
+      await Promise.all([refreshMerchant.current(), feed.refresh()]);
+    } catch (e) {
+      setError(customerMessage(e, 'تعذر حفظ التعديل.'));
+      throw e;
+    }
+  }
   function knownOrder(id: string) {
     const feedItems = Array.isArray(feed?.items) ? feed.items : [];
     return [...feedItems, ...(orders || []), ...(history || [])].find((o) => o.id === id);
@@ -590,8 +614,9 @@ export default function MerchantApp() {
 
   /** Orders split into store tickets move through the server, which keeps each ticket in step with the order. */
   async function advanceStoreStage(id: string, stage: 'preparing' | 'ready') {
+    const activeStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
     try {
-      await authenticatedApi('/api/operations', { action: 'store-stage', orderId: id, next: stage });
+      await authenticatedApi('/api/operations', { action: 'store-stage', orderId: id, next: stage, ...(activeStoreId ? { storeId: activeStoreId } : {}) });
       sendOrderStageNotice(id);
     } catch (e) {
       // Let the board show the refusal instead of a success toast.
@@ -619,7 +644,8 @@ export default function MerchantApp() {
     // The status is already saved; send the customer (and courier) alert
     // for the new stage. The server sends each stage once.
     sendOrderStageNotice(id);
-    try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage }); } catch { }
+    const activeStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+    try { await operationsApi('operations', { action: 'legacy-prepare', id, next: stage, ...(activeStoreId ? { storeId: activeStoreId } : {}) }); } catch { }
     await Promise.all([refreshMerchant.current(), feed.refresh()]);
   }
 
@@ -691,7 +717,8 @@ export default function MerchantApp() {
     try {
       const { error: sbErr } = await supabase.from('products').update({ is_available: inStock }).eq('id', id);
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-stock', id, inStock }); } catch { }
+      const activeStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+      try { await operationsApi('operations', { action: 'set-product-stock', id, inStock, ...(activeStoreId ? { storeId: activeStoreId } : {}) }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -711,7 +738,8 @@ export default function MerchantApp() {
         const { error: sbErr } = await supabase.from('products').update(sbPatch).eq('id', id);
         if (sbErr) throw sbErr;
       }
-      try { await operationsApi('operations', { action: 'set-product-inventory', id, ...updates }); } catch { }
+      const activeStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+      try { await operationsApi('operations', { action: 'set-product-inventory', id, ...updates, ...(activeStoreId ? { storeId: activeStoreId } : {}) }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -807,7 +835,8 @@ export default function MerchantApp() {
     try {
       const { error: sbErr } = await supabase.from('products').update({ archived, is_available: !archived }).eq('id', id);
       if (sbErr) throw sbErr;
-      try { await operationsApi('operations', { action: 'set-product-archived', id, archived }); } catch { }
+      const activeStoreId = profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined;
+      try { await operationsApi('operations', { action: 'set-product-archived', id, archived, ...(activeStoreId ? { storeId: activeStoreId } : {}) }); } catch { }
     } catch (e) {
       if (previous) {
         updateProductsState((prev) => prev.map((p) => (p.id === id ? previous : p)));
@@ -1005,13 +1034,33 @@ export default function MerchantApp() {
   // RENDER: 3. Logged-in Merchant Portal
   if (access === "merchant" && profile) {
     const safeStores = Array.isArray(stores) && stores.length > 0 ? stores : [];
+    const allowedStoreIds = Array.isArray(profile.storeIds) && profile.storeIds.length > 0
+      ? profile.storeIds
+      : (profile.storeId ? [profile.storeId] : []);
+    const accessibleStores: Store[] = profile.role === 'admin'
+      ? safeStores
+      : (() => {
+          const matched = safeStores.filter((s) => allowedStoreIds.some((id) => matchStoreId(s.id, id) || s.id === id));
+          if (matched.length > 0) return matched;
+          return authorityStores.filter((s) => allowedStoreIds.some((id) => matchStoreId(s.id, id) || s.id === id));
+        })();
     const fallbackStore = {
       id: profile.storeId || 'store_default',
       name: 'بوابة الشريك والتاجر',
       status: 'open',
       category: 'supermarket',
     } as unknown as Store;
-    const userStore = safeStores.find((s) => matchStoreId(s.id, profile?.storeId) || s.id === profile?.storeId) || safeStores[0] || fallbackStore;
+    const userStore = accessibleStores.find((s) => matchStoreId(s.id, profile?.storeId) || s.id === profile?.storeId) || accessibleStores[0] || fallbackStore;
+    const canSwitchStores = (profile.role === 'admin' && safeStores.length > 0) || accessibleStores.length > 1;
+    const dutyDisplayLabel = (() => {
+      switch (profile.duty) {
+        case 'cashier': return 'كاشير';
+        case 'accountant': return 'محاسب الفرع';
+        case 'preparer':
+        case 'kitchen': return 'مسؤول التحضير';
+        default: return accessibleStores.length > 1 ? 'مدير الفروع' : 'مدير المتجر';
+      }
+    })();
     const activeItems = Array.isArray(feed?.items) ? feed.items : [];
 
     return (
@@ -1021,14 +1070,14 @@ export default function MerchantApp() {
           <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 h-14 flex items-center justify-between gap-3">
             {/* Store & Mascot Info */}
             <div className="flex items-center gap-2.5 min-w-0">
-              {profile.role === 'admin' && safeStores.length > 0 ? (
+              {canSwitchStores ? (
                 <div className="relative">
                   {/* Interactive Store Switcher Button */}
                   <button
                     type="button"
                     onClick={() => setIsStoreSwitcherOpen((prev) => !prev)}
                     className="h-9 flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 hover:border-orange-500/60 rounded-xl px-2.5 text-xs font-bold transition-colors cursor-pointer group"
-                    title="تبديل المتجر لإدارة طلباته وقائمته"
+                    title="تبديل الفرع لإدارة طلباته وقائمته"
                   >
                     <div className="w-6 h-6 rounded-lg bg-white border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center p-0.5">
                       {((userStore?.id && typeof localStorage !== 'undefined' && localStorage.getItem(`sangoub_custom_logo_${userStore.id}`)) || userStore?.logoUrl || userStore?.logo) ? (
@@ -1047,7 +1096,7 @@ export default function MerchantApp() {
                         {userStore?.name || 'اختر المتجر'}
                       </span>
                       <span className="text-[10px] text-amber-300 bg-amber-500/15 border border-amber-400/25 px-1.5 py-0.5 rounded-md font-bold hidden sm:inline">
-                        المدير
+                        {profile.role === 'admin' ? 'المدير' : `${accessibleStores.length} فروع`}
                       </span>
                     </div>
 
@@ -1083,13 +1132,15 @@ export default function MerchantApp() {
                         {/* Dropdown Header & Search */}
                         <div className="p-2 border-b border-slate-800 bg-slate-950/70 space-y-1.5">
                           <div className="flex items-center justify-between px-1">
-                            <span className="text-[10px] font-bold text-slate-400">قائمة الشركاء والمتاجر</span>
+                            <span className="text-[10px] font-bold text-slate-400">
+                              {profile.role === 'admin' ? 'قائمة الشركاء والمتاجر' : 'فروعك ومتاجرك المعتمدة'}
+                            </span>
                             <span className="text-[9px] text-amber-400 bg-amber-500/15 border border-amber-400/20 px-1.5 py-0.2 rounded font-mono font-bold">
-                              {safeStores.length} متجر
+                              {accessibleStores.length} {accessibleStores.length === 2 ? 'فرعان' : 'متجر'}
                             </span>
                           </div>
 
-                          {safeStores.length > 3 && (
+                          {accessibleStores.length > 3 && (
                             <div className="relative">
                               <Search size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" />
                               <input
@@ -1107,7 +1158,7 @@ export default function MerchantApp() {
 
                         {/* Stores List */}
                         <div className="max-h-64 overflow-y-auto divide-y divide-slate-800/60 p-1">
-                          {safeStores
+                          {accessibleStores
                             .filter((s) => {
                               if (!storeSearchQuery.trim()) return true;
                               const q = storeSearchQuery.toLowerCase();
@@ -1127,7 +1178,14 @@ export default function MerchantApp() {
                                   key={s.id}
                                   type="button"
                                   onClick={() => {
-                                    setProfile(prev => prev ? { ...prev, storeId: s.id } : null);
+                                    const nextStoreId = resolveSupabaseStoreUuid(s.id);
+                                    try {
+                                      localStorage.setItem(`sangoub_merchant_active_store_${profile.id}`, nextStoreId);
+                                      localStorage.removeItem('sangoub_merchant_cached_products_v1');
+                                    } catch { }
+                                    setProducts([]);
+                                    setCatalogLoading(true);
+                                    setProfile(prev => prev ? { ...prev, storeId: nextStoreId } : null);
                                     setIsStoreSwitcherOpen(false);
                                     setStoreSearchQuery('');
                                   }}
@@ -1204,7 +1262,7 @@ export default function MerchantApp() {
               )}
 
               <p className="text-xs text-slate-300 truncate hidden md:block">
-                {profile.fullName || profile.email} {profile.duty ? `• ${profile.duty === "manager" ? "مدير المتجر" : "مسؤول التحضير"}` : ""}
+                {profile.fullName || profile.email} {profile.duty ? `• ${dutyDisplayLabel}` : ""}
               </p>
             </div>
 
@@ -1274,7 +1332,7 @@ export default function MerchantApp() {
             <RestaurantPortal
               preparationContent={activeItems.some(o => o.fulfillmentVersion === 2) ? <PreparationTasks orders={activeItems.filter(o => o.fulfillmentVersion === 2)} storeId={profile.storeId!} online={feed.online && !feed.error} refresh={feed.refresh} /> : undefined}
               currentProfile={profile}
-              stores={safeStores}
+              stores={accessibleStores}
               products={Array.isArray(products) ? products : []}
               orders={[...new Map([...(history || []), ...activeItems.map(normalizeOrder)].map(o => [o.id, o])).values()]}
               couriers={couriers}

@@ -9,6 +9,9 @@ const roleDefinitions: Record<string, { role: string; duty?: string }> = {
   'مدير المنظومة': { role: 'admin' },
   'store owner': { role: 'restaurant', duty: 'manager' },
   'store manager': { role: 'restaurant', duty: 'manager' },
+  'store cashier': { role: 'restaurant', duty: 'cashier' },
+  'كاشير المتجر': { role: 'restaurant', duty: 'cashier' },
+  'كاشير': { role: 'restaurant', duty: 'cashier' },
   'store accountant': { role: 'restaurant', duty: 'accountant' },
   'kitchen & prep staff': { role: 'restaurant', duty: 'kitchen' },
   'fleet courier': { role: 'courier' },
@@ -55,6 +58,7 @@ export interface SupabaseIdentity {
     name: string;
     role: string;
     store_id?: string;
+    store_ids?: string[];
   };
   profile: Record<string, any> | null;
   roleAssignments: Array<{ role: string; duty?: string; storeId?: string; name: string }>;
@@ -100,10 +104,19 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
       : profileRole === 'courier' || profileRole === 'store_courier' ? 'courier'
       : profileRole === 'restaurant' && profileStoreId ? 'restaurant'
       : assignedRole;
-  const activeAssignment = roleAssignments.find((assignment: any) => assignment.role === role);
-  const storeId =
-    activeAssignment?.storeId ||
-    ((role === 'courier' || role === 'restaurant') ? profileStoreId : undefined);
+  const matchingAssignments = roleAssignments.filter((assignment: any) => assignment.role === role);
+  const assignedStoreIds = Array.from(
+    new Set(
+      matchingAssignments
+        .map((assignment: any) => (typeof assignment.storeId === 'string' ? assignment.storeId.trim() : ''))
+        .filter(Boolean),
+    ),
+  );
+  const effectiveStoreIds =
+    assignedStoreIds.length > 0
+      ? assignedStoreIds
+      : ((role === 'courier' || role === 'restaurant') && profileStoreId ? [profileStoreId] : []);
+  const storeId = effectiveStoreIds[0];
 
   let courierVerification: Record<string, any> = {};
   if (role === 'courier') {
@@ -136,6 +149,7 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
       name: typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '',
       role,
       ...(storeId ? { store_id: storeId } : {}),
+      ...(effectiveStoreIds.length > 0 ? { store_ids: effectiveStoreIds } : {}),
     },
     profile: profile
       ? {
@@ -146,6 +160,7 @@ export async function supabaseIdentity(token: string): Promise<SupabaseIdentity 
             (typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : ''),
           email: profile.email || (typeof user.email === 'string' ? user.email : ''),
           phone: profile.phone || (typeof user.phone === 'string' ? user.phone : ''),
+          staffDuty: profile.staff_duty || user.user_metadata?.staff_duty || '',
           courierStatus: profile.courier_status ?? null,
           vehicleType: profile.vehicle_type ?? null,
           vehiclePlate: profile.vehicle_plate ?? null,

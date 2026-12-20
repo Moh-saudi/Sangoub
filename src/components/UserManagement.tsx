@@ -77,6 +77,7 @@ export interface AccountRecord {
   phone: string;
   role: UserRole;
   storeId: string;
+  storeIds?: string[];
   duty?: string;
   disabled: boolean;
   emailVerified: boolean;
@@ -170,8 +171,9 @@ function courierState(account: AccountRecord): 'pending' | 'active' | 'suspended
 
 function staffDutyLabel(account: AccountRecord): string {
   if (account.role === 'courier') return 'مندوب توصيل';
+  const branchCount = Array.isArray(account.storeIds) ? account.storeIds.length : (account.storeId ? 1 : 0);
   switch (account.duty) {
-    case 'manager': return 'مدير المتجر';
+    case 'manager': return branchCount > 1 ? `مدير فروع (${branchCount})` : 'مدير المتجر';
     case 'cashier': return 'كاشير';
     case 'accountant': return 'محاسب';
     case 'preparer':
@@ -277,7 +279,11 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
   const baseUsers = useMemo<AccountRecord[]>(() => {
     if (!fixedStoreId) return users;
-    return users.filter((u) => matchStoreId(u.storeId, fixedStoreId));
+    return users.filter(
+      (u) =>
+        matchStoreId(u.storeId, fixedStoreId) ||
+        (Array.isArray(u.storeIds) && u.storeIds.some((sid) => matchStoreId(sid, fixedStoreId))),
+    );
   }, [users, fixedStoreId]);
 
   const displayUsersCount = (fixedStoreId ? baseUsers : users).length;
@@ -370,6 +376,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setShowFormPassword(true);
   };
   const [selectedStoreId, setSelectedStoreId] = useState('');
+  const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([]);
   const [isStoreSelectOpen, setIsStoreSelectOpen] = useState(false);
   const [storeFilterText, setStoreFilterText] = useState('');
   const [formVehicleType, setFormVehicleType] = useState('motorcycle');
@@ -438,6 +445,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       setFormAdminDuty('call_center');
     }
     setSelectedStoreId(targetStoreId);
+    setSelectedStoreIds(targetStoreId ? [targetStoreId] : []);
     setFormFullName('');
     setFormPassword('');
     setShowFormPassword(false);
@@ -470,7 +478,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setFieldErrors({});
     setEditingUser(user);
     setFormRole(user.role);
-    setFormDuty((user.duty as any) || (user.role === 'courier' ? 'preparer' : 'manager'));
+    const normalizedDuty = user.duty === 'kitchen' ? 'preparer' : user.duty;
+    setFormDuty((normalizedDuty as any) || (user.role === 'courier' ? 'preparer' : 'manager'));
     setFormAdminDuty(
       user.role === 'admin' && (user.duty === 'call_center' || user.duty === 'accountant' || user.duty === 'super_admin')
         ? (user.duty as 'super_admin' | 'call_center' | 'accountant')
@@ -481,7 +490,13 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setShowFormPassword(false);
     setFormAvatarUrl(user.avatarUrl || '');
     setFormAddress(user.locationAddress || user.currentAddress || '');
-    setSelectedStoreId(fixedStoreId || user.storeId || '');
+    const initialStoreIds = fixedStoreId
+      ? [fixedStoreId]
+      : (Array.isArray(user.storeIds) && user.storeIds.length > 0
+          ? Array.from(new Set(user.storeIds.filter(Boolean)))
+          : (user.storeId ? [user.storeId] : []));
+    setSelectedStoreIds(initialStoreIds);
+    setSelectedStoreId(initialStoreIds[0] || '');
     setFormVehicleType(user.vehicleType || 'motorcycle');
     setFormLatitude(user.coordinates?.latitude ? String(user.coordinates.latitude) : '');
     setFormLongitude(user.coordinates?.longitude ? String(user.coordinates.longitude) : '');
@@ -524,6 +539,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
   // Handle Store Selection Change for Merchants
   function handleStoreChange(storeId: string) {
     setSelectedStoreId(storeId);
+    setSelectedStoreIds(storeId ? [storeId] : []);
     const store = stores.find((s) => s.id === storeId || matchStoreId(s.id, storeId) || String(s.id).toLowerCase() === String(storeId).toLowerCase());
     if (store) {
       if (!formFullName || formFullName === 'مطعم' || formFullName.trim() === '' || formFullName === 'متجر جديد') {
@@ -540,6 +556,34 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
         setFormLongitude(String(lng));
       }
     }
+  }
+
+  function handleToggleStoreSelection(storeId: string) {
+    setSelectedStoreIds((prev) => {
+      const exists = prev.some((id) => id === storeId || matchStoreId(id, storeId));
+      const next = exists
+        ? prev.filter((id) => id !== storeId && !matchStoreId(id, storeId))
+        : [...prev, storeId];
+      const primary = next[0] || '';
+      setSelectedStoreId(primary);
+      if (primary && !exists && prev.length === 0) {
+        const store = stores.find((s) => s.id === primary || matchStoreId(s.id, primary));
+        if (store) {
+          if (!formFullName || formFullName === 'مطعم' || formFullName.trim() === '' || formFullName === 'متجر جديد') {
+            setFormFullName(store.name);
+          }
+          const storeAddr = store.preciseAddress || store.locationInDistrict || (store as any).address || '';
+          if (storeAddr) setFormAddress(storeAddr);
+          const lat = store.coordinates?.latitude ?? store.latitude ?? (store as any).lat;
+          const lng = store.coordinates?.longitude ?? store.longitude ?? (store as any).lng;
+          if (lat != null && lng != null && !Number.isNaN(Number(lat)) && !Number.isNaN(Number(lng))) {
+            setFormLatitude(String(lat));
+            setFormLongitude(String(lng));
+          }
+        }
+      }
+      return next;
+    });
   }
 
   // Reverse geocoding helper to extract detailed street, district and city in Arabic
@@ -634,7 +678,18 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           ? formAdminDuty
           : undefined,
       ...(formRole === 'admin' && mode !== 'merchant' ? { allowAdmin: true, adminDuty: formAdminDuty } : {}),
-      storeId: formRole === 'restaurant' || formRole === 'courier' ? (fixedStoreId || selectedStoreId) : (data.storeId || ''),
+      storeId:
+        formRole === 'restaurant'
+          ? (fixedStoreId || selectedStoreIds[0] || selectedStoreId || '')
+          : formRole === 'courier'
+          ? (fixedStoreId || selectedStoreId || '')
+          : (data.storeId || ''),
+      storeIds:
+        formRole === 'restaurant'
+          ? (fixedStoreId ? [fixedStoreId] : Array.from(new Set((selectedStoreIds.length ? selectedStoreIds : (selectedStoreId ? [selectedStoreId] : [])).filter(Boolean))))
+          : formRole === 'courier' && (fixedStoreId || selectedStoreId)
+          ? [fixedStoreId || selectedStoreId]
+          : [],
       vehicleType: formRole === 'courier' ? formVehicleType : undefined,
       hasThermalBox: data.hasThermalBox === 'on' || data.hasThermalBox === 'true',
       hasThermalBackpack: data.hasThermalBackpack === 'on' || data.hasThermalBackpack === 'true',
@@ -674,6 +729,11 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
       setRevision((v) => v + 1);
 
       if (!editingUser || savedPassword.length >= 6) {
+        const assignedNames = Array.isArray(payload.storeIds) && payload.storeIds.length > 0
+          ? payload.storeIds
+              .map((sid: string) => stores.find((s) => s.id === sid || matchStoreId(s.id, sid))?.name)
+              .filter(Boolean)
+          : (targetStore?.name ? [targetStore.name] : []);
         setAccessAccount({
           uid: editingUser?.uid || result?.uid,
           email: validation.data.email || payload.email,
@@ -682,7 +742,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
           fullName: validation.data.fullName || payload.fullName,
           phone: validation.data.phone || payload.phone,
           password: savedPassword,
-          storeName: targetStore?.name || ''
+          storeName:
+            assignedNames.length > 1
+              ? `${assignedNames[0]} + ${assignedNames.length - 1} ${assignedNames.length - 1 === 1 ? 'فرع آخر' : 'فروع أخرى'}`
+              : (assignedNames[0] || '')
         });
       }
     } catch (e) {
@@ -801,9 +864,17 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
         const state = tab === 'couriers' && !fixedStoreId ? courierState(account) : (account.disabled ? 'suspended' : 'active');
         if (state !== statusFilter) return false;
       }
-      if (storeFilter && !matchStoreId(account.storeId, storeFilter)) return false;
+      if (
+        storeFilter &&
+        !matchStoreId(account.storeId, storeFilter) &&
+        !(Array.isArray(account.storeIds) && account.storeIds.some((sid) => matchStoreId(sid, storeFilter)))
+      ) return false;
       if (!needle) return true;
-      return [account.fullName, account.email, account.phone, account.vehiclePlate, account.nickname, storeName(account.storeId)]
+      const allStoreNames = (Array.isArray(account.storeIds) && account.storeIds.length ? account.storeIds : [account.storeId])
+        .map((sid) => storeName(sid))
+        .filter(Boolean)
+        .join(' ');
+      return [account.fullName, account.email, account.phone, account.vehiclePlate, account.nickname, allStoreNames]
         .some((value) => String(value || '').toLowerCase().includes(needle));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1336,19 +1407,37 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                   </Badge>
                 );
 
+                const isManagerInMerchantMode =
+                  mode === 'merchant' &&
+                  user.role === 'restaurant' &&
+                  (!user.duty || user.duty === 'manager');
+                const userStoreIdsList =
+                  Array.isArray(user.storeIds) && user.storeIds.length > 0
+                    ? user.storeIds
+                    : (user.storeId ? [user.storeId] : []);
+                const userStoreNamesList = userStoreIdsList
+                  .map((sid) => stores.find((s) => s.id === sid || matchStoreId(s.id, sid))?.name)
+                  .filter(Boolean) as string[];
+                const extraBranchCount = Math.max(0, userStoreIdsList.length - 1);
                 const menuItems: AccountRowMenuItem[] = [
                   { label: 'عرض الملف', icon: <Eye size={14} />, onSelect: () => setViewingUser(user) },
-                  { label: 'إرسال بيانات الدخول', icon: <Send size={14} />, onSelect: () => openAccessDialog(user) },
+                  ...(!isManagerInMerchantMode
+                    ? [{ label: 'إرسال بيانات الدخول', icon: <Send size={14} />, onSelect: () => openAccessDialog(user) }]
+                    : []),
                   ...(user.role === 'courier' && approval === 'pending' && mode !== 'merchant'
                     ? [{ label: 'اعتماد المندوب', icon: <UserCheck size={14} />, onSelect: () => handleCourierApproval(user), disabled: busy }]
                     : []),
-                  {
-                    label: user.disabled ? 'تفعيل الحساب' : 'إيقاف الحساب',
-                    icon: <Power size={14} />,
-                    onSelect: () => handleToggleStatus(user),
-                    disabled: busy,
-                  },
-                  { label: 'حذف الحساب', icon: <Trash2 size={14} />, tone: 'danger', onSelect: () => setDeleteConfirmationUser(user), disabled: busy },
+                  ...(!isManagerInMerchantMode
+                    ? [{
+                        label: user.disabled ? 'تفعيل الحساب' : 'إيقاف الحساب',
+                        icon: <Power size={14} />,
+                        onSelect: () => handleToggleStatus(user),
+                        disabled: busy,
+                      }]
+                    : []),
+                  ...(mode !== 'merchant'
+                    ? [{ label: 'حذف الحساب', icon: <Trash2 size={14} />, tone: 'danger' as const, onSelect: () => setDeleteConfirmationUser(user), disabled: busy }]
+                    : []),
                 ];
 
                 return (
@@ -1449,7 +1538,14 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <>
                         <td className="px-4 py-3 whitespace-nowrap">
                           {store ? (
-                            <span className="font-semibold text-slate-800">{store.name}</span>
+                            <div className="inline-flex items-center gap-1.5" title={userStoreNamesList.join(' • ')}>
+                              <span className="font-semibold text-slate-800">{store.name}</span>
+                              {extraBranchCount > 0 && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-violet-50 text-violet-800 border border-violet-200">
+                                  +{extraBranchCount} {extraBranchCount === 1 ? 'فرع' : 'فروع'}
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span className="text-amber-700 text-xs font-bold">غير مرتبط بمتجر</span>
                           )}
@@ -1473,14 +1569,16 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(user)}
-                          className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-teal-600 hover:text-teal-700 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                        >
-                          <Edit3 size={13} />
-                          <span>تعديل</span>
-                        </button>
+                        {!isManagerInMerchantMode && (
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(user)}
+                            className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:border-teal-600 hover:text-teal-700 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            <Edit3 size={13} />
+                            <span>تعديل</span>
+                          </button>
+                        )}
                         <AccountRowMenu items={menuItems} label={`إجراءات أخرى لحساب ${cleanUserName}`} />
                       </div>
                     </td>
@@ -2148,173 +2246,225 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
                 {/* Role Specific: Restaurant / Merchant */}
                 {formRole === 'restaurant' && (() => {
-                  const activeMerchantStore = stores.find((s) => s.id === selectedStoreId || matchStoreId(s.id, selectedStoreId) || String(s.id).toLowerCase() === String(selectedStoreId).toLowerCase());
+                  const effectiveIds = fixedStoreId
+                    ? [fixedStoreId]
+                    : (selectedStoreIds.length > 0 ? selectedStoreIds : (selectedStoreId ? [selectedStoreId] : []));
+                  const primaryStoreId = effectiveIds[0] || '';
+                  const activeMerchantStore = stores.find((s) => s.id === primaryStoreId || matchStoreId(s.id, primaryStoreId) || String(s.id).toLowerCase() === String(primaryStoreId).toLowerCase());
                   const storeAddress = formAddress || activeMerchantStore?.preciseAddress || activeMerchantStore?.locationInDistrict || (activeMerchantStore as any)?.address || 'العنوان مسجل ومربوط بالمتجر';
+                  const isMultiBranch = effectiveIds.length > 1;
 
                   return (
                     <div className="bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-2.5 sm:p-3 space-y-2.5">
                       <div className="flex items-center justify-between border-b border-emerald-200/60 pb-1.5">
                         <h3 className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
                           <StoreIcon size={13} className="text-emerald-700" />
-                          <span>3. بيانات المتجر والشريك التجاري والموقع الجغرافي</span>
+                          <span>3. بيانات المتاجر والفروع والصلاحيات التشغيلية</span>
                         </h3>
                         <span className="text-[9px] bg-emerald-200/80 text-emerald-900 px-1.5 py-0.5 rounded font-bold">
-                          محفوظ تلقائياً
+                          {isMultiBranch ? `مدير فروع (${effectiveIds.length} متاجر)` : 'فرع واحد'}
                         </span>
                       </div>
 
-                      {/* Store Selector (Custom Interactive Dropdown) */}
-                      <div className="relative">
-                        <label className="block text-emerald-950 font-bold mb-1 flex items-center justify-between text-[10px]">
-                          <span className="flex items-center gap-1">
-                            <StoreIcon size={12} className="text-emerald-700" />
-                            <span>اختيار المتجر / التاجر التابع له الحساب *</span>
-                          </span>
-                          <span className="text-[9px] text-emerald-800 bg-emerald-100/80 px-1.5 py-0.2 rounded font-bold">
-                            انقر للاختيار
-                          </span>
-                        </label>
+                      {/* Store Selector (Multi-select in Admin mode, fixed in Merchant mode) */}
+                      {mode !== 'merchant' && !fixedStoreId ? (
+                        <div className="relative space-y-2">
+                          <label className="block text-emerald-950 font-bold flex items-center justify-between text-[10px]">
+                            <span className="flex items-center gap-1">
+                              <StoreIcon size={12} className="text-emerald-700" />
+                              <span>اختيار المتجر أو الفروع التابعة للحساب *</span>
+                            </span>
+                            <span className="text-[9px] text-emerald-800 bg-emerald-100/80 px-1.5 py-0.5 rounded font-bold">
+                              يمكنك اختيار متجر واحد أو عدة فروع
+                            </span>
+                          </label>
 
-                        {/* Hidden form input for submission */}
-                        <input type="hidden" name="storeId" value={selectedStoreId} required />
+                          {/* Hidden form input for submission */}
+                          <input type="hidden" name="storeId" value={primaryStoreId} />
 
-                        {/* Custom Dropdown Trigger */}
-                        <button
-                          type="button"
-                          onClick={() => setIsStoreSelectOpen((prev) => !prev)}
-                          className="w-full min-h-[38px] px-3 py-1.5 border border-emerald-500 hover:border-emerald-600 focus:border-emerald-700 rounded-lg text-[11px] bg-white font-bold text-slate-800 shadow-2xs flex items-center justify-between gap-2 text-right transition-all cursor-pointer ring-1 ring-emerald-500/10"
-                        >
-                          <div className="flex items-center gap-2 overflow-hidden">
-                            {activeMerchantStore?.logoUrl || activeMerchantStore?.logo ? (
-                              <img
-                                src={activeMerchantStore.logoUrl || activeMerchantStore.logo}
-                                alt=""
-                                className="w-6 h-6 rounded-md object-cover border border-slate-200 shrink-0"
-                              />
-                            ) : (
-                              <span className="w-6 h-6 rounded-md bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-                                <StoreIcon size={12} />
-                              </span>
-                            )}
-                            <div className="truncate text-right">
-                              <p className="text-[11px] font-bold text-slate-900 truncate">
-                                {activeMerchantStore ? activeMerchantStore.name : '-- اضغط هنا لاختيار المتجر أو التاجر --'}
-                              </p>
-                              {activeMerchantStore && (
-                                <p className="text-[9px] text-slate-500 truncate font-normal">
-                                  {activeMerchantStore.locationInDistrict || activeMerchantStore.preciseAddress || activeMerchantStore.type}
-                                </p>
-                              )}
+                          {/* Selected Branch Chips */}
+                          {effectiveIds.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {effectiveIds.map((sid, idx) => {
+                                const st = stores.find((s) => s.id === sid || matchStoreId(s.id, sid));
+                                return (
+                                  <span
+                                    key={sid}
+                                    className="inline-flex items-center gap-1.5 bg-white border border-emerald-300 text-emerald-950 rounded-lg px-2 py-1 text-[10px] font-bold shadow-2xs"
+                                  >
+                                    <StoreIcon size={11} className="text-emerald-600 shrink-0" />
+                                    <span>{st?.name || sid.slice(0, 8)}</span>
+                                    {idx === 0 && isMultiBranch && (
+                                      <span className="text-[8px] bg-emerald-100 text-emerald-800 px-1 rounded">رئيسي</span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleStoreSelection(sid)}
+                                      className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                      aria-label={`إزالة ${st?.name || 'الفرع'}`}
+                                    >
+                                      <X size={11} />
+                                    </button>
+                                  </span>
+                                );
+                              })}
                             </div>
-                          </div>
-                          <ChevronDown
-                            size={15}
-                            className={`text-emerald-700 transition-transform duration-200 shrink-0 ${
-                              isStoreSelectOpen ? 'rotate-180' : ''
-                            }`}
-                          />
-                        </button>
+                          )}
 
-                        {/* Dropdown Menu Options */}
-                        {isStoreSelectOpen && (
-                          <>
-                            {/* Backdrop closer */}
-                            <div
-                              className="fixed inset-0 z-40"
-                              onClick={() => setIsStoreSelectOpen(false)}
+                          {/* Custom Multi-Select Dropdown Trigger */}
+                          <button
+                            type="button"
+                            onClick={() => setIsStoreSelectOpen((prev) => !prev)}
+                            className="w-full min-h-[38px] px-3 py-1.5 border border-emerald-500 hover:border-emerald-600 focus:border-emerald-700 rounded-lg text-[11px] bg-white font-bold text-slate-800 shadow-2xs flex items-center justify-between gap-2 text-right transition-all cursor-pointer ring-1 ring-emerald-500/10"
+                          >
+                            <div className="flex items-center gap-2 overflow-hidden">
+                              {activeMerchantStore?.logoUrl || activeMerchantStore?.logo ? (
+                                <img
+                                  src={activeMerchantStore.logoUrl || activeMerchantStore.logo}
+                                  alt=""
+                                  className="w-6 h-6 rounded-md object-cover border border-slate-200 shrink-0"
+                                />
+                              ) : (
+                                <span className="w-6 h-6 rounded-md bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
+                                  <StoreIcon size={12} />
+                                </span>
+                              )}
+                              <div className="truncate text-right">
+                                <p className="text-[11px] font-bold text-slate-900 truncate">
+                                  {effectiveIds.length === 0
+                                    ? '-- اضغط لاختيار متجر أو أكثر --'
+                                    : effectiveIds.length === 1
+                                    ? (activeMerchantStore?.name || 'فرع محدد')
+                                    : `${activeMerchantStore?.name || 'فرع'} + ${effectiveIds.length - 1} ${effectiveIds.length - 1 === 1 ? 'فرع آخر' : 'فروع أخرى'}`}
+                                </p>
+                                <p className="text-[9px] text-slate-500 truncate font-normal">
+                                  {isMultiBranch
+                                    ? 'سيظهر للحساب قائمة تبديل سريعة بين هذه الفروع فقط'
+                                    : (activeMerchantStore?.locationInDistrict || activeMerchantStore?.preciseAddress || activeMerchantStore?.type || 'انقر لإضافة فروع أخرى لنفس الحساب')}
+                                </p>
+                              </div>
+                            </div>
+                            <ChevronDown
+                              size={15}
+                              className={`text-emerald-700 transition-transform duration-200 shrink-0 ${
+                                isStoreSelectOpen ? 'rotate-180' : ''
+                              }`}
                             />
+                          </button>
 
-                            <div className="absolute top-full right-0 left-0 mt-1 z-50 bg-white border border-emerald-400 rounded-xl shadow-xl overflow-hidden max-h-60 flex flex-col animate-fadeIn">
-                              {/* Search inside stores if > 4 stores */}
-                              {stores.length > 4 && (
-                                <div className="p-1.5 border-b border-slate-100 bg-slate-50/80">
+                          {/* Dropdown Menu Options (Checkboxes for Multi-Store) */}
+                          {isStoreSelectOpen && (
+                            <>
+                              <div
+                                className="fixed inset-0 z-40"
+                                onClick={() => setIsStoreSelectOpen(false)}
+                              />
+
+                              <div className="absolute top-full right-0 left-0 mt-1 z-50 bg-white border border-emerald-400 rounded-xl shadow-xl overflow-hidden max-h-72 flex flex-col animate-fadeIn">
+                                <div className="p-1.5 border-b border-slate-100 bg-slate-50/80 flex items-center gap-1.5">
                                   <input
                                     type="text"
                                     value={storeFilterText}
                                     onChange={(e) => setStoreFilterText(e.target.value)}
                                     placeholder="بحث سريع باسم المتجر أو العنوان..."
-                                    className="w-full h-7 px-2 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:border-emerald-600"
+                                    className="flex-1 h-7 px-2 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:border-emerald-600"
                                     onClick={(e) => e.stopPropagation()}
                                   />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsStoreSelectOpen(false);
+                                      setStoreFilterText('');
+                                    }}
+                                    className="h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer shrink-0"
+                                  >
+                                    تم ({effectiveIds.length})
+                                  </button>
                                 </div>
-                              )}
 
-                              <div className="overflow-y-auto divide-y divide-slate-100 p-1">
-                                {stores
-                                  .filter((s) => {
-                                    if (!storeFilterText.trim()) return true;
-                                    const q = storeFilterText.toLowerCase();
-                                    return (
-                                      s.name?.toLowerCase().includes(q) ||
-                                      s.locationInDistrict?.toLowerCase().includes(q) ||
-                                      s.type?.toLowerCase().includes(q)
-                                    );
-                                  })
-                                  .map((s) => {
-                                    const isSelected =
-                                      s.id === selectedStoreId ||
-                                      matchStoreId(s.id, selectedStoreId) ||
-                                      String(s.id).toLowerCase() === String(selectedStoreId).toLowerCase();
+                                <div className="overflow-y-auto divide-y divide-slate-100 p-1">
+                                  {stores
+                                    .filter((s) => {
+                                      if (!storeFilterText.trim()) return true;
+                                      const q = storeFilterText.toLowerCase();
+                                      return (
+                                        s.name?.toLowerCase().includes(q) ||
+                                        s.locationInDistrict?.toLowerCase().includes(q) ||
+                                        s.type?.toLowerCase().includes(q)
+                                      );
+                                    })
+                                    .map((s) => {
+                                      const isSelected = effectiveIds.some(
+                                        (sid) =>
+                                          sid === s.id ||
+                                          matchStoreId(s.id, sid) ||
+                                          String(s.id).toLowerCase() === String(sid).toLowerCase(),
+                                      );
 
-                                    return (
-                                      <button
-                                        key={s.id}
-                                        type="button"
-                                        onClick={() => {
-                                          handleStoreChange(s.id);
-                                          setIsStoreSelectOpen(false);
-                                          setStoreFilterText('');
-                                        }}
-                                        className={`w-full p-2 rounded-lg text-right flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                                          isSelected
-                                            ? 'bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold'
-                                            : 'hover:bg-slate-50 text-slate-800'
-                                        }`}
-                                      >
-                                        <div className="flex items-center gap-2 overflow-hidden">
-                                          {s.logoUrl || s.logo ? (
-                                            <img
-                                              src={s.logoUrl || s.logo}
-                                              alt=""
-                                              className="w-7 h-7 rounded-md object-cover border border-slate-200 shrink-0"
-                                            />
-                                          ) : (
-                                            <span className="w-7 h-7 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0">
-                                              <StoreIcon size={14} />
+                                      return (
+                                        <button
+                                          key={s.id}
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleToggleStoreSelection(s.id);
+                                          }}
+                                          className={`w-full p-2 rounded-lg text-right flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                                            isSelected
+                                              ? 'bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold'
+                                              : 'hover:bg-slate-50 text-slate-800 border border-transparent'
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2 overflow-hidden">
+                                            <span
+                                              className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                                isSelected
+                                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                                  : 'bg-white border-slate-300'
+                                              }`}
+                                            >
+                                              {isSelected && <Check size={11} strokeWidth={3} />}
                                             </span>
-                                          )}
-                                          <div className="truncate">
-                                            <div className="flex items-center gap-1.5">
-                                              <span className="text-[11px] font-bold text-slate-900">{s.name}</span>
-                                              <span
-                                                className={`text-[8px] px-1 py-0.2 rounded font-bold ${
-                                                  s.status === 'closed'
-                                                    ? 'bg-rose-100 text-rose-800'
-                                                    : 'bg-emerald-100 text-emerald-800'
-                                                }`}
-                                              >
-                                                {s.status === 'closed' ? 'مغلق' : 'مفتوح'}
+                                            {s.logoUrl || s.logo ? (
+                                              <img
+                                                src={s.logoUrl || s.logo}
+                                                alt=""
+                                                className="w-7 h-7 rounded-md object-cover border border-slate-200 shrink-0"
+                                              />
+                                            ) : (
+                                              <span className="w-7 h-7 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0">
+                                                <StoreIcon size={14} />
                                               </span>
+                                            )}
+                                            <div className="truncate">
+                                              <div className="flex items-center gap-1.5">
+                                                <span className="text-[11px] font-bold text-slate-900">{s.name}</span>
+                                                <span
+                                                  className={`text-[8px] px-1 py-0.2 rounded font-bold ${
+                                                    s.status === 'closed'
+                                                      ? 'bg-rose-100 text-rose-800'
+                                                      : 'bg-emerald-100 text-emerald-800'
+                                                  }`}
+                                                >
+                                                  {s.status === 'closed' ? 'مغلق' : 'مفتوح'}
+                                                </span>
+                                              </div>
+                                              <p className="text-[9px] text-slate-500 truncate mt-0.5">
+                                                {s.locationInDistrict ? s.locationInDistrict.replace(/^الحي الحكومي - /g, '') : (s.preciseAddress || s.type)}
+                                              </p>
                                             </div>
-                                            <p className="text-[9px] text-slate-500 truncate mt-0.5">
-                                              📍 {s.locationInDistrict ? s.locationInDistrict.replace(/^الحي الحكومي - /g, '') : (s.preciseAddress || s.type)}
-                                            </p>
                                           </div>
-                                        </div>
-
-                                        {isSelected && (
-                                          <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                                            <Check size={10} strokeWidth={3} />
-                                          </span>
-                                        )}
-                                      </button>
-                                    );
-                                  })}
+                                        </button>
+                                      );
+                                    })}
+                                </div>
                               </div>
-                            </div>
-                          </>
-                        )}
-                      </div>
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        <input type="hidden" name="storeId" value={primaryStoreId} />
+                      )}
 
                       {/* Store Details & Auto Address Display Card */}
                       {activeMerchantStore && (
@@ -2391,12 +2541,18 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                               <label className="block text-slate-600 font-bold mb-0.5 text-[10px]">المهمة التشغيلية بالمتجر</label>
                               <select
                                 name="duty"
-                                defaultValue={editingUser?.duty || 'manager'}
+                                value={formDuty}
+                                onChange={(e) => setFormDuty(e.target.value as 'manager' | 'cashier' | 'accountant' | 'preparer')}
                                 className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] bg-white font-medium focus:border-emerald-600 focus:outline-none"
                               >
-                                <option value="manager">مسؤول ومدير المتجر</option>
-                                <option value="preparer">مسؤول جمع وتجهيز الطلبات</option>
-                                <option value="cashier">كاشير / مسؤول تسليم الطلبات</option>
+                                {mode !== 'merchant' && (
+                                  <option value="manager">
+                                    {isMultiBranch ? 'مدير الفروع (صلاحية كاملة على كل الفروع)' : 'مدير المتجر (صلاحية كاملة)'}
+                                  </option>
+                                )}
+                                <option value="cashier">كاشير ونقاط البيع (استقبال الطلبات فقط)</option>
+                                <option value="accountant">محاسب الفرع (التقارير والورديات فقط)</option>
+                                <option value="preparer">مسؤول جمع وتجهيز الطلبات (شاشة المطبخ فقط)</option>
                               </select>
                             </div>
 

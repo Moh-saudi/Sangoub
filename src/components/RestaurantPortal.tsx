@@ -578,7 +578,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [menuError, setMenuError] = useState('');
   const [inventoryView, setInventoryView] = useState('active');
-  const canManage=(currentProfile.duty || 'manager')==='manager';
+  const canManage = currentProfile.role === 'admin' || (currentProfile.duty || 'manager') === 'manager';
   // Product filter and search
   const [productSearch, setProductSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -653,7 +653,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
         { key: "kitchen", label: "استقبال وإدارة الطلبات", icon: ClipboardList },
         { key: "orderHistory", label: "سجل الطلبات والأرشيف", icon: Archive },
         { key: "radar", label: "تتبع المناديب والتوصيل", icon: Navigation },
-        { key: "storeCouriers", label: "طاقم العمل والورديات", icon: Users },
+        ...(canManage ? [{ key: "storeCouriers", label: "طاقم العمل والورديات", icon: Users }] : []),
       ],
     },
     {
@@ -3432,12 +3432,18 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       >
         {/* Mounted only when opened: it loads accounts on mount. */}
         {activeTab === "storeCouriers" && (
-          <UserManagement
-            stores={stores}
-            fixedStoreId={userStore.id}
-            mode="merchant"
-            orders={orders}
-          />
+          canManage ? (
+            <UserManagement
+              stores={stores}
+              fixedStoreId={userStore.id}
+              mode="merchant"
+              orders={orders}
+            />
+          ) : (
+            <div className="bg-white border border-amber-200 rounded-2xl p-6 text-center text-sm font-bold text-amber-800">
+              إدارة طاقم العمل والورديات متاحة لمدير الفرع أو مدير الفروع فقط.
+            </div>
+          )
         )}
       </section>
       {/* Merchant Product Offer Modal */}

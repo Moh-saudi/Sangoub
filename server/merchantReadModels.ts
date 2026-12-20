@@ -1,17 +1,20 @@
 import { createHash } from 'node:crypto';
 import { AdminError, validId } from './adminRequest.ts';
+import { resolveAuthorizedStoreId } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export async function merchantReadModel(input: any, context: any) {
   const isAdmin = context.role === 'admin';
   const isMerchant = context.role === 'restaurant';
-  const storeId = input.storeId || context.staff?.storeId;
   if (!isAdmin && !isMerchant) throw new AdminError(403, 'هذه الصفحة لموظفي الإدارة والمتجر فقط.');
-  if (!storeId || (isMerchant && storeId !== context.staff?.storeId)) throw new AdminError(403, 'المتجر غير مرتبط بحسابك.');
+  const storeId = resolveAuthorizedStoreId(context, input.storeId);
   validId(storeId);
 
   const client = supabaseAdminClient();
   if (input.action === 'store-payments') {
+    if (isMerchant && !['manager', 'accountant'].includes(context.staff?.duty || 'manager')) {
+      throw new AdminError(403, 'كشف الحساب والتسويات متاح لمدير المتجر والمحاسب فقط.');
+    }
     if (input.cursor !== undefined && (typeof input.cursor !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.cursor))) {
       throw new AdminError(400, 'مؤشر الصفحة غير صالح.');
     }

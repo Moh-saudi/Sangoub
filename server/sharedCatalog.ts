@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AdminError, validId } from './adminRequest.ts';
+import { resolveAuthorizedStoreId } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import {
   isCategoryAllowedForStore,
@@ -142,8 +143,8 @@ export async function publishCatalogProduct(id: string, context: any) {
 }
 
 export async function linkCatalogProduct(input: any, context: any) {
-  if (!context.verified || context.role !== 'restaurant' || !context.staff?.storeId || (context.staff.duty || 'manager') !== 'manager') throw new AdminError(403,'تعديل عروض المتجر متاح لمديره المعتمد فقط.');
-  const storeId = context.staff.storeId;
+  if (!context.verified || context.role !== 'restaurant' || (context.staff?.duty || 'manager') !== 'manager') throw new AdminError(403,'تعديل عروض المتجر متاح لمديره المعتمد فقط.');
+  const storeId = resolveAuthorizedStoreId(context, input.storeId);
   validId(storeId); validId(input.catalogProductId);
   if (typeof input.price !== 'number' || !Number.isFinite(input.price) || input.price < 0 || input.price > 100000) throw new AdminError(400,'سعر العرض غير صالح.');
   if (input.existingProductId !== undefined) validId(input.existingProductId);
