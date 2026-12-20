@@ -1644,14 +1644,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         {/* Customer Support via WhatsApp */}
         <button
           type="button"
-          onClick={() => window.open('https://wa.me/201017799580?text=' + encodeURIComponent('مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلبي'), '_blank')}
+          onClick={() => window.open('https://wa.me/201029613338?text=' + encodeURIComponent('مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلبي'), '_blank')}
           className="w-full flex items-center justify-between p-4 hover:bg-[#F0FDF4] active:bg-[#DCFCE7] transition-colors cursor-pointer text-right group"
         >
           <div className="flex items-center gap-3">
             <HelpCircle size={20} className="text-[#15803D]" />
             <div>
               <span className="text-sm font-bold text-[#111827] block">المساعدة وخدمة العملاء</span>
-              <span className="text-[11px] text-[#6B7280]">تواصل فوري عبر الواتساب</span>
+              <span className="text-[11px] text-[#6B7280]">تواصل فوري عبر الواتساب · <span dir="ltr">01029613338 / 01094974002</span></span>
             </div>
           </div>
           <div

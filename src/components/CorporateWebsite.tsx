@@ -168,7 +168,7 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
         partnerType,
         contactName: contactName.trim(),
         phone: partnerPhone.trim(),
-        email: partnerEmail.trim() || "info@el7lm.com",
+        email: partnerEmail.trim() || "sangoub@el7lm.com",
         locationInCapital: locationInCapital.trim(),
         branchesCount: branchesCount.trim(),
         notes: partnerNotes.trim(),
@@ -207,7 +207,7 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
         department: selectedJobDept,
         applicantName: applicantName.trim(),
         phone: applicantPhone.trim(),
-        email: applicantEmail.trim() || "info@el7lm.com",
+        email: applicantEmail.trim() || "sangoub@el7lm.com",
         experienceYears: experienceYears.trim(),
         residenceArea: residenceArea.trim(),
         summary:
@@ -445,13 +445,13 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
                   افتح لوحة الإدارة الآن لمعاينة طلبك المرسل ←
                 </button>
                 <a
-                  href="https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D9%82%D9%85%D8%AA%20%D8%A8%D8%AA%D8%B3%D8%AC%D9%8A%D9%84%20%D8%B7%D9%84%D8%A8%20%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%83%D8%B4%D8%B1%D9%8A%D9%83%20%D9%81%D9%8A%20%D8%B7%D9%84%D8%A8%D8%A7%D8%AA%20%D8%A7%D9%84%D8%AD%D9%8A%20%D8%A7%D9%84%D8%AD%D9%83%D9%88%D9%85%D9%8A"
+                  href="https://wa.me/201029613338?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D9%82%D9%85%D8%AA%20%D8%A8%D8%AA%D8%B3%D8%AC%D9%8A%D9%84%20%D8%B7%D9%84%D8%A8%20%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%83%D8%B4%D8%B1%D9%8A%D9%83%20%D9%81%D9%8A%20%D8%B7%D9%84%D8%A8%D8%A7%D8%AA%20%D8%A7%D9%84%D8%AD%D9%8A%20%D8%A7%D9%84%D8%AD%D9%83%D9%88%D9%85%D9%8A"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-4 py-2.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <MessageCircle className="w-4 h-4 text-emerald-600" />
-                  <span>تأكيد سريع عبر واتساب الإدارة (+01017799580)</span>
+                  <span>تأكيد سريع عبر واتساب الإدارة (01029613338 / 01094974002)</span>
                 </a>
               </div>
             </div>
@@ -865,8 +865,8 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
                 الشروط والأحكام لمنصة وتطبيق سنجوب
               </h1>
               <p className="text-xs text-slate-500">
-                آخر تحديث: أكتوبر 2026 · البريد الرسمي: info@el7lm.com · واتساب:
-                +01017799580
+                آخر تحديث: أكتوبر 2026 · البريد الرسمي: sangoub@el7lm.com · واتساب:
+                01029613338 / 01094974002
               </p>
             </div>
 
@@ -945,9 +945,9 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
                   بالتطبيق والموقع محفوظة لصالح المنصة و
                   <strong>شركة ميسك للتكنولوجيا</strong>. لأي استفسارات قانونية
                   أو تعاقدية يرجى التواصل عبر البريد الرسمي{" "}
-                  <code>info@el7lm.com</code> أو عبر الواتساب الرسمي{" "}
+                  <code>sangoub@el7lm.com</code> أو عبر الواتساب الرسمي{" "}
                   <span dir="ltr" className="font-mono">
-                    +01017799580
+                    01029613338 / 01094974002
                   </span>
                   .
                 </p>
@@ -1038,11 +1038,11 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
                 <p>
                   يحق لكل مستخدم تعديل بياناته ومقر وزارته في أي وقت من خلال
                   صفحة حسابي بالتطبيق، كما يمكنه طلب حذف حسابه وجميع بياناته
-                  المسجلة نهائياً عبر مراسلة مسؤول حماية البيانات في{" "}
+                  المسجلة نهائياً عبر مراسلة فريق حماية البيانات في{" "}
                   <strong>شركة ميسك للتكنولوجيا</strong> على البريد الرسمي:{" "}
-                  <code>info@el7lm.com</code> أو عبر واتساب:{" "}
+                  <code>sangoub@el7lm.com</code> أو عبر واتساب:{" "}
                   <span dir="ltr" className="font-mono">
-                    +01017799580
+                    01029613338 / 01094974002
                   </span>
                   .
                 </p>
@@ -1052,7 +1052,7 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
         </main>
       )}
 
-      {/* Quiet Corporate Footer with Mesk Technology, WhatsApp +01017799580, and Email info@el7lm.com */}
+      {/* Quiet Corporate Footer with Mesk Technology, WhatsApp 01029613338 / 01094974002, and Email sangoub@el7lm.com */}
       <footer className="site-footer">
         <div className="footer-brand">
           <img
@@ -1077,7 +1077,7 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
           </button>
           <button onClick={() => navigateToSection("privacy")}>الخصوصية</button>
           <a
-            href="https://wa.me/201017799580"
+            href="https://wa.me/201029613338"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -1090,7 +1090,7 @@ export const CorporateWebsite: React.FC<CorporateWebsiteProps> = ({
       </footer>
 
       <a
-        href="https://wa.me/201017799580"
+        href="https://wa.me/201029613338"
         target="_blank"
         rel="noopener noreferrer"
         className="website-whatsapp"

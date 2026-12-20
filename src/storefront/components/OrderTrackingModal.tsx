@@ -347,7 +347,7 @@ export function OrderTrackingModal({ isOpen, onClose, order }: OrderTrackingModa
   };
 
   const whatsappMessage = encodeURIComponent(`السلام عليكم، أود الاستفسار عن طلبي رقم ${displayOrderNumber} من منصة سنجوب.`);
-  const whatsappUrl = `https://wa.me/201017799580?text=${whatsappMessage}`;
+  const whatsappUrl = `https://wa.me/201029613338?text=${whatsappMessage}`;
 
   return (
     <dialog

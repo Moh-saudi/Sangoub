@@ -56,6 +56,29 @@ export const StoreFooter: React.FC = () => {
           {/* Clean Footer Links */}
           <div className="flex items-center gap-2 sm:gap-3 text-[11px] flex-wrap justify-center order-1 sm:order-2">
             <a
+              href={`tel:${BRAND.supportPhonePrimaryIntl}`}
+              dir="ltr"
+              className="text-[#6B7280] hover:text-[#FF5900] transition-colors font-mono"
+            >
+              {BRAND.supportPhonePrimary}
+            </a>
+            <span className="text-[#D1D5DB]">·</span>
+            <a
+              href={`tel:${BRAND.supportPhoneSecondaryIntl}`}
+              dir="ltr"
+              className="text-[#6B7280] hover:text-[#FF5900] transition-colors font-mono"
+            >
+              {BRAND.supportPhoneSecondary}
+            </a>
+            <span className="text-[#D1D5DB]">|</span>
+            <a
+              href={`mailto:${BRAND.supportEmail}`}
+              className="text-[#6B7280] hover:text-[#FF5900] transition-colors font-mono"
+            >
+              {BRAND.supportEmail}
+            </a>
+            <span className="text-[#D1D5DB]">|</span>
+            <a
               href={BRAND.supportUrl}
               target="_blank"
               rel="noopener noreferrer"

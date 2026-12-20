@@ -149,7 +149,7 @@ class _CustomerOrdersTabState extends State<CustomerOrdersTab>
   Future<void> _support() async {
     try {
       final opened = await launchUrl(
-        Uri.https('wa.me', '/201017799580', {
+        Uri.https('wa.me', '/201029613338', {
           'text': 'مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي',
         }),
         mode: LaunchMode.externalApplication,

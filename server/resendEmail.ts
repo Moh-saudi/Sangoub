@@ -67,8 +67,8 @@ const MASCOT_BY_KIND: Record<SangoubEmailKind, string> = {
 };
 
 export const SANGOUB_SIGNATURE = {
-  name: 'محمد سعودي',
-  role: 'مدير سنجوب لتكنولوجيا التوصيل',
+  name: 'فريق سنجوب لتكنولوجيا التوصيل',
+  role: 'للتواصل والدعم: 01029613338 / 01094974002 · sangoub@el7lm.com',
 };
 
 const EMAIL_FONT = "'Cairo','Segoe UI',Tahoma,Arial,sans-serif";
@@ -142,6 +142,7 @@ ${
 <tr><td style="padding:24px 32px 0 32px;"><div style="height:1px;background-color:#F3F4F6;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
 <tr><td align="center" style="padding:16px 28px 26px 28px;">
 <p style="margin:0 0 6px 0;font-family:${font};font-size:12px;line-height:1.7;color:#6B7280;">اطلب أسرع من تطبيق سنجوب: <a href="${PLAY_STORE_URL}" target="_blank" rel="noopener noreferrer" style="color:#FF5900;font-weight:bold;">Google Play</a></p>
+<p style="margin:0 0 6px 0;font-family:${font};font-size:12px;line-height:1.7;color:#6B7280;" dir="ltr"><a href="mailto:sangoub@el7lm.com" style="color:#6B7280;text-decoration:none;">sangoub@el7lm.com</a> · <a href="tel:+201029613338" style="color:#6B7280;text-decoration:none;">01029613338</a> · <a href="tel:+201094974002" style="color:#6B7280;text-decoration:none;">01094974002</a></p>
 <p style="margin:0;font-family:${font};font-size:12px;line-height:1.7;color:#9CA3AF;"><span style="color:#FF5900;font-weight:bold;">سنجوب لتكنولوجيا التوصيل</span> · <a href="${escapeHtml(origin)}" style="color:#9CA3AF;">sangoub.el7lm.com</a></p>
 ${
   unsubscribeUrl

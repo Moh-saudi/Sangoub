@@ -1442,19 +1442,37 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
             <section aria-label="الدعم والمساعدة الفورية" className="space-y-5 animate-in fade-in duration-200">
               <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-2xs space-y-4">
                 <h2 className="text-lg font-black text-slate-900">دعم الشركاء وغرفة العمليات</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="p-4 rounded-2xl bg-orange-50/60 border border-orange-200 space-y-2">
                     <h3 className="font-black text-slate-900 text-xs">خط طوارئ العمليات</h3>
-                    <a href="tel:01000000000" className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 text-white rounded-xl text-xs font-bold shadow-xs">
-                      <Phone size={13} />
-                      <span>اتصال فوري</span>
-                    </a>
+                    <div className="flex flex-wrap gap-2">
+                      <a href={`tel:${BRAND.supportPhonePrimaryIntl}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 text-white rounded-xl text-xs font-bold shadow-xs" dir="ltr">
+                        <Phone size={13} />
+                        <span>{BRAND.supportPhonePrimary}</span>
+                      </a>
+                      <a href={`tel:${BRAND.supportPhoneSecondaryIntl}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 text-white rounded-xl text-xs font-bold shadow-xs" dir="ltr">
+                        <Phone size={13} />
+                        <span>{BRAND.supportPhoneSecondary}</span>
+                      </a>
+                    </div>
                   </div>
                   <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
                     <h3 className="font-black text-slate-900 text-xs">واتساب الشركاء المعتمد</h3>
-                    <a href={BRAND.supportUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">
-                      <SendHorizontal size={13} />
-                      <span>محادثة واتساب</span>
+                    <div className="flex flex-wrap gap-2">
+                      <a href={BRAND.supportUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">
+                        <SendHorizontal size={13} />
+                        <span dir="ltr">{BRAND.supportPhonePrimary}</span>
+                      </a>
+                      <a href={BRAND.supportUrlSecondary} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">
+                        <SendHorizontal size={13} />
+                        <span dir="ltr">{BRAND.supportPhoneSecondary}</span>
+                      </a>
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                    <h3 className="font-black text-slate-900 text-xs">البريد الرسمي للدعم</h3>
+                    <a href={`mailto:${BRAND.supportEmail}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold shadow-xs font-mono" dir="ltr">
+                      <span>{BRAND.supportEmail}</span>
                     </a>
                   </div>
                 </div>

@@ -73,7 +73,7 @@ export const PartnerRegisterModal: React.FC<PartnerRegisterModalProps> = ({ isOp
 نوع النشاط: ${partnerType}
 المسؤول: ${contactName || 'شريك'}
 الهاتف: ${phone || ''}`;
-    window.open(`https://wa.me/201017799580?text=${encodeURIComponent(text)}`, '_blank');
+    window.open(`https://wa.me/201029613338?text=${encodeURIComponent(text)}`, '_blank');
   };
 
   return (

@@ -1611,21 +1611,51 @@ function SangoubHelpModal({ onClose }: { onClose: () => void }) {
               </div>
               <div>
                 <span className="block text-xs font-black text-emerald-900">واتساب العمليات</span>
-                <span className="block text-[10px] text-emerald-700">تواصل مع فريق الدعم</span>
+                <span className="block text-[10px] text-emerald-700" dir="ltr">{BRAND.supportPhonePrimary}</span>
               </div>
             </a>
 
             {/* Direct Hotline */}
             <a
-              href={whatsappUrl}
+              href={`tel:${BRAND.supportPhonePrimaryIntl}`}
               className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 font-bold transition-all group"
             >
               <div className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <Phone size={17} />
               </div>
               <div>
-                <span className="block text-xs font-black text-amber-900">دعم ومساعدة المتجر</span>
-                <span className="block text-[10px] text-amber-700">التواصل عبر قناة الدعم</span>
+                <span className="block text-xs font-black text-amber-900">اتصال مباشر بالدعم</span>
+                <span className="block text-[10px] text-amber-700" dir="ltr">{BRAND.supportPhonePrimary}</span>
+              </div>
+            </a>
+
+            {/* Secondary Phone / WhatsApp */}
+            <a
+              href={BRAND.supportUrlSecondary}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50/70 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-bold transition-all group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <MessageSquare size={17} />
+              </div>
+              <div>
+                <span className="block text-xs font-black text-emerald-900">واتساب وهاتف إضافي</span>
+                <span className="block text-[10px] text-emerald-700" dir="ltr">{BRAND.supportPhoneSecondary}</span>
+              </div>
+            </a>
+
+            {/* Official Email */}
+            <a
+              href={`mailto:${BRAND.supportEmail}`}
+              className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-900 font-bold transition-all group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-slate-800 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Mail size={17} />
+              </div>
+              <div>
+                <span className="block text-xs font-black text-slate-900">البريد الرسمي</span>
+                <span className="block text-[10px] text-slate-600 font-mono" dir="ltr">{BRAND.supportEmail}</span>
               </div>
             </a>
           </div>

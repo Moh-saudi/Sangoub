@@ -4,7 +4,7 @@ Future<bool> openSangoubSupport(String message) async {
   final link = Uri(
     scheme: 'https',
     host: 'wa.me',
-    path: '/201017799580',
+    path: '/201029613338',
     query: 'text=${Uri.encodeComponent(message)}',
   );
   try {

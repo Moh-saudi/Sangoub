@@ -109,7 +109,7 @@ const EXPERIENCE_OPTIONS: string[] = [
   'أكثر من 5 سنوات',
 ];
 
-const WHATSAPP_NUMBER = '201017799580';
+const WHATSAPP_NUMBER = '201029613338';
 
 function WhatsAppBrandIcon({ size = 20 }: { size?: number }) {
   return (
@@ -712,7 +712,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     disabled={submitting}
                     onClick={() => void handleSubmit(undefined, { openWhatsapp: true })}
                     className="h-11 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 flex items-center gap-1.5 text-xs font-black text-emerald-800 cursor-pointer transition disabled:opacity-60"
-                    title="إرسال البيانات إلى مسؤول التوظيف على واتساب (01017799580)"
+                    title="إرسال البيانات إلى مسؤول التوظيف على واتساب (01029613338)"
                   >
                     <WhatsAppBrandIcon size={20} />
                     <span>إرسال واتساب</span>
@@ -740,7 +740,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
             disabled={submitting}
             onClick={() => void handleSubmit(undefined, { openWhatsapp: true })}
             className="h-11 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 active:bg-emerald-100 flex items-center justify-center gap-1.5 text-xs font-black text-emerald-800 shrink-0 cursor-pointer disabled:opacity-60"
-            title="إرسال البيانات مباشرة إلى مسؤول التوظيف على واتساب 01017799580"
+            title="إرسال البيانات مباشرة إلى مسؤول التوظيف على واتساب 01029613338"
           >
             <WhatsAppBrandIcon size={20} />
             <span>واتساب</span>

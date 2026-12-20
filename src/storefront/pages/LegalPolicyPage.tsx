@@ -90,7 +90,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
               الشروط والأحكام لمنصة وتطبيق سنجوب
             </h1>
             <p className="text-xs text-[#6B7280]">
-              سارية لعام 2026 · البريد الرسمي: info@el7lm.com · واتساب: +01017799580
+              سارية لعام 2026 · البريد الرسمي: sangoub@el7lm.com · هاتف وواتساب: <span dir="ltr">01029613338 / 01094974002</span>
             </p>
           </div>
 
@@ -154,7 +154,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
                 05. حقوق الملكية الفكرية والتواصل القانوني
               </h2>
               <p>
-                جميع حقوق التصميم والبرمجيات والعلامة التجارية وقواعد البيانات محفوظة لصالح منصة سنجوب و<strong>شركة ميسك للتكنولوجيا (Mesk Technology)</strong>. لأي استفسارات قانونية أو تعاقدية يرجى التواصل عبر البريد الرسمي <code>info@el7lm.com</code> أو عبر واتساب الدعم <code>+01017799580</code>.
+                جميع حقوق التصميم والبرمجيات والعلامة التجارية وقواعد البيانات محفوظة لصالح منصة سنجوب و<strong>شركة ميسك للتكنولوجيا (Mesk Technology)</strong>. لأي استفسارات قانونية أو تعاقدية يرجى التواصل عبر البريد الرسمي <a href="mailto:sangoub@el7lm.com" className="font-mono underline">sangoub@el7lm.com</a> أو عبر الهاتف والواتساب <a href="tel:+201029613338" className="font-mono underline" dir="ltr">01029613338</a> / <a href="tel:+201094974002" className="font-mono underline" dir="ltr">01094974002</a>.
               </p>
             </section>
           </div>
@@ -173,7 +173,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
               سياسة الخصوصية وحماية البيانات
             </h1>
             <p className="text-xs text-[#6B7280]">
-              سارية لعام 2026 · تنفيذ شركة ميسك للتكنولوجيا
+              سارية لعام 2026 · تنفيذ شركة ميسك للتكنولوجيا · البريد الرسمي: sangoub@el7lm.com · هاتف وواتساب: <span dir="ltr">01029613338 / 01094974002</span>
             </p>
           </div>
 
@@ -222,7 +222,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
                 04. حق المستخدم في حذف أو تعديل بياناته
               </h2>
               <p>
-                لحذف حساب عميل من التطبيق، افتح «حسابي» ثم «الإعدادات» ثم «بيانات الحساب» واختر «حذف الحساب». ويمكنك طلب حذف حسابك وبياناته خارج التطبيق من خلال البريد <code>info@el7lm.com</code>. نتحقق من ملكية الحساب قبل تنفيذ الطلب. قد نحتفظ بسجلات الطلبات والفواتير والإيصالات بالقدر اللازم للالتزامات النظامية وتسوية المدفوعات والنزاعات.
+                لحذف حساب عميل من التطبيق، افتح «حسابي» ثم «الإعدادات» ثم «بيانات الحساب» واختر «حذف الحساب». ويمكنك طلب حذف حسابك وبياناته خارج التطبيق من خلال البريد <a href="mailto:sangoub@el7lm.com" className="font-mono underline">sangoub@el7lm.com</a> أو عبر الهاتف والواتساب <a href="tel:+201029613338" className="font-mono underline" dir="ltr">01029613338</a> / <a href="tel:+201094974002" className="font-mono underline" dir="ltr">01094974002</a>. نتحقق من ملكية الحساب قبل تنفيذ الطلب. قد نحتفظ بسجلات الطلبات والفواتير والإيصالات بالقدر اللازم للالتزامات النظامية وتسوية المدفوعات والنزاعات.
               </p>
               <a href="https://sangoub.el7lm.com/privacy.html#account-deletion" className="inline-flex text-[#FF5900] font-bold underline">
                 طلب حذف حساب سنجوب خارج التطبيق
@@ -258,7 +258,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
                 <p className="text-xs text-[#6B7280] mt-1">توصيل الطلبات باحترافية وسرعة داخل نطاق الخدمة.</p>
               </div>
               <a
-                href="https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D9%83%D8%A8%D8%A7%D8%AA%D9%86%20%D8%A7%D9%84%D8%AA%D9%88%D8%B5%D9%8A%D9%84%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8"
+                href="https://wa.me/201029613338?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D9%83%D8%A8%D8%A7%D8%AA%D9%86%20%D8%A7%D9%84%D8%AA%D9%88%D8%B5%D9%8A%D9%84%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-4 inline-flex items-center justify-between text-xs font-bold text-[#FF5900] hover:underline"
@@ -277,7 +277,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
                 <p className="text-xs text-[#6B7280] mt-1">تنسيق وتجهيز طلبات المطاعم والشركاء المعتمدين.</p>
               </div>
               <a
-                href="https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%AA%D8%AC%D9%87%D9%8A%D8%B2%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8"
+                href="https://wa.me/201029613338?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%AA%D8%AC%D9%87%D9%8A%D8%B2%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-4 inline-flex items-center justify-between text-xs font-bold text-[#059669] hover:underline"
@@ -296,7 +296,7 @@ export const LegalPolicyPage: React.FC<LegalPolicyPageProps> = ({
                 <p className="text-xs text-[#6B7280] mt-1">متابعة العمليات الميدانية وخدمة العملاء والشركاء.</p>
               </div>
               <a
-                href="https://wa.me/201017799580?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%AA%D8%B4%D8%BA%D9%8A%D9%84%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8"
+                href="https://wa.me/201029613338?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%A3%D9%88%D8%AF%20%D8%A7%D9%84%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%84%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%AA%D8%B4%D8%BA%D9%8A%D9%84%20%D9%81%D9%8A%20%D8%B3%D9%86%D8%AC%D9%88%D8%A8"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-4 inline-flex items-center justify-between text-xs font-bold text-[#2563EB] hover:underline"

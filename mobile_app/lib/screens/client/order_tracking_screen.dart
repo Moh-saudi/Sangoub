@@ -445,7 +445,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                             _changePayment(order, method),
                         changingPayment: _changingPayment,
                         onSupport: () => _open(
-                          Uri.https('wa.me', '/201017799580', {
+                          Uri.https('wa.me', '/201029613338', {
                             'text':
                                 'السلام عليكم، أود الاستفسار عن طلبي رقم ${order.displayOrderNumber} من منصة سنجوب.',
                           }),

@@ -32,6 +32,10 @@ test('buildSangoubNotificationEmailHtml escapes HTML and renders RTL branded car
   assert.match(html, /السطر الأول<br \/>السطر الثاني &amp; &quot;عرض&quot;/);
   assert.match(html, /https:\/\/sangoub\.el7lm\.com\/banner\.jpg/);
   assert.match(html, /https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.el7lm\.sangoub/);
+  assert.match(html, /sangoub@el7lm\.com/);
+  assert.match(html, /01029613338/);
+  assert.match(html, /01094974002/);
+  assert.doesNotMatch(html, /محمد سعودي/);
 });
 
 test('sendResendEmails returns unconfigured status cleanly when RESEND_API_KEY is missing', async () => {

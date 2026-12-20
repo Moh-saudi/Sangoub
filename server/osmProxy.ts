@@ -6,7 +6,7 @@ export function osmConfig(kind: string = 'route', source: Record<string, string 
  const raw=(source.OSM_ALLOWED_BBOX||'31.10,29.80,32.10,30.35').split(',').map(Number);
  if(raw.length!==4||raw.some(n=>!Number.isFinite(n))||raw[0]>=raw[2]||raw[1]>=raw[3]||raw[0]<-180||raw[2]>180||raw[1]<-90||raw[3]>90)throw new OsmError(503,'إعداد نطاق الخريطة غير صالح.');
  const production=source.NODE_ENV==='production'||source.VERCEL_ENV==='production';
- return {bbox:raw as OsmConfig['bbox'],routeUrl:source.OSRM_URL||'https://router.project-osrm.org/route/v1/driving',searchUrl:source.NOMINATIM_URL||'https://nominatim.openstreetmap.org',userAgent:source.NOMINATIM_USER_AGENT||'Sangoub-Delivery/1.0 (https://sangoub.el7lm.com; support@sangoub.el7lm.com)',production};
+ return {bbox:raw as OsmConfig['bbox'],routeUrl:source.OSRM_URL||'https://router.project-osrm.org/route/v1/driving',searchUrl:source.NOMINATIM_URL||'https://nominatim.openstreetmap.org',userAgent:source.NOMINATIM_USER_AGENT||'Sangoub-Delivery/1.0 (https://sangoub.el7lm.com; sangoub@el7lm.com)',production};
 }
 export function createOsmService(config:OsmConfig,deps:{fetch?:typeof fetch;now?:()=>number}={}){
  const fetcher=deps.fetch||fetch,now=deps.now||Date.now;

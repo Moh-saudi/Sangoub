@@ -408,7 +408,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         </div>
 
         <a
-          href={'https://wa.me/201017799580?text=' + encodeURIComponent('مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي')}
+          href={'https://wa.me/201029613338?text=' + encodeURIComponent('مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي')}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-grid size-11 shrink-0 place-items-center rounded-full border border-[#BBF7D0] bg-[#E8F8EE] text-[#047857] transition-colors hover:bg-[#DCFCE7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#047857]"

@@ -25,7 +25,7 @@ class CourierColors {
   static const navy = AppColors.navy;
 }
 
-const courierSupportPhone = '+201017799580';
+const courierSupportPhone = '+201029613338';
 
 TextStyle courierText(
   double size, {
