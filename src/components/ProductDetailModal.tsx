@@ -3,6 +3,14 @@ import { X, Plus, Minus, ShoppingBag, Check } from 'lucide-react';
 import type { Product } from '../types/index.ts';
 import { SmartImage } from './SmartImage.tsx';
 import { formatEGP } from '../utils/orderCalculations.ts';
+import {
+  calculateVariantCombinationPrice,
+  flattenSelectedOptions,
+  getOptionPriceValue,
+  getOptionPricingMode,
+  isMultiSelectGroup,
+  isPrimaryOptionGroup,
+} from '../utils/productVariants.ts';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -26,13 +34,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     const initial: Record<string, string> = {};
     if (product?.optionGroups) {
       product.optionGroups.forEach((grp) => {
-        if (grp.options.length > 0) {
-          initial[grp.title] = grp.options[0].name;
+        if (!isMultiSelectGroup(grp) && grp.options.length > 0) {
+          const def = grp.options.find((o) => o.isDefault) || grp.options[0];
+          initial[grp.title] = def.name;
         }
       });
     }
     return initial;
   });
+  const [selectedMultiOptions, setSelectedMultiOptions] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState('');
 
   // Reset modal state whenever the active product changes
@@ -42,32 +52,35 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       const initial: Record<string, string> = {};
       if (product.optionGroups) {
         product.optionGroups.forEach((grp) => {
-          if (grp.options.length > 0) {
-            initial[grp.title] = grp.options[0].name;
+          if (!isMultiSelectGroup(grp) && grp.options.length > 0) {
+            const def = grp.options.find((o) => o.isDefault) || grp.options[0];
+            initial[grp.title] = def.name;
           }
         });
       }
       setSelectedOptions(initial);
+      setSelectedMultiOptions({});
       setNotes('');
     }
   }, [product?.id]);
 
   if (!product) return null;
 
-  // Calculate extra price
-  let totalExtraPrice = 0;
-  if (product.optionGroups) {
-    product.optionGroups.forEach((grp) => {
-      const chosenName = selectedOptions[grp.title];
-      const match = grp.options.find((o) => o.name === chosenName);
-      if (match) {
-        totalExtraPrice += match.price;
-      }
-    });
-  }
+  const optionGroups = product.optionGroups || [];
+  const priceBreakdown = calculateVariantCombinationPrice({
+    basePrice: product.price,
+    optionGroups,
+    selectedSingle: selectedOptions,
+    selectedMultiple: selectedMultiOptions,
+  });
 
-  const finalUnitPrice = product.price + totalExtraPrice;
+  const totalExtraPrice = priceBreakdown.extraPriceDelta;
+  const finalUnitPrice = priceBreakdown.merchantTotal;
   const totalPrice = finalUnitPrice * quantity;
+
+  const missingRequiredGroup = optionGroups.find(
+    (grp) => isPrimaryOptionGroup(grp) && !isMultiSelectGroup(grp) && !selectedOptions[grp.title]
+  );
 
   const handleOptionSelect = (groupTitle: string, optionName: string) => {
     setSelectedOptions((prev) => ({
@@ -76,8 +89,22 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }));
   };
 
+  const handleMultiOptionToggle = (groupTitle: string, optionName: string) => {
+    setSelectedMultiOptions((prev) => {
+      const current = prev[groupTitle] || [];
+      return {
+        ...prev,
+        [groupTitle]: current.includes(optionName)
+          ? current.filter((n) => n !== optionName)
+          : [...current, optionName],
+      };
+    });
+  };
+
   const handleConfirm = () => {
-    onAddToCartWithOptions(product, quantity, selectedOptions, totalExtraPrice, notes);
+    if (missingRequiredGroup) return;
+    const flattened = flattenSelectedOptions(selectedOptions, selectedMultiOptions);
+    onAddToCartWithOptions(product, quantity, flattened, totalExtraPrice, notes);
     onClose();
   };
 
@@ -125,50 +152,68 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {/* Option groups */}
           {product.optionGroups && product.optionGroups.length > 0 && (
             <div className="space-y-4 pt-2 border-t border-slate-100">
-              {product.optionGroups.map((group) => (
-                <div key={group.id} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-900">{group.title}</label>
-                    <span className="text-[11px] text-slate-400">
-                      {group.required ? 'إجباري' : 'اختياري'}
-                    </span>
-                  </div>
+              {product.optionGroups.map((group) => {
+                const multi = isMultiSelectGroup(group);
+                const required = !multi && isPrimaryOptionGroup(group);
+                return (
+                  <div key={group.id} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-900">{group.title}</label>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${required ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-500'}`}>
+                        {required ? 'إجباري · اختر واحداً' : multi ? 'اختياري · متعدد' : 'اختياري'}
+                      </span>
+                    </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {group.options.map((opt) => {
-                      const isSelected = selectedOptions[group.title] === opt.name;
-                      return (
-                        <button
-                          key={opt.name}
-                          type="button"
-                          onClick={() => handleOptionSelect(group.title, opt.name)}
-                          className={`flex items-center justify-between p-2.5 rounded-xl border text-right transition-all ${
-                            isSelected
-                              ? 'bg-orange-50 border-orange-500 text-orange-950 font-semibold'
-                              : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <div
-                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                                isSelected ? 'border-orange-600 bg-orange-600 text-white' : 'border-slate-300'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {group.options.map((opt) => {
+                        const isSelected = multi
+                          ? (selectedMultiOptions[group.title] || []).includes(opt.name)
+                          : selectedOptions[group.title] === opt.name;
+                        const val = getOptionPriceValue(opt);
+                        const mode = getOptionPricingMode(opt, group);
+                        return (
+                          <button
+                            key={opt.id || opt.name}
+                            type="button"
+                            onClick={() =>
+                              multi
+                                ? handleMultiOptionToggle(group.title, opt.name)
+                                : handleOptionSelect(group.title, opt.name)
+                            }
+                            className={`flex items-center justify-between p-2.5 rounded-xl border text-right transition-all ${
+                              isSelected
+                                ? multi
+                                  ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-semibold'
+                                  : 'bg-orange-50 border-orange-500 text-orange-950 font-semibold'
+                                : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <div
+                                className={`w-4 h-4 ${multi ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center ${
+                                  isSelected
+                                    ? multi
+                                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                                      : 'border-orange-600 bg-orange-600 text-white'
+                                    : 'border-slate-300'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                              </div>
+                              <span className="text-xs">{opt.name}</span>
                             </div>
-                            <span className="text-xs">{opt.name}</span>
-                          </div>
-                          {opt.price > 0 && (
-                            <span className="text-xs text-orange-800 font-bold tabular-nums">
-                              +{formatEGP(opt.price)}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                            {val > 0 && (
+                              <span className="text-xs text-orange-800 font-bold tabular-nums">
+                                {mode === 'override' ? formatEGP(val) : `+${formatEGP(val)}`}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -213,10 +258,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {/* Submit button */}
           <button
             onClick={handleConfirm}
-            className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 active:scale-98 text-white font-bold text-xs sm:text-sm shadow-md transition-all"
+            disabled={Boolean(missingRequiredGroup)}
+            className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-slate-300 disabled:cursor-not-allowed active:scale-98 text-white font-bold text-xs sm:text-sm shadow-md transition-all"
           >
             <ShoppingBag className="w-4 h-4" />
-            <span>إضافة للسلة ({formatEGP(totalPrice)})</span>
+            <span>{missingRequiredGroup ? `اختر ${missingRequiredGroup.title}` : `إضافة للسلة (${formatEGP(totalPrice)})`}</span>
           </button>
         </div>
       </div>

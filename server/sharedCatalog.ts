@@ -14,14 +14,40 @@ export const catalogOfferKey = (storeId: string, catalogId: string) => createHas
 export function catalogDefinition(data: any) {
   const definition: any = Object.fromEntries(definitionFields.filter(key => data[key] !== undefined).map(key => [key,data[key]]));
   if (data.optionGroups !== undefined) {
-    if (!Array.isArray(data.optionGroups) || data.optionGroups.length > 10) throw new AdminError(400,'مجموعات خيارات المنتج غير صالحة.');
+    if (!Array.isArray(data.optionGroups) || data.optionGroups.length > 20) throw new AdminError(400,'مجموعات خيارات المنتج غير صالحة.');
     definition.optionGroups = data.optionGroups.map((group: any,index: number) => {
-      if (typeof group?.title !== 'string' || !group.title.trim() || group.title.length > 120 || !Array.isArray(group.options) || group.options.length < 1 || group.options.length > 30) throw new AdminError(400,'راجع خيارات المنتج العام.');
-      return { id: typeof group.id === 'string' ? group.id.slice(0,128) : 'group-'+index, title: group.title, required: group.required === true,
-        options: group.options.map((option: any) => {
+      if (typeof group?.title !== 'string' || !group.title.trim() || group.title.length > 120 || !Array.isArray(group.options) || group.options.length < 1 || group.options.length > 40) throw new AdminError(400,'راجع خيارات المنتج العام.');
+      const groupType = ['bread','size','style','custom'].includes(group.groupType) ? group.groupType : undefined;
+      const selectionType = ['single','multiple'].includes(group.selectionType) ? group.selectionType : undefined;
+      const type = ['radio','checkbox'].includes(group.type) ? group.type : (selectionType === 'multiple' ? 'checkbox' : selectionType === 'single' ? 'radio' : undefined);
+      return {
+        id: typeof group.id === 'string' ? group.id.slice(0,128) : 'group-'+index,
+        title: group.title.trim(),
+        required: group.required === true,
+        ...(groupType ? { groupType } : {}),
+        ...(selectionType ? { selectionType } : {}),
+        ...(type ? { type } : {}),
+        ...(typeof group.sortOrder === 'number' && Number.isFinite(group.sortOrder) ? { sortOrder: group.sortOrder } : {}),
+        ...(group.isAddonGroup === true ? { isAddonGroup: true } : {}),
+        ...(typeof group.addonGroupCode === 'string' && group.addonGroupCode.trim() ? { addonGroupCode: group.addonGroupCode.trim().slice(0,120) } : {}),
+        ...(Array.isArray(group.allowedCategories) ? { allowedCategories: group.allowedCategories.filter((c: any) => typeof c === 'string').slice(0,30) } : {}),
+        options: group.options.map((option: any, optIdx: number) => {
           if (typeof option?.name !== 'string' || !option.name.trim() || option.name.length > 120 || typeof option.price !== 'number' || !Number.isFinite(option.price) || option.price < 0 || option.price > 100000) throw new AdminError(400,'اسم أو سعر إضافة غير صالح.');
-          return { name: option.name, price: option.price };
-        }) };
+          const pricingMode = option.pricingMode === 'override' || option.pricingMode === 'delta' ? option.pricingMode : undefined;
+          const priceValue = typeof option.priceValue === 'number' && Number.isFinite(option.priceValue) && option.priceValue >= 0 && option.priceValue <= 100000 ? option.priceValue : undefined;
+          return {
+            ...(typeof option.id === 'string' && option.id.trim() ? { id: option.id.trim().slice(0,128) } : {}),
+            name: option.name.trim(),
+            price: option.price,
+            ...(priceValue !== undefined ? { priceValue } : {}),
+            ...(pricingMode ? { pricingMode } : {}),
+            ...(typeof option.skuSuffix === 'string' && option.skuSuffix.trim() ? { skuSuffix: option.skuSuffix.trim().slice(0,40) } : {}),
+            ...(option.isDefault === true ? { isDefault: true } : {}),
+            ...(option.isAvailable === false ? { isAvailable: false } : {}),
+            ...(typeof option.sortOrder === 'number' && Number.isFinite(option.sortOrder) ? { sortOrder: option.sortOrder } : { sortOrder: optIdx }),
+          };
+        }),
+      };
     });
   }
   return definition;

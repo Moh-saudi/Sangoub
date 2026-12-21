@@ -6,6 +6,14 @@ import { formatEGP } from '../../utils/orderCalculations';
 import { getProductSpecifications } from '../../utils/productSpecifications';
 import { getStoreLogo, getStoreSlug, getProductSlug, isProductOrderableNow } from '../../utils/storeAssets';
 import {
+  calculateVariantCombinationPrice,
+  flattenSelectedOptions,
+  getOptionPriceValue,
+  getOptionPricingMode,
+  isMultiSelectGroup,
+  isPrimaryOptionGroup,
+} from '../../utils/productVariants';
+import {
   ArrowRight,
   Heart,
   ShoppingBag,
@@ -49,6 +57,7 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
 
   const [quantity, setQuantity] = useState(1);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+  const [selectedMultiOptions, setSelectedMultiOptions] = useState<Record<string, string[]>>({});
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [addedSuccess, setAddedSuccess] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -126,33 +135,38 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
       const initial: Record<string, string> = {};
       if (product.optionGroups && product.optionGroups.length > 0) {
         product.optionGroups.forEach((group) => {
-          if (group.options && group.options.length > 0) {
-            initial[group.title] = group.options[0].name;
+          if (!isMultiSelectGroup(group) && group.options && group.options.length > 0) {
+            const def = group.options.find((o) => o.isDefault) || group.options[0];
+            initial[group.title] = def.name;
           }
         });
       }
       setSelectedOptions(initial);
+      setSelectedMultiOptions({});
     }
   }, [product]);
 
-  // Live total price
-  const totalPrice = useMemo(() => {
-    if (!product) return 0;
-    let base = product.price;
-    if (product.optionGroups) {
-      product.optionGroups.forEach((group) => {
-        const selectedName = selectedOptions[group.title];
-        if (selectedName) {
-          const found = group.options?.find((o) => o.name === selectedName);
-          if (found) {
-            const add = found.price || (found as any).priceModifier || 0;
-            base += add;
-          }
-        }
-      });
-    }
-    return base * quantity;
-  }, [product, selectedOptions, quantity]);
+  // Live total price with override/delta primary options and multi-select addons
+  const priceBreakdown = useMemo(() => {
+    if (!product) return null;
+    return calculateVariantCombinationPrice({
+      basePrice: product.price,
+      optionGroups: product.optionGroups || [],
+      selectedSingle: selectedOptions,
+      selectedMultiple: selectedMultiOptions,
+    });
+  }, [product, selectedOptions, selectedMultiOptions]);
+
+  const totalPrice = (priceBreakdown?.merchantTotal ?? product?.price ?? 0) * quantity;
+
+  const missingRequiredGroup = useMemo(() => {
+    if (!product?.optionGroups) return null;
+    return (
+      product.optionGroups.find(
+        (group) => isPrimaryOptionGroup(group) && !isMultiSelectGroup(group) && !selectedOptions[group.title]
+      ) || null
+    );
+  }, [product, selectedOptions]);
 
   if (!product || !specs) {
     return (
@@ -181,6 +195,18 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
     }));
   };
 
+  const handleToggleMultiOption = (groupTitle: string, optionName: string) => {
+    setSelectedMultiOptions((prev) => {
+      const current = prev[groupTitle] || [];
+      return {
+        ...prev,
+        [groupTitle]: current.includes(optionName)
+          ? current.filter((n) => n !== optionName)
+          : [...current, optionName],
+      };
+    });
+  };
+
   const isStoreClosed = store?.status === 'closed';
 
   const handleAddToCart = () => {
@@ -188,7 +214,12 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
       showToast(`عذراً، متجر (${store?.name || 'المحدد'}) مغلق حالياً ولا يستقبل طلبات جديدة.`, 'warning');
       return;
     }
-    addToCart(product, quantity, selectedOptions, 0);
+    if (missingRequiredGroup) {
+      showToast(`يرجى اختيار (${missingRequiredGroup.title}) أولاً.`, 'warning');
+      return;
+    }
+    const flattened = flattenSelectedOptions(selectedOptions, selectedMultiOptions);
+    addToCart(product, quantity, flattened, priceBreakdown?.extraPriceDelta ?? 0);
     setAddedSuccess(true);
     setTimeout(() => setAddedSuccess(false), 2000);
   };
@@ -406,41 +437,65 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
                     <span>تخصيص الخيارات والإضافات:</span>
                   </div>
 
-                  {product.optionGroups.map((group) => (
-                    <div key={group.title} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-black text-gray-900">{group.title}</span>
-                        <span className="text-[10px] text-gray-500 font-bold">
-                          {selectedOptions[group.title] ? `تم اختيار: ${selectedOptions[group.title]}` : 'اختر واحداً'}
-                        </span>
-                      </div>
+                  {product.optionGroups.map((group) => {
+                    const multi = isMultiSelectGroup(group);
+                    const required = !multi && isPrimaryOptionGroup(group);
+                    const selectedList = selectedMultiOptions[group.title] || [];
+                    return (
+                      <div key={group.id || group.title} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
+                        <div className="flex items-center justify-between mb-2 gap-2">
+                          <span className="text-xs font-black text-gray-900">{group.title}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${required ? 'bg-orange-100 text-orange-800' : 'bg-white border border-gray-200 text-gray-500'}`}>
+                            {required
+                              ? selectedOptions[group.title]
+                                ? `إجباري · تم اختيار: ${selectedOptions[group.title]}`
+                                : 'إجباري · اختر واحداً'
+                              : multi
+                                ? selectedList.length > 0
+                                  ? `اختياري · تم اختيار ${selectedList.length}`
+                                  : 'اختياري · يمكنك اختيار أكثر من إضافة'
+                                : 'اختياري'}
+                          </span>
+                        </div>
 
-                      <div className="flex flex-wrap gap-2">
-                        {group.options.map((option) => {
-                          const isSelected = selectedOptions[group.title] === option.name;
-                          return (
-                            <button
-                              key={option.name}
-                              type="button"
-                              onClick={() => handleSelectOption(group.title, option.name)}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'bg-[#FF5900] text-white shadow-xs'
-                                  : 'bg-white text-gray-700 border border-gray-200 hover:border-[#FF5900]'
-                              }`}
-                            >
-                              <span>{option.name}</span>
-                              {(option.price > 0 || (option as any).priceModifier > 0) && (
-                                <span className={`text-[10px] ${isSelected ? 'text-white/90' : 'text-[#FF5900]'}`}>
-                                  (+{formatEGP(option.price || (option as any).priceModifier)})
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
+                        <div className="flex flex-wrap gap-2">
+                          {group.options.map((option) => {
+                            const isSelected = multi
+                              ? selectedList.includes(option.name)
+                              : selectedOptions[group.title] === option.name;
+                            const val = getOptionPriceValue(option);
+                            const mode = getOptionPricingMode(option, group);
+                            return (
+                              <button
+                                key={option.id || option.name}
+                                type="button"
+                                onClick={() =>
+                                  multi
+                                    ? handleToggleMultiOption(group.title, option.name)
+                                    : handleSelectOption(group.title, option.name)
+                                }
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                  isSelected
+                                    ? multi
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'bg-[#FF5900] text-white shadow-xs'
+                                    : 'bg-white text-gray-700 border border-gray-200 hover:border-[#FF5900]'
+                                }`}
+                              >
+                                {isSelected && <Check size={12} strokeWidth={3} />}
+                                <span>{option.name}</span>
+                                {val > 0 && (
+                                  <span className={`text-[10px] ${isSelected ? 'text-white/90' : 'text-[#FF5900]'}`}>
+                                    {mode === 'override' ? `(${formatEGP(val)})` : `(+${formatEGP(val)})`}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 

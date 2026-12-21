@@ -137,18 +137,73 @@ export interface Store {
   ownerPhone?: string;
 }
 
+export type ProductOptionGroupType = 'bread' | 'size' | 'style' | 'custom';
+export type OptionPricingMode = 'delta' | 'override';
+export type OptionSelectionType = 'single' | 'multiple';
+
 export interface ProductOption {
+  id?: string;
   name: string;
   price: number;
   priceModifier?: number;
+  pricingMode?: OptionPricingMode;
+  priceValue?: number;
+  skuSuffix?: string;
+  isDefault?: boolean;
+  isAvailable?: boolean;
+  sortOrder?: number;
 }
 
 export interface ProductOptionGroup {
   id: string;
   title: string;
+  groupType?: ProductOptionGroupType;
+  selectionType?: OptionSelectionType;
   type?: 'radio' | 'checkbox';
   required?: boolean;
+  sortOrder?: number;
+  isAddonGroup?: boolean;
+  addonGroupCode?: string;
+  allowedCategories?: string[];
   options: ProductOption[];
+}
+
+export interface AddonItem {
+  id: string;
+  groupId: string;
+  storeId?: string;
+  nameAr: string;
+  nameEn?: string;
+  price: number;
+  skuSuffix?: string;
+  isAvailable: boolean;
+  sortOrder?: number;
+}
+
+export interface AddonGroup {
+  id: string;
+  storeId?: string;
+  code: string;
+  nameAr: string;
+  nameEn?: string;
+  selectionType: OptionSelectionType;
+  isRequired: boolean;
+  minSelect?: number;
+  maxSelect?: number;
+  sortOrder?: number;
+  isActive: boolean;
+  allowedCategories: string[];
+  blockedCategories?: string[];
+  items: AddonItem[];
+}
+
+export interface CategoryAddonGroupMap {
+  id: string;
+  storeId?: string;
+  categoryId?: string;
+  categoryName: string;
+  addonGroupId: string;
+  isAllowed: boolean;
 }
 
 export interface Category {
@@ -209,6 +264,8 @@ export interface Product {
   offerRejectedAt?: string;
   offerProposedPrice?: number;
   offerRejectionReason?: string;
+  primaryOptionType?: ProductOptionGroupType | string;
+  addonGroupCodes?: string[];
   optionGroups?: ProductOptionGroup[];
 }
 

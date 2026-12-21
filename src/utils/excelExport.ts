@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { Product } from '../types';
+import { formatPriceOptionsString, isMultiSelectGroup } from './productVariants';
 
 /**
  * تصدير قائمة المنتجات إلى ملف Excel بتوقيع وهوية منصة سنجوب للتوصيل الذكي
@@ -35,11 +36,19 @@ export function exportProductsToExcel(products: Product[], storeName: string) {
       'كود كاشير POS',
       'الوصف والمكونات',
       'رابط صورة الصنف',
+      'نوع_الخيار_الأساسي',
+      'خيارات_الأسعار',
+      'مجموعات_الإضافات',
     ],
   ];
 
   // 2. تعبئة بيانات الأصناف
   products.forEach((p, idx) => {
+    const primaryGroup = (p.optionGroups || []).find((g) => !g.isAddonGroup && !isMultiSelectGroup(g));
+    const addonCodes = (p.optionGroups || [])
+      .filter((g) => g.isAddonGroup || isMultiSelectGroup(g))
+      .map((g) => g.addonGroupCode || g.title)
+      .filter(Boolean);
     data.push([
       idx + 1,
       p.name || '',
@@ -53,6 +62,9 @@ export function exportProductsToExcel(products: Product[], storeName: string) {
       p.merchantPosSku || '',
       p.description || '',
       p.imageUrl || '',
+      primaryGroup?.groupType || p.primaryOptionType || '',
+      formatPriceOptionsString(primaryGroup),
+      addonCodes.join('، '),
     ]);
   });
 
@@ -80,6 +92,9 @@ export function exportProductsToExcel(products: Product[], storeName: string) {
     { wch: 14 }, // POS
     { wch: 35 }, // الوصف
     { wch: 35 }, // رابط الصورة
+    { wch: 18 }, // نوع الخيار الأساسي
+    { wch: 32 }, // خيارات الأسعار
+    { wch: 28 }, // مجموعات الإضافات
   ];
 
   const wb = XLSX.utils.book_new();

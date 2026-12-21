@@ -3,10 +3,10 @@ import React, { useState, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { resolveSupabaseStoreUuid, supabase } from '../lib/supabase';
 import { saveRecord } from '../lib/firebase';
-import type { Store, Category } from '../types';
-import { detectCategoryFromName } from '../utils/aiProductGenerator';
-import { findMatchingCategoryCode } from '../utils/categoryMatching';
+import type { Store, Category, AddonGroup, ProductOptionGroup } from '../types';
 import { SUPERMARKET_CATEGORY_TEMPLATES, STORE_TYPES } from '../constants/taxonomy';
+import { parseProductsWorkbook } from '../utils/productExcel';
+import { DEFAULT_ADDON_GROUPS } from '../utils/productVariants';
 import { MerchantModal } from './ui/MerchantModal';
 import {
   X,
@@ -40,6 +40,7 @@ interface BulkProductImportModalProps {
 }
 
 interface ParsedProductRow {
+  excelRowNumber?: number;
   index: number;
   name: string;
   nameEn?: string;
@@ -59,8 +60,12 @@ interface ParsedProductRow {
   inStock: boolean;
   isPopular: boolean;
   imageUrl?: string;
+  primaryOptionType?: string;
+  addonGroupCodes?: string[];
+  optionGroups?: ProductOptionGroup[];
   isValid: boolean;
   error?: string;
+  suggestedFix?: string;
 }
 
 function normalizeTextKey(str?: string | null): string {
@@ -84,6 +89,12 @@ export function BulkProductImportModal({
 }: BulkProductImportModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedProductRow[]>([]);
+  const [parsedAddonGroups, setParsedAddonGroups] = useState<AddonGroup[]>([]);
+  const [workbookMeta, setWorkbookMeta] = useState<{
+    sheetName: string;
+    hasExtendedColumns: boolean;
+    hasAddonGroupsSheet: boolean;
+  } | null>(null);
   const targetStore = (selectedStoreId && stores.find(s => s.id === selectedStoreId)) || stores[0];
   const [defaultStoreId, setDefaultStoreId] = useState<string>(targetStore?.id || '');
   const [parsing, setParsing] = useState(false);
@@ -263,18 +274,38 @@ export function BulkProductImportModal({
         'صنف_مميز': 'لا',
       },
       {
-        'اسم_المنتج_بالعربية': 'حفاضات أطفال بامبرز عناية مميزة مقاس 3 (64 حفاضة)',
-        'اسم_المنتج_بالانجليزية': 'Pampers Premium Care Size 3 (64 Diapers)',
+        'اسم_المنتج_بالعربية': 'ساندوتش فول',
+        'اسم_المنتج_بالانجليزية': 'Ful Sandwich',
         'المتجر': sampleStore,
-        'التصنيف': 'مستلزمات الأطفال',
-        'سعر_التاجر': 310,
-        'السعر_قبل_الخصم': 340,
-        'الباركود': '6221099020333',
-        'كود_POS': 'BAB-PAM-S3',
-        'الوصف': 'حفاضات ناعمة بحماية فائقة للبشرة ضد التسرب حتى 12 ساعة',
-        'الكمية_المتوفرة': 25,
+        'التصنيف': 'سندوتشات',
+        'سعر_التاجر': 12,
+        'السعر_قبل_الخصم': '',
+        'الباركود': '',
+        'كود_POS': 'FUL-001',
+        'الوصف': 'ساندوتش فول طازج بالزيت والليمون متوفر بعدة أنواع خبز',
+        'الكمية_المتوفرة': 100,
         'متاح_للطلب': 'نعم',
         'صنف_مميز': 'نعم',
+        'نوع_الخيار_الأساسي': 'bread',
+        'خيارات_الأسعار': 'بلدي:12|شامي:14|سوري:20',
+        'مجموعات_الإضافات': 'إضافات الفول والفلافل',
+      },
+      {
+        'اسم_المنتج_بالعربية': 'بطاطس مقلية',
+        'اسم_المنتج_بالانجليزية': 'French Fries',
+        'المتجر': sampleStore,
+        'التصنيف': 'بطاطس',
+        'سعر_التاجر': 20,
+        'السعر_قبل_الخصم': '',
+        'الباركود': '',
+        'كود_POS': 'FRS-001',
+        'الوصف': 'بطاطس مقرمشة مع خيار الصوصات',
+        'الكمية_المتوفرة': 80,
+        'متاح_للطلب': 'نعم',
+        'صنف_مميز': 'لا',
+        'نوع_الخيار_الأساسي': 'size',
+        'خيارات_الأسعار': 'صغير:20|وسط:30|كبير:40',
+        'مجموعات_الإضافات': 'كاتشب ومايونيز',
       },
     ];
 
@@ -293,6 +324,34 @@ export function BulkProductImportModal({
       { wch: 15 }, // الكمية المتوفرة
       { wch: 12 }, // متاح
       { wch: 12 }, // مميز
+      { wch: 18 }, // نوع الخيار الأساسي
+      { wch: 30 }, // خيارات الأسعار
+      { wch: 28 }, // مجموعات الإضافات
+    ];
+
+    // Sheet 4: Sample Addon Groups Reference Sheet
+    const addonSheetRows = DEFAULT_ADDON_GROUPS.flatMap((grp) =>
+      grp.items.map((item) => ({
+        'كود_المجموعة': grp.code,
+        'اسم_المجموعة': grp.nameAr,
+        'نوع_الاختيار': grp.selectionType === 'single' ? 'واحد' : 'متعدد',
+        'اسم_الإضافة': item.nameAr,
+        'سعر_الإضافة': item.price,
+        'لاحقة_SKU': item.skuSuffix || '',
+        'التصنيفات_المسموحة': grp.allowedCategories.join('، '),
+        'التصنيفات_المحظورة': (grp.blockedCategories || []).join('، '),
+      }))
+    );
+    const addonWorksheet = XLSX.utils.json_to_sheet(addonSheetRows);
+    addonWorksheet['!cols'] = [
+      { wch: 24 },
+      { wch: 26 },
+      { wch: 12 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 40 },
+      { wch: 40 },
     ];
 
     // Sheet 2: Official Approved Categories Reference Sheet (24 Supermarket Categories)
@@ -333,6 +392,7 @@ export function BulkProductImportModal({
 
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'بيانات_الأصناف');
+    XLSX.utils.book_append_sheet(workbook, addonWorksheet, 'مجموعات_الإضافات');
     XLSX.utils.book_append_sheet(workbook, refWorksheet, 'قائمة_الأقسام_المعتمدة');
     XLSX.utils.book_append_sheet(workbook, storeTypesWorksheet, 'أنواع_المتاجر_المعتمدة');
 
@@ -352,159 +412,55 @@ export function BulkProductImportModal({
     setParsing(true);
     setErrorMessage('');
     setParsedRows([]);
+    setParsedAddonGroups([]);
+    setWorkbookMeta(null);
 
     try {
       const buffer = await selectedFile.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-      const rawData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '' });
-
-      if (!rawData || rawData.length === 0) {
-        throw new Error('الملف فارغ أو لا يحتوي على صفوف بيانات.');
-      }
-
-      const rows: ParsedProductRow[] = rawData.map((row, idx) => {
-        // Map Arabic and English column headers
-        const name = String(
-          row['اسم_المنتج_بالعربية'] ||
-            row['اسم_المنتج'] ||
-            row['اسم المنتج'] ||
-            row['الاسم'] ||
-            row['Name'] ||
-            row['name'] ||
-            ''
-        ).trim();
-
-        const nameEn = String(
-          row['اسم_المنتج_بالانجليزية'] ||
-            row['الاسم_بالانجليزية'] ||
-            row['Name_En'] ||
-            row['name_en'] ||
-            ''
-        ).trim();
-
-        const rawStore = String(
-          row['المتجر'] || row['اسم_المتجر'] || row['متجر'] || row['Store'] || row['store'] || ''
-        ).trim();
-
-        // Find store by name or id, or fallback to defaultStoreId
-        const matchedStore = stores.find(
-          s => s.id === rawStore || s.name.toLowerCase() === rawStore.toLowerCase()
-        );
-        const resolvedStoreId = selectedStoreId || matchedStore?.id || defaultStoreId;
-        const resolvedStoreName = (selectedStoreId && stores.find(s => s.id === selectedStoreId)?.name) || matchedStore?.name || stores.find(s => s.id === defaultStoreId)?.name || '';
-
-        const rawPrice = row['سعر_التاجر'] ?? row['سعر_البيع'] ?? row['السعر'] ?? row['Price'] ?? row['price'];
-        const price = parseFloat(String(rawPrice));
-
-        const rawOrigPrice = row['السعر_قبل_الخصم'] ?? row['سعر_قبل_الخصم'] ?? row['Original_Price'];
-        const originalPrice = rawOrigPrice ? parseFloat(String(rawOrigPrice)) : undefined;
-
-        const barcode = String(row['الباركود'] || row['باركود'] || row['Barcode'] || '').trim();
-        const merchantPosSku = String(row['كود_POS'] || row['SKU'] || row['كود'] || '').trim();
-        const description = String(row['الوصف'] || row['وصف'] || row['Description'] || '').trim();
-        const imageUrl = String(row['رابط_الصورة'] || row['صورة'] || row['Image'] || '').trim();
-
-        const inStockText = String(row['متاح_للطلب'] || row['متاح'] || row['In_Stock'] || 'نعم').toLowerCase();
-        const inStock = inStockText !== 'لا' && inStockText !== 'false' && inStockText !== '0';
-
-        const popularText = String(row['صنف_مميز'] || row['مميز'] || row['Popular'] || 'لا').toLowerCase();
-        const isPopular = popularText === 'نعم' || popularText === 'true' || popularText === '1';
-
-        const rawStockQty = row['الكمية_المتوفرة'] ?? row['الكمية'] ?? row['Stock'] ?? row['stock_qty'];
-        const stockQuantity = rawStockQty !== undefined && !isNaN(parseInt(String(rawStockQty))) ? Math.max(0, parseInt(String(rawStockQty))) : 50;
-
-        const rawMinAlert = row['حد_التنبيه_الأدنى'] ?? row['حد_التنبيه'] ?? row['Min_Alert'];
-        const minStockAlert = rawMinAlert !== undefined && !isNaN(parseInt(String(rawMinAlert))) ? Math.max(0, parseInt(String(rawMinAlert))) : 5;
-
-        const rawMaxOrder = row['أقصى_كمية_للطلب'] ?? row['حد_الطلب_الأقصى'] ?? row['Max_Per_Order'];
-        const maxPerOrder = rawMaxOrder !== undefined && !isNaN(parseInt(String(rawMaxOrder))) ? Math.max(1, parseInt(String(rawMaxOrder))) : 6;
-
-        // Detect or match category
-        let rawCategory = String(row['التصنيف'] || row['القسم'] || row['Category'] || '').trim();
-        let categoryId: string | undefined;
-
-        if (rawCategory) {
-          const cat = categories.find(
-            c => c.name_ar.toLowerCase() === rawCategory.toLowerCase() || (c.name_en && c.name_en.toLowerCase() === rawCategory.toLowerCase())
-          );
-          if (cat) {
-            categoryId = cat.id;
-            rawCategory = cat.name_ar;
-          } else {
-            // Match against official approved 24 Supermarket Categories via smart semantic matcher
-            const matchedCode = findMatchingCategoryCode(rawCategory);
-            const matchedTmpl = matchedCode ? SUPERMARKET_CATEGORY_TEMPLATES.find(t => t.code === matchedCode) : null;
-            if (matchedTmpl) {
-              rawCategory = matchedTmpl.name_ar;
-            } else {
-              const directTmpl = SUPERMARKET_CATEGORY_TEMPLATES.find(
-                t => t.name_ar.toLowerCase() === rawCategory.toLowerCase() ||
-                     t.name_en.toLowerCase() === rawCategory.toLowerCase() ||
-                     t.code.toLowerCase() === rawCategory.toLowerCase()
-              );
-              if (directTmpl) {
-                rawCategory = directTmpl.name_ar;
-              }
-            }
-          }
-        }
-
-        if (!categoryId && name) {
-          const detected = detectCategoryFromName(name, categories);
-          if (detected) {
-            categoryId = detected.category.id;
-            if (!rawCategory) rawCategory = detected.category.name_ar;
-          } else if (!rawCategory) {
-            const matchedCode = findMatchingCategoryCode(name);
-            const matchedTmpl = matchedCode ? SUPERMARKET_CATEGORY_TEMPLATES.find(t => t.code === matchedCode) : null;
-            if (matchedTmpl) {
-              rawCategory = matchedTmpl.name_ar;
-            }
-          }
-        }
-
-        // Validation
-        let isValid = true;
-        let error = '';
-
-        if (!name) {
-          isValid = false;
-          error = 'اسم المنتج مفقود';
-        } else if (isNaN(price) || price < 0) {
-          isValid = false;
-          error = 'السعر غير صالح';
-        } else if (!resolvedStoreId) {
-          isValid = false;
-          error = 'المتجر غير محدد';
-        }
-
-        return {
-          index: idx + 1,
-          name,
-          nameEn,
-          storeId: resolvedStoreId,
-          storeName: resolvedStoreName,
-          category: rawCategory,
-          categoryId,
-          price,
-          originalPrice: originalPrice && originalPrice > price ? originalPrice : undefined,
-          barcode,
-          merchantPosSku,
-          description,
-          stockQuantity,
-          minStockAlert,
-          maxPerOrder,
-          inStock,
-          isPopular,
-          imageUrl,
-          isValid,
-          error,
-        };
+      const parsed = parseProductsWorkbook(workbook, {
+        stores,
+        categories,
+        selectedStoreId,
+        defaultStoreId,
       });
 
-      setParsedRows(rows);
+      setParsedAddonGroups(parsed.addonGroups);
+      setWorkbookMeta({
+        sheetName: parsed.sheetName,
+        hasExtendedColumns: parsed.hasExtendedColumns,
+        hasAddonGroupsSheet: parsed.hasAddonGroupsSheet,
+      });
+
+      setParsedRows(
+        parsed.rows.map((r) => ({
+          excelRowNumber: r.excelRowNumber,
+          index: r.index,
+          name: r.name,
+          nameEn: r.nameEn,
+          storeId: r.storeId,
+          storeName: r.storeName,
+          category: r.category,
+          categoryId: r.categoryId,
+          price: r.price,
+          originalPrice: r.originalPrice,
+          barcode: r.barcode,
+          merchantPosSku: r.merchantPosSku,
+          description: r.description,
+          stockQuantity: r.stockQuantity,
+          minStockAlert: r.minStockAlert,
+          maxPerOrder: r.maxPerOrder,
+          inStock: r.inStock,
+          isPopular: r.isPopular,
+          imageUrl: r.imageUrl,
+          primaryOptionType: r.primaryOptionType,
+          addonGroupCodes: r.addonGroupCodes,
+          optionGroups: r.optionGroups,
+          isValid: r.isValid,
+          error: r.error,
+          suggestedFix: r.suggestedFix,
+        }))
+      );
     } catch (err: any) {
       console.error('Error parsing excel:', err);
       setErrorMessage(err.message || 'فشل في قراءة ملف الإكسيل. تأكد من سلامة تنسيق الملف.');
@@ -571,6 +527,58 @@ export function BulkProductImportModal({
       }
     } catch (fetchErr) {
       console.warn('Could not preload existing products for deduplication:', fetchErr);
+    }
+
+    // ── Sync optional addon_groups sheet into Supabase when migration is active ──
+    if (parsedAddonGroups.length > 0 && targetStoreUuid) {
+      for (const grp of parsedAddonGroups) {
+        try {
+          const { data: upsertedGroup, error: grpErr } = await supabase
+            .from('addon_groups')
+            .upsert(
+              {
+                store_id: targetStoreUuid,
+                code: grp.code,
+                name_ar: grp.nameAr,
+                selection_type: grp.selectionType,
+                is_required: grp.isRequired,
+                is_active: true,
+              },
+              { onConflict: 'store_id,code' }
+            )
+            .select('id')
+            .maybeSingle();
+
+          if (grpErr || !upsertedGroup?.id) continue;
+
+          if (grp.items.length > 0) {
+            await supabase.from('addon_items').insert(
+              grp.items.map((item, idx) => ({
+                group_id: upsertedGroup.id,
+                store_id: targetStoreUuid,
+                name_ar: item.nameAr,
+                price: item.price,
+                sku_suffix: item.skuSuffix || null,
+                is_available: true,
+                sort_order: idx,
+              }))
+            );
+          }
+
+          if (grp.allowedCategories.length > 0) {
+            await supabase.from('category_addon_group_map').insert(
+              grp.allowedCategories.map((catName) => ({
+                store_id: targetStoreUuid,
+                category_name: catName,
+                addon_group_id: upsertedGroup.id,
+                is_allowed: true,
+              }))
+            );
+          }
+        } catch {
+          // Non-blocking: products.options still holds full snapshot
+        }
+      }
     }
 
     for (let i = 0; i < validRows.length; i++) {
@@ -646,6 +654,7 @@ export function BulkProductImportModal({
               is_available: row.inStock,
               archived: false,
               image_url: finalImageUrl || null,
+              ...(row.optionGroups ? { options: row.optionGroups } : {}),
             });
 
             if (!sbError) {
@@ -683,6 +692,9 @@ export function BulkProductImportModal({
             catalogProductId: catalogProductId || undefined,
             isPopular: row.isPopular,
             imageUrl: finalImageUrl,
+            ...(row.optionGroups ? { optionGroups: row.optionGroups } : {}),
+            ...(row.primaryOptionType ? { primaryOptionType: row.primaryOptionType } : {}),
+            ...(row.addonGroupCodes?.length ? { addonGroupCodes: row.addonGroupCodes } : {}),
             archived: false,
             imageType: 'croissant',
           });
@@ -800,6 +812,23 @@ export function BulkProductImportModal({
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'أخطاء_الاستيراد');
     XLSX.writeFile(workbook, `أخطاء_استيراد_منتجات_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const handleExportValidationErrors = () => {
+    const invalidRows = parsedRows.filter((r) => !r.isValid);
+    if (invalidRows.length === 0) return;
+    const errorData = invalidRows.map((row) => ({
+      'رقم_الصف_في_الملف': row.excelRowNumber ?? row.index + 1,
+      'اسم_المنتج': row.name || '—',
+      'التصنيف': row.category || '—',
+      'سعر_التاجر': row.price || '',
+      'سبب_الخطأ': row.error || 'خطأ في التحقق من البيانات',
+      'طريقة_التصحيح': row.suggestedFix || 'راجع بيانات هذا الصف في ملف الإكسيل.',
+    }));
+    const worksheet = XLSX.utils.json_to_sheet(errorData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'تقرير_أخطاء_التحقق');
+    XLSX.writeFile(workbook, `تقرير_أخطاء_استيراد_سنجوب_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
   const validCount = parsedRows.filter(r => r.isValid).length;
@@ -1050,8 +1079,21 @@ export function BulkProductImportModal({
           {/* Step 3: Parsed Rows Preview */}
           {parsedRows.length > 0 && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+              {workbookMeta && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700">
+                  <span>الشيت المقروء: <strong className="text-slate-950">{workbookMeta.sheetName}</strong></span>
+                  <span className={`px-2 py-0.5 rounded-md ${workbookMeta.hasExtendedColumns ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'}`}>
+                    {workbookMeta.hasExtendedColumns ? 'وضع المتغيرات والإضافات (12+3 أعمدة)' : 'توافق عكسي (القالب القياسي 12 عموداً)'}
+                  </span>
+                  {workbookMeta.hasAddonGroupsSheet && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+                      تمت قراءة شيت مجموعات_الإضافات ({parsedAddonGroups.length} مجموعة)
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-slate-800">
                     تمت قراءة <strong className="text-slate-950 font-black">{parsedRows.length}</strong> صف في الملف:
                   </span>
@@ -1066,17 +1108,27 @@ export function BulkProductImportModal({
                 </div>
 
                 {invalidCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFilterOnlyErrors(!filterOnlyErrors)}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                      filterOnlyErrors
-                        ? 'bg-red-600 text-white'
-                        : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
-                    }`}
-                  >
-                    {filterOnlyErrors ? 'عرض جميع الصفوف' : `عرض الصفوف التي بها أخطاء فقط (${invalidCount})`}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportValidationErrors}
+                      className="px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileDown size={13} />
+                      <span>تصدير تقرير الأخطاء</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilterOnlyErrors(!filterOnlyErrors)}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        filterOnlyErrors
+                          ? 'bg-red-600 text-white'
+                          : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
+                      }`}
+                    >
+                      {filterOnlyErrors ? 'عرض جميع الصفوف' : `عرض الأخطاء فقط (${invalidCount})`}
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1097,21 +1149,24 @@ export function BulkProductImportModal({
                   <tbody className="divide-y divide-slate-100">
                     {(filterOnlyErrors ? parsedRows.filter(r => !r.isValid) : parsedRows).map(row => (
                       <tr key={row.index} className={row.isValid ? 'hover:bg-slate-50' : 'bg-red-50/50'}>
-                        <td className="p-2.5 text-slate-400 font-mono">{row.index}</td>
+                        <td className="p-2.5 text-slate-500 font-mono whitespace-nowrap">صف {row.excelRowNumber ?? row.index + 1}</td>
                         <td className="p-2.5 font-bold text-slate-900">{row.name || '—'}</td>
                         <td className="p-2.5 text-slate-600">{row.storeName || '—'}</td>
                         <td className="p-2.5 text-slate-600">{row.category || 'عام'}</td>
-                        <td className="p-2.5 font-bold text-slate-900">{row.price ? `${row.price} ج.م` : '—'}</td>
+                        <td className="p-2.5 font-bold text-slate-900">{Number.isFinite(row.price) && row.price > 0 ? `${row.price} ج.م` : '—'}</td>
                         <td className="p-2.5 font-mono text-[11px] text-slate-500">{row.barcode || '—'}</td>
-                        <td className="p-2.5">
+                        <td className="p-2.5 max-w-[260px]">
                           {row.isValid ? (
                             <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-bold">
-                              <CheckCircle2 size={13} /> جاهز
+                              <CheckCircle2 size={13} /> جاهز {row.optionGroups?.length ? `(${row.optionGroups.length} مجموعات)` : ''}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-red-600 font-bold" title={row.error}>
-                              <AlertTriangle size={13} /> {row.error}
-                            </span>
+                            <div className="text-[11px] text-red-700 font-bold space-y-0.5">
+                              <span className="inline-flex items-start gap-1">
+                                <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                                <span>{row.error}</span>
+                              </span>
+                            </div>
                           )}
                         </td>
                       </tr>

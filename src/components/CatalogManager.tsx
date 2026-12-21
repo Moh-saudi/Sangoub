@@ -1679,6 +1679,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
                 merchant_pos_sku: payload.merchantPosSku || null,
                 is_available: payload.inStock,
                 image_url: payload.imageUrl || null,
+                options: payload.optionGroups || null,
               });
 
               if (payload.imageUrl) {
