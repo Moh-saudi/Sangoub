@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   Store as StoreIcon,
   X,
@@ -17,12 +17,45 @@ import {
   Sparkles,
   Compass,
   ExternalLink,
+  UtensilsCrossed,
+  Fish,
+  ShoppingCart,
+  Croissant,
+  Coffee,
+  CakeSlice,
+  Pill,
+  Sandwich,
+  Search,
 } from "lucide-react";
 import type { Store, StoreCategory } from "../types";
 import { storeCategories } from "../utils/catalogManagement";
 import { uploadCatalogImage, validateCatalogImage } from "../lib/catalogImages";
 import { emptyMerchantPaymentSettings, loadMerchantPaymentSettings, type MerchantPaymentInfo } from "../utils/merchantPaymentSettings";
 import { StoreLocationPickerModal } from "./StoreLocationPickerModal";
+import { filterActivityTypes } from "../utils/storeActivityTypes";
+
+const categoryIcons: Record<StoreCategory, React.ComponentType<{ size?: number }>> = {
+  restaurant: UtensilsCrossed,
+  seafood: Fish,
+  supermarket: ShoppingCart,
+  breakfast: Croissant,
+  sandwiches: Sandwich,
+  cafe: Coffee,
+  desserts: CakeSlice,
+  pharmacy: Pill,
+};
+
+// The catalog filter list omits "sandwiches"; the editor offers every category
+// the Store type accepts so the grid also fills evenly (8 choices).
+const editorCategories: [StoreCategory, string][] = storeCategories.some(([id]) => id === "sandwiches")
+  ? storeCategories
+  : [...storeCategories, ["sandwiches", "سندوتشات وشاورما"]];
+
+const statusOptions: { value: "open" | "busy" | "closed"; label: string; dotClass: string; activeClass: string }[] = [
+  { value: "open", label: "مفتوح (يستقبل الطلبات)", dotClass: "bg-emerald-500", activeClass: "bg-emerald-50 border-emerald-500 text-emerald-800" },
+  { value: "busy", label: "مشغول مؤقتاً", dotClass: "bg-amber-500", activeClass: "bg-amber-50 border-amber-500 text-amber-800" },
+  { value: "closed", label: "مغلق", dotClass: "bg-slate-400", activeClass: "bg-slate-100 border-slate-400 text-slate-800" },
+];
 
 export interface StoreEditorModalProps {
   store?: Store | null;
@@ -64,6 +97,12 @@ export function StoreEditorModal({
   const [type, setType] = useState(store?.type || "سوبرماركت ومستلزمات البيت اليومية");
   const [category, setCategory] = useState<StoreCategory>(store?.category || "supermarket");
   const [status, setStatus] = useState<"open" | "closed" | "busy">(store?.status || "open");
+  const [activityQuery, setActivityQuery] = useState("");
+  const [activityListOpen, setActivityListOpen] = useState(false);
+  const activityOptions = useMemo(
+    () => filterActivityTypes(category, activityListOpen ? activityQuery : ""),
+    [category, activityQuery, activityListOpen],
+  );
 
   // 2. Location
   const [address, setAddress] = useState(store?.locationInDistrict || store?.preciseAddress || "");
@@ -311,141 +350,172 @@ export function StoreEditorModal({
             onClick={onClose}
             disabled={busy || isSaving}
             aria-label="إغلاق"
-            className="w-9 h-9 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+            className="w-9 h-9 shrink-0 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
           >
             <X size={18} />
           </button>
         </header>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-          {saveSuccessMsg && (
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-              <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-              <span>{saveSuccessMsg}</span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl text-red-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-              <AlertCircle size={16} className="shrink-0 text-red-600" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-5">
           {/* Section 1: Basic Information */}
-          <div className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-4">
+          <section className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-5" aria-labelledby="store-basic-heading">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-200 text-slate-800">
               <Building2 size={17} className="text-orange-600" />
-              <h3 className="text-sm font-black">البيانات الأساسية للمتجر</h3>
+              <h3 id="store-basic-heading" className="text-sm font-black">البيانات الأساسية للمتجر</h3>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="store-name-ar" className="block text-xs font-bold text-slate-700 mb-1">
                   اسم المتجر بالعربية <span className="text-red-500">*</span>
                 </label>
                 <input
+                  id="store-name-ar"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="مثال: سنجوب ماركت المركزي"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="store-name-en" className="block text-xs font-bold text-slate-700 mb-1">
                   الاسم بالإنجليزية (اختياري)
                 </label>
                 <input
+                  id="store-name-en"
                   type="text"
+                  dir="ltr"
                   value={nameEn}
                   onChange={(e) => setNameEn(e.target.value)}
                   placeholder="e.g. Sangoub Central Market"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 text-right focus:outline-none focus:ring-2 focus:ring-orange-500"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  نوع النشاط <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={type}
-                  onChange={(e) => setType(e.target.value)}
-                  placeholder="مثال: سوبرماركت وبقالة"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  التصنيف الرئيسي <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as StoreCategory)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                >
-                  {storeCategories.map(([catId, label]) => (
-                    <option key={catId} value={catId}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  حالة المتجر التشغيلية
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setStatus("open")}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      status === "open"
-                        ? "bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span>مفتوح (يستقبل الطلبات)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStatus("busy")}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      status === "busy"
-                        ? "bg-amber-50 border-amber-500 text-amber-800 shadow-xs"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    <span>مشغول مؤقتاً</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStatus("closed")}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      status === "closed"
-                        ? "bg-slate-100 border-slate-400 text-slate-800 shadow-xs"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-slate-400" />
-                    <span>مغلق</span>
-                  </button>
-                </div>
               </div>
             </div>
-          </div>
+
+            {/* Main category as a grid of choices */}
+            <fieldset>
+              <legend className="block text-xs font-bold text-slate-700 mb-2">
+                التصنيف الرئيسي <span className="text-red-500">*</span>
+                <span className="font-medium text-slate-500 mr-1.5">يحدد مكان ظهور المتجر في التطبيق</span>
+              </legend>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="التصنيف الرئيسي">
+                {editorCategories.map(([catId, label]) => {
+                  const Icon = categoryIcons[catId] || StoreIcon;
+                  const selected = category === catId;
+                  return (
+                    <button
+                      key={catId}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setCategory(catId)}
+                      className={`min-h-16 px-3 py-2.5 rounded-xl border text-right flex items-center gap-2.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                        selected
+                          ? "bg-orange-50 border-orange-500 text-orange-900 ring-1 ring-orange-500"
+                          : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${selected ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-500"}`}>
+                        <Icon size={16} />
+                      </span>
+                      <span className="text-xs font-bold leading-snug">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {/* Activity type: filterable list with custom fallback */}
+            <div>
+              <label htmlFor="store-activity-type" className="block text-xs font-bold text-slate-700 mb-1">
+                نوع النشاط <span className="text-red-500">*</span>
+                <span className="font-medium text-slate-500 mr-1.5">اختر من القائمة أو اكتب نشاطاً مخصصاً</span>
+              </label>
+              <div className="relative">
+                <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  id="store-activity-type"
+                  type="text"
+                  required
+                  role="combobox"
+                  aria-expanded={activityListOpen}
+                  aria-controls="store-activity-options"
+                  aria-autocomplete="list"
+                  autoComplete="off"
+                  value={type}
+                  onChange={(e) => { setType(e.target.value); setActivityQuery(e.target.value); setActivityListOpen(true); }}
+                  onFocus={() => setActivityListOpen(true)}
+                  onBlur={() => window.setTimeout(() => setActivityListOpen(false), 120)}
+                  onKeyDown={(e) => { if (e.key === "Escape" && activityListOpen) { e.stopPropagation(); setActivityListOpen(false); } }}
+                  placeholder="ابحث: صيدلية، مخبز، كشري..."
+                  className="w-full min-h-11 pr-10 pl-3.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+              <div
+                id="store-activity-options"
+                role="listbox"
+                aria-label="أنواع النشاط المقترحة"
+                className="mt-2 flex flex-wrap gap-1.5"
+              >
+                {activityOptions.map(option => {
+                  const selected = option === type.trim();
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => { setType(option); setActivityQuery(""); setActivityListOpen(false); }}
+                      className={`min-h-9 px-3 rounded-full border text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                        selected
+                          ? "bg-slate-900 border-slate-900 text-white"
+                          : "bg-white border-slate-200 text-slate-700 hover:border-orange-400 hover:text-orange-800"
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+                {activityOptions.length === 0 && (
+                  <p className="text-xs text-slate-600 py-1.5">
+                    لا يوجد اقتراح مطابق. سيُحفظ «{type.trim()}» كنوع نشاط مخصص.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <fieldset>
+              <legend className="block text-xs font-bold text-slate-700 mb-2">
+                حالة المتجر التشغيلية
+              </legend>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {statusOptions.map(option => {
+                  const selected = status === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setStatus(option.value)}
+                      className={`min-h-11 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                        selected ? option.activeClass : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${option.dotClass}`} />
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          </section>
 
           {/* Section 2: Address & Location */}
           <div className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-3">
@@ -918,33 +988,50 @@ export function StoreEditorModal({
             </div>
           </div>
 
-          {/* Action Footer */}
-          <div className="pt-2 flex items-center justify-end gap-3 sticky bottom-0 bg-white/95 backdrop-blur-xs py-3 border-t border-slate-200">
-            <button
-              type="button"
-              disabled={busy || isSaving}
-              onClick={onClose}
-              className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              disabled={busy || isSaving || isUploadingBanner || isUploadingLogo}
-              className="px-6 py-2.5 bg-orange-600 hover:bg-orange-700 active:scale-95 text-white rounded-xl text-xs font-black flex items-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-50"
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>جاري حفظ التعديلات...</span>
-                </>
-              ) : (
-                <>
-                  <Save size={15} />
-                  <span>{store ? "حفظ تعديلات المتجر" : "إضافة المتجر إلى الكتالوج"}</span>
-                </>
-              )}
-            </button>
+          </div>
+
+          {/* Action Footer: outside the scroll area so it never covers fields */}
+          <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 space-y-2.5" aria-live="polite">
+            {saveSuccessMsg && (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+                <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+                <span>{saveSuccessMsg}</span>
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl text-red-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+                <AlertCircle size={16} className="shrink-0 text-red-600" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={busy || isSaving}
+                onClick={onClose}
+                className="min-h-11 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={busy || isSaving || isUploadingBanner || isUploadingLogo}
+                className="min-h-11 px-6 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>جاري حفظ التعديلات...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={15} />
+                    <span>{store ? "حفظ تعديلات المتجر" : "إضافة المتجر إلى الكتالوج"}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>
