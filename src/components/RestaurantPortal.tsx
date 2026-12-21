@@ -9,6 +9,7 @@ import {BRAND} from '../brand';
 import { MerchantCatalogPicker, type CreateMerchantProductInput } from './MerchantCatalogPicker';
 import { MerchantProductEditModal, type UpdateMerchantProductInput } from './MerchantProductEditModal';
 import { BulkProductImportModal } from './BulkProductImportModal';
+import { EnterpriseProductModal } from './EnterpriseProductModal';
 import { SmartProductImageModal } from './SmartProductImageModal';
 import { exportProductsToExcel } from '../utils/excelExport';
 import { supabase, resolveSupabaseStoreUuid } from '../lib/supabase';
@@ -388,6 +389,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     }
   };
   const [smartImageProduct, setSmartImageProduct] = useState<Product | null>(null);
+  const [editingVariantProduct, setEditingVariantProduct] = useState<Product | null>(null);
   const [merchantOfferProduct, setMerchantOfferProduct] = useState<Product | null>(null);
   const [merchantOfferOrig, setMerchantOfferOrig] = useState<number | string>("");
   const [merchantOfferPrice, setMerchantOfferPrice] = useState<number | string>("");
@@ -2102,6 +2104,17 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                             <button
                               type="button"
                               disabled={!canManage || !connected || prod.archived}
+                              onClick={() => setEditingVariantProduct(prod)}
+                              className="w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+                              title="تعديل المقاسات والخبز والإضافات والبيانات"
+                              aria-label={`تعديل خيارات ${prod.name}`}
+                            >
+                              <SlidersHorizontal size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={!canManage || !connected || prod.archived}
                               onClick={() => {
                                 setMerchantOfferProduct(prod);
                                 setMerchantOfferOrig(prod.originalPrice || prod.price);
@@ -2336,6 +2349,16 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                                       <SlidersHorizontal size={13} />
                                     </button>
                                   )}
+
+                                  <button
+                                    type="button"
+                                    disabled={!canManage || !connected || prod.archived}
+                                    onClick={() => setEditingVariantProduct(prod)}
+                                    className="w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                                    title="تعديل المقاسات والخبز والإضافات"
+                                  >
+                                    <SlidersHorizontal size={13} />
+                                  </button>
 
                                   <button
                                     type="button"
@@ -3658,6 +3681,71 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           product={smartImageProduct}
           onClose={() => setSmartImageProduct(null)}
           onSelectImage={handleSelectSmartImage}
+        />
+      )}
+
+      {editingVariantProduct && (
+        <EnterpriseProductModal
+          product={editingVariantProduct}
+          stores={stores.length > 0 ? stores : userStore ? [userStore] : []}
+          preselectedStoreId={editingVariantProduct.storeId || userStore?.id}
+          onClose={() => setEditingVariantProduct(null)}
+          onSave={async (payload) => {
+            const optionGroups = payload.optionGroups || [];
+            const primaryGroup = optionGroups.find(
+              (g) => !g.isAddonGroup && g.selectionType !== 'multiple' && g.type !== 'checkbox'
+            );
+            const addonCodes = optionGroups
+              .filter((g) => g.isAddonGroup || g.selectionType === 'multiple' || g.type === 'checkbox')
+              .map((g) => g.addonGroupCode || g.title)
+              .filter(Boolean);
+
+            const dbPatch: Record<string, any> = {
+              name: payload.name,
+              name_en: payload.nameEn || null,
+              description: payload.description || '',
+              price: payload.price,
+              merchant_price: payload.merchantPrice ?? null,
+              original_price: payload.originalPrice || null,
+              category: payload.category,
+              category_id: payload.categoryId || null,
+              barcode: payload.barcode || null,
+              merchant_pos_sku: payload.merchantPosSku || null,
+              badge: payload.badge || null,
+              is_available: payload.inStock,
+              is_popular: payload.isPopular === true,
+              image_url: payload.imageUrl || null,
+              options: optionGroups,
+              primary_option_type: primaryGroup?.groupType || null,
+              addon_group_codes: addonCodes,
+            };
+
+            const { error: sbErr } = await supabase
+              .from('products')
+              .update(dbPatch)
+              .eq('id', editingVariantProduct.id);
+
+            if (sbErr) {
+              // Fallback without new columns if a read-replica or older schema rejects them
+              const { primary_option_type: _p, addon_group_codes: _a, ...fallbackPatch } = dbPatch;
+              const { error: retryErr } = await supabase
+                .from('products')
+                .update(fallbackPatch)
+                .eq('id', editingVariantProduct.id);
+              if (retryErr) throw retryErr;
+            }
+
+            const updated: Product = {
+              ...editingVariantProduct,
+              ...payload,
+              optionGroups,
+              primaryOptionType: primaryGroup?.groupType,
+              addonGroupCodes: addonCodes,
+            };
+            onProductUpdate?.(updated);
+            onRefreshProducts?.();
+            setEditingVariantProduct(null);
+          }}
         />
       )}
         </div>

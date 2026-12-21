@@ -6,6 +6,7 @@ import {
   isMultiSelectGroup,
   parseSelectedOptionValues,
 } from '../src/utils/productOptions.ts';
+import { getOptionPriceValue, getOptionPricingMode } from '../src/utils/productVariants.ts';
 import type {
   Order,
   Product,
@@ -68,7 +69,11 @@ export function buildOrder(
     const groups = product.optionGroups || [];
     if (Object.keys(selectedOptions).some(key => !groups.some(group => group.title === key))) throw new OrderValidationError("خيارات الصنف غير صالحة.");
     const normalizedSelectedOptions: Record<string, string> = {};
-    let extraPrice = 0;
+    // Same combination price as the web and the app (productVariants):
+    // a single choice in "override" mode replaces the base price, any other
+    // single choice adds to it, and multi-select add-ons add on top.
+    let effectiveBase = product.price;
+    let addonsTotal = 0;
     for (const group of groups) {
       const raw = selectedOptions[group.title];
       const multi = isMultiSelectGroup(group);
@@ -89,13 +94,18 @@ export function buildOrder(
       if (!multi && chosen.length > 1) throw new OrderValidationError("خيارات الصنف غير صالحة.");
       for (const name of chosen) {
         const option = group.options.find((o) => o.name === name);
-        if (!option || !Number.isFinite(option.price) || option.price < 0) throw new OrderValidationError("اختيار الصنف غير متاح.");
-        extraPrice += option.price;
+        const value = option ? getOptionPriceValue(option) : NaN;
+        if (!option || option.isAvailable === false || !Number.isFinite(value) || value < 0)
+          throw new OrderValidationError("اختيار الصنف غير متاح.");
+        if (multi) addonsTotal += value;
+        else if (getOptionPricingMode(option, group) === 'override' && value > 0) effectiveBase = value;
+        else effectiveBase += value;
       }
       if (chosen.length > 0) {
         normalizedSelectedOptions[group.title] = formatSelectedOptionValues(chosen);
       }
     }
+    const extraPrice = Math.round((effectiveBase + addonsTotal - product.price) * 100) / 100;
     return {
       id: `item-${index}`,
       product,

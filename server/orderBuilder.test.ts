@@ -299,3 +299,61 @@ test("multi-select option group sums multiple extras from string or array and en
     ),
   );
 });
+
+test("variant pricing: override main option, delta add-ons, both separators", () => {
+  const ful = {
+    ...product,
+    id: "ful",
+    name: "ساندوتش فول",
+    price: 12,
+    optionGroups: [
+      {
+        id: "bread",
+        title: "نوع الخبز",
+        groupType: "bread",
+        selectionType: "single",
+        type: "radio",
+        required: true,
+        options: [
+          { name: "بلدي", price: 0, priceValue: 12, pricingMode: "override" },
+          { name: "شامي", price: 2, priceValue: 14, pricingMode: "override" },
+          { name: "صغير", price: 0, priceValue: 10, pricingMode: "override" },
+        ],
+      },
+      {
+        id: "addons",
+        title: "إضافات الفول والفلافل",
+        selectionType: "multiple",
+        isAddonGroup: true,
+        required: false,
+        options: [
+          { name: "بيضة مسلوقة", price: 10, priceValue: 10, pricingMode: "delta" },
+          { name: "طحينة إضافية", price: 5, priceValue: 5, pricingMode: "delta" },
+          { name: "جبنة رومي", price: 10, isAvailable: false },
+        ],
+      },
+    ],
+  } as Product;
+  const order = (selectedOptions: Record<string, unknown>) =>
+    build(
+      { ...payload(), items: [{ product: { id: "ful" }, quantity: 1, selectedOptions }] },
+      ful,
+    );
+
+  const shamiEgg = order({ "نوع الخبز": "شامي", "إضافات الفول والفلافل": "بيضة مسلوقة" });
+  assert.equal(shamiEgg.items[0].extraPrice, 12);
+  assert.equal(shamiEgg.subtotal, 24);
+
+  for (const addons of ["بيضة مسلوقة + طحينة إضافية", "بيضة مسلوقة، طحينة إضافية", ["بيضة مسلوقة", "طحينة إضافية"]]) {
+    const o = order({ "نوع الخبز": "بلدي", "إضافات الفول والفلافل": addons });
+    assert.equal(o.subtotal, 27);
+    assert.equal(o.items[0].selectedOptions["إضافات الفول والفلافل"], "بيضة مسلوقة + طحينة إضافية");
+  }
+
+  // An override cheaper than the base price lowers the charged price too.
+  assert.equal(order({ "نوع الخبز": "صغير" }).subtotal, 10);
+
+  assert.throws(() => order({ "إضافات الفول والفلافل": "بيضة مسلوقة" }), /اختر نوع الخبز/);
+  assert.throws(() => order({ "نوع الخبز": "شامي", "إضافات الفول والفلافل": "جبنة رومي" }), /غير متاح/);
+  assert.throws(() => order({ "نوع الخبز": "شامي + بلدي" }), /غير/);
+});

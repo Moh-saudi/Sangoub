@@ -1,7 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import type { Product, Store, Category, ProductOptionGroup } from '../types';
+import type { Product, Store, Category, ProductOptionGroup, ProductOptionGroupType, AddonGroup } from '../types';
 import { getCategoryBreadcrumb } from '../lib/categoryTree';
+import {
+  DEFAULT_ADDON_GROUPS,
+  OPTION_GROUP_TYPE_LABELS,
+  OPTION_PRESETS,
+  addonGroupToProductOptionGroup,
+  detectSkuConflicts,
+  isAddonGroupAllowedForCategory,
+  isMultiSelectGroup,
+  normalizeArabicKey,
+  suggestSkuSuffix,
+} from '../utils/productVariants';
+import { VariantPricePreviewCalculator } from './common/VariantPricePreviewCalculator';
 import {
   searchMatchingCatalog,
   generateProductDetailsWithAI,
@@ -56,7 +68,7 @@ export function EnterpriseProductModal({
   onClose,
   onSave,
 }: EnterpriseProductModalProps) {
-  const [activeTab, setActiveTab] = useState<'info' | 'pricing' | 'modifiers' | 'media'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'pricing' | 'variants' | 'addons' | 'media'>('info');
 
   // Categories taxonomy
   const [categories, setCategories] = useState<Category[]>([]);
@@ -111,7 +123,7 @@ export function EnterpriseProductModal({
   const [inStock, setInStock] = useState<boolean>(product?.inStock !== undefined ? product.inStock : true);
   const [isPopular, setIsPopular] = useState<boolean>(product?.isPopular || false);
 
-  // Form Modifiers
+  // Form Modifiers (Primary variants + category-scoped addons)
   const [optionGroups, setOptionGroups] = useState<ProductOptionGroup[]>(() =>
     (product?.optionGroups || []).map((g) => ({
       ...g,
@@ -137,6 +149,97 @@ export function EnterpriseProductModal({
           (p.storeId === storeId || matchStoreId(p.storeId, storeId)),
       ),
     [storeProducts, product?.id, storeId],
+  );
+  const [storeAddonGroups, setStoreAddonGroups] = useState<AddonGroup[]>(DEFAULT_ADDON_GROUPS);
+  const [newAddonName, setNewAddonName] = useState('');
+  const [newAddonItemName, setNewAddonItemName] = useState('');
+  const [newAddonItemPrice, setNewAddonItemPrice] = useState('10');
+  const [newAddonAllowedCats, setNewAddonAllowedCats] = useState('');
+
+  // Load store-specific addon groups from Supabase when schema is present
+  useEffect(() => {
+    let active = true;
+    async function loadAddonGroups() {
+      if (!storeId) return;
+      try {
+        const { data: groupsData, error: gErr } = await supabase
+          .from('addon_groups')
+          .select('id, store_id, code, name_ar, name_en, selection_type, is_required, sort_order, is_active')
+          .eq('store_id', storeId)
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true });
+
+        if (gErr || !Array.isArray(groupsData) || groupsData.length === 0) return;
+
+        const groupIds = groupsData.map((g: any) => g.id);
+        const [{ data: itemsData }, { data: mapData }] = await Promise.all([
+          supabase.from('addon_items').select('*').in('group_id', groupIds).order('sort_order', { ascending: true }),
+          supabase.from('category_addon_group_map').select('*').in('addon_group_id', groupIds),
+        ]);
+
+        if (!active) return;
+
+        const loaded: AddonGroup[] = groupsData.map((g: any) => ({
+          id: g.id,
+          storeId: g.store_id,
+          code: g.code || g.name_ar,
+          nameAr: g.name_ar,
+          nameEn: g.name_en || undefined,
+          selectionType: g.selection_type === 'single' ? 'single' : 'multiple',
+          isRequired: Boolean(g.is_required),
+          sortOrder: g.sort_order ?? 0,
+          isActive: Boolean(g.is_active),
+          allowedCategories: (mapData || [])
+            .filter((m: any) => m.addon_group_id === g.id && m.is_allowed !== false)
+            .map((m: any) => m.category_name),
+          blockedCategories: (mapData || [])
+            .filter((m: any) => m.addon_group_id === g.id && m.is_allowed === false)
+            .map((m: any) => m.category_name),
+          items: (itemsData || [])
+            .filter((item: any) => item.group_id === g.id)
+            .map((item: any) => ({
+              id: item.id,
+              groupId: item.group_id,
+              storeId: item.store_id,
+              nameAr: item.name_ar,
+              nameEn: item.name_en || undefined,
+              price: Number(item.price) || 0,
+              skuSuffix: item.sku_suffix || undefined,
+              isAvailable: item.is_available !== false,
+              sortOrder: item.sort_order ?? 0,
+            })),
+        }));
+
+        // Merge store-specific groups with defaults (store groups take priority by code/name)
+        const seen = new Set(loaded.map((g) => normalizeArabicKey(g.code || g.nameAr)));
+        const merged = [
+          ...loaded,
+          ...DEFAULT_ADDON_GROUPS.filter((d) => !seen.has(normalizeArabicKey(d.code || d.nameAr))),
+        ];
+        setStoreAddonGroups(merged);
+      } catch {
+        // Fallback to DEFAULT_ADDON_GROUPS cleanly
+      }
+    }
+    void loadAddonGroups();
+    return () => {
+      active = false;
+    };
+  }, [storeId]);
+
+  const primaryOptionGroups = useMemo(
+    () => optionGroups.filter((g) => !g.isAddonGroup && !isMultiSelectGroup(g)),
+    [optionGroups]
+  );
+
+  const attachedAddonOptionGroups = useMemo(
+    () => optionGroups.filter((g) => g.isAddonGroup || isMultiSelectGroup(g)),
+    [optionGroups]
+  );
+
+  const skuConflicts = useMemo(
+    () => detectSkuConflicts(merchantPosSku, optionGroups),
+    [merchantPosSku, optionGroups]
   );
 
   // Form Media & Image Upload
@@ -371,49 +474,171 @@ export function EnterpriseProductModal({
     }
   }
 
-  // Modifiers Management
-  function addOptionGroup() {
+  // Modifiers Management (Primary Variants: Bread / Size / Style)
+  function addOptionGroup(groupType: ProductOptionGroupType = 'bread') {
+    const title = OPTION_GROUP_TYPE_LABELS[groupType] || 'اختر الحجم أو الخبز';
+    const presets = OPTION_PRESETS[groupType].slice(0, 3);
+    const baseNum = parseFloat(price) || 0;
     setOptionGroups(prev => [
       ...prev,
       {
-        id: 'group-' + Date.now(),
-        title: 'اختر الحجم أو الإضافة',
-        required: false,
-        multiple: false,
-        options: [
-          { name: 'عادي / وسط', price: 0 },
-          { name: 'كبير / دبل', price: 15 },
-        ],
+        id: `group-${groupType}-${Date.now()}`,
+        title,
+        groupType,
+        selectionType: 'single',
+        type: 'radio',
+        required: true,
+        sortOrder: prev.length,
+        isAddonGroup: false,
+        options: presets.map((p, idx) => ({
+          id: `opt-${Date.now()}-${idx}`,
+          name: p.label,
+          price: p.suggestedPricingMode === 'override' ? 0 : idx * 5,
+          priceValue: p.suggestedPricingMode === 'override' ? baseNum + idx * 5 : idx * 5,
+          pricingMode: p.suggestedPricingMode,
+          skuSuffix: p.skuSuffix,
+          isDefault: idx === 0,
+          isAvailable: true,
+          sortOrder: idx,
+        })),
       },
     ]);
   }
 
-  function removeOptionGroup(idx: number) {
-    setOptionGroups(prev => prev.filter((_, i) => i !== idx));
-  }
-
-  function updateOptionGroup(idx: number, patch: Partial<ProductOptionGroup>) {
-    setOptionGroups(prev => prev.map((g, i) => (i === idx ? { ...g, ...patch } : g)));
-  }
-
-  function addOptionToGroup(groupIdx: number) {
+  function addPresetValueToGroup(groupId: string, label: string, skuSuffix: string, pricingMode: 'delta' | 'override') {
     setOptionGroups(prev =>
-      prev.map((g, i) =>
-        i === groupIdx
-          ? { ...g, options: [...g.options, { name: 'إضافة جديدة', price: 5 }] }
+      prev.map(g => {
+        if (g.id !== groupId) return g;
+        if (g.options.some(o => normalizeArabicKey(o.name) === normalizeArabicKey(label))) return g;
+        const baseNum = parseFloat(price) || 0;
+        return {
+          ...g,
+          options: [
+            ...g.options,
+            {
+              id: `opt-${Date.now()}-${skuSuffix}`,
+              name: label,
+              price: 0,
+              priceValue: pricingMode === 'override' ? baseNum : 0,
+              pricingMode,
+              skuSuffix,
+              isDefault: g.options.length === 0,
+              isAvailable: true,
+              sortOrder: g.options.length,
+            },
+          ],
+        };
+      })
+    );
+  }
+
+  function removeOptionGroup(groupId: string) {
+    setOptionGroups(prev => prev.filter(g => g.id !== groupId));
+  }
+
+  function updateOptionGroup(groupId: string, patch: Partial<ProductOptionGroup>) {
+    setOptionGroups(prev => prev.map(g => (g.id === groupId ? { ...g, ...patch } : g)));
+  }
+
+  function addOptionToGroup(groupId: string) {
+    setOptionGroups(prev =>
+      prev.map(g =>
+        g.id === groupId
+          ? {
+              ...g,
+              options: [
+                ...g.options,
+                {
+                  id: `opt-${Date.now()}`,
+                  name: 'خيار جديد',
+                  price: 0,
+                  priceValue: 0,
+                  pricingMode: g.isAddonGroup ? 'delta' : 'override',
+                  skuSuffix: `V${g.options.length + 1}`,
+                  isAvailable: true,
+                  sortOrder: g.options.length,
+                },
+              ],
+            }
           : g
       )
     );
   }
 
-  function removeOptionFromGroup(groupIdx: number, optIdx: number) {
+  function removeOptionFromGroup(groupId: string, optIdx: number) {
     setOptionGroups(prev =>
-      prev.map((g, i) =>
-        i === groupIdx
+      prev.map(g =>
+        g.id === groupId
           ? { ...g, options: g.options.filter((_, idx) => idx !== optIdx) }
           : g
       )
     );
+  }
+
+  function toggleAttachAddonGroup(addonGroup: AddonGroup) {
+    const compat = isAddonGroupAllowedForCategory(addonGroup, selectedCategoryName);
+    const isAttached = optionGroups.some(
+      g => g.addonGroupCode === addonGroup.code || g.id === addonGroup.id || normalizeArabicKey(g.title) === normalizeArabicKey(addonGroup.nameAr)
+    );
+    if (!isAttached && !compat.allowed) {
+      setErrorMsg(compat.reason || 'هذه المجموعة غير متوافقة مع التصنيف المختار.');
+      return;
+    }
+    setErrorMsg('');
+    if (isAttached) {
+      setOptionGroups(prev =>
+        prev.filter(
+          g => g.addonGroupCode !== addonGroup.code && g.id !== addonGroup.id && normalizeArabicKey(g.title) !== normalizeArabicKey(addonGroup.nameAr)
+        )
+      );
+    } else {
+      setOptionGroups(prev => [...prev, addonGroupToProductOptionGroup(addonGroup)]);
+    }
+  }
+
+  function handleCreateQuickAddonGroup() {
+    const gName = newAddonName.trim();
+    const itemName = newAddonItemName.trim();
+    const itemPrice = Math.max(0, Number(newAddonItemPrice) || 0);
+    if (!gName || !itemName) {
+      setErrorMsg('أدخل اسم مجموعة الإضافات واسم إضافة واحدة على الأقل.');
+      return;
+    }
+    const allowedCats = newAddonAllowedCats
+      .split(/[,،]/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    const effectiveCats = allowedCats.length > 0 ? allowedCats : selectedCategoryName ? [selectedCategoryName] : [];
+    const newGroup: AddonGroup = {
+      id: `custom-addon-${Date.now()}`,
+      storeId: storeId || undefined,
+      code: gName,
+      nameAr: gName,
+      selectionType: 'multiple',
+      isRequired: false,
+      sortOrder: storeAddonGroups.length + 1,
+      isActive: true,
+      allowedCategories: effectiveCats,
+      items: [
+        {
+          id: `custom-ai-${Date.now()}`,
+          groupId: `custom-addon-${Date.now()}`,
+          storeId: storeId || undefined,
+          nameAr: itemName,
+          price: itemPrice,
+          skuSuffix: suggestSkuSuffix(itemName, 0),
+          isAvailable: true,
+          sortOrder: 0,
+        },
+      ],
+    };
+    setStoreAddonGroups(prev => [newGroup, ...prev]);
+    setOptionGroups(prev => [...prev, addonGroupToProductOptionGroup(newGroup)]);
+    setNewAddonName('');
+    setNewAddonItemName('');
+    setNewAddonItemPrice('10');
+    setNewAddonAllowedCats('');
+    setErrorMsg('');
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -424,9 +649,15 @@ export function EnterpriseProductModal({
       return;
     }
     const numPrice = parseFloat(price);
-    if (isNaN(numPrice) || numPrice < 0) {
+    if (isNaN(numPrice) || numPrice <= 0) {
       setActiveTab('pricing');
-      setErrorMsg('يرجى إدخال سعر التاجر بشكل صحيح.');
+      setErrorMsg('يرجى إدخال سعر التاجر بقيمة أكبر من صفر.');
+      return;
+    }
+
+    if (skuConflicts.length > 0) {
+      setActiveTab('variants');
+      setErrorMsg(`يوجد تعارض في أكواد POS / SKU الفرعية: ${skuConflicts[0].message}`);
       return;
     }
 
@@ -434,7 +665,10 @@ export function EnterpriseProductModal({
     for (let i = 0; i < optionGroups.length; i++) {
       const g = optionGroups[i];
       const validOptions = (g.options || [])
+        // Keep the variant fields (pricingMode, priceValue, isDefault, ...);
+        // the server validates and stores them.
         .map((o) => ({
+          ...o,
           name: String(o.name || '').trim(),
           price: Number(o.price ?? 0),
         }))
@@ -442,16 +676,17 @@ export function EnterpriseProductModal({
       const title = String(g.title || '').trim() || (validOptions.length > 0 ? 'إضافات' : '');
       if (!title && validOptions.length === 0) continue;
       if (validOptions.length === 0) {
-        setActiveTab('modifiers');
+        setActiveTab(g.isAddonGroup || isMultiSelectGroup(g) ? 'addons' : 'variants');
         setErrorMsg(`أضف خيارًا واحدًا على الأقل داخل مجموعة «${title}».`);
         return;
       }
       if (validOptions.some((o) => !Number.isFinite(o.price) || o.price < 0 || o.price > 100000)) {
-        setActiveTab('modifiers');
+        setActiveTab(g.isAddonGroup || isMultiSelectGroup(g) ? 'addons' : 'variants');
         setErrorMsg(`راجع أسعار الإضافات داخل مجموعة «${title}».`);
         return;
       }
       sanitizedGroups.push({
+        ...g,
         id: String(g.id || `group-${Date.now()}-${i}`),
         title,
         required: g.required === true,
@@ -529,7 +764,8 @@ export function EnterpriseProductModal({
           {[
             { id: 'info', label: 'البيانات والتصنيف الهرمي', icon: Layers },
             { id: 'pricing', label: 'التسعير والمخزون ونقاط البيع (POS)', icon: Barcode },
-            { id: 'modifiers', label: `الخيارات والإضافات (${optionGroups.length})`, icon: Sliders },
+            { id: 'variants', label: `المقاسات والخبز (${primaryOptionGroups.length})`, icon: Sliders },
+            { id: 'addons', label: `مجموعات الإضافات المرتبطة بالتصنيف (${attachedAddonOptionGroups.length})`, icon: Sparkles },
             { id: 'media', label: 'صورة الصنف', icon: ImageIcon },
           ].map(tab => {
             const Icon = tab.icon;
@@ -996,155 +1232,378 @@ export function EnterpriseProductModal({
             </div>
           )}
 
-          {/* ═════════ TAB 3: MODIFIERS & CUSTOMIZATIONS ═════════ */}
-          {activeTab === 'modifiers' && (
+          {/* ═════════ TAB 3: SIZES & BREAD (PRIMARY VARIANTS) ═════════ */}
+          {activeTab === 'variants' && (
             <div className="space-y-5 animate-in fade-in duration-100">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">خيارات الوجبة والإضافات (Modifiers)</h3>
+                  <h3 className="font-black text-sm text-slate-900">المقاسات والخبز (خيارات أساسية بدلاً من تكرار الصنف)</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    تخصيص الأحجام (عادي/كبير)، درجة التسوية، أو الإضافات كصوصات وجبن بأسعار إضافية
+                    أضف نوع الخبز أو المقاس أو الأسلوب مع تحديد التسعير (استبدال السعر override أو فرق delta) ولاحقة SKU الفريدة.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={addOptionGroup}
-                  className="px-3.5 py-2 bg-orange-50 text-orange-700 hover:bg-orange-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Plus size={15} />
-                  إضافة مجموعة خيارات جديدة
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['bread', 'size', 'style'] as ProductOptionGroupType[]).map((gt) => (
+                    <button
+                      key={gt}
+                      type="button"
+                      onClick={() => addOptionGroup(gt)}
+                      className="px-3 py-1.5 bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>+ {OPTION_GROUP_TYPE_LABELS[gt]}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-4">
-                {optionGroups.map((group, groupIdx) => (
-                  <div key={group.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <input
-                        type="text"
-                        value={group.title}
-                        onChange={e => updateOptionGroup(groupIdx, { title: e.target.value })}
-                        placeholder="عنوان المجموعة (مثال: اختر الحجم، الصوص المفضل)"
-                        className="font-bold text-xs p-2 bg-white border border-slate-200 rounded-lg flex-1 focus:outline-none focus:border-orange-600"
-                      />
-                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer whitespace-nowrap">
+                {primaryOptionGroups.map((group) => {
+                  const groupType = group.groupType || 'custom';
+                  const presets = OPTION_PRESETS[groupType] || [];
+                  return (
+                    <div key={group.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <input
-                          type="checkbox"
-                          checked={group.required || false}
-                          onChange={e => updateOptionGroup(groupIdx, { required: e.target.checked })}
-                          className="rounded text-orange-600"
+                          type="text"
+                          value={group.title}
+                          onChange={e => updateOptionGroup(group.id, { title: e.target.value })}
+                          placeholder="عنوان المجموعة (مثال: نوع الخبز، المقاس)"
+                          className="font-bold text-xs p-2 bg-white border border-slate-200 rounded-lg flex-1 min-w-[160px] focus:outline-none focus:border-orange-600"
                         />
-                        إجباري للعميل
-                      </label>
-                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer whitespace-nowrap">
-                        <input
-                          type="checkbox"
-                          checked={group.multiple || false}
-                          onChange={e => updateOptionGroup(groupIdx, { multiple: e.target.checked })}
-                          className="rounded text-orange-600"
-                        />
-                        اختيار متعدد
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => removeOptionGroup(groupIdx)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 pr-2 border-r-2 border-orange-200">
-                      {group.options.map((opt, optIdx) => (
-                        <div key={optIdx} className="flex items-center gap-2">
+                        <select
+                          value={group.groupType || 'size'}
+                          onChange={e => updateOptionGroup(group.id, { groupType: e.target.value as ProductOptionGroupType })}
+                          className="text-xs font-bold p-2 bg-white border border-slate-200 rounded-lg"
+                        >
+                          <option value="bread">bread (خبز)</option>
+                          <option value="size">size (مقاس)</option>
+                          <option value="style">style (أسلوب)</option>
+                          <option value="custom">custom (مخصص)</option>
+                        </select>
+                        <select
+                          value={group.selectionType || 'single'}
+                          onChange={e =>
+                            updateOptionGroup(group.id, {
+                              selectionType: e.target.value as 'single' | 'multiple',
+                              type: e.target.value === 'multiple' ? 'checkbox' : 'radio',
+                            })
+                          }
+                          className="text-xs font-bold p-2 bg-white border border-slate-200 rounded-lg"
+                        >
+                          <option value="single">اختيار واحد (إجباري)</option>
+                          <option value="multiple">اختيار متعدد</option>
+                        </select>
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
                           <input
-                            type="text"
-                            value={opt.name}
-                            onChange={e => {
-                              const newOpts = group.options.map((o, i) =>
-                                i === optIdx ? { ...o, name: e.target.value } : o,
-                              );
-                              updateOptionGroup(groupIdx, { options: newOpts });
-                            }}
-                            placeholder="اسم الخيار (مثال: حجم كبير، صوص جبنة)"
-                            className="text-xs p-2 bg-white border border-slate-200 rounded-lg flex-1"
+                            type="checkbox"
+                            checked={group.required !== false}
+                            onChange={e => updateOptionGroup(group.id, { required: e.target.checked })}
+                            className="rounded text-orange-600"
                           />
-                          <div className="flex items-center gap-1">
-                            <span className="text-xs text-slate-400 font-bold">+</span>
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={opt.price}
-                              onChange={e => {
-                                const newOpts = group.options.map((o, i) =>
-                                  i === optIdx ? { ...o, price: parseFloat(e.target.value) || 0 } : o,
-                                );
-                                updateOptionGroup(groupIdx, { options: newOpts });
-                              }}
-                              placeholder="0"
-                              className="text-xs p-2 bg-white border border-slate-200 rounded-lg w-20 text-center font-bold"
-                            />
-                            <span className="text-[11px] text-slate-400">ج.م</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeOptionFromGroup(groupIdx, optIdx)}
-                            className="p-1 text-slate-300 hover:text-red-500"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      ))}
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                          إجباري
+                        </label>
                         <button
                           type="button"
-                          onClick={() => addOptionToGroup(groupIdx)}
-                          className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-1 cursor-pointer"
+                          onClick={() => removeOptionGroup(group.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg cursor-pointer"
+                          title="حذف المجموعة"
                         >
-                          <Plus size={12} />
-                          إضافة خيار فرعي لهذه المجموعة
+                          <Trash2 size={16} />
                         </button>
                       </div>
-                      <StoreProductOptionPicker
-                        products={sameStoreProducts}
-                        existingNames={group.options.map(o => o.name)}
-                        priceMode="app"
-                        onPick={(item) => {
-                          const exists = group.options.some(
-                            (o) => o.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
-                          );
-                          if (exists) return;
-                          const onlyBlank =
-                            group.options.length === 1 && !String(group.options[0].name || '').trim();
-                          updateOptionGroup(groupIdx, {
-                            options: onlyBlank
-                              ? [{ name: item.name, price: item.price }]
-                              : [...group.options, { name: item.name, price: item.price }],
-                          });
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
 
-                {!optionGroups.length && (
-                  <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-2xl space-y-2">
-                    <Sliders size={28} className="mx-auto text-slate-300" />
-                    <p className="text-xs text-slate-500 font-medium">
-                      هذا الصنف بسيط حالياً بدون إضافات أو أحجام.
+                      {presets.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span className="text-[10px] font-bold text-slate-500">إضافة سريعة:</span>
+                          {presets.map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() =>
+                                addPresetValueToGroup(
+                                  group.id,
+                                  preset.label,
+                                  preset.skuSuffix,
+                                  preset.suggestedPricingMode
+                                )
+                              }
+                              className="px-2 py-0.5 rounded-lg bg-white hover:bg-orange-50 border border-slate-200 hover:border-orange-300 text-[11px] font-bold text-slate-700 cursor-pointer"
+                            >
+                              + {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="space-y-2 pr-2 border-r-2 border-orange-300">
+                        {group.options.map((opt, optIdx) => {
+                          const mode = opt.pricingMode || 'override';
+                          const val = opt.priceValue ?? opt.price ?? 0;
+                          return (
+                            <div key={opt.id || optIdx} className="grid grid-cols-12 gap-2 items-center">
+                              <input
+                                type="text"
+                                value={opt.name}
+                                onChange={e => {
+                                  const newOpts = [...group.options];
+                                  newOpts[optIdx] = { ...newOpts[optIdx], name: e.target.value };
+                                  updateOptionGroup(group.id, { options: newOpts });
+                                }}
+                                placeholder="الاسم (بلدي / شامي / وسط / L)"
+                                className="col-span-4 text-xs p-2 bg-white border border-slate-200 rounded-lg font-bold"
+                              />
+                              <select
+                                value={mode}
+                                onChange={e => {
+                                  const nextMode = e.target.value as 'delta' | 'override';
+                                  const newOpts = [...group.options];
+                                  const baseNum = parseFloat(price) || 0;
+                                  newOpts[optIdx] = {
+                                    ...newOpts[optIdx],
+                                    pricingMode: nextMode,
+                                    price: nextMode === 'override' ? Math.max(0, val - baseNum) : val,
+                                  };
+                                  updateOptionGroup(group.id, { options: newOpts });
+                                }}
+                                className="col-span-3 text-[11px] p-2 bg-white border border-slate-200 rounded-lg font-bold"
+                              >
+                                <option value="override">override (سعر كامل)</option>
+                                <option value="delta">delta (إضافة +)</option>
+                              </select>
+                              <div className="col-span-2 flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  min="0"
+                                  value={val}
+                                  onChange={e => {
+                                    const nextVal = parseFloat(e.target.value) || 0;
+                                    const baseNum = parseFloat(price) || 0;
+                                    const newOpts = [...group.options];
+                                    newOpts[optIdx] = {
+                                      ...newOpts[optIdx],
+                                      priceValue: nextVal,
+                                      price: mode === 'override' ? Math.max(0, nextVal - baseNum) : nextVal,
+                                    };
+                                    updateOptionGroup(group.id, { options: newOpts });
+                                  }}
+                                  className="text-xs p-2 bg-white border border-slate-200 rounded-lg w-full text-center font-bold"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                dir="ltr"
+                                value={opt.skuSuffix || ''}
+                                onChange={e => {
+                                  const newOpts = [...group.options];
+                                  newOpts[optIdx] = { ...newOpts[optIdx], skuSuffix: e.target.value.toUpperCase() };
+                                  updateOptionGroup(group.id, { options: newOpts });
+                                }}
+                                placeholder="SKU"
+                                title="لاحقة كود POS / SKU الفرعي"
+                                className="col-span-2 text-[11px] p-2 bg-white border border-slate-200 rounded-lg font-mono text-center"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeOptionFromGroup(group.id, optIdx)}
+                                className="col-span-1 p-1 text-slate-300 hover:text-red-500 flex justify-center cursor-pointer"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => addOptionToGroup(group.id)}
+                          className="text-[11px] font-bold text-orange-600 hover:underline flex items-center gap-1 pt-1 cursor-pointer"
+                        >
+                          <Plus size={12} />
+                          إضافة قيمة جديدة لهذه المجموعة
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {!primaryOptionGroups.length && (
+                  <div className="p-7 text-center border-2 border-dashed border-slate-200 rounded-2xl space-y-2.5">
+                    <Sliders size={26} className="mx-auto text-slate-300" />
+                    <p className="text-xs text-slate-500 font-bold">
+                      لا توجد خيارات مقاس أو خبز حالياً لهذا الصنف.
                     </p>
-                    <button
-                      type="button"
-                      onClick={addOptionGroup}
-                      className="px-3 py-1.5 bg-orange-600 text-white rounded-xl text-xs font-bold"
-                    >
-                      إضافة أحجام أو صوصات للوجبة
-                    </button>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => addOptionGroup('bread')}
+                        className="px-3 py-1.5 bg-orange-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        + نوع الخبز (بلدي/شامي/سوري)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addOptionGroup('size')}
+                        className="px-3 py-1.5 bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        + المقاسات (صغير/وسط/كبير)
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
+
+              {/* Live Preview Price & SKU Conflict Calculator */}
+              <VariantPricePreviewCalculator
+                productName={name}
+                baseMerchantPrice={parseFloat(price) || 0}
+                commissionRate={storeRate}
+                baseSku={merchantPosSku}
+                optionGroups={optionGroups}
+              />
+            </div>
+          )}
+
+          {/* ═════════ TAB 4: CATEGORY-SCOPED ADDON GROUPS ═════════ */}
+          {activeTab === 'addons' && (
+            <div className="space-y-5 animate-in fade-in duration-100">
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-black text-sm">مجموعات الإضافات المرتبطة بالتصنيف</h3>
+                  <p className="text-[11px] text-emerald-800 mt-0.5">
+                    يمنع النظام ربط إضافات غير مناسبة بالتصنيف تلقائياً (مثلاً فصل إضافات الحلو عن الحادق والكشري، وربط كاتشب ومايونيز بالبطاطس).
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-white border border-emerald-300 font-black text-emerald-900">
+                  التصنيف الحالي: {selectedCategoryName || 'غير محدد'}
+                </span>
+              </div>
+
+              {/* Available Store Addon Groups Grid */}
+              <div className="grid sm:grid-cols-2 gap-3">
+                {storeAddonGroups.map((addonGroup) => {
+                  const compat = isAddonGroupAllowedForCategory(addonGroup, selectedCategoryName);
+                  const isAttached = optionGroups.some(
+                    g =>
+                      g.addonGroupCode === addonGroup.code ||
+                      g.id === addonGroup.id ||
+                      normalizeArabicKey(g.title) === normalizeArabicKey(addonGroup.nameAr)
+                  );
+                  return (
+                    <div
+                      key={addonGroup.id}
+                      className={`p-3.5 rounded-2xl border transition-all space-y-2 ${
+                        isAttached
+                          ? 'border-emerald-500 bg-emerald-50/50 shadow-2xs'
+                          : compat.allowed
+                            ? 'border-slate-200 bg-white hover:border-orange-300'
+                            : 'border-rose-200 bg-rose-50/40 opacity-80'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-black text-slate-900">{addonGroup.nameAr}</span>
+                            {compat.allowed ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                متوافق مع التصنيف
+                              </span>
+                            ) : (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">
+                                محجوب لهذا التصنيف
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500 mt-0.5">
+                            التصنيفات المسموحة: {addonGroup.allowedCategories.join('، ') || 'الكل'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleAttachAddonGroup(addonGroup)}
+                          disabled={!isAttached && !compat.allowed}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                            isAttached
+                              ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                              : 'bg-slate-900 text-white hover:bg-orange-600'
+                          }`}
+                        >
+                          {isAttached ? 'مرتبطة ✓' : 'ربط بالصنف'}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {addonGroup.items.map((item) => (
+                          <span
+                            key={item.id}
+                            className="text-[10px] bg-white border border-slate-200 rounded-md px-2 py-0.5 font-bold text-slate-700"
+                          >
+                            {item.nameAr} (+{item.price} ج.م)
+                          </span>
+                        ))}
+                      </div>
+
+                      {!compat.allowed && compat.reason && (
+                        <p className="text-[10px] font-bold text-rose-700">{compat.reason}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Quick create custom addon group */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <h4 className="text-xs font-black text-slate-900">+ إنشاء مجموعة إضافات مخصصة للمتجر</h4>
+                <div className="grid sm:grid-cols-4 gap-2">
+                  <input
+                    type="text"
+                    placeholder="اسم المجموعة (مثال: صوصات خاصة)"
+                    value={newAddonName}
+                    onChange={e => setNewAddonName(e.target.value)}
+                    className="p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="أول إضافة (مثال: صوص ثومية)"
+                    value={newAddonItemName}
+                    onChange={e => setNewAddonItemName(e.target.value)}
+                    className="p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    placeholder="السعر (ج.م)"
+                    value={newAddonItemPrice}
+                    onChange={e => setNewAddonItemPrice(e.target.value)}
+                    className="p-2 bg-white border border-slate-200 rounded-xl text-xs text-center font-bold"
+                  />
+                  <input
+                    type="text"
+                    placeholder={`التصنيفات (افتراضي: ${selectedCategoryName || 'الكل'})`}
+                    value={newAddonAllowedCats}
+                    onChange={e => setNewAddonAllowedCats(e.target.value)}
+                    className="p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCreateQuickAddonGroup}
+                  className="px-4 py-2 bg-slate-900 hover:bg-orange-600 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                >
+                  إضافة المجموعة وربطها بالصنف
+                </button>
+              </div>
+
+              {/* Live Preview Price & SKU Conflict Calculator */}
+              <VariantPricePreviewCalculator
+                productName={name}
+                baseMerchantPrice={parseFloat(price) || 0}
+                commissionRate={storeRate}
+                baseSku={merchantPosSku}
+                optionGroups={optionGroups}
+              />
             </div>
           )}
 

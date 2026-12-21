@@ -2,8 +2,20 @@ import type { ProductOptionGroup } from '../types/index.ts';
 
 export const MULTI_OPTION_SEPARATOR = ' + ';
 
+/**
+ * Separators accepted when reading several choices of one group: " + " (this
+ * module, the mobile app) and "، " (flattenSelectedOptions in productVariants).
+ */
+const MULTI_OPTION_SPLIT = / \+ |،\s*/;
+
+/**
+ * Same rule as productVariants.isMultiSelectGroup, plus the legacy `multiple`
+ * flag of older products.
+ */
 export function isMultiSelectGroup(group: ProductOptionGroup): boolean {
-  return group.multiple === true || group.type === 'checkbox';
+  if (group.selectionType === 'multiple' || group.type === 'checkbox') return true;
+  if (group.selectionType === 'single' || group.type === 'radio') return false;
+  return group.isAddonGroup === true || group.multiple === true;
 }
 
 export function parseSelectedOptionValues(
@@ -32,7 +44,7 @@ export function parseSelectedOptionValues(
   if (isMultiSelectGroup(group)) {
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const part of trimmed.split(MULTI_OPTION_SEPARATOR)) {
+    for (const part of trimmed.split(MULTI_OPTION_SPLIT)) {
       const name = part.trim();
       if (!name || seen.has(name)) continue;
       seen.add(name);

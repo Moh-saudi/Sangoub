@@ -6,13 +6,13 @@ import { formatEGP } from '../../utils/orderCalculations';
 import { getProductSpecifications } from '../../utils/productSpecifications';
 import { getStoreLogo, getStoreSlug, getProductSlug, isProductOrderableNow } from '../../utils/storeAssets';
 import {
-  calculateOptionsExtraPrice,
-  initialSelectedOptions,
+  calculateVariantCombinationPrice,
+  flattenSelectedOptions,
+  getOptionPriceValue,
+  getOptionPricingMode,
   isMultiSelectGroup,
-  isOptionSelected,
-  parseSelectedOptionValues,
-  toggleOptionSelection,
-} from '../../utils/productOptions';
+  isPrimaryOptionGroup,
+} from '../../utils/productVariants';
 import {
   ArrowRight,
   Heart,
@@ -57,6 +57,7 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
 
   const [quantity, setQuantity] = useState(1);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+  const [selectedMultiOptions, setSelectedMultiOptions] = useState<Record<string, string[]>>({});
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [addedSuccess, setAddedSuccess] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -131,17 +132,45 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
       setQuantity(1);
       setSpecialInstructions('');
       setAddedSuccess(false);
-      setSelectedOptions(initialSelectedOptions(product.optionGroups));
+      const initial: Record<string, string> = {};
+      if (product.optionGroups && product.optionGroups.length > 0) {
+        product.optionGroups.forEach((group) => {
+          // Only the main choice (bread, size, style) starts selected, so no
+          // optional price is added without the customer choosing it.
+          const available = (group.options || []).filter((o) => o.isAvailable !== false);
+          if (!isMultiSelectGroup(group) && isPrimaryOptionGroup(group) && available.length > 0) {
+            const def = available.find((o) => o.isDefault) || available[0];
+            initial[group.title] = def.name;
+          }
+        });
+      }
+      setSelectedOptions(initial);
+      setSelectedMultiOptions({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product?.id]);
 
-  // Live total price
-  const optionsExtraPrice = useMemo(
-    () => (product ? calculateOptionsExtraPrice(product.optionGroups, selectedOptions) : 0),
-    [product, selectedOptions],
-  );
-  const totalPrice = product ? (product.price + optionsExtraPrice) * quantity : 0;
+  // Live total price with override/delta primary options and multi-select addons
+  const priceBreakdown = useMemo(() => {
+    if (!product) return null;
+    return calculateVariantCombinationPrice({
+      basePrice: product.price,
+      optionGroups: product.optionGroups || [],
+      selectedSingle: selectedOptions,
+      selectedMultiple: selectedMultiOptions,
+    });
+  }, [product, selectedOptions, selectedMultiOptions]);
+
+  const totalPrice = (priceBreakdown?.merchantTotal ?? product?.price ?? 0) * quantity;
+
+  const missingRequiredGroup = useMemo(() => {
+    if (!product?.optionGroups) return null;
+    return (
+      product.optionGroups.find(
+        (group) => isPrimaryOptionGroup(group) && !isMultiSelectGroup(group) && !selectedOptions[group.title]
+      ) || null
+    );
+  }, [product, selectedOptions]);
 
   if (!product || !specs) {
     return (
@@ -163,14 +192,22 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
   const wishlisted = isWishlisted(product.id);
   const storeLogo = store ? getStoreLogo(store) : '/brand/sangoub-mark-white-128.png';
 
-  const handleSelectOption = (group: NonNullable<Product['optionGroups']>[number], optionName: string) => {
-    setSelectedOptions((prev) => {
-      const nextValue = toggleOptionSelection(group, prev[group.title], optionName);
-      if (nextValue === undefined) {
-        const { [group.title]: _removed, ...rest } = prev;
-        return rest;
-      }
-      return { ...prev, [group.title]: nextValue };
+  const handleSelectOption = (groupTitle: string, optionName: string) => {
+    setSelectedOptions((prev) => ({
+      ...prev,
+      [groupTitle]: optionName,
+    }));
+  };
+
+  const handleToggleMultiOption = (groupTitle: string, optionName: string) => {
+    setSelectedMultiOptions((prev) => {
+      const current = prev[groupTitle] || [];
+      return {
+        ...prev,
+        [groupTitle]: current.includes(optionName)
+          ? current.filter((n) => n !== optionName)
+          : [...current, optionName],
+      };
     });
   };
 
@@ -181,14 +218,12 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
       showToast(`عذراً، متجر (${store?.name || 'المحدد'}) مغلق حالياً ولا يستقبل طلبات جديدة.`, 'warning');
       return;
     }
-    const missing = product.optionGroups?.find(
-      (g) => g.required && parseSelectedOptionValues(g, selectedOptions[g.title]).length === 0,
-    );
-    if (missing) {
-      showToast(`يرجى اختيار ${missing.title} أولاً.`, 'warning');
+    if (missingRequiredGroup) {
+      showToast(`يرجى اختيار (${missingRequiredGroup.title}) أولاً.`, 'warning');
       return;
     }
-    addToCart(product, quantity, selectedOptions, optionsExtraPrice);
+    const flattened = flattenSelectedOptions(selectedOptions, selectedMultiOptions);
+    addToCart(product, quantity, flattened, priceBreakdown?.extraPriceDelta ?? 0);
     setAddedSuccess(true);
     setTimeout(() => setAddedSuccess(false), 2000);
   };
@@ -408,62 +443,54 @@ export const ProductDetailsPage: React.FC<ProductDetailsPageProps> = ({
 
                   {product.optionGroups.map((group) => {
                     const multi = isMultiSelectGroup(group);
-                    const chosen = selectedOptions[group.title];
+                    const required = !multi && isPrimaryOptionGroup(group);
+                    const selectedList = selectedMultiOptions[group.title] || [];
                     return (
-                      <div key={group.title} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
-                        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-black text-gray-900">{group.title}</span>
-                            {group.required && (
-                              <span className="text-[9px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md">
-                                مطلوب
-                              </span>
-                            )}
-                            {multi && (
-                              <span className="text-[9px] font-bold text-[#FF5900] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-md">
-                                اختيار متعدد
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-[10px] text-gray-500 font-bold">
-                            {chosen
-                              ? `تم اختيار: ${chosen}`
+                      <div key={group.id || group.title} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
+                        <div className="flex items-center justify-between mb-2 gap-2">
+                          <span className="text-xs font-black text-gray-900">{group.title}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${required ? 'bg-orange-100 text-orange-800' : 'bg-white border border-gray-200 text-gray-500'}`}>
+                            {required
+                              ? selectedOptions[group.title]
+                                ? `إجباري · تم اختيار: ${selectedOptions[group.title]}`
+                                : 'إجباري · اختر واحداً'
                               : multi
-                              ? 'يمكنك اختيار أكثر من إضافة'
-                              : 'اختر واحداً'}
+                                ? selectedList.length > 0
+                                  ? `اختياري · تم اختيار ${selectedList.length}`
+                                  : 'اختياري · يمكنك اختيار أكثر من إضافة'
+                                : 'اختياري'}
                           </span>
                         </div>
 
                         <div className="flex flex-wrap gap-2">
-                          {group.options.map((option) => {
-                            const isSelected = isOptionSelected(group, chosen, option.name);
+                          {group.options.filter((option) => option.isAvailable !== false).map((option) => {
+                            const isSelected = multi
+                              ? selectedList.includes(option.name)
+                              : selectedOptions[group.title] === option.name;
+                            const val = getOptionPriceValue(option);
+                            const mode = getOptionPricingMode(option, group);
                             return (
                               <button
-                                key={option.name}
+                                key={option.id || option.name}
                                 type="button"
-                                aria-pressed={isSelected}
-                                onClick={() => handleSelectOption(group, option.name)}
+                                onClick={() =>
+                                  multi
+                                    ? handleToggleMultiOption(group.title, option.name)
+                                    : handleSelectOption(group.title, option.name)
+                                }
                                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                                   isSelected
-                                    ? 'bg-[#FF5900] text-white shadow-xs'
+                                    ? multi
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'bg-[#FF5900] text-white shadow-xs'
                                     : 'bg-white text-gray-700 border border-gray-200 hover:border-[#FF5900]'
                                 }`}
                               >
-                                {multi && (
-                                  <span
-                                    className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
-                                      isSelected
-                                        ? 'bg-white border-white text-[#FF5900]'
-                                        : 'border-gray-300 bg-white'
-                                    }`}
-                                  >
-                                    {isSelected && <Check size={10} strokeWidth={3} />}
-                                  </span>
-                                )}
+                                {isSelected && <Check size={12} strokeWidth={3} />}
                                 <span>{option.name}</span>
-                                {(option.price > 0 || (option as any).priceModifier > 0) && (
+                                {val > 0 && (
                                   <span className={`text-[10px] ${isSelected ? 'text-white/90' : 'text-[#FF5900]'}`}>
-                                    (+{formatEGP(option.price || (option as any).priceModifier)})
+                                    {mode === 'override' ? `(${formatEGP(val)})` : `(+${formatEGP(val)})`}
                                   </span>
                                 )}
                               </button>
