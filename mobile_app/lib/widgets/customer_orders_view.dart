@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../core/constants/colors.dart';
 import '../models/order_model.dart';
 import '../models/order_tracking_state.dart';
+import '../models/product_model.dart';
 import 'app_image.dart';
 import 'checkout_totals.dart';
 import 'compact_search_field.dart';
@@ -663,12 +664,9 @@ class _CustomerOrderCard extends StatelessWidget {
                                     ),
                                     if (item.selectedOptions.isNotEmpty)
                                       Text(
-                                        item.selectedOptions.entries
-                                            .map(
-                                              (option) =>
-                                                  '${option.key}: ${option.value}',
-                                            )
-                                            .join('، '),
+                                        describeSelectedOptions(
+                                          item.selectedOptions,
+                                        ),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: _ordersText(

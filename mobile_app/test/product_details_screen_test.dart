@@ -235,7 +235,7 @@ void main() {
       await tester.ensureVisible(choice);
       await tester.tap(choice);
       await tester.pumpAndSettle();
-      expect(find.text('تم اختيار: باردة'), findsOneWidget);
+      expect(find.text('إجباري · تم اختيار: باردة'), findsOneWidget);
       expect(find.text('6.75 ج.م'), findsOneWidget);
 
       expect(find.byType(TextField), findsNothing);

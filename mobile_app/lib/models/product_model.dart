@@ -1,36 +1,145 @@
 import 'offer_metadata.dart';
 
+double? _optionalDouble(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
+int? _optionalInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+/// Orders by `sortOrder`, keeping the stored order for equal or missing values.
+List<T> _sortedByOrder<T>(List<T> items, int? Function(T) order) {
+  final indexed = [for (var i = 0; i < items.length; i++) (i, items[i])];
+  indexed.sort((a, b) {
+    final byOrder = (order(a.$2) ?? 1 << 20).compareTo(order(b.$2) ?? 1 << 20);
+    return byOrder != 0 ? byOrder : a.$1.compareTo(b.$1);
+  });
+  return [for (final entry in indexed) entry.$2];
+}
+
+String? _optionalText(dynamic value) {
+  if (value == null) return null;
+  final text = value.toString().trim();
+  return text.isEmpty ? null : text;
+}
+
+/// One choice inside an option group. Legacy rows only carry `{name, price}`;
+/// the variants system adds pricing mode, availability and ordering.
 class ProductOptionItem {
+  final String? id;
   final String name;
+
+  /// Difference from the product base price. The server sums this field.
   final double price;
 
-  const ProductOptionItem({required this.name, required this.price});
+  /// Raw value: the full price for `override`, the added amount for `delta`.
+  final double? priceValue;
+  final String? pricingMode;
+  final String? skuSuffix;
+  final bool isDefault;
+  final bool isAvailable;
+  final int? sortOrder;
+
+  const ProductOptionItem({
+    this.id,
+    required this.name,
+    required this.price,
+    this.priceValue,
+    this.pricingMode,
+    this.skuSuffix,
+    this.isDefault = false,
+    this.isAvailable = true,
+    this.sortOrder,
+  });
 
   factory ProductOptionItem.fromMap(Map<String, dynamic> map) {
-    final value = map['price'] ?? map['extra_price'] ?? map['additionalPrice'];
+    final value =
+        map['price'] ??
+        map['extra_price'] ??
+        map['additionalPrice'] ??
+        map['priceModifier'];
+    final mode = _optionalText(map['pricingMode'] ?? map['pricing_mode']);
     return ProductOptionItem(
-      name: (map['name'] ?? map['label'] ?? '').toString(),
-      price: value is num ? value.toDouble() : 0,
+      id: _optionalText(map['id']),
+      name: (map['name'] ?? map['label'] ?? '').toString().trim(),
+      price: _optionalDouble(value) ?? 0,
+      priceValue: _optionalDouble(map['priceValue'] ?? map['price_value']),
+      pricingMode: mode == 'override' || mode == 'delta' ? mode : null,
+      skuSuffix: _optionalText(map['skuSuffix'] ?? map['sku_suffix']),
+      isDefault: map['isDefault'] == true || map['is_default'] == true,
+      isAvailable: map['isAvailable'] != false && map['is_available'] != false,
+      sortOrder: _optionalInt(map['sortOrder'] ?? map['sort_order']),
     );
   }
 }
 
 class ProductOptionGroup {
+  /// Wire separator for several choices in one group, as the order API
+  /// parses it (src/utils/productOptions.ts). Shown to people as "، ".
   static const String multiSeparator = ' + ';
+  static const String displaySeparator = '، ';
 
   final String id;
   final String title;
   final bool required;
-  final bool multiple;
+  final String? groupType;
+  final String? selectionType;
+  final String? type;
+  final int? sortOrder;
+  final bool isAddonGroup;
+  final String? addonGroupCode;
+  final List<String> allowedCategories;
+
+  /// Legacy multi-select flags (`multiple`, `multi_select`, `max_selections`).
+  final bool legacyMultiple;
+
+  /// All choices, unavailable ones included. Use [availableOptions] for display.
   final List<ProductOptionItem> options;
 
   const ProductOptionGroup({
     required this.id,
     required this.title,
     this.required = false,
-    this.multiple = false,
+    bool multiple = false,
+    this.groupType,
+    this.selectionType,
+    this.type,
+    this.sortOrder,
+    this.isAddonGroup = false,
+    this.addonGroupCode,
+    this.allowedCategories = const [],
     this.options = const [],
-  });
+  }) : legacyMultiple = multiple;
+
+  bool get multiple => isMultiSelectGroup(this);
+  bool get isPrimary => isPrimaryOptionGroup(this);
+
+  List<ProductOptionItem> get availableOptions => options
+      .where((option) => option.isAvailable && option.name.isNotEmpty)
+      .toList();
+
+  ProductOptionItem? optionNamed(String name) {
+    for (final option in options) {
+      if (option.name == name) return option.isAvailable ? option : null;
+    }
+    return null;
+  }
+
+  /// The choice a primary group starts with: the default, else the first one.
+  ProductOptionItem? get initialOption {
+    final available = availableOptions;
+    if (available.isEmpty) return null;
+    for (final option in available) {
+      if (option.isDefault) return option;
+    }
+    return available.first;
+  }
 
   List<String> parseSelected(String? raw) {
     if (raw == null || raw.trim().isEmpty) return const [];
@@ -52,7 +161,7 @@ class ProductOptionGroup {
   String? toggleValue(String? currentRaw, String? optionName) {
     if (optionName == null) return null;
     if (!multiple) {
-      if (!required && currentRaw == optionName) return null;
+      if (!required && !isPrimary && currentRaw == optionName) return null;
       return optionName;
     }
     final next = parseSelected(currentRaw).toSet();
@@ -67,21 +176,18 @@ class ProductOptionGroup {
     return ordered.join(multiSeparator);
   }
 
+  /// Sum of the stored price differences, as the order API computes it.
   double extraPriceFor(String? raw) {
     var total = 0.0;
     for (final name in parseSelected(raw)) {
-      for (final opt in options) {
-        if (opt.name == name) {
-          total += opt.price;
-          break;
-        }
-      }
+      final option = optionNamed(name);
+      if (option != null) total += option.price;
     }
     return total;
   }
 
   factory ProductOptionGroup.fromMap(Map<String, dynamic> map) {
-    final rawOptions = map['options'] ?? map['choices'];
+    final rawOptions = map['options'] ?? map['choices'] ?? map['values'];
     final options = rawOptions is List
         ? rawOptions
               .whereType<Map>()
@@ -91,22 +197,173 @@ class ProductOptionGroup {
               )
               .toList()
         : <ProductOptionItem>[];
+    final categories = map['allowedCategories'] ?? map['allowed_categories'];
 
     return ProductOptionGroup(
       id: (map['id'] ?? '').toString(),
-      title: (map['title'] ?? map['name'] ?? '').toString(),
+      title: (map['title'] ?? map['name'] ?? '').toString().trim(),
       required:
           map['required'] == true ||
           (map['min_selections'] is num && (map['min_selections'] as num) > 0),
       multiple:
           map['multiple'] == true ||
           map['multi_select'] == true ||
-          map['type'] == 'checkbox' ||
           (map['max_selections'] is num && (map['max_selections'] as num) > 1),
-      options: options,
+      groupType: _optionalText(map['groupType'] ?? map['group_type']),
+      selectionType: _optionalText(
+        map['selectionType'] ?? map['selection_type'],
+      ),
+      type: _optionalText(map['type']),
+      sortOrder: _optionalInt(map['sortOrder'] ?? map['sort_order']),
+      isAddonGroup:
+          map['isAddonGroup'] == true || map['is_addon_group'] == true,
+      addonGroupCode: _optionalText(
+        map['addonGroupCode'] ?? map['addon_group_code'],
+      ),
+      allowedCategories: categories is List
+          ? categories.map((value) => value.toString()).toList()
+          : const [],
+      options: _sortedByOrder(options, (option) => option.sortOrder),
     );
   }
 }
+
+/// Several choices may be picked: add-on groups and checkbox groups.
+/// Matches isMultiSelectGroup in src/utils/productVariants.ts, plus the legacy
+/// `multiple` flag that older products and the order API still use.
+bool isMultiSelectGroup(ProductOptionGroup group) {
+  if (group.selectionType == 'multiple' || group.type == 'checkbox') {
+    return true;
+  }
+  if (group.isAddonGroup &&
+      group.selectionType != 'single' &&
+      group.type != 'radio') {
+    return true;
+  }
+  return group.legacyMultiple &&
+      group.selectionType != 'single' &&
+      group.type != 'radio';
+}
+
+final _primaryTitle = RegExp(r'خبز|عيش|مقاس|حجم|size|bread|style');
+
+/// The main variant (bread, size, style): exactly one choice is required.
+bool isPrimaryOptionGroup(ProductOptionGroup group) {
+  if (group.isAddonGroup || isMultiSelectGroup(group)) return false;
+  const primaryTypes = {'bread', 'size', 'style'};
+  return primaryTypes.contains(group.groupType) ||
+      group.required ||
+      group.selectionType == 'single' ||
+      group.type == 'radio' ||
+      _primaryTitle.hasMatch(group.title.toLowerCase());
+}
+
+double getOptionPriceValue(ProductOptionItem option) =>
+    option.priceValue ?? option.price;
+
+/// `override` replaces the base price; anything else adds to it. Options
+/// without a mode (legacy products) add their price, as before.
+String getOptionPricingMode(
+  ProductOptionItem option, [
+  ProductOptionGroup? group,
+]) => option.pricingMode == 'override' ? 'override' : 'delta';
+
+/// Label suffix: "(14 ج.م)" for a full price, "(+10 ج.م)" for an addition.
+String? optionPriceLabel(
+  ProductOptionItem option,
+  ProductOptionGroup group,
+  String Function(double) money,
+) {
+  final value = getOptionPriceValue(option);
+  if (value <= 0) return null;
+  return getOptionPricingMode(option, group) == 'override'
+      ? '(${money(value)})'
+      : '(+${money(value)})';
+}
+
+class VariantPrice {
+  /// Base after the primary choice: replaced (override) or increased (delta).
+  final double effectiveBase;
+  final double addonsTotal;
+
+  /// What to add to the product price per unit; sent to the cart and order.
+  final double extraPriceDelta;
+
+  const VariantPrice({
+    required this.effectiveBase,
+    required this.addonsTotal,
+    required this.extraPriceDelta,
+  });
+
+  double get unitPrice => effectiveBase + addonsTotal;
+}
+
+/// Unit price of one combination, matching the web storefront.
+VariantPrice calculateVariantPrice(
+  double basePrice,
+  List<ProductOptionGroup> groups,
+  Map<String, String> selected,
+) {
+  var effectiveBase = basePrice;
+  var addonsTotal = 0.0;
+  for (final group in groups) {
+    for (final name in group.parseSelected(selected[group.title])) {
+      final option = group.optionNamed(name);
+      if (option == null) continue;
+      final value = getOptionPriceValue(option);
+      if (group.multiple) {
+        addonsTotal += value;
+      } else if (getOptionPricingMode(option, group) == 'override' &&
+          value > 0) {
+        effectiveBase = value;
+      } else {
+        effectiveBase += value;
+      }
+    }
+  }
+  double cents(double value) => (value * 100).roundToDouble() / 100;
+  return VariantPrice(
+    effectiveBase: cents(effectiveBase),
+    addonsTotal: cents(addonsTotal),
+    extraPriceDelta: cents(effectiveBase + addonsTotal - basePrice),
+  );
+}
+
+/// First problem with a selection, or null when it can go to the cart.
+String? validateVariantSelection(
+  List<ProductOptionGroup> groups,
+  Map<String, String> selected,
+) {
+  for (final group in groups) {
+    final chosen = group
+        .parseSelected(selected[group.title])
+        .where((name) => group.optionNamed(name) != null)
+        .toList();
+    final mandatory =
+        group.required ||
+        (group.isPrimary && group.availableOptions.isNotEmpty);
+    if (mandatory && chosen.isEmpty) return 'اختر ${group.title} أولًا.';
+    if (!group.multiple && chosen.length > 1) {
+      return 'اختر خياراً واحداً من ${group.title}.';
+    }
+  }
+  return null;
+}
+
+/// Starting selection: each primary group on its default or first choice.
+Map<String, String> initialVariantSelection(List<ProductOptionGroup> groups) =>
+    {
+      for (final group in groups)
+        if (group.isPrimary && group.initialOption != null)
+          group.title: group.initialOption!.name,
+    };
+
+/// A stored selection as people read it: several add-ons joined by "، ".
+String displaySelectedOptionValue(String raw) => raw
+    .split(ProductOptionGroup.multiSeparator)
+    .map((part) => part.trim())
+    .where((part) => part.isNotEmpty)
+    .join(ProductOptionGroup.displaySeparator);
 
 class ProductOption {
   final String name;
@@ -233,6 +490,12 @@ class ProductModel {
   final int calories;
   final String? badge;
   final List<ProductOptionGroup> optionGroups;
+
+  /// Main variant kind from `products.primary_option_type` (bread, size, style).
+  final String? primaryOptionType;
+
+  /// Shared add-on groups from `products.addon_group_codes`.
+  final List<String> addonGroupCodes;
   final DateTime? updatedAt;
 
   const ProductModel({
@@ -267,6 +530,8 @@ class ProductModel {
     this.calories = 0,
     this.badge,
     this.optionGroups = const [],
+    this.primaryOptionType,
+    this.addonGroupCodes = const [],
     this.updatedAt,
   });
 
@@ -336,6 +601,8 @@ class ProductModel {
     calories: calories,
     badge: badge,
     optionGroups: optionGroups,
+    primaryOptionType: primaryOptionType,
+    addonGroupCodes: addonGroupCodes,
     updatedAt: updatedAt,
   );
 
@@ -351,7 +618,8 @@ class ProductModel {
       .expand(_toOptions)
       .toList();
 
-  List<ProductOption> _toOptions(ProductOptionGroup group) => group.options
+  List<ProductOption> _toOptions(ProductOptionGroup group) => group
+      .availableOptions
       .map(
         (option) =>
             ProductOption(name: option.name, additionalPrice: option.price),
@@ -451,10 +719,28 @@ class ProductModel {
           ? (data['calories'] as num).toInt()
           : 0,
       badge: text(data['badge']),
-      optionGroups: groups,
+      optionGroups: _sortedByOrder(groups, (group) => group.sortOrder),
+      primaryOptionType: text(
+        data['primary_option_type'] ?? data['primaryOptionType'],
+      ),
+      addonGroupCodes: switch (data['addon_group_codes'] ??
+          data['addonGroupCodes']) {
+        final List<dynamic> codes =>
+          codes
+              .map((code) => code.toString())
+              .where((c) => c.isNotEmpty)
+              .toList(),
+        _ => const <String>[],
+      },
       updatedAt: DateTime.tryParse(
         (data['updated_at'] ?? data['updatedAt'] ?? '').toString(),
       ),
     );
   }
 }
+
+/// One line for a cart or invoice row: "الخبز: شامي · الإضافات: بيضة، جبنة".
+String describeSelectedOptions(Map<String, String> selected) => selected.entries
+    .where((entry) => entry.value.trim().isNotEmpty)
+    .map((entry) => '${entry.key}: ${displaySelectedOptionValue(entry.value)}')
+    .join(' · ');

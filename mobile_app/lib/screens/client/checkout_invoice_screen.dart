@@ -24,6 +24,7 @@ import '../auth/login_screen.dart';
 import '../profile/account_info_screen.dart';
 import 'order_tracking_screen.dart';
 import '../../widgets/customer_skeleton.dart';
+import '../../models/product_model.dart';
 
 typedef _DisplayedPricing = ({CheckoutPricing pricing, bool deliveryFeeKnown});
 
@@ -103,8 +104,8 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       _transferLoading = true;
       _transferInfo = null;
     });
-    final info = await (widget.loadTransferInfo ??
-        ApiService().storeTransferInfo)();
+    final info =
+        await (widget.loadTransferInfo ?? ApiService().storeTransferInfo)();
     if (!mounted || request != _transferRequest) return;
     setState(() {
       _transferLoading = false;
@@ -1057,9 +1058,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
               ),
               if (item.selectedOptions.isNotEmpty)
                 Text(
-                  item.selectedOptions.entries
-                      .map((choice) => '${choice.key}: ${choice.value}')
-                      .join('، '),
+                  describeSelectedOptions(item.selectedOptions),
                   style: _cartText(10, color: AppColors.textSecondary),
                 ),
               if (item.notes?.trim().isNotEmpty ?? false)
@@ -1297,42 +1296,6 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       ),
     );
   }
-
-  Widget _compactField(
-    TextEditingController controller,
-    String hint, {
-    ValueChanged<String>? onChanged,
-    ValueChanged<String>? onSubmitted,
-    TextCapitalization textCapitalization = TextCapitalization.none,
-    double verticalPadding = 7,
-    double minHeight = 38,
-  }) => TextField(
-    controller: controller,
-    onChanged: onChanged,
-    onSubmitted: onSubmitted,
-    textCapitalization: textCapitalization,
-    style: _cartText(11, weight: FontWeight.w600),
-    decoration: InputDecoration(
-      hintText: hint,
-      hintStyle: _cartText(10, color: AppColors.textSecondary),
-      isDense: true,
-      filled: true,
-      fillColor: Colors.white,
-      constraints: BoxConstraints(minHeight: minHeight),
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: 8,
-        vertical: verticalPadding,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
-        borderSide: const BorderSide(color: _cartEdge),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
-        borderSide: const BorderSide(color: AppColors.primary),
-      ),
-    ),
-  );
 
   Widget _compactButton(
     String label,

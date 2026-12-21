@@ -49,14 +49,9 @@ class _KosharyCatalog extends CatalogProvider {
   Future<void> refresh() async {}
 
   @override
-  StoreModel? getStoreById(String storeId) =>
-      storeId == 'store-1'
-          ? const StoreModel(
-              id: 'store-1',
-              name: 'كشري أبو طارق',
-              status: 'open',
-            )
-          : null;
+  StoreModel? getStoreById(String storeId) => storeId == 'store-1'
+      ? const StoreModel(id: 'store-1', name: 'كشري أبو طارق', status: 'open')
+      : null;
 
   @override
   List<ProductModel> get products => const [_kosharyProduct];
@@ -66,91 +61,93 @@ void main() {
   setUpAll(loadBundledTestFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('ProductOptionGroup toggles and sums multi-select extras canonically', () {
-    final group = ProductOptionGroup.fromMap({
-      'id': 'extras',
-      'title': 'إضافات الكشري',
-      'required': false,
-      'multiple': true,
-      'options': [
-        {'name': 'عدس إضافي', 'price': 5},
-        {'name': 'حمص إضافي', 'price': 7},
-        {'name': 'تقلية إضافي', 'price': 4},
-      ],
-    });
-
-    expect(group.multiple, isTrue);
-    String? value;
-    value = group.toggleValue(value, 'حمص إضافي');
-    expect(value, 'حمص إضافي');
-    value = group.toggleValue(value, 'عدس إضافي');
-    expect(value, 'عدس إضافي + حمص إضافي');
-    expect(group.extraPriceFor(value), 12);
-    expect(group.isSelected(value, 'عدس إضافي'), isTrue);
-    expect(group.isSelected(value, 'حمص إضافي'), isTrue);
-    expect(group.isSelected(value, 'تقلية إضافي'), isFalse);
-
-    value = group.toggleValue(value, 'عدس إضافي');
-    expect(value, 'حمص إضافي');
-    expect(group.extraPriceFor(value), 7);
-
-    final cart = CartProvider();
-    cart.addProduct(
-      _kosharyProduct,
-      options: {'الحجم': 'كبير', 'إضافات الكشري': 'عدس إضافي + حمص إضافي'},
-    );
-    expect(cart.subtotal, 40 + 15 + 5 + 7);
-    cart.dispose();
-  });
-
-  testWidgets('ProductDetailsScreen lets customer pick multiple extras and updates total', (
-    tester,
-  ) async {
-    final cart = CartProvider();
-    final catalog = _KosharyCatalog();
-    addTearDown(cart.dispose);
-    addTearDown(catalog.dispose);
-
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<CartProvider>.value(value: cart),
-          ChangeNotifierProvider<CatalogProvider>.value(value: catalog),
-          ChangeNotifierProvider(create: (_) => FavoritesProvider()),
+  test(
+    'ProductOptionGroup toggles and sums multi-select extras canonically',
+    () {
+      final group = ProductOptionGroup.fromMap({
+        'id': 'extras',
+        'title': 'إضافات الكشري',
+        'required': false,
+        'multiple': true,
+        'options': [
+          {'name': 'عدس إضافي', 'price': 5},
+          {'name': 'حمص إضافي', 'price': 7},
+          {'name': 'تقلية إضافي', 'price': 4},
         ],
-        child: MaterialApp(
-          builder: (_, page) => Directionality(
-            textDirection: TextDirection.rtl,
-            child: page!,
-          ),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () =>
-                    showProductDetailsModal(context, _kosharyProduct),
-                child: const Text('فتح'),
+      });
+
+      expect(group.multiple, isTrue);
+      String? value;
+      value = group.toggleValue(value, 'حمص إضافي');
+      expect(value, 'حمص إضافي');
+      value = group.toggleValue(value, 'عدس إضافي');
+      expect(value, 'عدس إضافي + حمص إضافي');
+      expect(group.extraPriceFor(value), 12);
+      expect(group.isSelected(value, 'عدس إضافي'), isTrue);
+      expect(group.isSelected(value, 'حمص إضافي'), isTrue);
+      expect(group.isSelected(value, 'تقلية إضافي'), isFalse);
+
+      value = group.toggleValue(value, 'عدس إضافي');
+      expect(value, 'حمص إضافي');
+      expect(group.extraPriceFor(value), 7);
+
+      final cart = CartProvider();
+      cart.addProduct(
+        _kosharyProduct,
+        options: {'الحجم': 'كبير', 'إضافات الكشري': 'عدس إضافي + حمص إضافي'},
+      );
+      expect(cart.subtotal, 40 + 15 + 5 + 7);
+      cart.dispose();
+    },
+  );
+
+  testWidgets(
+    'ProductDetailsScreen lets customer pick multiple extras and updates total',
+    (tester) async {
+      final cart = CartProvider();
+      final catalog = _KosharyCatalog();
+      addTearDown(cart.dispose);
+      addTearDown(catalog.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<CartProvider>.value(value: cart),
+            ChangeNotifierProvider<CatalogProvider>.value(value: catalog),
+            ChangeNotifierProvider(create: (_) => FavoritesProvider()),
+          ],
+          child: MaterialApp(
+            builder: (_, page) =>
+                Directionality(textDirection: TextDirection.rtl, child: page!),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      showProductDetailsModal(context, _kosharyProduct),
+                  child: const Text('فتح'),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('فتح'));
-    await tester.pumpAndSettle();
+      );
+      await tester.tap(find.text('فتح'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('اختيار متعدد'), findsOneWidget);
-    expect(find.text('يمكنك اختيار أكثر من إضافة'), findsOneWidget);
+      expect(find.text('إجباري · تم اختيار: وسط'), findsOneWidget);
+      expect(find.text('اختياري · يمكنك اختيار أكثر من إضافة'), findsOneWidget);
 
-    final lentils = find.widgetWithText(FilterChip, 'عدس إضافي (+5 ج.م)');
-    final chickpeas = find.widgetWithText(FilterChip, 'حمص إضافي (+7 ج.م)');
-    await tester.ensureVisible(lentils);
-    await tester.tap(lentils);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(chickpeas);
-    await tester.tap(chickpeas);
-    await tester.pumpAndSettle();
+      final lentils = find.widgetWithText(FilterChip, 'عدس إضافي (+5 ج.م)');
+      final chickpeas = find.widgetWithText(FilterChip, 'حمص إضافي (+7 ج.م)');
+      await tester.ensureVisible(lentils);
+      await tester.tap(lentils);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(chickpeas);
+      await tester.tap(chickpeas);
+      await tester.pumpAndSettle();
 
-    expect(find.text('تم اختيار: عدس إضافي + حمص إضافي'), findsOneWidget);
-    expect(find.text('52 ج.م'), findsOneWidget);
-  });
+      expect(find.text('اختياري · تم اختيار 2'), findsOneWidget);
+      expect(find.text('52 ج.م'), findsOneWidget);
+    },
+  );
 }

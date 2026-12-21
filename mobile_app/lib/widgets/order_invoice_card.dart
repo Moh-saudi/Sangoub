@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../core/constants/colors.dart';
 import '../models/order_model.dart';
 import '../models/order_tracking_state.dart';
+import '../models/product_model.dart';
 import 'checkout_totals.dart';
 
 class OrderInvoiceCard extends StatelessWidget {
@@ -56,9 +57,7 @@ class OrderInvoiceCard extends StatelessWidget {
               ),
               if (item.selectedOptions.isNotEmpty)
                 Text(
-                  item.selectedOptions.entries
-                      .map((e) => '${e.key}: ${e.value}')
-                      .join('، '),
+                  describeSelectedOptions(item.selectedOptions),
                   style: GoogleFonts.cairo(
                     fontSize: 10,
                     color: AppColors.textSecondary,

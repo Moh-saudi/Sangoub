@@ -234,20 +234,19 @@ class CartProvider with ChangeNotifier {
       return false;
     }
 
-    final sortedKeys = (options?.keys.toList() ?? const <String>[])..sort();
+    final sortedKeys = <String>[...?options?.keys]..sort();
     final key = options != null && options.isNotEmpty
         ? '${product.id}_${sortedKeys.map((k) => '$k=${options[k]}').join('|')}'
         : product.id;
 
-    double extra = 0.0;
-    if (options != null) {
-      for (final grp in product.optionGroups) {
-        final selected = options[grp.title];
-        if (selected != null) {
-          extra += grp.extraPriceFor(selected);
-        }
-      }
-    }
+    // Same combination price as the web (override/delta base + add-ons).
+    final extra = options == null || options.isEmpty
+        ? 0.0
+        : calculateVariantPrice(
+            product.price,
+            product.optionGroups,
+            options,
+          ).extraPriceDelta;
 
     if (_items.containsKey(key)) {
       final existing = _items[key]!;

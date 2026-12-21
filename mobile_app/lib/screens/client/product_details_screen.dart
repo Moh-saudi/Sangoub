@@ -76,11 +76,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   void _setProduct(ProductModel product) {
     _product = product;
-    _selected = {
-      for (final group in product.optionGroups)
-        if (group.required && !group.multiple && group.options.isNotEmpty)
-          group.title: group.options.first.name,
-    };
+    _selected = initialVariantSelection(product.optionGroups);
     _quantity = 1;
     _showNotes = false;
     _notes.clear();
@@ -92,13 +88,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  double get _total {
-    var amount = _product.price;
-    for (final group in _product.optionGroups) {
-      amount += group.extraPriceFor(_selected[group.title]);
-    }
-    return amount * _quantity;
-  }
+  double get _total =>
+      calculateVariantPrice(
+        _product.price,
+        _product.optionGroups,
+        _selected,
+      ).unitPrice *
+      _quantity;
 
   Future<void> _copyProductLink() async {
     final link = Uri.https('sangoub.el7lm.com', '/products/${_product.id}');
@@ -137,12 +133,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       return;
     }
     if (fromDetails) {
-      for (final group in product.optionGroups) {
-        if (group.required &&
-            group.parseSelected(_selected[group.title]).isEmpty) {
-          _message('اختر ${group.title} أولًا.');
-          return;
-        }
+      final problem = validateVariantSelection(product.optionGroups, _selected);
+      if (problem != null) {
+        _message(problem);
+        return;
       }
     }
     setState(() => _adding = true);
@@ -411,47 +405,66 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(group.title, style: _text(weight: FontWeight.w900)),
-            if (group.required)
-              Text(
-                'مطلوب',
-                style: _text(size: 10, weight: FontWeight.w800, color: _saleRed),
-              ),
-            if (group.multiple)
-              Text(
-                'اختيار متعدد',
-                style: _text(
-                  size: 10,
-                  weight: FontWeight.w800,
-                  color: AppColors.primary,
-                ),
-              ),
-            Text(
-              _selected[group.title] == null
-                  ? (group.multiple ? 'يمكنك اختيار أكثر من إضافة' : 'اختر واحداً')
-                  : 'تم اختيار: ${_selected[group.title]}',
-              style: _text(size: 10, color: AppColors.accountMuted),
-            ),
+            _groupBadge(group),
           ],
         ),
         const SizedBox(height: 5),
         Wrap(
           spacing: 6,
           children: [
-            for (final option in group.options)
-              _optionChip(
+            for (final option in group.availableOptions)
+              _optionChip(group, option.name, switch (optionPriceLabel(
+                option,
                 group,
-                option.name,
-                option.price > 0
-                    ? '${option.name} (+${formatCheckoutMoney(option.price)})'
-                    : option.name,
-              ),
-            if (!group.required && !group.multiple)
+                formatCheckoutMoney,
+              )) {
+                final String price => '${option.name} $price',
+                _ => option.name,
+              }),
+            if (!group.required && !group.multiple && !group.isPrimary)
               _optionChip(group, null, 'بدون إضافة'),
           ],
         ),
       ],
     ),
   );
+
+  /// "إجباري · اختر واحداً" for the main variant, "اختياري · ..." otherwise.
+  Widget _groupBadge(ProductOptionGroup group) {
+    final chosen = group.parseSelected(_selected[group.title]);
+    final mandatory = group.required || group.isPrimary;
+    final String label;
+    if (mandatory) {
+      label = chosen.isEmpty
+          ? 'إجباري · اختر واحداً'
+          : 'إجباري · تم اختيار: ${chosen.first}';
+    } else if (group.multiple) {
+      label = chosen.isEmpty
+          ? 'اختياري · يمكنك اختيار أكثر من إضافة'
+          : 'اختياري · تم اختيار ${chosen.length}';
+    } else {
+      label = chosen.isEmpty
+          ? 'اختياري'
+          : 'اختياري · تم اختيار: ${chosen.first}';
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: mandatory ? const Color(0xFFFFEDD5) : Colors.white,
+        borderRadius: BorderRadius.circular(6),
+        border: mandatory ? null : Border.all(color: AppColors.border),
+      ),
+      child: Text(
+        label,
+        key: ValueKey('option-badge-${group.title}'),
+        style: _text(
+          size: 10,
+          weight: FontWeight.w800,
+          color: mandatory ? const Color(0xFF9A3412) : AppColors.accountMuted,
+        ),
+      ),
+    );
+  }
 
   Widget _optionChip(ProductOptionGroup group, String? value, String label) {
     final selected = value == null
@@ -479,7 +492,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         backgroundColor: Colors.white,
         checkmarkColor: Colors.white,
         showCheckmark: true,
-        side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
+        side: BorderSide(
+          color: selected ? AppColors.primary : AppColors.border,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         onSelected: _adding ? null : (_) => onTap(),
       );
