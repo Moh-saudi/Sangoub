@@ -139,170 +139,163 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
 
     return Container(
       key: const ValueKey('checkout-transfer-info'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: AppColors.surfaceMuted,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.primary.withValues(alpha: .30)),
+        color: const Color(0xFFFFF7F2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.primary.withValues(alpha: .22)),
       ),
-      child: isInstapay
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'بيانات التحويل عبر إنستاباي (InstaPay)',
-                  style: _text(11, weight: FontWeight.w800),
-                ),
-                if (accountName != null && accountName.isNotEmpty)
-                  Text(
-                    'باسم: $accountName',
-                    style: _text(10, color: AppColors.textSecondary),
-                  ),
-                if (handle != null) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: SelectableText(
-                            handle,
-                            style: _text(
-                              13,
-                              weight: FontWeight.w800,
-                              color: AppColors.navy,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        key: const ValueKey('checkout-copy-instapay'),
-                        onPressed: () => _copy(handle, 'instapay'),
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          foregroundColor: AppColors.navy,
-                          side: const BorderSide(color: AppColors.border),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                        ),
-                        icon: Icon(
-                          _copiedField == 'instapay'
-                              ? Icons.check_rounded
-                              : Icons.copy_outlined,
-                          size: 14,
-                        ),
-                        label: Text(
-                          _copiedField == 'instapay' ? 'تم النسخ' : 'نسخ',
-                          style: _text(10.5, weight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (link != null) ...[
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      key: const ValueKey('checkout-open-instapay-link'),
-                      onPressed: () => launchUrl(
-                        link,
-                        mode: LaunchMode.externalApplication,
-                      ),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: AppColors.primary,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                      ),
-                      icon: const Icon(
-                        Icons.open_in_new_rounded,
-                        size: 14,
-                      ),
-                      label: Text(
-                        'فتح رابط إنستاباي',
-                        style: _text(
-                          11,
-                          weight: FontWeight.w800,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 4),
-                Text(
-                  'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
-                  style: _text(10, color: AppColors.textSecondary),
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'رقم التحويل (فودافون كاش / محفظة)',
-                  style: _text(11, weight: FontWeight.w800),
-                ),
-                if (accountName != null && accountName.isNotEmpty)
-                  Text(
-                    'باسم: $accountName',
-                    style: _text(10, color: AppColors.textSecondary),
-                  ),
-                const SizedBox(height: 6),
-                Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isInstapay
+                    ? Icons.account_balance_rounded
+                    : Icons.account_balance_wallet_rounded,
+                size: 18,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: SelectableText(
-                          wallet!,
-                          style: _text(
-                            13.5,
-                            weight: FontWeight.w800,
-                            color: AppColors.navy,
-                          ),
-                        ),
-                      ),
+                    Text(
+                      isInstapay
+                          ? 'حوّل المبلغ عبر إنستاباي'
+                          : 'حوّل المبلغ على رقم المحفظة',
+                      style: _text(12, weight: FontWeight.w800),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      key: const ValueKey('checkout-copy-wallet'),
-                      onPressed: () => _copy(wallet, 'wallet'),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: AppColors.navy,
-                        side: const BorderSide(color: AppColors.border),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
+                    if (accountName != null && accountName.isNotEmpty)
+                      Text(
+                        'باسم: $accountName',
+                        style: _text(10.5, color: AppColors.textSecondary),
                       ),
-                      icon: Icon(
-                        _copiedField == 'wallet'
-                            ? Icons.check_rounded
-                            : Icons.copy_outlined,
-                        size: 14,
-                      ),
-                      label: Text(
-                        _copiedField == 'wallet' ? 'تم النسخ' : 'نسخ',
-                        style: _text(10.5, weight: FontWeight.w700),
-                      ),
-                    ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
-                  style: _text(10, color: AppColors.textSecondary),
-                ),
-              ],
+              ),
+            ],
+          ),
+          if (isInstapay ? handle != null : wallet != null) ...[
+            const SizedBox(height: 8),
+            _copyValueBox(
+              isInstapay ? handle! : wallet!,
+              isInstapay ? 'instapay' : 'wallet',
+              ValueKey(
+                isInstapay ? 'checkout-copy-instapay' : 'checkout-copy-wallet',
+              ),
             ),
+          ],
+          if (isInstapay && link != null) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('checkout-open-instapay-link'),
+                onPressed: () =>
+                    launchUrl(link, mode: LaunchMode.externalApplication),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                ),
+                icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                label: Text(
+                  'فتح رابط إنستاباي',
+                  style: _text(
+                    11,
+                    weight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'بعد تأكيد الطلب، ارفع صورة إيصال التحويل من صفحة متابعة الطلب.',
+                  style: _text(10.5, color: AppColors.textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The number or handle to transfer to, large and easy to read, with a
+  /// copy button inside the same box.
+  Widget _copyValueBox(String value, String field, Key key) {
+    final copied = _copiedField == field;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: SelectableText(
+                value,
+                textAlign: TextAlign.right,
+                style: _text(
+                  16,
+                  weight: FontWeight.w900,
+                  color: AppColors.navy,
+                ).copyWith(letterSpacing: .8),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            key: key,
+            onPressed: () => _copy(value, field),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              backgroundColor: copied
+                  ? const Color(0xFF059669)
+                  : AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(0, 36),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            icon: Icon(
+              copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 15,
+            ),
+            label: Text(
+              copied ? 'تم النسخ' : 'نسخ',
+              style: _text(11, weight: FontWeight.w800, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

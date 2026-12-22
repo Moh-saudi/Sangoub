@@ -128,11 +128,22 @@ class CartProvider with ChangeNotifier {
 
   /// A short place name for the header, such as the delivery zone.
   String _deliveryPlaceName = '';
+  String get deliveryPlaceName => _deliveryPlaceName;
 
-  /// What the header shows: the place name of a detected location, otherwise
-  /// the chosen address, or empty when nothing is chosen yet.
-  String get deliveryHeaderLabel =>
-      _deliveryPlaceName.isNotEmpty ? _deliveryPlaceName : _selectedMinistry;
+  /// What the header shows: the place or address type followed by the
+  /// address itself (the header scrolls long text), or empty when nothing is
+  /// chosen yet.
+  String get deliveryHeaderLabel {
+    final place = _deliveryPlaceName.trim();
+    final address = _selectedAddressLine.trim().isNotEmpty
+        ? _selectedAddressLine.trim()
+        : _selectedMinistry.trim();
+    if (place.isEmpty) return _selectedMinistry;
+    if (address.isEmpty || address.contains(place)) {
+      return address.isEmpty ? place : address;
+    }
+    return '$place - $address';
+  }
 
   /// Records the location found by GPS when the app opened. It is used for
   /// prices and the header, and is confirmed with its details at checkout.

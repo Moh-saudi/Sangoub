@@ -1,3 +1,4 @@
+import 'marquee_text.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/constants/colors.dart';
@@ -65,7 +66,7 @@ class StorefrontAppBar extends StatelessWidget implements PreferredSizeWidget {
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        constraints: const BoxConstraints(maxWidth: 215),
+        constraints: const BoxConstraints(maxWidth: 240),
         decoration: BoxDecoration(
           color: const Color(0xFFF1F5F9),
           borderRadius: BorderRadius.circular(20),
@@ -85,10 +86,8 @@ class StorefrontAppBar extends StatelessWidget implements PreferredSizeWidget {
             ),
             const SizedBox(width: 6),
             Flexible(
-              child: Text(
+              child: MarqueeText(
                 deliveryLabel,
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
                 style: GoogleFonts.cairo(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,

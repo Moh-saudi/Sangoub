@@ -505,9 +505,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
   /// addresses. Returns true when checkout can go on.
   Future<bool> _confirmDetectedLocation(CartProvider cart) async {
     final address = cart.selectedAddressLine;
-    final placeName = cart.deliveryHeaderLabel == address
-        ? ''
-        : cart.deliveryHeaderLabel;
+    final placeName = cart.deliveryPlaceName;
     final lat = cart.selectedLatitude;
     final lng = cart.selectedLongitude;
     final result = await showConfirmDeliveryAddressSheet(

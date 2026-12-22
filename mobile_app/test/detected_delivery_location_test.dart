@@ -21,7 +21,7 @@ void main() {
       latitude: 30.0175,
       longitude: 31.7375,
     );
-    expect(cart.deliveryHeaderLabel, 'الحي الحكومي');
+    expect(cart.deliveryHeaderLabel, 'شارع الوزارات، الحي الحكومي');
     expect(cart.deliveryLocationConfirmed, isFalse);
     expect(cart.selectedLatitude, 30.0175);
 
@@ -33,7 +33,10 @@ void main() {
       placeName: 'العمل - الحي الحكومي',
     );
     expect(cart.deliveryLocationConfirmed, isTrue);
-    expect(cart.deliveryHeaderLabel, 'العمل - الحي الحكومي');
+    expect(
+      cart.deliveryHeaderLabel,
+      'العمل - الحي الحكومي - شارع الوزارات، الحي الحكومي',
+    );
   });
 
   testWidgets('the confirm sheet returns the type and the details', (
