@@ -27,9 +27,9 @@ class AppTheme {
 
   static Widget compactTypography(BuildContext context, Widget child) {
     final media = MediaQuery.of(context);
-    // The phone's text-size setting still enlarges the app, but by at most
-    // 15%, so a large system setting cannot blow cards and headers up.
-    final platform = media.textScaler.clamp(maxScaleFactor: 1.15);
+    // The app keeps its own compact sizes: a large system font-size setting
+    // does not enlarge it (a smaller one still applies).
+    final platform = media.textScaler.clamp(maxScaleFactor: 1.0);
     return MediaQuery(
       data: media.copyWith(textScaler: _CompactTextScaler(platform)),
       child: child,
@@ -127,7 +127,7 @@ class AppTheme {
 class _CompactTextScaler extends TextScaler {
   const _CompactTextScaler(this.platform);
 
-  static const _appTextFactor = 0.92;
+  static const _appTextFactor = 0.88;
 
   final TextScaler platform;
 

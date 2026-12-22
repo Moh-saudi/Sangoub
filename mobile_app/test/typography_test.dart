@@ -5,7 +5,7 @@ import 'package:sangoub_customer_app/core/theme/app_theme.dart';
 
 void main() {
   testWidgets(
-    'compact typography reaches pages and dialogs, follows system scaling up to 1.15',
+    'compact typography reaches pages and dialogs, ignores larger system scaling',
     (tester) async {
       final platform = tester.platformDispatcher;
       platform.textScaleFactorTestValue = 1;
@@ -48,17 +48,17 @@ void main() {
         return paragraph.textScaler.scale(paragraph.text.style!.fontSize!);
       }
 
-      expect(renderedFontSize('Title'), closeTo(20.608, 0.01));
-      expect(renderedFontSize('Body'), closeTo(10.304, 0.01));
+      expect(renderedFontSize('Title'), closeTo(19.712, 0.01));
+      expect(renderedFontSize('Body'), closeTo(10, 0.01));
       expect(renderedFontSize('Metadata'), closeTo(10, 0.01));
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(renderedFontSize('Dialog title'), closeTo(14.72, 0.01));
+      expect(renderedFontSize('Dialog title'), closeTo(14.08, 0.01));
 
       platform.textScaleFactorTestValue = 1.5;
       await tester.pumpAndSettle();
-      expect(renderedFontSize('Dialog title'), closeTo(16.928, 0.01));
+      expect(renderedFontSize('Dialog title'), closeTo(14.08, 0.01));
     },
   );
 }
