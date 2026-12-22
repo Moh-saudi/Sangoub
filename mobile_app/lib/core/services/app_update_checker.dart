@@ -132,7 +132,14 @@ class _UpdateDialog extends StatelessWidget {
     child: Directionality(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
-        icon: Image.asset('assets/images/app_icon.png', width: 72, height: 72),
+        icon: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Image.asset(
+            'assets/images/app_icon.png',
+            width: 72,
+            height: 72,
+          ),
+        ),
         title: const Text('يوجد تحديث جديد لسنجوب'),
         content: InkWell(
           // The message itself says "tap here", so it opens the store too.
