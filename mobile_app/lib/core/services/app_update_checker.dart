@@ -126,52 +126,106 @@ class _UpdateDialog extends StatelessWidget {
   final AppVersionInfo info;
   final bool required;
 
+  void _openStore() =>
+      launchUrl(info.storeUrl, mode: LaunchMode.externalApplication);
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !required,
-    child: Directionality(
-      textDirection: TextDirection.rtl,
-      child: AlertDialog(
-        icon: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Image.asset(
-            'assets/images/app_icon.png',
-            width: 72,
-            height: 72,
+  Widget build(BuildContext context) {
+    const brand = Color(0xFFFF5900);
+    return PopScope(
+      canPop: !required,
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        // A small card instead of a full alert: round logo beside two lines
+        // of text, with compact buttons underneath.
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    // The message says "tap here", so it opens the store too.
+                    onTap: _openStore,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Row(
+                      children: [
+                        ClipOval(
+                          child: Image.asset(
+                            'assets/images/app_icon.png',
+                            width: 44,
+                            height: 44,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                required
+                                    ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من المتجر لتكمل.'
+                                    : 'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا للتحديث',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1F2937),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'نسعد بخدمتكم',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF6B7280),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (!required)
+                        TextButton(
+                          key: const ValueKey('app-update-later'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFF6B7280),
+                          ),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('لاحقًا'),
+                        ),
+                      TextButton(
+                        key: const ValueKey('app-update-now'),
+                        style: TextButton.styleFrom(foregroundColor: brand),
+                        onPressed: _openStore,
+                        child: const Text(
+                          'تحديث',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-        title: const Text('يوجد تحديث جديد لسنجوب'),
-        content: InkWell(
-          // The message itself says "tap here", so it opens the store too.
-          onTap: () =>
-              launchUrl(info.storeUrl, mode: LaunchMode.externalApplication),
-          child: Text(
-            required
-                ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من المتجر لتكمل استخدام سنجوب.'
-                : 'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا للتحديث\nنسعد بخدمتكم',
-            textAlign: TextAlign.center,
-          ),
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          if (!required)
-            TextButton(
-              key: const ValueKey('app-update-later'),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('لاحقًا'),
-            ),
-          FilledButton.icon(
-            key: const ValueKey('app-update-now'),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFFF5900),
-            ),
-            onPressed: () =>
-                launchUrl(info.storeUrl, mode: LaunchMode.externalApplication),
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('تحديث الآن'),
-          ),
-        ],
       ),
-    ),
-  );
+    );
+  }
 }
