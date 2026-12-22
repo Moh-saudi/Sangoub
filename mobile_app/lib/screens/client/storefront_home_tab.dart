@@ -30,6 +30,7 @@ import '../../widgets/favorite_button.dart';
 import '../../widgets/launch_popup.dart';
 import '../../providers/customer_shell_controller.dart';
 import '../profile/customer_legal_screen.dart';
+import 'category_products_screen.dart';
 import 'offers_screen.dart';
 import 'product_details_screen.dart';
 import '../../widgets/customer_skeleton.dart';
@@ -121,7 +122,6 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
   }
 
   int _currentOfferIndex = 0;
-  final _catalogAnchor = GlobalKey();
   Timer? _offersTimer;
 
   @override
@@ -251,21 +251,18 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     unawaited(showProductDetailsModal(context, product));
   }
 
+  void _openCategory(String category) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CategoryProductsScreen(category: category),
+      ),
+    );
+  }
+
   void _openOffers() {
     Navigator.of(
       context,
     ).push<void>(MaterialPageRoute(builder: (_) => const OffersScreen()));
-  }
-
-  void _scrollToCatalog() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _catalogAnchor.currentContext == null) return;
-      Scrollable.ensureVisible(
-        _catalogAnchor.currentContext!,
-        duration: const Duration(milliseconds: 300),
-        alignment: 0,
-      );
-    });
   }
 
   void _openCampaign(Map<String, dynamic> campaign) {
@@ -283,12 +280,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
         (entry) => entry['code'] == target || entry['name'] == target,
       );
       final category = match.isEmpty ? target : match.first['name']!;
-      setState(() {
-        _selectedCategory = category;
-        _activeProductFilter = 'all';
-      });
-      catalog.setCategory(category);
-      _scrollToCatalog();
+      _openCategory(category);
       return;
     }
     if (type == 'store') {
@@ -845,7 +837,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
     }
     final banners = appConfig.offersBanners;
     final homeSections = appConfig.orderedHomeSectionTypes;
-    final offers = catalog.availableOffers();
+    final offers = catalog.availableOffers(includeClosed: true);
     final showOffersAfterBanner =
         homeSections.firstOrNull == 'slider' &&
         banners.isNotEmpty &&
@@ -1219,12 +1211,6 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                 StorefrontRail(
                   title: 'الأقسام',
                   height: categoryHeight * 2 + 4,
-                  onViewAll: _selectedCategory == 'الكل'
-                      ? null
-                      : () {
-                          setState(() => _selectedCategory = 'الكل');
-                          catalog.setCategory(null);
-                        },
                   buildItems: (_, controller) => GridView.builder(
                     controller: controller,
                     scrollDirection: Axis.horizontal,
@@ -1239,18 +1225,13 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                     itemCount: categories.length,
                     itemBuilder: (context, index) {
                       final category = categories[index];
-                      final selected = _selectedCategory == category;
                       return StorefrontLogoTile(
                         name: category,
                         image: categoryItems[index]['image']!,
                         size: AppTheme.categoryLogoSize,
                         fallbackIcon: Icons.category_rounded,
-                        selected: selected,
-                        onTap: () {
-                          final next = selected ? 'الكل' : category;
-                          setState(() => _selectedCategory = next);
-                          catalog.setCategory(next == 'الكل' ? null : next);
-                        },
+                        circle: true,
+                        onTap: () => _openCategory(category),
                       );
                     },
                   ),
@@ -1265,8 +1246,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                             (appConfig.martBanner['targetCategory'] ??
                                     'سوبرماركت')
                                 .toString();
-                        setState(() => _selectedCategory = target);
-                        catalog.setCategory(target);
+                        _openCategory(target);
                       },
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
@@ -1448,7 +1428,7 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
         for (final type in homeSections)
           if (sectionBuilders.containsKey(type)) ...[
             SliverToBoxAdapter(
-              key: type == 'products' ? _catalogAnchor : ValueKey(type),
+              key: ValueKey(type),
               child: sectionBuilders[type]!(),
             ),
             if (type == 'slider' && reorderAfterSlider) reorderEntry,

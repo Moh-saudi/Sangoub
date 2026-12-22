@@ -77,7 +77,7 @@ class _OffersScreenState extends State<OffersScreen> {
     final catalog = Provider.of<CatalogProvider>(context);
     final cart = Provider.of<CartProvider>(context);
 
-    final allOffers = catalog.availableOffers();
+    final allOffers = catalog.availableOffers(includeClosed: true);
 
     final offerCountByStore = <String, int>{};
     for (final offer in allOffers) {

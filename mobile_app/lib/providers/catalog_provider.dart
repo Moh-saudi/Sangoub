@@ -140,7 +140,10 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _saveCatalog(List<dynamic> stores, List<dynamic> products) async {
+  Future<void> _saveCatalog(
+    List<dynamic> stores,
+    List<dynamic> products,
+  ) async {
     try {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setString(
@@ -410,24 +413,48 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool canOrderFromStore(String storeId) =>
       getStoreById(storeId)?.isOpen == true;
 
-  List<ProductModel> availableOffers({String? storeId}) {
+  /// The products of one home category, matched as the home filter does.
+  List<ProductModel> productsInCategory(String category) {
+    final matches = _categoryMatcher(category, products);
+    return matches == null ? products : products.where(matches).toList();
+  }
+
+  /// Offers ready to show. With [includeClosed], offers of closed stores are
+  /// listed too (after the open ones), so the offers section is not empty
+  /// whenever the stores with offers happen to be closed; they cannot be
+  /// ordered until the store opens.
+  List<ProductModel> availableOffers({
+    String? storeId,
+    bool includeClosed = false,
+  }) {
     final openStoreIds = {
       for (final store in stores)
-        if (store.isOpen && (storeId == null || store.id == storeId)) store.id,
+        if ((includeClosed || store.isOpen) &&
+            (storeId == null || store.id == storeId))
+          store.id,
     };
     if (openStoreIds.isEmpty) return const [];
 
-    return products.where((product) {
+    final offers = products.where((product) {
       return openStoreIds.contains(product.storeId) &&
           product.hasDiscount &&
           product.price.isFinite &&
           product.price >= 0 &&
           product.originalPrice!.isFinite &&
           CustomerProductFilter.offer(product, storeClosed: false);
-    }).toList()..sort(
-      (a, b) =>
-          CustomerProductFilter.compareOffers(a, b, forStore: storeId != null),
-    );
+    }).toList();
+    offers.sort((a, b) {
+      final open =
+          (canOrderFromStore(a.storeId) ? 0 : 1) -
+          (canOrderFromStore(b.storeId) ? 0 : 1);
+      if (open != 0) return open;
+      return CustomerProductFilter.compareOffers(
+        a,
+        b,
+        forStore: storeId != null,
+      );
+    });
+    return offers;
   }
 
   void setCategory(String? category) {

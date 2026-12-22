@@ -56,6 +56,7 @@ class CustomerOffersEntry extends StatelessWidget {
               width: cardWidth,
               child: _OfferPreviewCard(
                 offer: product,
+                closed: !catalog.canOrderFromStore(product.storeId),
                 logo: ProductMerchantLogo(
                   store: catalog.getStoreById(product.storeId),
                   diameter: 22,
@@ -77,8 +78,11 @@ class _OfferPreviewCard extends StatelessWidget {
     required this.offer,
     required this.logo,
     required this.onTap,
+    this.closed = false,
   });
 
+  /// The store is closed: the offer is shown but cannot be ordered now.
+  final bool closed;
   final ProductModel offer;
   final ProductMerchantLogo logo;
   final VoidCallback onTap;
@@ -142,6 +146,30 @@ class _OfferPreviewCard extends StatelessWidget {
                       ),
                     ),
                   PositionedDirectional(bottom: 6, end: 6, child: logo),
+                  if (closed)
+                    PositionedDirectional(
+                      top: 8,
+                      end: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC111827),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'مغلق حالياً',
+                          style: GoogleFonts.cairo(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -69,7 +69,11 @@ class StorefrontLogoTile extends StatelessWidget {
     this.detailColor = AppColors.navyLight,
     this.detailIcon,
     this.dimmed = false,
+    this.circle = false,
   });
+
+  /// Shows the image as a circle filling its frame, for category photos.
+  final bool circle;
 
   /// One short line under the name, such as the delivery time.
   final String? detail;
@@ -106,7 +110,9 @@ class StorefrontLogoTile extends StatelessWidget {
             child: Column(
               children: [
                 ClipRRect(
-                  borderRadius: radius,
+                  borderRadius: circle
+                      ? BorderRadius.circular(size / 2)
+                      : radius,
                   child: ColoredBox(
                     color: AppColors.surface,
                     child: Opacity(
@@ -127,7 +133,7 @@ class StorefrontLogoTile extends StatelessWidget {
                           urlOrPath: image,
                           width: size,
                           height: size,
-                          fit: BoxFit.contain,
+                          fit: circle ? BoxFit.cover : BoxFit.contain,
                           fallbackIcon: fallbackIcon,
                         ),
                       ),

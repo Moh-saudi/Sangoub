@@ -32,9 +32,15 @@ class _Guest extends Fake with ChangeNotifier implements AuthProvider {
 }
 
 class _Catalog extends CatalogProvider {
-  _Catalog(this.status, {this.failed = false, this.includeOtherStore = false});
+  _Catalog(
+    this.status, {
+    this.failed = false,
+    this.includeOtherStore = false,
+    this.empty = false,
+  });
   final String status;
   final bool failed;
+  final bool empty;
   final bool includeOtherStore;
   int refreshes = 0;
 
@@ -61,16 +67,17 @@ class _Catalog extends CatalogProvider {
   ];
   @override
   List<ProductModel> get products => [
-    const ProductModel(
-      id: 'unit-offer',
-      storeId: 'unit-store',
-      storeName: 'متجر اختبار معزول',
-      name: 'صنف طويل الاسم لاختبار التفاف النص داخل بطاقة العرض',
-      description: '',
-      price: 65.25,
-      originalPrice: 75.5,
-      category: 'unit',
-    ),
+    if (!empty)
+      const ProductModel(
+        id: 'unit-offer',
+        storeId: 'unit-store',
+        storeName: 'متجر اختبار معزول',
+        name: 'صنف طويل الاسم لاختبار التفاف النص داخل بطاقة العرض',
+        description: '',
+        price: 65.25,
+        originalPrice: 75.5,
+        category: 'unit',
+      ),
     if (includeOtherStore)
       const ProductModel(
         id: 'other-offer',
@@ -173,11 +180,15 @@ void main() {
     },
   );
   testWidgets(
-    'an entirely closed catalog cannot fall back to advertising its offers as open',
+    'offers of a closed store are listed but cannot be added to the cart',
     (tester) async {
       await tester.pumpWidget(page('closed'));
       await tester.pumpAndSettle();
-      expect(find.text('لا توجد عروض متاحة حاليًا'), findsOneWidget);
+      expect(find.text('لا توجد عروض متاحة حاليًا'), findsNothing);
+      expect(
+        find.text('صنف طويل الاسم لاختبار التفاف النص داخل بطاقة العرض'),
+        findsOneWidget,
+      );
       expect(find.byTooltip('أضف إلى السلة'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -186,7 +197,11 @@ void main() {
   testWidgets('a store without active offers remains a valid filter', (
     tester,
   ) async {
-    await tester.pumpWidget(page('closed', initialStoreId: 'unit-store'));
+    final catalog = _Catalog('open', empty: true);
+    addTearDown(catalog.dispose);
+    await tester.pumpWidget(
+      page('open', initialStoreId: 'unit-store', catalog: catalog),
+    );
     await tester.pumpAndSettle();
     expect(find.text('متجر اختبار معزول (0)'), findsOneWidget);
     expect(find.text('لا توجد عروض مطابقة'), findsOneWidget);
@@ -197,7 +212,7 @@ void main() {
   });
 
   testWidgets('offers show retry when the catalog fails', (tester) async {
-    final catalog = _Catalog('closed', failed: true);
+    final catalog = _Catalog('closed', failed: true, empty: true);
     addTearDown(catalog.dispose);
     await tester.pumpWidget(page('closed', catalog: catalog));
     await tester.pumpAndSettle();
