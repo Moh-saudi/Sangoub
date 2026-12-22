@@ -88,7 +88,7 @@ const TEMPLATES: Array<{
     audience: 'all',
     targetScreen: 'app_update',
     title: 'تحديث جديد لتطبيق سنجوب',
-    body: 'نسخة أحدث من سنجوب متاحة الآن بتحسينات وإصلاحات جديدة. اضغط هنا لتحديث التطبيق من المتجر.',
+    body: 'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا لتحديث التطبيق من المتجر.',
   },
   {
     label: 'إفطار الحي الحكومي',
@@ -147,7 +147,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
   // Form State
   const [title, setTitle] = useState('تحديث جديد لتطبيق سنجوب');
   const [body, setBody] = useState(
-    'نسخة أحدث من سنجوب متاحة الآن بتحسينات وإصلاحات جديدة. اضغط هنا لتحديث التطبيق من المتجر.'
+    'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا لتحديث التطبيق من المتجر.'
   );
   const [audience, setAudience] = useState<AudienceKey>('all');
   const [type, setType] = useState<NotificationType>('general');

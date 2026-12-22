@@ -141,7 +141,7 @@ class _UpdateDialog extends StatelessWidget {
         content: Text(
           required
               ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من المتجر لتكمل استخدام سنجوب.'
-              : 'نسخة أحدث من سنجوب متاحة الآن في المتجر، بتحسينات وإصلاحات جديدة.',
+              : 'نسخة أحدث من سنجوب متاحة الآن. حدّث التطبيق من المتجر.',
           textAlign: TextAlign.center,
         ),
         actionsAlignment: MainAxisAlignment.center,
