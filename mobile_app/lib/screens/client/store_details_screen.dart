@@ -406,10 +406,10 @@ class _StoreHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-                // The phone's text-size setting may grow the card's text a
-                // little, never enough to cover the cover image again.
+                // The card keeps its own compact text size whatever the
+                // phone's text-size setting, so it never covers the cover.
                 MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.1,
+                  maxScaleFactor: 1.0,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -427,8 +427,8 @@ class _StoreHeader extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(11),
                                 child: AppImage(
                                   urlOrPath: store.effectiveLogo,
-                                  width: 44,
-                                  height: 44,
+                                  width: 40,
+                                  height: 40,
                                   fit: BoxFit.cover,
                                   fallbackIcon: Icons.storefront_rounded,
                                 ),
@@ -447,7 +447,7 @@ class _StoreHeader extends StatelessWidget {
                                             overflow: TextOverflow.ellipsis,
                                             style: GoogleFonts.cairo(
                                               color: AppColors.navy,
-                                              fontSize: 14,
+                                              fontSize: 13,
                                               height: 1.25,
                                               fontWeight: FontWeight.w900,
                                             ),
@@ -469,8 +469,7 @@ class _StoreHeader extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.cairo(
                                           color: AppColors.textSecondary,
-                                          fontSize:
-                                              AppTheme.catalogMetadataSize,
+                                          fontSize: 9,
                                           height: 1.3,
                                         ),
                                       ),
@@ -582,7 +581,7 @@ class _InfoChip extends StatelessWidget {
           child: Text(
             label,
             style: GoogleFonts.cairo(
-              fontSize: AppTheme.catalogMetadataSize,
+              fontSize: 9,
               height: 1.3,
               color: color,
               fontWeight: FontWeight.w800,
