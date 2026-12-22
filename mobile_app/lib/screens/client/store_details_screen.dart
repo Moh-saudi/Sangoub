@@ -326,204 +326,153 @@ class _StoreHeader extends StatelessWidget {
   final VoidCallback onBack;
   final bool embedded;
 
-  /// Visible cover height below the status bar.
-  static const double _bannerHeight = 190;
-
-  /// How far the store card overlaps the bottom of the cover.
-  static const double _cardOverlap = 34;
+  /// Visible cover height below the status bar. Nothing is drawn over the
+  /// cover except the back button.
+  static const double _bannerHeight = 168;
 
   @override
   Widget build(BuildContext context) {
     final deliveryLabel = watchStoreDeliveryLabel(context, store);
+    final topInset = embedded ? 0.0 : MediaQuery.paddingOf(context).top;
     final statusColor = store.isOpen
         ? const Color(0xFF047857)
         : store.isBusy
         ? const Color(0xFF92400E)
         : AppColors.navy;
-    final topInset = embedded ? 0.0 : MediaQuery.paddingOf(context).top;
     final subtitle = [
       if (store.type.isNotEmpty) store.type,
       if (store.locationInDistrict.isNotEmpty) store.locationInDistrict,
-    ].join(' · ');
-    return ColoredBox(
-      color: AppColors.navyDark,
-      child: Stack(
-        children: [
-          // The cover keeps most of its height visible; the store card only
-          // overlaps its bottom edge.
-          PositionedDirectional(
-            top: 0,
-            start: 0,
-            end: 0,
-            height: _bannerHeight + topInset,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                AppImage(
-                  urlOrPath: store.effectiveBanner,
-                  fit: BoxFit.cover,
-                  fallbackIcon: Icons.storefront_rounded,
-                ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0, 0.6, 1],
-                      colors: [
-                        Colors.transparent,
-                        Colors.transparent,
-                        AppColors.navyDark,
-                      ],
+    ].join('، ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: _bannerHeight + topInset,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AppImage(
+                urlOrPath: store.effectiveBanner,
+                fit: BoxFit.cover,
+                fallbackIcon: Icons.storefront_rounded,
+              ),
+              PositionedDirectional(
+                top: topInset + 10,
+                start: 16,
+                child: TextButton.icon(
+                  onPressed: onBack,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.black54,
+                    minimumSize: const Size(48, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    textStyle: GoogleFonts.cairo(
+                      fontSize: AppTheme.filterLabelSize,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 14),
+                  label: const Text('جميع المتاجر'),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, topInset + 10, 16, 12),
+        ),
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(bottom: BorderSide(color: AppColors.border)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  height: _bannerHeight - 10 - _cardOverlap,
-                  child: Align(
-                    alignment: AlignmentDirectional.topStart,
-                    child: TextButton.icon(
-                      onPressed: onBack,
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: Colors.black54,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        textStyle: GoogleFonts.cairo(
-                          fontSize: AppTheme.filterLabelSize,
-                          fontWeight: FontWeight.w800,
-                        ),
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: AppImage(
+                        urlOrPath: store.effectiveLogo,
+                        width: 44,
+                        height: 44,
+                        fit: BoxFit.cover,
+                        fallbackIcon: Icons.storefront_rounded,
                       ),
-                      icon: const Icon(Icons.arrow_back_rounded, size: 14),
-                      label: const Text('جميع المتاجر'),
                     ),
-                  ),
-                ),
-                // The card keeps its own compact text size whatever the
-                // phone's text-size setting, so it never covers the cover.
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                    const SizedBox(width: 10),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(11),
-                                child: AppImage(
-                                  urlOrPath: store.effectiveLogo,
-                                  width: 40,
-                                  height: 40,
-                                  fit: BoxFit.cover,
-                                  fallbackIcon: Icons.storefront_rounded,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            store.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.cairo(
-                                              color: AppColors.navy,
-                                              fontSize: 13,
-                                              height: 1.25,
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        _InfoChip(
-                                          icon: Icons.circle,
-                                          iconSize: 7,
-                                          label: store.statusLabel,
-                                          color: statusColor,
-                                        ),
-                                      ],
-                                    ),
-                                    if (subtitle.isNotEmpty)
-                                      Text(
-                                        subtitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.cairo(
-                                          color: AppColors.textSecondary,
-                                          fontSize: 9,
-                                          height: 1.3,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                if (store.rating > 0) ...[
-                                  _InfoChip(
-                                    icon: Icons.star_rounded,
-                                    label: store.ratingCount > 0
-                                        ? '${store.rating.toStringAsFixed(1)} (${store.ratingCount})'
-                                        : store.rating.toStringAsFixed(1),
-                                    color: const Color(0xFF92400E),
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                if (store.deliveryTime.isNotEmpty) ...[
-                                  _InfoChip(
-                                    icon: Icons.schedule_rounded,
-                                    label: store.deliveryTime,
-                                    color: AppColors.navy,
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                if (deliveryLabel != null) ...[
-                                  _InfoChip(
-                                    icon: Icons.delivery_dining_rounded,
-                                    label: deliveryLabel,
-                                    color: const Color(0xFF047857),
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                _InfoChip(
-                                  label:
-                                      'الحد الأدنى: ${formatCheckoutMoney(store.minOrder == 0 ? 20 : store.minOrder)}',
-                                  color: AppColors.navy,
-                                ),
-                              ],
+                          Text(
+                            store.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.cairo(
+                              color: AppColors.navy,
+                              fontSize: 16,
+                              height: 1.3,
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
+                          if (subtitle.isNotEmpty)
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.cairo(
+                                color: AppColors.textSecondary,
+                                fontSize: 12,
+                                height: 1.3,
+                              ),
+                            ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    _InfoChip(
+                      icon: Icons.circle,
+                      iconSize: 7,
+                      label: store.statusLabel,
+                      color: statusColor,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (store.rating > 0)
+                        _MetaItem(
+                          icon: Icons.star_rounded,
+                          iconColor: const Color(0xFFD97706),
+                          label: store.ratingCount > 0
+                              ? '${store.rating.toStringAsFixed(1)} (${store.ratingCount})'
+                              : store.rating.toStringAsFixed(1),
+                        ),
+                      if (store.deliveryTime.isNotEmpty)
+                        _MetaItem(
+                          icon: Icons.schedule_rounded,
+                          label: store.deliveryTime,
+                        ),
+                      if (deliveryLabel != null)
+                        _MetaItem(
+                          icon: Icons.delivery_dining_rounded,
+                          iconColor: const Color(0xFF047857),
+                          label: deliveryLabel,
+                        ),
+                      _MetaItem(
+                        icon: Icons.shopping_bag_outlined,
+                        label:
+                            'الحد الأدنى: ${formatCheckoutMoney(store.minOrder == 0 ? 20 : store.minOrder)}',
+                      ),
+                    ],
                   ),
                 ),
                 if (!store.isOpen) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   _InfoChip(
                     icon: store.isBusy
                         ? Icons.schedule_rounded
@@ -542,10 +491,45 @@ class _StoreHeader extends StatelessWidget {
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
+}
+
+/// One store fact (rating, time, fee, minimum) as an icon and text, without
+/// a tinted box, so four facts read as one quiet line.
+class _MetaItem extends StatelessWidget {
+  const _MetaItem({
+    required this.icon,
+    required this.label,
+    this.iconColor = AppColors.textSecondary,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.only(end: 14),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: iconColor),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: GoogleFonts.cairo(
+            fontSize: 12,
+            height: 1.3,
+            color: AppColors.navy,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _InfoChip extends StatelessWidget {
@@ -581,7 +565,7 @@ class _InfoChip extends StatelessWidget {
           child: Text(
             label,
             style: GoogleFonts.cairo(
-              fontSize: 9,
+              fontSize: 11,
               height: 1.3,
               color: color,
               fontWeight: FontWeight.w800,
