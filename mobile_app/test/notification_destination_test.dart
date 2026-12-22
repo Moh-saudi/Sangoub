@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/models/notification_destination.dart';
+import 'package:sangoub_customer_app/models/notification_tap.dart';
 
 void main() {
   test(
@@ -71,6 +72,17 @@ void main() {
     expect(
       NotificationDestination.resolve('', 'order-1', legacyOrder: true).kind,
       NotificationDestinationKind.order,
+    );
+  });
+
+  test('an app update notification opens the store and needs no id', () {
+    expect(
+      NotificationDestination.resolve('app_update', null).kind,
+      NotificationDestinationKind.appUpdate,
+    );
+    expect(
+      NotificationTap.fromData(const {'screen': 'app_update'}).isSupported,
+      isTrue,
     );
   });
 }

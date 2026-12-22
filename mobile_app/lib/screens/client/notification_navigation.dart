@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/app_update_checker.dart';
 import '../../models/notification_destination.dart';
 import '../../providers/catalog_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -72,6 +73,12 @@ Future<void> openCustomerNotificationTarget(
                   : 'هذا الصنف غير متاح حاليًا.',
             ),
           ),
+        );
+      }
+    case NotificationDestinationKind.appUpdate:
+      if (!await AppUpdateChecker.openStore() && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('حدّث سنجوب من متجر التطبيقات.')),
         );
       }
     case NotificationDestinationKind.none:

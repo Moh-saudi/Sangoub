@@ -65,7 +65,7 @@ function notificationWebLink(screen: string, targetId?: string) {
 function notificationCtaLabel(screen: string): string {
   switch (screen) {
     case 'app_update':
-      return 'تحديث التطبيق من Google Play';
+      return 'تحديث تطبيق سنجوب';
     case 'offers':
       return 'تصفح العروض والخصومات';
     case 'orders':

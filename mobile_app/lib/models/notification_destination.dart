@@ -1,4 +1,11 @@
-enum NotificationDestinationKind { none, order, offers, store, product }
+enum NotificationDestinationKind {
+  none,
+  order,
+  offers,
+  store,
+  product,
+  appUpdate,
+}
 
 class NotificationDestination {
   const NotificationDestination(this.kind, [this.id]);
@@ -15,6 +22,11 @@ class NotificationDestination {
     final id = targetId?.trim() ?? '';
     if (target == 'offers') {
       return const NotificationDestination(NotificationDestinationKind.offers);
+    }
+    if (target == 'app_update') {
+      return const NotificationDestination(
+        NotificationDestinationKind.appUpdate,
+      );
     }
     if (id.isEmpty) {
       return const NotificationDestination(NotificationDestinationKind.none);

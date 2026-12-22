@@ -14,17 +14,29 @@ import 'api_service.dart';
 /// the Sangoub site. Raise latestBuild there once Play has published a build;
 /// raise minimumBuild only when older builds can no longer work.
 class AppVersionInfo {
-  const AppVersionInfo({required this.latestBuild, required this.minimumBuild, required this.storeUrl});
+  const AppVersionInfo({
+    required this.latestBuild,
+    required this.minimumBuild,
+    required this.storeUrl,
+  });
 
   static AppVersionInfo? fromJson(Object? value) {
     if (value is! Map) return null;
     final latest = value['latestBuild'];
     final minimum = value['minimumBuild'] ?? 0;
     final url = Uri.tryParse('${value['storeUrl'] ?? ''}');
-    if (latest is! int || minimum is! int || url == null || url.scheme != 'https' || url.host != 'play.google.com') {
+    if (latest is! int ||
+        minimum is! int ||
+        url == null ||
+        url.scheme != 'https' ||
+        url.host != 'play.google.com') {
       return null;
     }
-    return AppVersionInfo(latestBuild: latest, minimumBuild: minimum, storeUrl: url);
+    return AppVersionInfo(
+      latestBuild: latest,
+      minimumBuild: minimum,
+      storeUrl: url,
+    );
   }
 
   final int latestBuild;
@@ -41,7 +53,40 @@ class AppUpdateChecker {
   static bool _asked = false;
 
   static bool get _supported =>
-      !kIsWeb && Platform.isAndroid && !Platform.environment.containsKey('FLUTTER_TEST');
+      !kIsWeb &&
+      Platform.isAndroid &&
+      !Platform.environment.containsKey('FLUTTER_TEST');
+
+  static final Uri _playStoreUrl = Uri.parse(
+    'https://play.google.com/store/apps/details?id=com.el7lm.sangoub',
+  );
+
+  /// Opens this app's page in the phone's own store: Google Play on Android,
+  /// the App Store on iPhone once `iosStoreUrl` is set in the version file.
+  /// Used by the "app update" push notification.
+  static Future<bool> openStore() async {
+    Uri? url;
+    if (!kIsWeb && Platform.isAndroid) {
+      url = _playStoreUrl;
+    } else {
+      try {
+        final response = await http
+            .get(Uri.parse('${ApiService.baseUrl}/app/android-version.json'))
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final value = jsonDecode(response.body);
+          if (value is Map) {
+            final ios = Uri.tryParse('${value['iosStoreUrl'] ?? ''}');
+            if (ios != null && ios.scheme == 'https') url = ios;
+          }
+        }
+      } catch (_) {
+        // No network: nothing to open.
+      }
+    }
+    if (url == null) return false;
+    return launchUrl(url, mode: LaunchMode.externalApplication);
+  }
 
   /// Asks a moment after the first screen is up, once per app start.
   static void schedule() {
@@ -58,14 +103,16 @@ class AppUpdateChecker {
           .timeout(const Duration(seconds: 8));
       if (response.statusCode != 200) return;
       final info = AppVersionInfo.fromJson(jsonDecode(response.body));
-      final build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
+      final build =
+          int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
       if (info == null || build == 0 || !info.newerThan(build)) return;
       final context = appNavigatorKey.currentContext;
       if (context == null || !context.mounted) return;
       await showDialog<void>(
         context: context,
         barrierDismissible: !info.requires(build),
-        builder: (context) => _UpdateDialog(info: info, required: info.requires(build)),
+        builder: (context) =>
+            _UpdateDialog(info: info, required: info.requires(build)),
       );
     } catch (_) {
       // No network or a bad file: try again next start.
@@ -85,12 +132,16 @@ class _UpdateDialog extends StatelessWidget {
     child: Directionality(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
-        icon: const Icon(Icons.system_update_rounded, size: 40, color: Color(0xFFFF5900)),
+        icon: const Icon(
+          Icons.system_update_rounded,
+          size: 40,
+          color: Color(0xFFFF5900),
+        ),
         title: const Text('يوجد تحديث جديد لسنجوب'),
         content: Text(
           required
-              ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من جوجل بلاي لتكمل.'
-              : 'حدّث التطبيق من جوجل بلاي لتحصل على آخر التحسينات والإصلاحات.',
+              ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من المتجر لتكمل استخدام سنجوب.'
+              : 'نسخة أحدث من سنجوب متاحة الآن في المتجر، بتحسينات وإصلاحات جديدة.',
           textAlign: TextAlign.center,
         ),
         actionsAlignment: MainAxisAlignment.center,
@@ -103,8 +154,11 @@ class _UpdateDialog extends StatelessWidget {
             ),
           FilledButton.icon(
             key: const ValueKey('app-update-now'),
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF5900)),
-            onPressed: () => launchUrl(info.storeUrl, mode: LaunchMode.externalApplication),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFF5900),
+            ),
+            onPressed: () =>
+                launchUrl(info.storeUrl, mode: LaunchMode.externalApplication),
             icon: const Icon(Icons.download_rounded),
             label: const Text('تحديث الآن'),
           ),

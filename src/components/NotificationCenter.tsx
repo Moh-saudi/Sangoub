@@ -83,12 +83,12 @@ const TEMPLATES: Array<{
   body: string;
 }> = [
   {
-    label: 'تحديث التطبيق (1.0.9 - Google Play)',
+    label: 'تحديث التطبيق (يفتح المتجر عند الضغط)',
     type: 'general',
     audience: 'all',
     targetScreen: 'app_update',
-    title: 'تحديث جديد متاح لتطبيق سنجوب (الإصدار 1.0.9)',
-    body: 'أطلقنا النسخة 1.0.9 بتحسينات سرعة، متابعة دقيقة لأوقات التوصيل، وتجربة أسهل للعملاء والمناديب. حدّث التطبيق الآن من متجر Google Play.',
+    title: 'تحديث جديد لتطبيق سنجوب',
+    body: 'نسخة أحدث من سنجوب متاحة الآن بتحسينات وإصلاحات جديدة. اضغط هنا لتحديث التطبيق من المتجر.',
   },
   {
     label: 'إفطار الحي الحكومي',
@@ -145,9 +145,9 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
   const [previewMode, setPreviewMode] = useState<'phone' | 'email'>('phone');
 
   // Form State
-  const [title, setTitle] = useState('تحديث جديد متاح لتطبيق سنجوب (الإصدار 1.0.9)');
+  const [title, setTitle] = useState('تحديث جديد لتطبيق سنجوب');
   const [body, setBody] = useState(
-    'أطلقنا النسخة 1.0.9 بتحسينات سرعة، متابعة دقيقة لأوقات التوصيل، وتجربة أسهل للعملاء والمناديب. حدّث التطبيق الآن من متجر Google Play.'
+    'نسخة أحدث من سنجوب متاحة الآن بتحسينات وإصلاحات جديدة. اضغط هنا لتحديث التطبيق من المتجر.'
   );
   const [audience, setAudience] = useState<AudienceKey>('all');
   const [type, setType] = useState<NotificationType>('general');
@@ -371,7 +371,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
   const selectedAudienceStats = stats?.audiences?.[audience];
   const ctaPreviewLabel =
     targetScreen === 'app_update'
-      ? 'تحديث التطبيق من Google Play'
+      ? 'تحديث تطبيق سنجوب'
       : targetScreen === 'offers'
       ? 'شاشة العروض والخصومات'
       : targetScreen === 'orders'
@@ -726,7 +726,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                     onChange={(e) => setTargetScreen(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
                   >
-                    <option value="app_update">تحديث التطبيق (متجر Google Play)</option>
+                    <option value="app_update">تحديث التطبيق (يفتح المتجر)</option>
                     <option value="offers">شاشة العروض والخصومات</option>
                     <option value="home">الصفحة الرئيسية</option>
                     <option value="orders">شاشة تتبع الطلبات</option>
@@ -965,7 +965,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                     </div>
                   </div>
                   <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-500">
-                    © سنجوب لتكنولوجيا التوصيل · متاح على Google Play
+                    © سنجوب لتكنولوجيا التوصيل · متاح على Google Play وApp Store
                   </div>
                 </div>
               )}

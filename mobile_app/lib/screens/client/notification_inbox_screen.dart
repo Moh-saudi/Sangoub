@@ -440,6 +440,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           NotificationDestinationKind.offers => Icons.local_offer_outlined,
           NotificationDestinationKind.store => Icons.storefront_outlined,
           NotificationDestinationKind.product => Icons.shopping_bag_outlined,
+          NotificationDestinationKind.appUpdate => Icons.system_update_rounded,
           NotificationDestinationKind.none => switch (notification.type) {
             _ when orderNotice => Icons.receipt_long_outlined,
             'promo' => Icons.local_offer_outlined,
