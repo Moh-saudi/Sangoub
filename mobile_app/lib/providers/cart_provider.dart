@@ -121,6 +121,37 @@ class CartProvider with ChangeNotifier {
   double? get selectedLatitude => _selectedLatitude;
   double? get selectedLongitude => _selectedLongitude;
 
+  /// False while the location is the one detected automatically when the app
+  /// opened: the customer has not confirmed it or added its details yet.
+  bool _deliveryLocationConfirmed = true;
+  bool get deliveryLocationConfirmed => _deliveryLocationConfirmed;
+
+  /// A short place name for the header, such as the delivery zone.
+  String _deliveryPlaceName = '';
+
+  /// What the header shows: the place name of a detected location, otherwise
+  /// the chosen address, or empty when nothing is chosen yet.
+  String get deliveryHeaderLabel =>
+      _deliveryPlaceName.isNotEmpty ? _deliveryPlaceName : _selectedMinistry;
+
+  /// Records the location found by GPS when the app opened. It is used for
+  /// prices and the header, and is confirmed with its details at checkout.
+  void setDetectedLocation({
+    required String placeName,
+    required String address,
+    required double latitude,
+    required double longitude,
+  }) {
+    _selectedAddressLine = address;
+    _selectedBuildingDetails = '';
+    _selectedMinistry = address;
+    _selectedLatitude = latitude;
+    _selectedLongitude = longitude;
+    _deliveryPlaceName = placeName;
+    _deliveryLocationConfirmed = false;
+    notifyListeners();
+  }
+
   void setMinistry(String ministry, {double? latitude, double? longitude}) {
     setDeliveryLocation(
       address: ministry,
@@ -134,6 +165,7 @@ class CartProvider with ChangeNotifier {
     String details = '',
     double? latitude,
     double? longitude,
+    String placeName = '',
   }) {
     _selectedAddressLine = address;
     _selectedBuildingDetails = details;
@@ -142,6 +174,8 @@ class CartProvider with ChangeNotifier {
         : '$address ($details)';
     _selectedLatitude = latitude;
     _selectedLongitude = longitude;
+    _deliveryPlaceName = placeName;
+    _deliveryLocationConfirmed = true;
     notifyListeners();
   }
 
@@ -340,6 +374,8 @@ class CartProvider with ChangeNotifier {
     _selectedBuildingDetails = '';
     _selectedLatitude = null;
     _selectedLongitude = null;
+    _deliveryPlaceName = '';
+    _deliveryLocationConfirmed = true;
   }
 
   /// Validates coupon and server-calculated discount through the order quote API.

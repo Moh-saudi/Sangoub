@@ -11,6 +11,7 @@ import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../providers/notification_inbox_provider.dart';
+import '../../core/services/auto_delivery_location.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/notification_tap_router.dart';
 import '../../core/services/payment_return_link.dart';
@@ -92,6 +93,16 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           onError: (Object error) {},
         );
         unawaited(_openInitialPaymentLink(links));
+        final cart = context.read<CartProvider>();
+        final auth = context.read<AuthProvider>();
+        unawaited(
+          AutoDeliveryLocation.detect(
+            cart,
+            hasChosenLocation: () =>
+                cart.selectedMinistry.isNotEmpty ||
+                (auth.currentUser?.ministry.trim().isNotEmpty ?? false),
+          ),
+        );
       }
     });
   }
@@ -284,8 +295,8 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       // ─── Header AppBar ─────────────────────────────────────────────
       appBar: StorefrontAppBar(
         brand: const CustomerBrandMark(),
-        deliveryLabel: cart.selectedMinistry.isNotEmpty
-            ? cart.selectedMinistry
+        deliveryLabel: cart.deliveryHeaderLabel.isNotEmpty
+            ? cart.deliveryHeaderLabel
             : (auth.currentUser?.ministry.isNotEmpty ?? false)
             ? auth.currentUser!.ministry
             : 'حدد موقع التوصيل',

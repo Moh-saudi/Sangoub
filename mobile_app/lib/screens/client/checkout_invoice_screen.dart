@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/constants/colors.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/customer_address_book.dart';
 import '../../core/services/geidea_checkout_launcher.dart';
 import '../../core/services/supabase_service.dart';
 import '../../providers/auth_provider.dart';
@@ -19,6 +20,7 @@ import '../../models/user_model.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/checkout_totals.dart';
 import '../../widgets/checkout_payment_methods.dart';
+import '../../widgets/confirm_delivery_address_sheet.dart';
 import '../../widgets/delivery_location_dialog.dart';
 import '../auth/login_screen.dart';
 import '../profile/account_info_screen.dart';
@@ -233,7 +235,11 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
           }
         }
       }
-      if (selected == null && cart.selectedMinistry.isEmpty) {
+      // A location found automatically gives way to the customer's own
+      // default address.
+      final noChosenLocation =
+          cart.selectedMinistry.isEmpty || !cart.deliveryLocationConfirmed;
+      if (selected == null && noChosenLocation) {
         for (final address in addresses) {
           if (address['isDefault'] == true &&
               (address['fullAddress'] as String).isNotEmpty) {
@@ -248,7 +254,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         _selectedAddressId = selected?['id']?.toString();
       });
 
-      if (cart.selectedMinistry.isEmpty && selected != null) {
+      if (noChosenLocation && selected != null) {
         _useSavedAddress(cart, selected);
       }
     } catch (error) {
@@ -276,7 +282,15 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       details: (address['details'] as String).trim(),
       latitude: address['lat'] as double?,
       longitude: address['lng'] as double?,
+      placeName: _addressTitle(address),
     );
+  }
+
+  /// The customer's own name for a saved address (home, work...), for the
+  /// header; the generic default title is not shown.
+  static String _addressTitle(Map<String, dynamic> address) {
+    final title = (address['title'] ?? '').toString().trim();
+    return title == 'عنواني' ? '' : title;
   }
 
   Map<String, dynamic> _mapSavedAddress(Map<String, dynamic> row) {
@@ -486,6 +500,71 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     setState(() => _selectedAddressId = address['id']?.toString());
   }
 
+  /// Before the first order from a location found by GPS, the customer
+  /// confirms it, names it and adds the details; it is then saved to their
+  /// addresses. Returns true when checkout can go on.
+  Future<bool> _confirmDetectedLocation(CartProvider cart) async {
+    final address = cart.selectedAddressLine;
+    final placeName = cart.deliveryHeaderLabel == address
+        ? ''
+        : cart.deliveryHeaderLabel;
+    final lat = cart.selectedLatitude;
+    final lng = cart.selectedLongitude;
+    final result = await showConfirmDeliveryAddressSheet(
+      context,
+      placeName: placeName,
+      address: address,
+    );
+    if (!mounted || result == null) return false;
+    if (result.changeOnMap) {
+      await _showMinistryPicker(context, cart);
+      return mounted && cart.deliveryLocationConfirmed;
+    }
+    final confirmed = result.address!;
+    final details = [
+      confirmed.building,
+      if (confirmed.landmark.isNotEmpty) 'بجوار ${confirmed.landmark}',
+    ].where((part) => part.isNotEmpty).join('، ');
+    try {
+      final saved = await CustomerAddressBook().write(
+        'add',
+        address: {
+          'title': confirmed.title,
+          'fullAddress': address,
+          'details': details,
+          'notes': confirmed.notes,
+          if (lat != null && lng != null)
+            'coordinates': {'latitude': lat, 'longitude': lng},
+        },
+      );
+      if (saved == null) throw StateError('address not saved');
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تعذّر حفظ العنوان. تحقق من الاتصال وحاول مرة أخرى.',
+              style: GoogleFonts.cairo(),
+            ),
+          ),
+        );
+      }
+      return false;
+    }
+    if (!mounted) return false;
+    cart.setDeliveryLocation(
+      address: address,
+      details: details,
+      latitude: lat,
+      longitude: lng,
+      placeName: placeName.isEmpty
+          ? confirmed.title
+          : '${confirmed.title} - $placeName',
+    );
+    await _loadSavedAddresses();
+    return mounted;
+  }
+
   Future<void> _processCheckout() async {
     if (_isProcessing) return;
     final cart = Provider.of<CartProvider>(context, listen: false);
@@ -519,6 +598,16 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         ),
       );
       return;
+    }
+
+    if (!cart.deliveryLocationConfirmed) {
+      await _loadSavedAddresses();
+      if (!mounted) return;
+      if (!cart.deliveryLocationConfirmed &&
+          !await _confirmDetectedLocation(cart)) {
+        return;
+      }
+      if (!mounted) return;
     }
 
     final catalog = context.read<CatalogProvider>();

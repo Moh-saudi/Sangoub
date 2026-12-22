@@ -87,7 +87,7 @@ class CustomerPageFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final shell = context.read<CustomerShellController>();
     final cartAddress = context.select<CartProvider, String>(
-      (cart) => cart.selectedMinistry,
+      (cart) => cart.deliveryHeaderLabel,
     );
     final savedAddress = context.select<AuthProvider, String>(
       (auth) => auth.currentUser?.ministry ?? '',
