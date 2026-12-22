@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../constants/colors.dart';
@@ -25,8 +27,11 @@ class AppTheme {
 
   static Widget compactTypography(BuildContext context, Widget child) {
     final media = MediaQuery.of(context);
+    // The phone's text-size setting still enlarges the app, but by at most
+    // 15%, so a large system setting cannot blow cards and headers up.
+    final platform = media.textScaler.clamp(maxScaleFactor: 1.15);
     return MediaQuery(
-      data: media.copyWith(textScaler: _CompactTextScaler(media.textScaler)),
+      data: media.copyWith(textScaler: _CompactTextScaler(platform)),
       child: child,
     );
   }
@@ -122,6 +127,8 @@ class AppTheme {
 class _CompactTextScaler extends TextScaler {
   const _CompactTextScaler(this.platform);
 
+  static const _appTextFactor = 0.92;
+
   final TextScaler platform;
 
   @override
@@ -130,7 +137,11 @@ class _CompactTextScaler extends TextScaler {
     final size = fontSize <= 10
         ? fontSize
         : (fontSize <= 20 ? 10 + (fontSize - 10) * 0.6 : fontSize * 0.8);
-    return platform.scale(size);
+    // The whole app reads one step smaller than the raw design sizes, while
+    // labels never drop below 10 before the phone's own setting applies.
+    return platform.scale(
+      fontSize <= 10 ? size : math.max(10, size * _appTextFactor),
+    );
   }
 
   @override
