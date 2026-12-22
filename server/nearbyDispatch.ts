@@ -3,6 +3,7 @@ import { advanceStoreTicket } from './storeTicket.ts';
 import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
+import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
 
 export const nearbyDispatchActions = [
   'nearby-dispatch-settings', 'save-nearby-dispatch-settings',
@@ -90,6 +91,15 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
   if (data?.error) {
     const [status, message] = errors[data.error] ?? [409, 'الإسناد غير متاح حاليًا.'];
     throw new AdminError(status, message);
+  }
+  if (action === 'courier-availability') {
+    // The fleet map keeps the courier's status and last location even after
+    // they stop receiving orders.
+    await recordCourierPresence(client, actor.uid, {
+      receiving: input.available === true,
+      point: input.available === true ? readPresencePoint(input.coordinates) : null,
+      appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
+    });
   }
   if (action === 'request-nearby-courier' && data?.pending) {
     // The courier has a minute to answer: tell their phone too, so the

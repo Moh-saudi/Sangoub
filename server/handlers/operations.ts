@@ -4,6 +4,7 @@ import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
 import { nearbyDispatch, nearbyDispatchActions } from '../nearbyDispatch.ts';
+import { classifyPresence, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
@@ -128,12 +129,17 @@ export default async function handler(req: any, res: any) {
    const client = supabaseAdminClient();
    const nowMs = Date.now();
    const nowIso = new Date(nowMs).toISOString();
-   const [profilesRes, rolesRes, locationsRes, availabilityRes] = await Promise.all([
+   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes] = await Promise.all([
     client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate'),
     client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
     client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
+    client.from('courier_presence').select('*'),
    ]);
+   // Missing before the presence table exists; the map then works as before.
+   const presenceById = new Map<string, PresenceRow>(
+    (presenceRes.error ? [] : presenceRes.data || []).map((row: any) => [String(row.courier_id), row as PresenceRow]),
+   );
    if (profilesRes.error || rolesRes.error) {
     throw new AdminError(503, 'تعذر تحميل بيانات المناديب.');
    }
@@ -212,6 +218,16 @@ export default async function handler(req: any, res: any) {
      locationUpdatedAt = loc.updated_at || null;
     }
 
+    const presence = presenceById.get(id);
+    const presenceState = classifyPresence(presence, nowMs);
+    const presenceHasPoint = Boolean(presence && isValidCoord(presence.latitude, presence.longitude) && presence.location_at);
+    if (presenceHasPoint && (!locationUpdatedAt || new Date(presence!.location_at!).getTime() > new Date(locationUpdatedAt).getTime() - 1000)) {
+     latitude = Number(presence!.latitude);
+     longitude = Number(presence!.longitude);
+     locationUpdatedAt = presence!.location_at;
+     locationSource = presenceState.state === 'moving' || presenceState.state === 'stopped' ? 'live' : 'last_known';
+    }
+
     return {
      id,
      name: String(p.full_name || '').trim() || 'مندوب سنجوب',
@@ -228,10 +244,32 @@ export default async function handler(req: any, res: any) {
      isAvailableNearby,
      isTrackingLive,
      isOnline: isAvailableNearby || isTrackingLive,
+     presence: presenceState.state,
+     receiving: presence?.receiving ?? null,
+     receivingChangedAt: presence?.receiving_changed_at ?? null,
+     stoppedSince: presenceState.stoppedSince,
+     lastSeenAt: presence?.last_seen_at ?? null,
+     speedKmh: presence?.speed != null && presenceState.state === 'moving' ? Math.round(Number(presence.speed) * 3.6) : null,
+     accuracyMeters: presence?.accuracy != null ? Math.round(Number(presence.accuracy)) : null,
+     appVersion: presence?.app_version ?? null,
     };
    });
 
    return res.status(200).json({ couriers, updatedAt: nowIso });
+  }
+  if (input.action === 'courier-presence') {
+   requireOperationalAccess(context);
+   if (role !== 'courier') throw new AdminError(403,'هذه العملية متاحة لحساب المندوب فقط.');
+   // A heartbeat while the app runs: it never turns receiving on, and carries
+   // a location only while the courier is receiving orders.
+   const client = supabaseAdminClient();
+   const receiving = input.receiving === true;
+   await recordCourierPresence(client, actor.uid, {
+    receiving: receiving ? undefined : false,
+    point: receiving ? readPresencePoint(input.coordinates) : null,
+    appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
+   });
+   return res.status(200).json({ok:true});
   }
   if (input.action === 'courier-location') {
    requireOperationalAccess(context);
@@ -247,6 +285,7 @@ export default async function handler(req: any, res: any) {
    if (input.active && !['assigned','picked_up','with_courier'].includes(order.status)) throw new AdminError(409,'لا يمكن تتبع هذا الطلب في حالته الحالية.');
    const {error} = await client.from('courier_locations').upsert({courier_id:actor.uid,latitude:point.latitude,longitude:point.longitude,is_online:input.active,updated_at:new Date().toISOString()},{onConflict:'courier_id'});
    if (error) throw new AdminError(503,'تعذر حفظ موقع المندوب.');
+   await recordCourierPresence(client, actor.uid, { point: readPresencePoint(point) });
    return res.status(200).json({ok:true});
   }
   if (input.action==='store-stage') {

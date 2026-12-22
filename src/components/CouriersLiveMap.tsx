@@ -6,15 +6,12 @@ import {
   Building2,
   Car,
   Compass,
-  MapPin,
   Navigation,
   Phone,
   Radio,
   RefreshCw,
   Route,
   Search,
-  Signal,
-  Users,
 } from 'lucide-react';
 import { authenticatedApi } from '../lib/authenticatedApi';
 import { supabase } from '../lib/supabase';
@@ -46,9 +43,69 @@ type LiveCourierEntry = {
   isAvailableNearby: boolean;
   isTrackingLive: boolean;
   isOnline: boolean;
+  presence?: PresenceState;
+  receiving?: boolean | null;
+  receivingChangedAt?: string | null;
+  stoppedSince?: string | null;
+  lastSeenAt?: string | null;
+  speedKmh?: number | null;
+  accuracyMeters?: number | null;
+  appVersion?: string | null;
 };
 
-type FleetFilter = 'all' | 'mapped' | 'in_trip' | 'available' | 'no_signal';
+type PresenceState = 'moving' | 'stopped' | 'off' | 'lost' | 'offline';
+type FleetStatus = 'in_trip' | PresenceState;
+type FleetFilter = 'all' | FleetStatus;
+
+/** Colors and words for each courier status, used by markers, chips and counts. */
+const STATUS_META: Record<FleetStatus, { label: string; color: string; chip: string }> = {
+  in_trip: { label: 'في توصيلة', color: '#FF5900', chip: 'bg-[#fff0e7] text-[#b83f00] border-orange-200' },
+  moving: { label: 'متاح ويتحرك', color: '#059669', chip: 'bg-emerald-50 text-[#047857] border-emerald-200' },
+  stopped: { label: 'متاح وواقف', color: '#CA8A04', chip: 'bg-amber-50 text-amber-800 border-amber-200' },
+  off: { label: 'قافل الاستقبال', color: '#475569', chip: 'bg-slate-100 text-slate-700 border-slate-300' },
+  lost: { label: 'انقطع الاتصال', color: '#DC2626', chip: 'bg-rose-50 text-rose-700 border-rose-200' },
+  offline: { label: 'التطبيق مقفول', color: '#94A3B8', chip: 'bg-slate-50 text-slate-500 border-slate-200' },
+};
+
+const STATUS_ORDER: FleetStatus[] = ['in_trip', 'moving', 'stopped', 'lost', 'off', 'offline'];
+
+function courierFleetStatus(c: LiveCourierEntry, inTrip: boolean): FleetStatus {
+  if (inTrip) return 'in_trip';
+  if (c.presence && c.presence !== 'offline') return c.presence;
+  // Before the courier updates the app there is no presence record yet.
+  if (c.isOnline) return 'stopped';
+  return 'offline';
+}
+
+function formatSince(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 1) return 'أقل من دقيقة';
+  if (minutes < 60) return `${minutes} د`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} س ${minutes % 60 ? `${minutes % 60} د` : ''}`.trim();
+  return `${Math.floor(hours / 24)} يوم`;
+}
+
+/** One line under the courier's name that explains the status. */
+function statusDetail(c: LiveCourierEntry, status: FleetStatus): string {
+  switch (status) {
+    case 'moving':
+      return c.speedKmh ? `يتحرك بسرعة ${c.speedKmh} كم/س` : 'يتحرك الآن';
+    case 'stopped':
+      return c.stoppedSince ? `واقف منذ ${formatSince(c.stoppedSince)}` : 'يستقبل الطلبات';
+    case 'off':
+      return c.receivingChangedAt
+        ? `قفل الاستقبال منذ ${formatSince(c.receivingChangedAt)} · التطبيق شغال`
+        : 'التطبيق شغال والاستقبال مقفول';
+    case 'lost':
+      return `آخر إشارة منذ ${formatSince(c.lastSeenAt)} وهو مفعّل الاستقبال`;
+    case 'offline':
+      return c.lastSeenAt ? `آخر ظهور منذ ${formatSince(c.lastSeenAt)}` : 'لم يفتح تطبيق المندوب بعد';
+    default:
+      return '';
+  }
+}
 
 const validPoint = (lat: unknown, lng: unknown): lat is number =>
   typeof lat === 'number' &&
@@ -68,18 +125,13 @@ function formatRelativeTime(iso: string | null): string {
 }
 
 function makeCourierMarkerIcon(
-  mode: 'in_trip' | 'available' | 'last_known',
+  status: FleetStatus,
   vehicleType: string,
   selected: boolean
 ) {
-  const bg =
-    mode === 'in_trip' ? '#FF5900' : mode === 'available' ? '#059669' : '#475569';
-  const ring =
-    mode === 'in_trip'
-      ? 'rgba(255, 89, 0, 0.28)'
-      : mode === 'available'
-        ? 'rgba(5, 150, 105, 0.25)'
-        : 'rgba(71, 85, 105, 0.18)';
+  const bg = STATUS_META[status].color;
+  const ring = `${bg}40`;
+  const faded = status === 'offline' ? 'opacity:0.75;' : '';
   const carSvg =
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>';
   const bikeSvg =
@@ -89,9 +141,19 @@ function makeCourierMarkerIcon(
   const border = selected ? '3px solid #0F172A' : '2.5px solid #FFFFFF';
   return L.divIcon({
     className: 'sangoub-fleet-marker',
-    html: `<div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:#FFFFFF;border:${border};box-shadow:0 0 0 5px ${ring},0 4px 12px rgba(15,23,42,0.22);display:flex;align-items:center;justify-content:center;transform:${scale};transition:transform .15s ease;">${svg}</div>`,
+    html: `<div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:#FFFFFF;border:${border};box-shadow:0 0 0 5px ${ring},0 4px 12px rgba(15,23,42,0.22);${faded}display:flex;align-items:center;justify-content:center;transform:${scale};transition:transform .15s ease;">${svg}</div>`,
     iconSize: [36, 36],
     iconAnchor: [18, 18],
+  });
+}
+
+function makeStoreMarkerIcon(open: boolean) {
+  const bg = open ? '#0F172A' : '#94A3B8';
+  return L.divIcon({
+    className: 'sangoub-store-marker',
+    html: `<div style="width:26px;height:26px;border-radius:8px;background:${bg};color:#FFFFFF;border:2px solid #FFFFFF;box-shadow:0 3px 8px rgba(15,23,42,0.25);display:flex;align-items:center;justify-content:center;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.4-4.4A2 2 0 0 1 7.8 2h8.4a2 2 0 0 1 1.4.6L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M2 7h20v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-2-1 2.7 2.7 0 0 1-4 0 2.7 2.7 0 0 1-4 0 2.7 2.7 0 0 1-2 1 2 2 0 0 1-2-2z"/></svg></div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
   });
 }
 
@@ -140,6 +202,8 @@ export function CouriersLiveMap({
   const zonesLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const couriersLayerRef = useRef<L.LayerGroup | null>(null);
+  const storesLayerRef = useRef<L.LayerGroup | null>(null);
+  const [showStores, setShowStores] = useState(true);
   const initialFitDoneRef = useRef(false);
 
   const fetchLiveFleet = useCallback(async (manual = false) => {
@@ -201,6 +265,12 @@ export function CouriersLiveMap({
     return map;
   }, [orders]);
 
+  const statusById = useMemo(() => {
+    const map = new Map<string, FleetStatus>();
+    for (const c of liveCouriers ?? []) map.set(c.id, courierFleetStatus(c, activeOrderByCourier.has(c.id)));
+    return map;
+  }, [liveCouriers, activeOrderByCourier]);
+
   const storeNameById = useMemo(
     () => new Map(stores.map((s) => [s.id, s.name])),
     [stores]
@@ -245,9 +315,9 @@ export function CouriersLiveMap({
         return entry;
       })
       .sort((a, b) => {
-        const aInTrip = activeOrderByCourier.has(a.id) ? 3 : a.isOnline ? 2 : a.latitude != null ? 1 : 0;
-        const bInTrip = activeOrderByCourier.has(b.id) ? 3 : b.isOnline ? 2 : b.latitude != null ? 1 : 0;
-        if (bInTrip !== aInTrip) return bInTrip - aInTrip;
+        const rank = (c: LiveCourierEntry) =>
+          STATUS_ORDER.indexOf(courierFleetStatus(c, activeOrderByCourier.has(c.id)));
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
         return a.name.localeCompare(b.name, 'ar');
       });
   }, [liveCouriers, rosterFallback, realtimePoint, activeOrderByCourier]);
@@ -277,36 +347,35 @@ export function CouriersLiveMap({
     };
   }, [selectedCourierId]);
 
+  const statusOf = useCallback(
+    (c: LiveCourierEntry) => statusById.get(c.id) ?? courierFleetStatus(c, activeOrderByCourier.has(c.id)),
+    [statusById, activeOrderByCourier]
+  );
+
   const counts = useMemo(() => {
-    const total = mergedCouriers.length;
-    const online = mergedCouriers.filter((c) => c.isOnline).length;
-    const inTrip = mergedCouriers.filter((c) => activeOrderByCourier.has(c.id)).length;
-    const mapped = mergedCouriers.filter((c) => validPoint(c.latitude, c.longitude)).length;
-    return {
-      total,
-      online,
-      inTrip,
-      mapped,
-      noSignal: total - mapped,
+    const byStatus: Record<FleetStatus, number> = {
+      in_trip: 0, moving: 0, stopped: 0, off: 0, lost: 0, offline: 0,
     };
-  }, [mergedCouriers, activeOrderByCourier]);
+    for (const c of mergedCouriers) byStatus[statusOf(c)] += 1;
+    return {
+      total: mergedCouriers.length,
+      receiving: byStatus.moving + byStatus.stopped,
+      byStatus,
+      mapped: mergedCouriers.filter((c) => validPoint(c.latitude, c.longitude)).length,
+    };
+  }, [mergedCouriers, statusOf]);
 
   const filteredCouriers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mergedCouriers.filter((c) => {
-      const hasCoord = validPoint(c.latitude, c.longitude);
-      const inTrip = activeOrderByCourier.has(c.id);
-      if (filter === 'mapped' && !hasCoord) return false;
-      if (filter === 'in_trip' && !inTrip) return false;
-      if (filter === 'available' && !c.isAvailableNearby && !c.isTrackingLive) return false;
-      if (filter === 'no_signal' && hasCoord) return false;
+      if (filter !== 'all' && statusOf(c) !== filter) return false;
       if (!q) return true;
       const ord = activeOrderByCourier.get(c.id);
       const stName = c.storeId ? storeNameById.get(c.storeId) || '' : '';
       return [c.name, c.phone, c.vehiclePlate, stName, ord?.orderNumber, ord?.deliveryAddress]
         .some((v) => String(v || '').toLowerCase().includes(q));
     });
-  }, [mergedCouriers, filter, search, activeOrderByCourier, storeNameById]);
+  }, [mergedCouriers, filter, search, activeOrderByCourier, storeNameById, statusOf]);
 
   const selectedCourier = useMemo(
     () => mergedCouriers.find((c) => c.id === selectedCourierId) || null,
@@ -344,6 +413,7 @@ export function CouriersLiveMap({
     }).addTo(instance);
 
     zonesLayerRef.current = L.layerGroup().addTo(instance);
+    storesLayerRef.current = L.layerGroup().addTo(instance);
     routeLayerRef.current = L.layerGroup().addTo(instance);
     couriersLayerRef.current = L.layerGroup().addTo(instance);
     mapRef.current = instance;
@@ -361,8 +431,31 @@ export function CouriersLiveMap({
       zonesLayerRef.current = null;
       routeLayerRef.current = null;
       couriersLayerRef.current = null;
+      storesLayerRef.current = null;
     };
   }, []);
+
+  // Store locations, so couriers can be seen against the stores they serve.
+  useEffect(() => {
+    const group = storesLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (!showStores) return;
+    for (const store of stores) {
+      const lat = store.coordinates?.latitude ?? store.latitude;
+      const lng = store.coordinates?.longitude ?? store.longitude;
+      if (!validPoint(lat, lng)) continue;
+      const label = document.createElement('div');
+      label.className = 'text-right font-bold text-xs';
+      label.textContent = `${store.name} · ${store.status === 'closed' ? 'مغلق' : store.status === 'busy' ? 'مشغول' : 'مفتوح'}`;
+      L.marker([lat, Number(lng)], {
+        zIndexOffset: 50,
+        icon: makeStoreMarkerIcon(store.status !== 'closed'),
+      })
+        .bindTooltip(label, { direction: 'top', offset: [0, -12] })
+        .addTo(group);
+    }
+  }, [stores, showStores]);
 
   // Render Coverage Zones
   useEffect(() => {
@@ -402,22 +495,16 @@ export function CouriersLiveMap({
       const lng = c.longitude;
       const pos: L.LatLngExpression = [lat, lng];
       mappedCoords.push(pos);
-      const inTrip = activeOrderByCourier.has(c.id);
-      const mode: 'in_trip' | 'available' | 'last_known' = inTrip
-        ? 'in_trip'
-        : c.isOnline
-          ? 'available'
-          : 'last_known';
+      const status = statusOf(c);
       const marker = L.marker(pos, {
-        zIndexOffset: c.id === selectedCourierId ? 500 : inTrip ? 350 : c.isOnline ? 250 : 120,
-        icon: makeCourierMarkerIcon(mode, c.vehicleType, c.id === selectedCourierId),
+        zIndexOffset: c.id === selectedCourierId ? 500 : 400 - STATUS_ORDER.indexOf(status) * 50,
+        icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId),
       });
 
       const tooltipEl = document.createElement('div');
       tooltipEl.className = 'text-right font-bold text-xs';
-      tooltipEl.textContent = `${cleanCourierName(c.name, c.phone)} · ${
-        inTrip ? 'في رحلة توصيل' : c.isOnline ? 'متاح الآن' : 'آخر موقع معروف'
-      }`;
+      const detail = statusDetail(c, status);
+      tooltipEl.textContent = `${cleanCourierName(c.name, c.phone)} · ${STATUS_META[status].label}${detail ? ` · ${detail}` : ''}`;
       marker.bindTooltip(tooltipEl, { direction: 'top', offset: [0, -14] });
       marker.on('click', () => {
         setSelectedCourierId(c.id);
@@ -437,7 +524,7 @@ export function CouriersLiveMap({
         instance.fitBounds(L.latLngBounds(mappedCoords), { padding: [48, 48], maxZoom: 15 });
       }
     }
-  }, [mergedCouriers, activeOrderByCourier, selectedCourierId]);
+  }, [mergedCouriers, statusOf, selectedCourierId]);
 
   // Render Selected Active Trip Route & Destination
   useEffect(() => {
@@ -566,54 +653,33 @@ export function CouriersLiveMap({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 flex items-center justify-between">
-            <div>
-              <span className="block text-[11px] font-bold text-[#64748B]">إجمالي المناديب</span>
-              <strong className="text-xl font-black tabular-nums text-[#0F172A]">
-                {counts.total}
-              </strong>
-            </div>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700">
-              <Users size={17} />
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 flex items-center justify-between">
-            <div>
-              <span className="block text-[11px] font-bold text-[#64748B]">متاح / متصل الآن</span>
-              <strong className="text-xl font-black tabular-nums text-[#059669]">
-                {counts.online}
-              </strong>
-            </div>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 border border-emerald-200 text-[#059669]">
-              <Signal size={17} />
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 flex items-center justify-between">
-            <div>
-              <span className="block text-[11px] font-bold text-[#64748B]">في رحلة توصيل</span>
-              <strong className="text-xl font-black tabular-nums text-[#FF5900]">
-                {counts.inTrip}
-              </strong>
-            </div>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fff0e7] border border-orange-200 text-[#FF5900]">
-              <Route size={17} />
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 flex items-center justify-between">
-            <div>
-              <span className="block text-[11px] font-bold text-[#64748B]">بدون إشارة GPS</span>
-              <strong className="text-xl font-black tabular-nums text-[#475569]">
-                {counts.noSignal}
-              </strong>
-            </div>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-500">
-              <MapPin size={17} />
-            </span>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
+          {(
+            [
+              ['all', 'إجمالي المناديب', counts.total, '#0F172A'],
+              ...STATUS_ORDER.map((key) => [key, STATUS_META[key].label, counts.byStatus[key], STATUS_META[key].color] as const),
+            ] as const
+          )
+            .filter(([key]) => key !== 'offline')
+            .map(([key, label, count, color]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key as FleetFilter)}
+                aria-pressed={filter === key}
+                className={`rounded-xl border p-3 text-right cursor-pointer transition-colors ${
+                  filter === key ? 'border-[#0F172A] bg-white ring-2 ring-slate-200' : 'border-slate-200 bg-[#F8FAFC] hover:bg-white'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#64748B]">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+                  {label}
+                </span>
+                <strong className="block text-xl font-black tabular-nums mt-0.5" style={{ color }}>
+                  {count}
+                </strong>
+              </button>
+            ))}
         </div>
 
         {loadError && (
@@ -642,26 +708,22 @@ export function CouriersLiveMap({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['all', 'الكل', counts.total],
-                ['mapped', 'على الخريطة', counts.mapped],
-                ['in_trip', 'في رحلة', counts.inTrip],
-                ['available', 'متاح الآن', counts.online],
-                ['no_signal', 'بدون موقع', counts.noSignal],
-              ] as const
-            ).map(([key, label, count]) => (
+            {(['all', ...STATUS_ORDER] as FleetFilter[]).map((key) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setFilter(key)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
                   filter === key
                     ? 'border-[#FF5900] bg-[#fff0e7] text-[#b83f00]'
                     : 'border-slate-200 bg-white text-[#64748B] hover:bg-slate-50'
                 }`}
               >
-                {label} <span className="tabular-nums">({count})</span>
+                {key !== 'all' && (
+                  <span className="h-2 w-2 rounded-full" style={{ background: STATUS_META[key].color }} />
+                )}
+                {key === 'all' ? 'الكل' : STATUS_META[key].label}{' '}
+                <span className="tabular-nums">({key === 'all' ? counts.total : counts.byStatus[key]})</span>
               </button>
             ))}
           </div>
@@ -680,7 +742,8 @@ export function CouriersLiveMap({
                 const cName = cleanCourierName(c.name, c.phone);
                 const ord = activeOrderByCourier.get(c.id);
                 const dedicatedStore = c.storeId ? storeNameById.get(c.storeId) : undefined;
-                const hasCoord = validPoint(c.latitude, c.longitude);
+                const status = statusOf(c);
+                const detail = statusDetail(c, status);
                 const isSelected = selectedCourierId === c.id;
 
                 return (
@@ -713,25 +776,16 @@ export function CouriersLiveMap({
                             {cName}
                           </strong>
                           <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
-                              ord
-                                ? 'bg-[#fff0e7] text-[#b83f00] border-orange-200'
-                                : c.isOnline
-                                  ? 'bg-emerald-50 text-[#059669] border-emerald-200'
-                                  : hasCoord
-                                    ? 'bg-slate-100 text-slate-700 border-slate-200'
-                                    : 'bg-slate-50 text-slate-400 border-slate-200'
-                            }`}
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold border ${STATUS_META[status].chip}`}
                           >
-                            {ord
-                              ? 'في رحلة'
-                              : c.isOnline
-                                ? 'متاح الآن'
-                                : hasCoord
-                                  ? 'آخر موقع'
-                                  : 'بدون GPS'}
+                            {STATUS_META[status].label}
                           </span>
                         </div>
+                        {detail && (
+                          <p className="m-0 mt-0.5 text-[11px] font-bold" style={{ color: STATUS_META[status].color }}>
+                            {detail}
+                          </p>
+                        )}
 
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#64748B]">
                           {c.phone && (
@@ -761,7 +815,11 @@ export function CouriersLiveMap({
                       </span>
 
                       <span className="text-[#64748B] font-medium">
-                        {ord ? `طلب #${ord.orderNumber}` : formatRelativeTime(c.locationUpdatedAt)}
+                        {ord
+                          ? `طلب #${ord.orderNumber}`
+                          : c.locationUpdatedAt
+                            ? `الموقع: ${formatRelativeTime(c.locationUpdatedAt)}`
+                            : 'لا يوجد موقع'}
                       </span>
                     </div>
                   </button>
@@ -780,32 +838,40 @@ export function CouriersLiveMap({
               aria-label="خريطة انتشار المناديب ومواقعهم الحية"
             />
 
-            {/* Top Legend Pill */}
-            <div className="pointer-events-none absolute top-3 right-3 z-[500] flex flex-wrap gap-1.5">
-              <span className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] shadow-xs">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#059669]" />
-                متاح ({counts.online})
-              </span>
-              <span className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] shadow-xs">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#FF5900]" />
-                في رحلة ({counts.inTrip})
-              </span>
-              <span className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] shadow-xs">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#475569]" />
-                على الخريطة ({counts.mapped})
-              </span>
+            {/* Map key */}
+            <div className="pointer-events-none absolute top-3 right-3 left-3 z-[500] flex flex-wrap gap-1.5">
+              {STATUS_ORDER.map((key) => (
+                <span
+                  key={key}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#0F172A] shadow-xs"
+                >
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: STATUS_META[key].color }} />
+                  {STATUS_META[key].label} ({counts.byStatus[key]})
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowStores((v) => !v)}
+                aria-pressed={showStores}
+                className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold shadow-xs cursor-pointer ${
+                  showStores ? 'border-[#0F172A] bg-[#0F172A] text-white' : 'border-slate-200 bg-white/95 text-[#0F172A]'
+                }`}
+              >
+                <Building2 size={12} />
+                المتاجر
+              </button>
             </div>
 
             {/* Selected Courier Status Overlay */}
             {selectedCourier && !validPoint(selectedCourier.latitude, selectedCourier.longitude) && (
               <div className="absolute bottom-3 right-3 left-3 sm:left-auto z-[500] rounded-xl border border-amber-200 bg-amber-50/95 px-3.5 py-2.5 text-xs font-bold text-amber-900 shadow-sm">
-                المندوب <strong>{cleanCourierName(selectedCourier.name, selectedCourier.phone)}</strong> لم يفعّل مشاركة موقعه من تطبيق المندوب حتى الآن.
+                لا يوجد موقع معروف للمندوب <strong>{cleanCourierName(selectedCourier.name, selectedCourier.phone)}</strong>. يظهر موقعه أول ما يفعّل استقبال الطلبات.
               </div>
             )}
 
             {!selectedCourier && counts.mapped === 0 && !loading && (
               <div className="pointer-events-none absolute bottom-3 right-3 z-[500] rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#64748B] shadow-xs">
-                تظهر مواقع المناديب على الخريطة فور تفعيل توفرهم أو بدء رحلة توصيل.
+                تظهر مواقع المناديب على الخريطة أول ما يفعّلون استقبال الطلبات أو يبدأون توصيلة.
               </div>
             )}
           </div>
@@ -824,11 +890,14 @@ export function CouriersLiveMap({
                   <span className="text-[11px] text-[#64748B]">
                     {selectedActiveOrder
                       ? `طلب #${selectedActiveOrder.orderNumber} · ${selectedActiveOrder.deliveryAddress || 'وجهة العميل'}`
-                      : selectedCourier.isOnline
-                        ? 'متاح حاليًا لاستقبال الطلبات داخل مناطق التغطية'
-                        : selectedCourier.locationUpdatedAt
-                          ? `آخر إشارة GPS: ${formatRelativeTime(selectedCourier.locationUpdatedAt)}`
-                          : 'بانتظار مشاركة الموقع من جهاز المندوب'}
+                      : [
+                          STATUS_META[statusOf(selectedCourier)].label,
+                          statusDetail(selectedCourier, statusOf(selectedCourier)),
+                          selectedCourier.accuracyMeters ? `دقة الموقع ${selectedCourier.accuracyMeters} م` : '',
+                          selectedCourier.appVersion ? `إصدار التطبيق ${selectedCourier.appVersion}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                   </span>
                 </div>
               </div>

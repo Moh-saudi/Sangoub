@@ -214,9 +214,8 @@ class CourierTask {
   double get itemsTotal => items.fold(0, (sum, item) => sum + item.lineTotal);
 
   /// The store marked a part ready and the courier has not taken it yet.
-  CourierPickupPoint? get readyPickup => pickupPoints
-      .where((point) => point.ready && !point.pickedUp)
-      .firstOrNull;
+  CourierPickupPoint? get readyPickup =>
+      pickupPoints.where((point) => point.ready && !point.pickedUp).firstOrNull;
 
   /// 0: the store prepares, 1: pick up from the store, 2: hand to customer.
   int get step => onTheWay
@@ -419,7 +418,9 @@ class CourierService {
   ) async {
     final token = await _token();
     if (token == null) {
-      throw const ApiRequestException('انتهت جلسة الدخول. سجّل الدخول مرة أخرى.');
+      throw const ApiRequestException(
+        'انتهت جلسة الدخول. سجّل الدخول مرة أخرى.',
+      );
     }
     final response = await _client
         .post(
@@ -439,7 +440,8 @@ class CourierService {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiRequestException(
-        data['error']?.toString() ?? 'تعذر تنفيذ الطلب (${response.statusCode}).',
+        data['error']?.toString() ??
+            'تعذر تنفيذ الطلب (${response.statusCode}).',
       );
     }
     return data;
@@ -497,6 +499,8 @@ class CourierService {
     double? latitude,
     double? longitude,
     double? accuracy,
+    double? speed,
+    double? heading,
   }) => _operation({
     'action': 'courier-availability',
     'available': available,
@@ -505,7 +509,17 @@ class CourierService {
         'latitude': latitude,
         'longitude': longitude,
         'accuracy': accuracy,
+        if (speed != null && speed >= 0) 'speed': speed,
+        if (heading != null && heading >= 0) 'heading': heading,
       },
+  });
+
+  /// Tells the admin fleet map the app is running while the courier is not
+  /// receiving orders. It carries no location.
+  Future<void> presence({String? appVersion}) => _operation({
+    'action': 'courier-presence',
+    'receiving': false,
+    'appVersion': ?appVersion,
   });
 
   /// Returns true when the order is now this courier's.

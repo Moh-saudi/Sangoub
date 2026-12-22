@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { classifyPresence, nextPresenceRow, readPresencePoint } from './courierPresence.ts';
+
+const t0 = '2026-12-22T10:00:00.000Z';
+const at = (seconds: number) => new Date(Date.parse(t0) + seconds * 1000).toISOString();
+const ms = (seconds: number) => Date.parse(t0) + seconds * 1000;
+const capital = { latitude: 30.01732, longitude: 31.74569, accuracy: 10 };
+
+test('first point counts as a move and turning receiving on is timestamped', () => {
+  const row = nextPresenceRow('c1', null, { receiving: true, point: capital }, t0);
+  assert.equal(row.receiving, true);
+  assert.equal(row.receiving_changed_at, t0);
+  assert.equal(row.last_moved_at, t0);
+  assert.equal(classifyPresence(row, ms(30)).state, 'moving');
+});
+
+test('a courier who stays within 40 m becomes stopped, with the time they stopped', () => {
+  let row = nextPresenceRow('c1', null, { receiving: true, point: capital }, t0);
+  for (let s = 30; s <= 300; s += 30) {
+    row = nextPresenceRow('c1', row, { receiving: true, point: { ...capital, latitude: capital.latitude + 0.0001 } }, at(s));
+  }
+  assert.equal(row.receiving_changed_at, t0);
+  assert.equal(row.last_moved_at, t0);
+  const result = classifyPresence(row, ms(310));
+  assert.equal(result.state, 'stopped');
+  assert.equal(result.stoppedSince, t0);
+});
+
+test('leaving the circle or driving speed marks a new move', () => {
+  let row = nextPresenceRow('c1', null, { receiving: true, point: capital }, t0);
+  row = nextPresenceRow('c1', row, { point: { ...capital, latitude: capital.latitude + 0.001 } }, at(200));
+  assert.equal(row.last_moved_at, at(200));
+  row = nextPresenceRow('c1', row, { point: { ...row, latitude: row.latitude!, longitude: row.longitude!, speed: 5 } }, at(400));
+  assert.equal(row.last_moved_at, at(400));
+  assert.equal(classifyPresence(row, ms(420)).state, 'moving');
+});
+
+test('silence makes a receiving courier lost and an idle one offline', () => {
+  const receiving = nextPresenceRow('c1', null, { receiving: true, point: capital }, t0);
+  assert.equal(classifyPresence(receiving, ms(240)).state, 'lost');
+  const off = nextPresenceRow('c2', receiving, { receiving: false }, at(10));
+  assert.equal(off.receiving_changed_at, at(10));
+  assert.equal(off.latitude, capital.latitude, 'keeps the last location when receiving stops');
+  assert.equal(classifyPresence(off, ms(200)).state, 'off');
+  assert.equal(classifyPresence(off, ms(10 + 7 * 60)).state, 'offline');
+  assert.equal(classifyPresence(null, ms(0)).state, 'offline');
+});
+
+test('invalid points are ignored', () => {
+  assert.equal(readPresencePoint({ latitude: 91, longitude: 31 }), null);
+  assert.equal(readPresencePoint(null), null);
+  assert.deepEqual(readPresencePoint({ latitude: 30, longitude: 31, speed: -1 }), {
+    latitude: 30, longitude: 31, accuracy: null, speed: null, heading: null,
+  });
+});

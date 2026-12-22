@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Color;
 import 'package:geolocator/geolocator.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/services/api_service.dart';
 import '../core/services/courier_profile.dart';
@@ -46,6 +47,7 @@ class CourierController extends ChangeNotifier {
   static const _renewEvery = Duration(seconds: 30);
   static const _inboxEvery = Duration(seconds: 6);
   static const _tasksEvery = Duration(seconds: 20);
+  static const _presenceEvery = Duration(minutes: 2);
 
   /// The server refuses positions less precise than this.
   static const maxAccuracyMeters = 150.0;
@@ -66,6 +68,7 @@ class CourierController extends ChangeNotifier {
   Timer? _renewTimer;
   Timer? _inboxTimer;
   Timer? _tasksTimer;
+  Timer? _presenceTimer;
   bool _disposed = false;
 
   CourierEarnings? _earnings;
@@ -110,6 +113,30 @@ class CourierController extends ChangeNotifier {
     unawaited(refreshProfile());
     _tasksTimer ??= Timer.periodic(_tasksEvery, (_) => refreshTasks());
     _inboxTimer ??= Timer.periodic(_inboxEvery, (_) => _checkInbox());
+    unawaited(_reportPresence());
+    _presenceTimer ??= Timer.periodic(_presenceEvery, (_) => _reportPresence());
+  }
+
+  /// While not receiving, a light signal so the fleet map shows the app is
+  /// running. While receiving, the location renewals already say so.
+  Future<void> _reportPresence() async {
+    if (_available || _disposed) return;
+    try {
+      await _service.presence(appVersion: await _appVersion());
+    } catch (_) {
+      // The next signal tries again.
+    }
+  }
+
+  static String? _cachedVersion;
+  static Future<String?> _appVersion() async {
+    if (_cachedVersion != null) return _cachedVersion;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      return _cachedVersion = '${info.version}+${info.buildNumber}';
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> refreshEarnings() async {
@@ -245,11 +272,13 @@ class CourierController extends ChangeNotifier {
       if (value) {
         await _permission();
         final first = Completer<Position>();
-        _follow(onPosition: (position) {
-          if (!first.isCompleted && position.accuracy <= maxAccuracyMeters) {
-            first.complete(position);
-          }
-        });
+        _follow(
+          onPosition: (position) {
+            if (!first.isCompleted && position.accuracy <= maxAccuracyMeters) {
+              first.complete(position);
+            }
+          },
+        );
         final position = await first.future.timeout(
           const Duration(seconds: 25),
           onTimeout: () => throw const ApiRequestException(
@@ -275,7 +304,9 @@ class CourierController extends ChangeNotifier {
 
   static Future<void> _ensurePermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw const ApiRequestException('خدمة الموقع متوقفة. فعّل GPS ثم حاول مرة أخرى.');
+      throw const ApiRequestException(
+        'خدمة الموقع متوقفة. فعّل GPS ثم حاول مرة أخرى.',
+      );
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -324,6 +355,8 @@ class CourierController extends ChangeNotifier {
       latitude: position.latitude,
       longitude: position.longitude,
       accuracy: position.accuracy,
+      speed: position.speed,
+      heading: position.heading,
     );
     _lastPosition = position;
     _lastShared = DateTime.now();
@@ -377,6 +410,8 @@ class CourierController extends ChangeNotifier {
   /// Stops sharing before the courier signs out.
   Future<void> stop() async {
     _stopFollowing();
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
     if (_available) {
       _available = false;
       try {
@@ -391,6 +426,7 @@ class CourierController extends ChangeNotifier {
     _stopFollowing();
     _inboxTimer?.cancel();
     _tasksTimer?.cancel();
+    _presenceTimer?.cancel();
     super.dispose();
   }
 }
