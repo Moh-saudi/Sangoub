@@ -5,7 +5,7 @@ import { resolveSupabaseStoreUuid, supabase } from '../lib/supabase';
 import { saveRecord } from '../lib/firebase';
 import type { Store, Category, AddonGroup, ProductOptionGroup } from '../types';
 import { SUPERMARKET_CATEGORY_TEMPLATES, STORE_TYPES } from '../constants/taxonomy';
-import { parseProductsWorkbook } from '../utils/productExcel';
+import { parseProductsWorkbook, type VariantSheetErrorItem } from '../utils/productExcel';
 import { DEFAULT_ADDON_GROUPS } from '../utils/productVariants';
 import { MerchantModal } from './ui/MerchantModal';
 import {
@@ -90,9 +90,13 @@ export function BulkProductImportModal({
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedProductRow[]>([]);
   const [parsedAddonGroups, setParsedAddonGroups] = useState<AddonGroup[]>([]);
+  const [variantSheetErrors, setVariantSheetErrors] = useState<VariantSheetErrorItem[]>([]);
   const [workbookMeta, setWorkbookMeta] = useState<{
     sheetName: string;
     hasExtendedColumns: boolean;
+    hasOptionsSheet: boolean;
+    optionsSheetName?: string;
+    parsedOptionsCount: number;
     hasAddonGroupsSheet: boolean;
   } | null>(null);
   const targetStore = (selectedStoreId && stores.find(s => s.id === selectedStoreId)) || stores[0];
@@ -286,8 +290,6 @@ export function BulkProductImportModal({
         'الكمية_المتوفرة': 100,
         'متاح_للطلب': 'نعم',
         'صنف_مميز': 'نعم',
-        'نوع_الخيار_الأساسي': 'bread',
-        'خيارات_الأسعار': 'بلدي:12|شامي:14|سوري:20',
         'مجموعات_الإضافات': 'إضافات الفول والفلافل',
       },
       {
@@ -303,13 +305,11 @@ export function BulkProductImportModal({
         'الكمية_المتوفرة': 80,
         'متاح_للطلب': 'نعم',
         'صنف_مميز': 'لا',
-        'نوع_الخيار_الأساسي': 'size',
-        'خيارات_الأسعار': 'صغير:20|وسط:30|كبير:40',
         'مجموعات_الإضافات': 'كاتشب ومايونيز',
       },
     ];
 
-    // Sheet 1: Main Products Sheet
+    // Sheet 1: Main Products Sheet (clean, no pipe-delimited option strings!)
     const worksheet = XLSX.utils.json_to_sheet(sampleData);
     worksheet['!cols'] = [
       { wch: 32 }, // اسم بالعربي
@@ -324,9 +324,45 @@ export function BulkProductImportModal({
       { wch: 15 }, // الكمية المتوفرة
       { wch: 12 }, // متاح
       { wch: 12 }, // مميز
-      { wch: 18 }, // نوع الخيار الأساسي
-      { wch: 30 }, // خيارات الأسعار
       { wch: 28 }, // مجموعات الإضافات
+    ];
+
+    // Sheet 2: Clean Product Options Sheet (1 row per option value!)
+    const optionSheetRows = asEmpty
+      ? [
+          {
+            'كود_POS': '',
+            'اسم_المنتج_بالعربية': '',
+            'نوع_الخيار': 'bread',
+            'عنوان_المجموعة': 'نوع الخبز',
+            'اسم_الخيار': '',
+            'السعر': '',
+            'نمط_التسعير': 'سعر_كامل',
+            'لاحقة_SKU': '',
+            'افتراضي': 'نعم',
+            'متاح': 'نعم',
+          },
+        ]
+      : [
+          { 'كود_POS': 'FUL-001', 'اسم_المنتج_بالعربية': 'ساندوتش فول', 'نوع_الخيار': 'bread', 'عنوان_المجموعة': 'نوع الخبز', 'اسم_الخيار': 'بلدي', 'السعر': 12, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'BLD', 'افتراضي': 'نعم', 'متاح': 'نعم' },
+          { 'كود_POS': 'FUL-001', 'اسم_المنتج_بالعربية': 'ساندوتش فول', 'نوع_الخيار': 'bread', 'عنوان_المجموعة': 'نوع الخبز', 'اسم_الخيار': 'شامي', 'السعر': 14, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'SHM', 'افتراضي': 'لا', 'متاح': 'نعم' },
+          { 'كود_POS': 'FUL-001', 'اسم_المنتج_بالعربية': 'ساندوتش فول', 'نوع_الخيار': 'bread', 'عنوان_المجموعة': 'نوع الخبز', 'اسم_الخيار': 'سوري', 'السعر': 20, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'SYR', 'افتراضي': 'لا', 'متاح': 'نعم' },
+          { 'كود_POS': 'FRS-001', 'اسم_المنتج_بالعربية': 'بطاطس مقلية', 'نوع_الخيار': 'size', 'عنوان_المجموعة': 'المقاس / الحجم', 'اسم_الخيار': 'صغير', 'السعر': 20, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'SM', 'افتراضي': 'نعم', 'متاح': 'نعم' },
+          { 'كود_POS': 'FRS-001', 'اسم_المنتج_بالعربية': 'بطاطس مقلية', 'نوع_الخيار': 'size', 'عنوان_المجموعة': 'المقاس / الحجم', 'اسم_الخيار': 'وسط', 'السعر': 30, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'MD', 'افتراضي': 'لا', 'متاح': 'نعم' },
+          { 'كود_POS': 'FRS-001', 'اسم_المنتج_بالعربية': 'بطاطس مقلية', 'نوع_الخيار': 'size', 'عنوان_المجموعة': 'المقاس / الحجم', 'اسم_الخيار': 'كبير', 'السعر': 40, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'LG', 'افتراضي': 'لا', 'متاح': 'نعم' },
+        ];
+    const optionsWorksheet = XLSX.utils.json_to_sheet(optionSheetRows);
+    optionsWorksheet['!cols'] = [
+      { wch: 16 }, // كود_POS
+      { wch: 28 }, // اسم_المنتج_بالعربية
+      { wch: 14 }, // نوع_الخيار
+      { wch: 20 }, // عنوان_المجموعة
+      { wch: 18 }, // اسم_الخيار
+      { wch: 12 }, // السعر
+      { wch: 14 }, // نمط_التسعير
+      { wch: 12 }, // لاحقة_SKU
+      { wch: 10 }, // افتراضي
+      { wch: 10 }, // متاح
     ];
 
     // Sheet 4: Sample Addon Groups Reference Sheet
@@ -392,6 +428,7 @@ export function BulkProductImportModal({
 
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'بيانات_الأصناف');
+    XLSX.utils.book_append_sheet(workbook, optionsWorksheet, 'خيارات_الأصناف');
     XLSX.utils.book_append_sheet(workbook, addonWorksheet, 'مجموعات_الإضافات');
     XLSX.utils.book_append_sheet(workbook, refWorksheet, 'قائمة_الأقسام_المعتمدة');
     XLSX.utils.book_append_sheet(workbook, storeTypesWorksheet, 'أنواع_المتاجر_المعتمدة');
@@ -413,6 +450,7 @@ export function BulkProductImportModal({
     setErrorMessage('');
     setParsedRows([]);
     setParsedAddonGroups([]);
+    setVariantSheetErrors([]);
     setWorkbookMeta(null);
 
     try {
@@ -426,9 +464,13 @@ export function BulkProductImportModal({
       });
 
       setParsedAddonGroups(parsed.addonGroups);
+      setVariantSheetErrors(parsed.variantSheetErrors || []);
       setWorkbookMeta({
         sheetName: parsed.sheetName,
         hasExtendedColumns: parsed.hasExtendedColumns,
+        hasOptionsSheet: parsed.hasOptionsSheet,
+        optionsSheetName: parsed.optionsSheetName,
+        parsedOptionsCount: parsed.parsedOptionsCount,
         hasAddonGroupsSheet: parsed.hasAddonGroupsSheet,
       });
 
@@ -816,15 +858,27 @@ export function BulkProductImportModal({
 
   const handleExportValidationErrors = () => {
     const invalidRows = parsedRows.filter((r) => !r.isValid);
-    if (invalidRows.length === 0) return;
-    const errorData = invalidRows.map((row) => ({
-      'رقم_الصف_في_الملف': row.excelRowNumber ?? row.index + 1,
-      'اسم_المنتج': row.name || '—',
-      'التصنيف': row.category || '—',
-      'سعر_التاجر': row.price || '',
-      'سبب_الخطأ': row.error || 'خطأ في التحقق من البيانات',
-      'طريقة_التصحيح': row.suggestedFix || 'راجع بيانات هذا الصف في ملف الإكسيل.',
-    }));
+    if (invalidRows.length === 0 && variantSheetErrors.length === 0) return;
+    const errorData = [
+      ...invalidRows.map((row) => ({
+        'الشيت': workbookMeta?.sheetName || 'بيانات_الأصناف',
+        'رقم_الصف_في_الملف': row.excelRowNumber ?? row.index + 1,
+        'المرجع_أو_المنتج': row.name || '—',
+        'التصنيف': row.category || '—',
+        'سعر_التاجر': row.price || '',
+        'سبب_الخطأ': row.error || 'خطأ في التحقق من البيانات',
+        'طريقة_التصحيح': row.suggestedFix || 'راجع بيانات هذا الصف في ملف الإكسيل.',
+      })),
+      ...variantSheetErrors.map((err) => ({
+        'الشيت': err.sheetName,
+        'رقم_الصف_في_الملف': err.excelRowNumber > 0 ? err.excelRowNumber : '—',
+        'المرجع_أو_المنتج': err.productRef || '—',
+        'التصنيف': '—',
+        'سعر_التاجر': '',
+        'سبب_الخطأ': err.errorReason,
+        'طريقة_التصحيح': err.suggestedFix,
+      })),
+    ];
     const worksheet = XLSX.utils.json_to_sheet(errorData);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'تقرير_أخطاء_التحقق');
@@ -975,11 +1029,11 @@ export function BulkProductImportModal({
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 mb-0.5">
-                  <h4 className="text-xs font-black text-slate-900 truncate">نموذج Excel المعتمد (24 قسماً)</h4>
-                  <span className="text-[9px] bg-emerald-200/70 text-emerald-900 px-1.5 py-0.2 rounded font-bold">محدّث</span>
+                  <h4 className="text-xs font-black text-slate-900 truncate">نموذج Excel متعدد الشيتات المعتمد</h4>
+                  <span className="text-[9px] bg-emerald-200/70 text-emerald-900 px-1.5 py-0.2 rounded font-bold">بدون دمج الأعمدة</span>
                 </div>
-                <p className="text-[10px] text-slate-500 truncate">
-                  يتضمن شيت الأصناف وشيت مرجعي كامل للأقسام وأنواع المتاجر المعتمدة
+                <p className="text-[10px] text-slate-500">
+                  شيت منفصل لـ <strong>بيانات_الأصناف</strong> + شيت <strong>خيارات_الأصناف</strong> (صف لكل خيار وسعر) + شيت <strong>مجموعات_الإضافات</strong>، مع توافق كامل مع الملفات القديمة.
                 </p>
               </div>
             </div>
@@ -1082,14 +1136,45 @@ export function BulkProductImportModal({
               {workbookMeta && (
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700">
                   <span>الشيت المقروء: <strong className="text-slate-950">{workbookMeta.sheetName}</strong></span>
-                  <span className={`px-2 py-0.5 rounded-md ${workbookMeta.hasExtendedColumns ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'}`}>
-                    {workbookMeta.hasExtendedColumns ? 'وضع المتغيرات والإضافات (12+3 أعمدة)' : 'توافق عكسي (القالب القياسي 12 عموداً)'}
+                  <span className={`px-2 py-0.5 rounded-md ${workbookMeta.hasOptionsSheet ? 'bg-emerald-100 text-emerald-800' : workbookMeta.hasExtendedColumns ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'}`}>
+                    {workbookMeta.hasOptionsSheet
+                      ? `وضع متعدد الشيتات النظيف (${workbookMeta.parsedOptionsCount} خيار في ${workbookMeta.optionsSheetName || 'خيارات_الأصناف'})`
+                      : workbookMeta.hasExtendedColumns
+                        ? 'توافق عكسي مع عمود الخيارات المدمج (يُنصح بشيت خيارات_الأصناف)'
+                        : 'توافق عكسي (القالب القياسي 12 عموداً)'}
                   </span>
                   {workbookMeta.hasAddonGroupsSheet && (
                     <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
                       تمت قراءة شيت مجموعات_الإضافات ({parsedAddonGroups.length} مجموعة)
                     </span>
                   )}
+                </div>
+              )}
+
+              {variantSheetErrors.length > 0 && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-right space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-black text-amber-900">
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle size={14} className="shrink-0 text-amber-600" />
+                      تنبيهات في شيت خيارات_الأصناف ({variantSheetErrors.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleExportValidationErrors}
+                      className="text-[11px] font-bold text-amber-800 underline hover:text-amber-950 cursor-pointer"
+                    >
+                      تصدير ضمن تقرير الأخطاء
+                    </button>
+                  </div>
+                  <ul className="list-disc pr-5 text-[11px] font-bold text-amber-800 space-y-0.5 max-h-24 overflow-y-auto">
+                    {variantSheetErrors.slice(0, 10).map((err, i) => (
+                      <li key={i}>
+                        {err.excelRowNumber > 0 ? `صف ${err.excelRowNumber} · ` : ''}
+                        {err.productRef ? `${err.productRef}: ` : ''}
+                        {err.errorReason}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1107,7 +1192,7 @@ export function BulkProductImportModal({
                   )}
                 </div>
 
-                {invalidCount > 0 && (
+                {(invalidCount > 0 || variantSheetErrors.length > 0) && (
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -1117,51 +1202,53 @@ export function BulkProductImportModal({
                       <FileDown size={13} />
                       <span>تصدير تقرير الأخطاء</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setFilterOnlyErrors(!filterOnlyErrors)}
-                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                        filterOnlyErrors
-                          ? 'bg-red-600 text-white'
-                          : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
-                      }`}
-                    >
-                      {filterOnlyErrors ? 'عرض جميع الصفوف' : `عرض الأخطاء فقط (${invalidCount})`}
-                    </button>
+                    {invalidCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFilterOnlyErrors(!filterOnlyErrors)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          filterOnlyErrors
+                            ? 'bg-red-600 text-white'
+                            : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
+                        }`}
+                      >
+                        {filterOnlyErrors ? 'عرض جميع الصفوف' : `عرض الأخطاء فقط (${invalidCount})`}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Table Preview */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden max-h-60 overflow-y-auto">
-                <table className="w-full text-right text-xs">
-                  <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0">
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto overflow-y-auto max-h-72">
+                <table className="w-full min-w-[760px] text-right text-xs">
+                  <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 z-10">
                     <tr>
-                      <th className="p-2.5">#</th>
-                      <th className="p-2.5">اسم الصنف</th>
-                      <th className="p-2.5">المتجر</th>
-                      <th className="p-2.5">التصنيف</th>
-                      <th className="p-2.5">سعر التاجر</th>
-                      <th className="p-2.5">الباركود</th>
-                      <th className="p-2.5">الحالة</th>
+                      <th className="p-2.5 whitespace-nowrap">#</th>
+                      <th className="p-2.5 min-w-[160px]">اسم الصنف</th>
+                      <th className="p-2.5 whitespace-nowrap">المتجر</th>
+                      <th className="p-2.5 whitespace-nowrap">التصنيف</th>
+                      <th className="p-2.5 whitespace-nowrap">سعر التاجر</th>
+                      <th className="p-2.5 whitespace-nowrap">الباركود</th>
+                      <th className="p-2.5 min-w-[230px]">الحالة</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(filterOnlyErrors ? parsedRows.filter(r => !r.isValid) : parsedRows).map(row => (
-                      <tr key={row.index} className={row.isValid ? 'hover:bg-slate-50' : 'bg-red-50/50'}>
+                      <tr key={row.index} className={row.isValid ? 'hover:bg-slate-50 align-top' : 'bg-red-50/50 align-top'}>
                         <td className="p-2.5 text-slate-500 font-mono whitespace-nowrap">صف {row.excelRowNumber ?? row.index + 1}</td>
-                        <td className="p-2.5 font-bold text-slate-900">{row.name || '—'}</td>
-                        <td className="p-2.5 text-slate-600">{row.storeName || '—'}</td>
-                        <td className="p-2.5 text-slate-600">{row.category || 'عام'}</td>
-                        <td className="p-2.5 font-bold text-slate-900">{Number.isFinite(row.price) && row.price > 0 ? `${row.price} ج.م` : '—'}</td>
-                        <td className="p-2.5 font-mono text-[11px] text-slate-500">{row.barcode || '—'}</td>
-                        <td className="p-2.5 max-w-[260px]">
+                        <td className="p-2.5 font-bold text-slate-900 min-w-[160px]">{row.name || '—'}</td>
+                        <td className="p-2.5 text-slate-600 whitespace-nowrap">{row.storeName || '—'}</td>
+                        <td className="p-2.5 text-slate-600 whitespace-nowrap">{row.category || 'عام'}</td>
+                        <td className="p-2.5 font-bold text-slate-900 whitespace-nowrap tabular-nums">{Number.isFinite(row.price) && row.price > 0 ? `${row.price} ج.م` : '—'}</td>
+                        <td className="p-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">{row.barcode || '—'}</td>
+                        <td className="p-2.5 min-w-[230px]">
                           {row.isValid ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-bold">
-                              <CheckCircle2 size={13} /> جاهز {row.optionGroups?.length ? `(${row.optionGroups.length} مجموعات)` : ''}
+                            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-bold whitespace-nowrap">
+                              <CheckCircle2 size={13} className="shrink-0" /> جاهز {row.optionGroups?.length ? `(${row.optionGroups.length} مجموعات)` : ''}
                             </span>
                           ) : (
-                            <div className="text-[11px] text-red-700 font-bold space-y-0.5">
+                            <div className="text-[11px] text-red-700 font-bold leading-relaxed">
                               <span className="inline-flex items-start gap-1">
                                 <AlertTriangle size={13} className="shrink-0 mt-0.5" />
                                 <span>{row.error}</span>

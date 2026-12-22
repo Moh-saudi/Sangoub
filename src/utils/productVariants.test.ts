@@ -7,9 +7,10 @@ import {
   calculateVariantCombinationPrice,
   detectSkuConflicts,
   isAddonGroupAllowedForCategory,
+  normalizeGroupType,
   parsePriceOptionsString,
 } from './productVariants.ts';
-import { parseProductsWorkbook } from './productExcel.ts';
+import { parseAddonGroupsSheet, parseProductsWorkbook } from './productExcel.ts';
 import type { ProductOptionGroup, Store } from '../types/index.ts';
 
 const testStore: Store = {
@@ -190,5 +191,115 @@ describe('parseProductsWorkbook', () => {
     assert.equal(result.summary.validRows, 1);
     assert.equal(result.rows[0].isValid, true);
     assert.equal(result.rows[0].price, 75);
+  });
+
+  it('preserves restaurant category "بطاطس" and allows "كاتشب ومايونيز" (screenshot bug regression)', () => {
+    const shabrawyStore: Store = {
+      ...testStore,
+      id: 'store-shabrawy',
+      name: 'الشبراوي',
+      type: 'مطعم فطور شعبي',
+      category: 'restaurant',
+    };
+    const wb = XLSX.utils.book_new();
+    const productsSheet = XLSX.utils.json_to_sheet([
+      {
+        'اسم_المنتج_بالعربية': 'ساندوتش بطاطس سوري',
+        'اسم_المنتج_بالانجليزية': 'Syrian Fries Sandwich',
+        'المتجر': 'الشبراوي',
+        'التصنيف': 'بطاطس',
+        'سعر_التاجر': 25,
+        'كود_POS': 'SHB-POT-SYR',
+        'نوع_الخيار_الأساسي': 'bread',
+        'خيارات_الأسعار': 'سوري:25',
+        'مجموعات_الإضافات': 'كاتشب ومايونيز',
+      },
+      {
+        'اسم_المنتج_بالعربية': 'ساندوتش فول سادة',
+        'المتجر': 'الشبراوي',
+        'التصنيف': 'سندوتشات',
+        'سعر_التاجر': 14,
+        'كود_POS': 'SHB-FUL-PLN',
+        'نوع_الخيار_الأساسي': 'bread',
+        'خيارات_الأسعار': 'بلدي:14|شامي:16|سوري:19|باجيت:17',
+        'مجموعات_الإضافات': 'إضافات الفول والفلافل',
+      },
+      {
+        'اسم_المنتج_بالعربية': 'ساندوتش صوابع أجبان فرنساوي',
+        'المتجر': 'الشبراوي',
+        'التصنيف': 'سندوتشات',
+        'سعر_التاجر': 20,
+        'كود_POS': 'SHB-FNG-FRN',
+        'نوع_الخيار_الأساسي': 'variant',
+        'خيارات_الأسعار': 'ماك:20|رومي:35|شيدر:35|موتزاريلا:35',
+        'مجموعات_الإضافات': 'كاتشب ومايونيز',
+      },
+    ]);
+    XLSX.utils.book_append_sheet(wb, productsSheet, 'بيانات_الأصناف');
+
+    const result = parseProductsWorkbook(wb, { stores: [shabrawyStore] });
+    assert.equal(result.summary.invalidRows, 0);
+    assert.equal(result.rows[0].category, 'بطاطس');
+    assert.equal(result.rows[0].isValid, true);
+    assert.equal(result.rows[1].isValid, true);
+    assert.equal(result.rows[1].optionGroups?.[0].options.length, 4);
+    assert.equal(result.rows[1].optionGroups?.[0].options[3].skuSuffix, 'BGT');
+    assert.equal(result.rows[2].isValid, true);
+    assert.equal(result.rows[2].primaryOptionType, 'style');
+    assert.equal(normalizeGroupType('variant'), 'style');
+  });
+
+  it('parses clean multi-sheet `خيارات_الأصناف` linked by POS SKU and name, and flags orphan rows', () => {
+    const wb = XLSX.utils.book_new();
+    const productsSheet = XLSX.utils.json_to_sheet([
+      {
+        'اسم_المنتج_بالعربية': 'ساندوتش فول سادة',
+        'المتجر': 'مطعم البركة',
+        'التصنيف': 'سندوتشات',
+        'سعر_التاجر': 14,
+        'كود_POS': 'FUL-01',
+        'مجموعات_الإضافات': 'إضافات الفول والفلافل',
+      },
+      {
+        'اسم_المنتج_بالعربية': 'بطاطس مقلية',
+        'المتجر': 'مطعم البركة',
+        'التصنيف': 'بطاطس',
+        'سعر_التاجر': 20,
+        'مجموعات_الإضافات': 'كاتشب ومايونيز',
+      },
+    ]);
+    const optionsSheet = XLSX.utils.json_to_sheet([
+      { 'كود_POS': 'FUL-01', 'اسم_المنتج_بالعربية': 'ساندوتش فول سادة', 'نوع_الخيار': 'bread', 'عنوان_المجموعة': 'نوع الخبز', 'اسم_الخيار': 'بلدي', 'السعر': 14, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'BLD', 'افتراضي': 'نعم', 'متاح': 'نعم' },
+      { 'كود_POS': 'FUL-01', 'اسم_المنتج_بالعربية': 'ساندوتش فول سادة', 'نوع_الخيار': 'bread', 'عنوان_المجموعة': 'نوع الخبز', 'اسم_الخيار': 'شامي', 'السعر': 16, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'SHM', 'افتراضي': 'لا', 'متاح': 'نعم' },
+      { 'كود_POS': '', 'اسم_المنتج_بالعربية': 'بطاطس مقلية', 'نوع_الخيار': 'size', 'عنوان_المجموعة': 'المقاس / الحجم', 'اسم_الخيار': 'وسط', 'السعر': 20, 'نمط_التسعير': 'سعر_كامل', 'لاحقة_SKU': 'MD', 'افتراضي': 'نعم', 'متاح': 'نعم' },
+      { 'كود_POS': '', 'اسم_المنتج_بالعربية': 'بطاطس مقلية', 'نوع_الخيار': 'size', 'عنوان_المجموعة': 'المقاس / الحجم', 'اسم_الخيار': 'كبير', 'السعر': 10, 'نمط_التسعير': 'إضافة', 'لاحقة_SKU': 'LG', 'افتراضي': 'لا', 'متاح': 'نعم' },
+      { 'كود_POS': 'ORPHAN-99', 'اسم_المنتج_بالعربية': 'صنف غير موجود', 'نوع_الخيار': 'size', 'عنوان_المجموعة': 'المقاس', 'اسم_الخيار': 'وسط', 'السعر': 30, 'نمط_التسعير': 'سعر_كامل' },
+    ]);
+    const addonsSheet = XLSX.utils.json_to_sheet([
+      { 'كود_المجموعة': 'إضافات الفول والفلافل', 'اسم_المجموعة': 'إضافات الفول والفلافل', 'اسم_الإضافة': 'بيضة مسلوقة', 'سعر_الإضافة': 10, 'التصنيفات_المسموحة': 'سندوتشات' },
+      { 'كود_المجموعة': 'إضافات الفول والفلافل', 'اسم_المجموعة': 'إضافات الفول والفلافل', 'اسم_الإضافة': 'بيضة مسلوقة', 'سعر_الإضافة': 10, 'التصنيفات_المسموحة': 'فطور' },
+    ]);
+
+    XLSX.utils.book_append_sheet(wb, productsSheet, 'بيانات_الأصناف');
+    XLSX.utils.book_append_sheet(wb, optionsSheet, 'خيارات_الأصناف');
+    XLSX.utils.book_append_sheet(wb, addonsSheet, 'مجموعات_الإضافات');
+
+    const result = parseProductsWorkbook(wb, { stores: [testStore] });
+    assert.equal(result.hasOptionsSheet, true);
+    assert.equal(result.parsedOptionsCount, 5);
+    assert.equal(result.summary.validRows, 2);
+    assert.equal(result.rows[0].optionGroups?.length, 2);
+    assert.equal(result.rows[0].optionGroups?.[0].options[1].priceValue, 16);
+    assert.equal(result.rows[0].optionGroups?.[0].options[1].price, 2);
+    assert.equal(result.rows[1].optionGroups?.[0].options[1].pricingMode, 'delta');
+    assert.equal(result.rows[1].optionGroups?.[0].options[1].price, 10);
+    assert.equal(result.variantSheetErrors.length, 1);
+    assert.match(result.variantSheetErrors[0].errorReason, /ORPHAN-99/);
+
+    // Verify repeated addon group rows merged categories and deduplicated items
+    const parsedAddons = parseAddonGroupsSheet(wb);
+    assert.equal(parsedAddons.length, 1);
+    assert.equal(parsedAddons[0].items.length, 1);
+    assert.deepEqual(parsedAddons[0].allowedCategories, ['سندوتشات', 'فطور']);
   });
 });

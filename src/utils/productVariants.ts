@@ -65,7 +65,18 @@ export function normalizeGroupType(raw?: string | null): ProductOptionGroupType 
   if (!key) return 'custom';
   if (key === 'bread' || key.includes('خبز') || key.includes('عيش')) return 'bread';
   if (key === 'size' || key.includes('مقاس') || key.includes('حجم')) return 'size';
-  if (key === 'style' || key.includes('اسلوب') || key.includes('طريقه') || key.includes('نوع')) return 'style';
+  if (
+    key === 'style' ||
+    key === 'variant' ||
+    key.includes('اسلوب') ||
+    key.includes('طريقه') ||
+    key.includes('نوع') ||
+    key.includes('تنوع') ||
+    key.includes('خيار') ||
+    key.includes('اختيار')
+  ) {
+    return 'style';
+  }
   return 'custom';
 }
 
@@ -81,6 +92,7 @@ const ARABIC_TO_SUFFIX_MAP: Record<string, string> = {
   بلدي: 'BLD',
   شامي: 'SHM',
   سوري: 'SYR',
+  باجيت: 'BGT',
   رول: 'ROL',
   فينو: 'FIN',
   صغير: 'SM',
@@ -91,6 +103,11 @@ const ARABIC_TO_SUFFIX_MAP: Record<string, string> = {
   كماله: 'KML',
   عادي: 'REG',
   موزاريلا: 'MOZ',
+  موتزاريلا: 'MOZ',
+  رومي: 'RMY',
+  شيدر: 'CHD',
+  ماك: 'MAC',
+  فرنساوي: 'FRN',
   سبايسي: 'SPC',
   دبل: 'DBL',
   m: 'M',
