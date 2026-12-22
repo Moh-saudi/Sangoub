@@ -132,17 +132,18 @@ class _UpdateDialog extends StatelessWidget {
     child: Directionality(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
-        icon: const Icon(
-          Icons.system_update_rounded,
-          size: 40,
-          color: Color(0xFFFF5900),
-        ),
+        icon: Image.asset('assets/images/app_icon.png', width: 72, height: 72),
         title: const Text('يوجد تحديث جديد لسنجوب'),
-        content: Text(
-          required
-              ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من المتجر لتكمل استخدام سنجوب.'
-              : 'نسخة أحدث من سنجوب متاحة الآن. حدّث التطبيق من المتجر.',
-          textAlign: TextAlign.center,
+        content: InkWell(
+          // The message itself says "tap here", so it opens the store too.
+          onTap: () =>
+              launchUrl(info.storeUrl, mode: LaunchMode.externalApplication),
+          child: Text(
+            required
+                ? 'هذه النسخة لم تعد مدعومة. حدّث التطبيق من المتجر لتكمل استخدام سنجوب.'
+                : 'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا للتحديث\nنسعد بخدمتكم',
+            textAlign: TextAlign.center,
+          ),
         ),
         actionsAlignment: MainAxisAlignment.center,
         actions: [

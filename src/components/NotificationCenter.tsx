@@ -74,6 +74,11 @@ interface ChannelStatsResponse {
   audiences: Record<AudienceKey, AudienceStatsBucket>;
 }
 
+// The official colored logo on a 2:1 canvas, so Android's expanded
+// notification shows it whole instead of cropping a square image.
+const UPDATE_IMAGE = '/brand/sangoub-update-banner.png';
+const UPDATE_BODY = 'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا للتحديث\nنسعد بخدمتكم';
+
 const TEMPLATES: Array<{
   label: string;
   type: NotificationType;
@@ -81,6 +86,7 @@ const TEMPLATES: Array<{
   targetScreen: string;
   title: string;
   body: string;
+  imageUrl?: string;
 }> = [
   {
     label: 'تحديث التطبيق (يفتح المتجر عند الضغط)',
@@ -88,7 +94,8 @@ const TEMPLATES: Array<{
     audience: 'all',
     targetScreen: 'app_update',
     title: 'تحديث جديد لتطبيق سنجوب',
-    body: 'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا لتحديث التطبيق من المتجر.',
+    body: UPDATE_BODY,
+    imageUrl: UPDATE_IMAGE,
   },
   {
     label: 'إفطار الحي الحكومي',
@@ -146,14 +153,12 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
 
   // Form State
   const [title, setTitle] = useState('تحديث جديد لتطبيق سنجوب');
-  const [body, setBody] = useState(
-    'نسخة أحدث من سنجوب متاحة الآن. اضغط هنا لتحديث التطبيق من المتجر.'
-  );
+  const [body, setBody] = useState(UPDATE_BODY);
   const [audience, setAudience] = useState<AudienceKey>('all');
   const [type, setType] = useState<NotificationType>('general');
   const [targetScreen, setTargetScreen] = useState('app_update');
   const [targetId, setTargetId] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrl, setImageUrl] = useState(UPDATE_IMAGE);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
   const bannerFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -249,6 +254,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
     setAudience(tmpl.audience);
     setType(tmpl.type);
     setTargetScreen(tmpl.targetScreen);
+    setImageUrl(tmpl.imageUrl ?? '');
     setFeedback(null);
   };
 
@@ -1061,7 +1067,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                       </div>
 
                       <h4 className="text-xs sm:text-sm font-black text-slate-900">{item.title}</h4>
-                      <p className="text-xs text-slate-600 leading-relaxed">{item.body}</p>
+                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{item.body}</p>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-bold">
                         <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700">
