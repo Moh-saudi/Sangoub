@@ -1,5 +1,14 @@
 import * as XLSX from 'xlsx';
-import type { AddonGroup, AddonItem, Category, ProductOptionGroup, ProductOptionGroupType, Store } from '../types';
+import type {
+  AddonGroup,
+  AddonItem,
+  Category,
+  OptionPricingMode,
+  ProductOption,
+  ProductOptionGroup,
+  ProductOptionGroupType,
+  Store,
+} from '../types';
 import { detectCategoryFromName } from './aiProductGenerator';
 import { findMatchingCategoryCode } from './categoryMatching';
 import { SUPERMARKET_CATEGORY_TEMPLATES } from '../constants/taxonomy';
@@ -47,17 +56,38 @@ export interface ParsedExcelRow {
   suggestedFix?: string;
 }
 
+export interface VariantSheetErrorItem {
+  sheetName: string;
+  excelRowNumber: number;
+  productRef: string;
+  errorReason: string;
+  suggestedFix: string;
+}
+
+export interface ParsedProductOptionsSheetResult {
+  sheetName?: string;
+  optionsBySku: Map<string, ProductOptionGroup[]>;
+  optionsByName: Map<string, ProductOptionGroup[]>;
+  totalOptionRows: number;
+  sheetErrors: VariantSheetErrorItem[];
+}
+
 export interface ParsedExcelWorkbookResult {
   sheetName: string;
   hasExtendedColumns: boolean;
+  hasOptionsSheet: boolean;
+  optionsSheetName?: string;
+  parsedOptionsCount: number;
   hasAddonGroupsSheet: boolean;
   addonGroups: AddonGroup[];
+  variantSheetErrors: VariantSheetErrorItem[];
   rows: ParsedExcelRow[];
   summary: {
     totalRows: number;
     validRows: number;
     invalidRows: number;
     importedAddonGroups: number;
+    importedOptionsCount: number;
   };
 }
 
@@ -80,14 +110,268 @@ function getRawValue(row: Record<string, any>, keys: string[]): any {
   return undefined;
 }
 
+function mergeUniqueCategoryList(existing: string[], incoming: string[]): string[] {
+  const seen = new Set(existing.map((c) => normalizeArabicKey(c)).filter(Boolean));
+  const merged = [...existing];
+  for (const cat of incoming) {
+    const trimmed = cat.trim();
+    const key = normalizeArabicKey(trimmed);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(trimmed);
+  }
+  return merged;
+}
+
+function isSupermarketStore(store?: Store | null): boolean {
+  if (!store) return false;
+  if (store.category === 'supermarket') return true;
+  return /سوبر|بقال|ماركت|هايبر|supermarket|grocery|groc/i.test(store.type || '');
+}
+
+function parsePricingModeCell(raw: string): OptionPricingMode {
+  const key = normalizeArabicKey(raw);
+  if (!key) return 'override';
+  if (key === 'delta' || key.includes('اضاف') || key.includes('فرق') || key === '+') {
+    return 'delta';
+  }
+  return 'override';
+}
+
+function normalizeSheetNameKey(name: string): string {
+  return normalizeArabicKey(name).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Parses the clean normalized `خيارات_الأصناف` sheet (1 row per bread/size/style option).
+ * Avoids cramming multiple options and prices into one pipe-delimited cell.
+ */
+export function parseProductOptionsSheet(workbook: XLSX.WorkBook): ParsedProductOptionsSheetResult {
+  const sheetName = workbook.SheetNames.find((name) => {
+    const key = normalizeSheetNameKey(name);
+    return (
+      key.includes('خيارات الاصناف') ||
+      key.includes('خيارات المنتجات') ||
+      key === 'product options' ||
+      key === 'variants'
+    );
+  });
+
+  const optionsBySku = new Map<string, ProductOptionGroup[]>();
+  const optionsByName = new Map<string, ProductOptionGroup[]>();
+  const sheetErrors: VariantSheetErrorItem[] = [];
+
+  if (!sheetName) {
+    return { optionsBySku, optionsByName, totalOptionRows: 0, sheetErrors };
+  }
+
+  const worksheet = workbook.Sheets[sheetName];
+  const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '' });
+  if (!rawRows.length) {
+    return { sheetName, optionsBySku, optionsByName, totalOptionRows: 0, sheetErrors };
+  }
+
+  const appendOption = (
+    targetMap: Map<string, ProductOptionGroup[]>,
+    targetKey: string,
+    groupType: ProductOptionGroupType,
+    groupTitle: string,
+    option: ProductOption,
+    excelRowNumber: number,
+    productRef: string
+  ): boolean => {
+    let groups = targetMap.get(targetKey);
+    if (!groups) {
+      groups = [];
+      targetMap.set(targetKey, groups);
+    }
+    const titleKey = normalizeArabicKey(groupTitle);
+    let grp = groups.find((g) => normalizeArabicKey(g.title) === titleKey);
+    if (!grp) {
+      grp = {
+        id: `sheet-grp-${groupType}-${groups.length + 1}-${targetKey.slice(0, 12)}`,
+        title: groupTitle,
+        groupType,
+        selectionType: 'single',
+        type: 'radio',
+        required: true,
+        sortOrder: groups.length,
+        isAddonGroup: false,
+        options: [],
+      };
+      groups.push(grp);
+    }
+    const labelKey = normalizeArabicKey(option.name);
+    if (grp.options.some((o) => normalizeArabicKey(o.name) === labelKey)) {
+      sheetErrors.push({
+        sheetName,
+        excelRowNumber,
+        productRef,
+        errorReason: `تكرار الخيار «${option.name}» داخل مجموعة «${groupTitle}».`,
+        suggestedFix: 'احذف الصف المكرر أو غيّر اسم الخيار.',
+      });
+      return false;
+    }
+    grp.options.push({
+      ...option,
+      sortOrder: grp.options.length,
+    });
+    return true;
+  };
+
+  let totalOptionRows = 0;
+
+  rawRows.forEach((row, idx) => {
+    const excelRowNumber = idx + 2;
+    const skuRef = getFirstNonEmpty(row, ['كود_POS', 'SKU', 'pos_sku', 'كود_الصنف']);
+    const nameRef = getFirstNonEmpty(row, [
+      'اسم_المنتج_بالعربية',
+      'اسم_المنتج',
+      'اسم_الصنف',
+      'product_name',
+      'name',
+    ]);
+    const productRef = skuRef || nameRef;
+
+    const rawGroupType = getFirstNonEmpty(row, [
+      'نوع_الخيار',
+      'نوع_الخيار_الأساسي',
+      'group_type',
+    ]);
+    const rawGroupTitle = getFirstNonEmpty(row, [
+      'عنوان_المجموعة',
+      'اسم_المجموعة',
+      'group_title',
+    ]);
+    const optionLabel = getFirstNonEmpty(row, [
+      'اسم_الخيار',
+      'القيمة',
+      'option_name',
+      'label',
+    ]);
+    const rawPrice = getRawValue(row, [
+      'السعر',
+      'سعر_التاجر',
+      'سعر_الخيار',
+      'price',
+      'price_value',
+    ]);
+    const rawPricingMode = getFirstNonEmpty(row, ['نمط_التسعير', 'pricing_mode']);
+    const skuSuffix = getFirstNonEmpty(row, ['لاحقة_SKU', 'sku_suffix', 'كود_فرعي']);
+    const defaultText = getFirstNonEmpty(row, ['افتراضي', 'is_default']).toLowerCase();
+    const availableText = (getFirstNonEmpty(row, ['متاح', 'is_available']) || 'نعم').toLowerCase();
+
+    // Skip completely empty trailing rows
+    if (!productRef && !optionLabel && (rawPrice === undefined || String(rawPrice).trim() === '')) {
+      return;
+    }
+
+    if (!productRef) {
+      sheetErrors.push({
+        sheetName,
+        excelRowNumber,
+        productRef: '—',
+        errorReason: 'كود_POS واسم_المنتج مفقودان في صف الخيار.',
+        suggestedFix: 'اكتب كود_POS أو اسم المنتج المطابق لشيت بيانات_الأصناف.',
+      });
+      return;
+    }
+
+    if (!optionLabel) {
+      sheetErrors.push({
+        sheetName,
+        excelRowNumber,
+        productRef,
+        errorReason: 'اسم_الخيار مفقود.',
+        suggestedFix: 'أدخل قيمة الخيار مثل: بلدي، شامي، وسط، كبير.',
+      });
+      return;
+    }
+
+    const pricingMode = parsePricingModeCell(rawPricingMode);
+    const priceStr = rawPrice === undefined || rawPrice === null ? '' : String(rawPrice).trim();
+    const priceValue = priceStr === '' ? NaN : Number(priceStr);
+
+    if (
+      !priceStr ||
+      !Number.isFinite(priceValue) ||
+      priceValue < 0 ||
+      (pricingMode === 'override' && priceValue <= 0)
+    ) {
+      sheetErrors.push({
+        sheetName,
+        excelRowNumber,
+        productRef,
+        errorReason:
+          pricingMode === 'override'
+            ? `سعر الخيار «${optionLabel}» في نمط سعر كامل يجب أن يكون أكبر من صفر (القيمة: ${priceStr || 'فارغ'}).`
+            : `سعر الخيار «${optionLabel}» غير صالح (${priceStr || 'فارغ'}).`,
+        suggestedFix: 'أدخل رقماً صحيحاً موجباً في عمود السعر.',
+      });
+      return;
+    }
+
+    const groupType = normalizeGroupType(rawGroupType || 'size');
+    const groupTitle = rawGroupTitle || OPTION_GROUP_TYPE_LABELS[groupType] || 'اختر الخيار الأساسي';
+    const isDefault = defaultText === 'نعم' || defaultText === 'true' || defaultText === '1';
+    const isAvailable = availableText !== 'لا' && availableText !== 'false' && availableText !== '0';
+
+    const option: ProductOption = {
+      id: `opt-${suggestSkuSuffix(optionLabel, idx)}-${idx + 1}`,
+      name: optionLabel,
+      price: pricingMode === 'delta' ? priceValue : 0,
+      priceValue,
+      pricingMode,
+      skuSuffix: skuSuffix || suggestSkuSuffix(optionLabel, idx),
+      isDefault,
+      isAvailable,
+      sortOrder: idx,
+    };
+
+    let inserted = false;
+    if (skuRef) {
+      inserted = appendOption(
+        optionsBySku,
+        skuRef.trim().toLowerCase(),
+        groupType,
+        groupTitle,
+        option,
+        excelRowNumber,
+        productRef
+      );
+    }
+    if (!skuRef && nameRef) {
+      inserted = appendOption(
+        optionsByName,
+        normalizeArabicKey(nameRef),
+        groupType,
+        groupTitle,
+        option,
+        excelRowNumber,
+        productRef
+      );
+    } else if (skuRef && nameRef) {
+      // Also allow lookup by name only if SKU isn't matched (without duplicating errors)
+      const nameKey = normalizeArabicKey(nameRef);
+      if (!optionsByName.has(nameKey)) {
+        optionsByName.set(nameKey, optionsBySku.get(skuRef.trim().toLowerCase()) || []);
+      }
+    }
+
+    if (inserted) totalOptionRows++;
+  });
+
+  return { sheetName, optionsBySku, optionsByName, totalOptionRows, sheetErrors };
+}
+
 /**
  * Parses the optional `مجموعات_الإضافات` sheet if present in the workbook.
- * Supports flexible Arabic/English headers.
+ * Merges category lists across repeated rows of the same group and deduplicates items.
  */
 export function parseAddonGroupsSheet(workbook: XLSX.WorkBook): AddonGroup[] {
   const sheetName = workbook.SheetNames.find((name) => {
-    const key = normalizeArabicKey(name);
-    return key.includes('مجموعات الاضافات') || key.includes('اضافات') || key === 'addon_groups';
+    const key = normalizeSheetNameKey(name);
+    return key.includes('مجموعات الاضافات') || key.includes('اضافات') || key === 'addon groups';
   });
   if (!sheetName) return [];
 
@@ -149,11 +433,12 @@ export function parseAddonGroupsSheet(workbook: XLSX.WorkBook): AddonGroup[] {
     ]);
     const skuSuffix = getFirstNonEmpty(row, ['لاحقة_SKU', 'sku_suffix', 'كود_فرعي']);
 
+    const allowedCategories = splitAddonGroupCodes(allowedRaw);
+    const blockedCategories = splitAddonGroupCodes(blockedRaw);
+
     const key = normalizeArabicKey(groupCode);
     let group = groupMap.get(key);
     if (!group) {
-      const allowedCategories = splitAddonGroupCodes(allowedRaw);
-      const blockedCategories = splitAddonGroupCodes(blockedRaw);
       const selectionType =
         normalizeArabicKey(selectionRaw).includes('واحد') ||
         selectionRaw.toLowerCase() === 'single'
@@ -173,33 +458,43 @@ export function parseAddonGroupsSheet(workbook: XLSX.WorkBook): AddonGroup[] {
         items: [],
       };
       groupMap.set(key, group);
+    } else {
+      // Merge allowed/blocked categories from subsequent rows of the same group
+      group.allowedCategories = mergeUniqueCategoryList(group.allowedCategories, allowedCategories);
+      group.blockedCategories = mergeUniqueCategoryList(group.blockedCategories || [], blockedCategories);
     }
 
-    // Single row per addon item
+    // Single row per addon item (deduplicated by normalized Arabic name)
     if (itemName) {
-      const item: AddonItem = {
-        id: `${group.id}-item-${group.items.length + 1}`,
-        groupId: group.id,
-        nameAr: itemName,
-        price: Number.isFinite(itemPrice) && itemPrice >= 0 ? itemPrice : 0,
-        skuSuffix: skuSuffix || suggestSkuSuffix(itemName, idx),
-        isAvailable: true,
-        sortOrder: group.items.length + 1,
-      };
-      group.items.push(item);
+      const itemKey = normalizeArabicKey(itemName);
+      if (!group.items.some((existing) => normalizeArabicKey(existing.nameAr) === itemKey)) {
+        const item: AddonItem = {
+          id: `${group.id}-item-${group.items.length + 1}`,
+          groupId: group.id,
+          nameAr: itemName,
+          price: Number.isFinite(itemPrice) && itemPrice >= 0 ? itemPrice : 0,
+          skuSuffix: skuSuffix || suggestSkuSuffix(itemName, idx),
+          isAvailable: true,
+          sortOrder: group.items.length + 1,
+        };
+        group.items.push(item);
+      }
     } else if (inlineItemsRaw) {
       // Compact format: `بيضة مسلوقة:10|طحينة:5`
       const parsed = parsePriceOptionsString(inlineItemsRaw, { forceMode: 'delta' });
       parsed.values.forEach((opt, i) => {
-        group!.items.push({
-          id: `${group!.id}-item-${group!.items.length + 1}`,
-          groupId: group!.id,
-          nameAr: opt.name,
-          price: opt.priceValue ?? opt.price ?? 0,
-          skuSuffix: opt.skuSuffix || suggestSkuSuffix(opt.name, i),
-          isAvailable: true,
-          sortOrder: group!.items.length + 1,
-        });
+        const itemKey = normalizeArabicKey(opt.name);
+        if (!group!.items.some((existing) => normalizeArabicKey(existing.nameAr) === itemKey)) {
+          group!.items.push({
+            id: `${group!.id}-item-${group!.items.length + 1}`,
+            groupId: group!.id,
+            nameAr: opt.name,
+            price: opt.priceValue ?? opt.price ?? 0,
+            skuSuffix: opt.skuSuffix || suggestSkuSuffix(opt.name, i),
+            isAvailable: true,
+            sortOrder: group!.items.length + 1,
+          });
+        }
       });
     }
   });
@@ -213,7 +508,7 @@ export function parseAddonGroupsSheet(workbook: XLSX.WorkBook): AddonGroup[] {
  */
 export function findProductsSheetName(workbook: XLSX.WorkBook): string {
   const preferred = workbook.SheetNames.find((name) => {
-    const key = normalizeArabicKey(name);
+    const key = normalizeSheetNameKey(name);
     return key === 'بيانات الاصناف' || key.includes('بيانات الاصناف') || key === 'products';
   });
   return preferred || workbook.SheetNames[0];
@@ -243,6 +538,7 @@ export function parseProductsWorkbook(
   }
 
   const parsedAddonGroups = parseAddonGroupsSheet(workbook);
+  const parsedOptionsSheet = parseProductOptionsSheet(workbook);
   const combinedAddonGroups = [
     ...parsedAddonGroups,
     ...(context.existingAddonGroups || []),
@@ -257,9 +553,60 @@ export function parseProductsWorkbook(
   }
 
   const sampleHeaders = Object.keys(rawData[0] || {});
-  const hasExtendedColumns = sampleHeaders.some((h) =>
-    ['نوع_الخيار_الأساسي', 'خيارات_الأسعار', 'مجموعات_الإضافات'].includes(h.trim())
-  );
+  const hasExtendedColumns =
+    Boolean(parsedOptionsSheet.sheetName) ||
+    sampleHeaders.some((h) =>
+      ['نوع_الخيار_الأساسي', 'خيارات_الأسعار', 'مجموعات_الإضافات'].includes(h.trim())
+    );
+
+  // Track SKUs & product names found in `بيانات_الأصناف` to detect orphan rows in `خيارات_الأصناف`
+  const knownProductSkus = new Set<string>();
+  const knownProductNames = new Set<string>();
+  rawData.forEach((row) => {
+    const sku = getFirstNonEmpty(row, ['كود_POS', 'SKU', 'كود']);
+    const pName = getFirstNonEmpty(row, [
+      'اسم_المنتج_بالعربية',
+      'اسم_المنتج',
+      'اسم المنتج',
+      'اسم_الصنف',
+      'الاسم',
+      'Name',
+      'name',
+    ]);
+    if (sku) knownProductSkus.add(sku.trim().toLowerCase());
+    if (pName) knownProductNames.add(normalizeArabicKey(pName));
+  });
+
+  const variantSheetErrors: VariantSheetErrorItem[] = [...parsedOptionsSheet.sheetErrors];
+  if (parsedOptionsSheet.sheetName) {
+    for (const [skuKey, groups] of parsedOptionsSheet.optionsBySku.entries()) {
+      if (!knownProductSkus.has(skuKey)) {
+        variantSheetErrors.push({
+          sheetName: parsedOptionsSheet.sheetName,
+          excelRowNumber: 0,
+          productRef: skuKey.toUpperCase(),
+          errorReason: `توجد خيارات في شيت «${parsedOptionsSheet.sheetName}» لكود POS (${skuKey.toUpperCase()}) غير موجود في شيت «${sheetName}».`,
+          suggestedFix: 'تأكد من تطابق عمود كود_POS بين شيت بيانات_الأصناف وشيت خيارات_الأصناف.',
+        });
+      }
+      void groups;
+    }
+    for (const [nameKey, nameGroups] of parsedOptionsSheet.optionsByName.entries()) {
+      // Only flag name-keyed entries if they weren't registered as an alias for any SKU entry
+      const isMappedByAnySku = Array.from(parsedOptionsSheet.optionsBySku.values()).some(
+        (skuGroups) => skuGroups === nameGroups
+      );
+      if (!isMappedByAnySku && !knownProductNames.has(nameKey)) {
+        variantSheetErrors.push({
+          sheetName: parsedOptionsSheet.sheetName,
+          excelRowNumber: 0,
+          productRef: nameKey,
+          errorReason: `توجد خيارات في شيت «${parsedOptionsSheet.sheetName}» للمنتج «${nameKey}» غير موجود في شيت «${sheetName}».`,
+          suggestedFix: 'تأكد من تطابق اسم المنتج بين شيت بيانات_الأصناف وشيت خيارات_الأصناف.',
+        });
+      }
+    }
+  }
 
   const rows: ParsedExcelRow[] = rawData.map((row, idx) => {
     const excelRowNumber = idx + 2; // Row 1 is header
@@ -296,11 +643,8 @@ export function parseProductsWorkbook(
     );
     const fallbackStoreId = context.selectedStoreId || context.defaultStoreId || '';
     const resolvedStoreId = context.selectedStoreId || matchedStore?.id || fallbackStoreId;
-    const resolvedStoreName =
-      (context.selectedStoreId && context.stores.find((s) => s.id === context.selectedStoreId)?.name) ||
-      matchedStore?.name ||
-      context.stores.find((s) => s.id === fallbackStoreId)?.name ||
-      '';
+    const resolvedStore = context.stores.find((s) => s.id === resolvedStoreId) || matchedStore;
+    const resolvedStoreName = resolvedStore?.name || '';
 
     // Strict `سعر_التاجر` check: reject empty, non-numeric, zero, or negative
     const rawPrice = getRawValue(row, [
@@ -363,10 +707,11 @@ export function parseProductsWorkbook(
         ? Math.max(1, parseInt(String(rawMaxOrder)))
         : 6;
 
-    // Category matching
+    // Category matching — preserve explicit merchant/restaurant categories verbatim!
     const categories = context.categories || [];
     let rawCategory = getFirstNonEmpty(row, ['التصنيف', 'القسم', 'Category']);
     let categoryId: string | undefined;
+    const isGroceryStore = isSupermarketStore(resolvedStore);
 
     if (rawCategory) {
       const cat = categories.find(
@@ -377,22 +722,35 @@ export function parseProductsWorkbook(
       if (cat) {
         categoryId = cat.id;
         rawCategory = cat.name_ar;
-      } else {
-        const matchedCode = findMatchingCategoryCode(rawCategory);
-        const matchedTmpl = matchedCode
-          ? SUPERMARKET_CATEGORY_TEMPLATES.find((t) => t.code === matchedCode)
-          : null;
-        if (matchedTmpl) {
-          rawCategory = matchedTmpl.name_ar;
+      } else if (isGroceryStore) {
+        // Only normalize exact template codes/names for supermarket/grocery stores.
+        // Never use fuzzy findMatchingCategoryCode(rawCategory) to hijack explicit categories like "بطاطس".
+        const rawKey = normalizeArabicKey(rawCategory);
+        const exactTmpl = SUPERMARKET_CATEGORY_TEMPLATES.find(
+          (t) =>
+            normalizeArabicKey(t.name_ar) === rawKey ||
+            t.name_en.toLowerCase() === rawCategory.toLowerCase() ||
+            t.code.toLowerCase() === rawCategory.toLowerCase()
+        );
+        if (exactTmpl) {
+          rawCategory = exactTmpl.name_ar;
         }
       }
     }
 
-    if (!categoryId && name && categories.length > 0) {
+    if (!rawCategory && name && categories.length > 0) {
       const detected = detectCategoryFromName(name, categories);
       if (detected) {
         categoryId = detected.category.id;
-        if (!rawCategory) rawCategory = detected.category.name_ar;
+        rawCategory = detected.category.name_ar;
+      }
+    } else if (!categoryId && !rawCategory && name && isGroceryStore) {
+      const matchedCode = findMatchingCategoryCode(name);
+      const matchedTmpl = matchedCode
+        ? SUPERMARKET_CATEGORY_TEMPLATES.find((t) => t.code === matchedCode)
+        : null;
+      if (matchedTmpl) {
+        rawCategory = matchedTmpl.name_ar;
       }
     }
 
@@ -416,26 +774,69 @@ export function parseProductsWorkbook(
     const optionGroups: ProductOptionGroup[] = [];
     let primaryOptionType: ProductOptionGroupType | undefined;
 
+    // 1. Preferred clean source: normalized `خيارات_الأصناف` sheet
+    const skuKey = merchantPosSku ? merchantPosSku.trim().toLowerCase() : '';
+    const nameKey = name ? normalizeArabicKey(name) : '';
+    const sheetGroups =
+      (skuKey ? parsedOptionsSheet.optionsBySku.get(skuKey) : undefined) ||
+      (nameKey ? parsedOptionsSheet.optionsByName.get(nameKey) : undefined);
+
+    if (sheetGroups && sheetGroups.length > 0) {
+      const baseNum = Number.isFinite(price) && price > 0 ? price : 0;
+      sheetGroups.forEach((sg, sgIdx) => {
+        const clonedOptions = sg.options.map((opt, oIdx) => {
+          const mode = opt.pricingMode || 'override';
+          const pVal = opt.priceValue ?? opt.price ?? 0;
+          const legacyDelta =
+            mode === 'override' && baseNum > 0
+              ? Math.max(0, Math.round((pVal - baseNum) * 100) / 100)
+              : mode === 'delta'
+                ? pVal
+                : 0;
+          return {
+            ...opt,
+            id: opt.id || `opt-${idx + 1}-${sgIdx + 1}-${oIdx + 1}`,
+            price: legacyDelta,
+            priceValue: pVal,
+            pricingMode: mode,
+            isDefault: sg.options.some((o) => o.isDefault) ? Boolean(opt.isDefault) : oIdx === 0,
+          };
+        });
+        if (!primaryOptionType) primaryOptionType = sg.groupType;
+        optionGroups.push({
+          ...sg,
+          id: `grp-${sg.groupType || 'custom'}-${idx + 1}-${sgIdx + 1}`,
+          options: clonedOptions,
+        });
+      });
+    }
+
+    // 2. Backward-compatible fallback: inline `خيارات_الأسعار` (`بلدي:14|شامي:16`)
     if (priceOptionsRaw) {
-      primaryOptionType = normalizeGroupType(rawOptionType || 'size');
+      const inlineType = normalizeGroupType(rawOptionType || 'size');
+      if (!primaryOptionType) primaryOptionType = inlineType;
+      const inlineTitle = OPTION_GROUP_TYPE_LABELS[inlineType] || 'اختر الخيار الأساسي';
       const parsedOpts = parsePriceOptionsString(priceOptionsRaw, {
         basePrice: Number.isFinite(price) && price > 0 ? price : undefined,
       });
 
       if (parsedOpts.errors.length > 0) {
         validationErrors.push(...parsedOpts.errors);
-        suggestedFixes.push('استخدم صيغة خيار:سعر|خيار:سعر مثل: بلدي:12|شامي:14|سوري:20');
+        suggestedFixes.push('يفضّل استخدام شيت خيارات_الأصناف (صف لكل خيار) أو صيغة خيار:سعر|خيار:سعر مثل: بلدي:12|شامي:14|سوري:20');
       }
 
-      if (parsedOpts.values.length > 0) {
+      const alreadyHasGroup = optionGroups.some(
+        (g) => normalizeArabicKey(g.title) === normalizeArabicKey(inlineTitle)
+      );
+      if (parsedOpts.values.length > 0 && !alreadyHasGroup) {
         optionGroups.push({
-          id: `grp-${primaryOptionType}-${idx + 1}`,
-          title: OPTION_GROUP_TYPE_LABELS[primaryOptionType] || 'اختر الخيار الأساسي',
-          groupType: primaryOptionType,
+          id: `grp-${inlineType}-${idx + 1}`,
+          title: inlineTitle,
+          groupType: inlineType,
           selectionType: 'single',
           type: 'radio',
           required: true,
-          sortOrder: 0,
+          sortOrder: optionGroups.length,
           isAddonGroup: false,
           options: parsedOpts.values,
         });
@@ -518,14 +919,19 @@ export function parseProductsWorkbook(
   return {
     sheetName,
     hasExtendedColumns,
+    hasOptionsSheet: Boolean(parsedOptionsSheet.sheetName),
+    optionsSheetName: parsedOptionsSheet.sheetName,
+    parsedOptionsCount: parsedOptionsSheet.totalOptionRows,
     hasAddonGroupsSheet: parsedAddonGroups.length > 0,
     addonGroups: parsedAddonGroups,
+    variantSheetErrors,
     rows,
     summary: {
       totalRows: rows.length,
       validRows,
       invalidRows: rows.length - validRows,
       importedAddonGroups: parsedAddonGroups.length,
+      importedOptionsCount: parsedOptionsSheet.totalOptionRows,
     },
   };
 }
