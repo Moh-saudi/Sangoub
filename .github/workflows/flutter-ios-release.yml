@@ -1,0 +1,161 @@
+name: Flutter iOS TestFlight upload
+
+# Builds the customer app for iPhone, signs it and sends it to App Store
+# Connect, where it appears in TestFlight after Apple processes it. Nothing is
+# released to the App Store from here: submitting for review stays a manual
+# step in App Store Connect. Runs only when started by hand.
+#
+# Repository secrets it needs (Settings > Secrets and variables > Actions):
+#   APPLE_TEAM_ID                  10-character team id from developer.apple.com
+#   APP_STORE_CONNECT_KEY_ID       key id of an App Store Connect API key (Admin)
+#   APP_STORE_CONNECT_ISSUER_ID    issuer id shown above the keys list
+#   APP_STORE_CONNECT_API_KEY_P8   full text of the downloaded .p8 key file
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Build number (leave empty to use the one in pubspec.yaml)'
+        required: false
+        default: ''
+      upload:
+        description: 'Send the build to App Store Connect (TestFlight)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-ios-release
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+
+      - name: Check the signing secrets
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          missing=""
+          [ -n "$TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
+          [ -n "$KEY_ID" ] || missing="$missing APP_STORE_CONNECT_KEY_ID"
+          [ -n "$ISSUER_ID" ] || missing="$missing APP_STORE_CONNECT_ISSUER_ID"
+          [ -n "$KEY_P8" ] || missing="$missing APP_STORE_CONNECT_API_KEY_P8"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+
+      - name: Write the App Store Connect key
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8"
+
+      - name: Resolve packages from the lockfile
+        run: flutter pub get --enforce-lockfile
+
+      - name: Prepare the Xcode project
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          args="--release --config-only --obfuscate --split-debug-info=build/ios-symbols"
+          if [ -n "$BUILD_NUMBER" ]; then
+            case "$BUILD_NUMBER" in
+              *[!0-9]*) echo "::error::Build number must be digits only"; exit 1 ;;
+            esac
+            args="$args --build-number=$BUILD_NUMBER"
+          fi
+          flutter build ios $args
+
+      - name: Archive and sign
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          xcodebuild archive \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Runner.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic
+
+      - name: Export and send to App Store Connect
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          destination=export
+          [ "$UPLOAD" = "true" ] && destination=upload
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>${destination}</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath build/Runner.xcarchive \
+            -exportPath build/ipa \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Report the build
+        env:
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          plist=build/Runner.xcarchive/Products/Applications/Runner.app/Info.plist
+          {
+            echo "### iOS build"
+            echo "- Bundle id: $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")"
+            echo "- Version: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist"))"
+            if [ "$UPLOAD" = "true" ]; then
+              echo "- Sent to App Store Connect. It shows in TestFlight after Apple finishes processing (usually 10-30 minutes)."
+            else
+              echo "- Signed only, not sent."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" "$RUNNER_TEMP/ExportOptions.plist"

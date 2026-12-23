@@ -382,6 +382,17 @@ class CourierController extends ChangeNotifier {
               setOngoing: true,
             ),
           )
+        : defaultTargetPlatform == TargetPlatform.iOS
+        // Keeps updates coming with the screen locked; iOS shows the blue
+        // location bar meanwhile. Needs the "location" background mode.
+        ? AppleSettings(
+            accuracy: LocationAccuracy.high,
+            activityType: ActivityType.otherNavigation,
+            distanceFilter: 0,
+            pauseLocationUpdatesAutomatically: false,
+            showBackgroundLocationIndicator: true,
+            allowBackgroundLocationUpdates: true,
+          )
         : const LocationSettings(accuracy: LocationAccuracy.high);
     return Geolocator.getPositionStream(locationSettings: settings);
   }
