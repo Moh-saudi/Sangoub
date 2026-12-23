@@ -741,7 +741,7 @@ export function StoreEditorModal({
                     value={paymentSettings.instapayHandle}
                     disabled={!paymentSettingsReady}
                     onChange={(e) => updatePaymentSetting('instapayHandle', e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} text-right`}
                   />
                 </div>
                 <div>
@@ -753,7 +753,7 @@ export function StoreEditorModal({
                     value={paymentSettings.walletPhone}
                     disabled={!paymentSettingsReady}
                     onChange={(e) => updatePaymentSetting('walletPhone', e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} text-right`}
                   />
                 </div>
                 <div>
@@ -766,7 +766,7 @@ export function StoreEditorModal({
                     disabled={!paymentSettingsReady}
                     aria-describedby={paymentSettingsRestored ? "store-transfer-settings-restored" : undefined}
                     onChange={(e) => updatePaymentSetting('instapayLink', e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} text-right`}
                   />
                 </div>
               </div>

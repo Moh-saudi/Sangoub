@@ -2107,7 +2107,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         dir="ltr"
                         defaultValue={editingUser?.email}
                         placeholder="user@sangoub.com"
-                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] focus:outline-none focus:border-teal-600 bg-white"
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] text-right focus:outline-none focus:border-teal-600 bg-white"
                       />
                     </div>
 
@@ -2118,9 +2118,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         inputMode="tel"
                         required
                         maxLength={30}
+                        dir="ltr"
                         defaultValue={editingUser?.phone}
                         placeholder="01012345678"
-                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] focus:outline-none focus:border-teal-600 bg-white"
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] text-right focus:outline-none focus:border-teal-600 bg-white"
                       />
                     </div>
                   </div>
@@ -2149,10 +2150,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         onChange={(e) => setFormPassword(e.target.value)}
                         minLength={6}
                         maxLength={128}
-                        dir="ltr"
+                        dir={formPassword ? 'ltr' : 'rtl'}
                         autoComplete="new-password"
                         placeholder={editingUser ? 'اتركه فارغًا للإبقاء على كلمة المرور الحالية' : 'أدخل كلمة مرور (6 خانات فأكثر) أو اتركه فارغًا'}
-                        className="w-full h-8 pl-8 pr-2.5 border border-slate-300 rounded-lg text-[11px] font-mono focus:outline-none focus:border-teal-600 bg-white"
+                        className={`w-full h-8 pl-8 pr-2.5 border border-slate-300 rounded-lg text-[11px] text-right focus:outline-none ${formPassword ? 'font-mono' : ''} focus:border-teal-600 bg-white`}
                       />
                       <button
                         type="button"
@@ -2674,9 +2675,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                             name="nationalId"
                             inputMode="numeric"
                             maxLength={14}
+                            dir="ltr"
                             defaultValue={editingUser?.nationalId}
                             placeholder="29801011234567"
-                            className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] bg-white tracking-widest font-mono"
+                            className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] text-right bg-white tracking-widest font-mono"
                           />
                         </div>
 
@@ -2686,9 +2688,10 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                             name="emergencyPhone"
                             inputMode="tel"
                             maxLength={30}
+                            dir="ltr"
                             defaultValue={editingUser?.emergencyPhone}
                             placeholder="01298765432"
-                            className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] bg-white"
+                            className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-[11px] text-right bg-white"
                           />
                         </div>
 
