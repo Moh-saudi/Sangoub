@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { authenticatedApi } from '../lib/authenticatedApi';
 import { supabase } from '../lib/supabase';
 import { apiUrl } from '../lib/apiUrl';
@@ -9,7 +9,6 @@ import {
   AlertCircle,
   Bell,
   Bike,
-  Check,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -23,12 +22,11 @@ import {
   Send,
   ShoppingBag,
   Smartphone,
-  Sparkles,
   Store as StoreIcon,
   Upload,
   Users,
   X,
-  Zap,
+  type LucideIcon,
 } from 'lucide-react';
 
 interface NotificationCenterProps {
@@ -375,6 +373,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
   };
 
   const selectedAudienceStats = stats?.audiences?.[audience];
+  const audienceLabel = AUDIENCE_OPTIONS.find((item) => item.id === audience)?.label ?? '';
   const ctaPreviewLabel =
     targetScreen === 'app_update'
       ? 'تحديث تطبيق سنجوب'
@@ -386,351 +385,286 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
       ? 'فتح المتجر المحدد'
       : 'الصفحة الرئيسية لسنجوب';
 
+  const reachLine = (() => {
+    if (audience === 'single') return 'سيصل إلى حسابك فقط للاختبار';
+    if (!selectedAudienceStats) return 'جارٍ حساب عدد المستلمين...';
+    const parts: string[] = [];
+    if (sendPush) parts.push(`${selectedAudienceStats.pushDevices} جهاز`);
+    if (sendEmail) parts.push(`${selectedAudienceStats.emails} بريد`);
+    if (parts.length === 0) return 'اختر قناة إرسال واحدة على الأقل';
+    return `سيصل إلى ${parts.join(' و ')} من ${audienceLabel}`;
+  })();
+
+  const sendLabel =
+    sendPush && sendEmail ? 'إرسال الإشعار والبريد' : sendEmail ? 'إرسال البريد' : 'إرسال الإشعار';
+
+  const previewTime = new Intl.DateTimeFormat('ar-EG', {
+    timeZone: 'Africa/Cairo',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date());
+
   return (
-    <div className="max-w-7xl mx-auto p-3 sm:p-5 space-y-5 text-slate-900" dir="rtl">
-      {/* Header Bar */}
-      <div className="rounded-2xl bg-gradient-to-br from-[#15323E] to-slate-900 p-4 sm:p-6 text-white shadow-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#FF5900] text-white flex items-center justify-center shrink-0">
-            <Bell size={22} />
-          </div>
-          <div>
-            <h2 className="text-lg sm:text-xl font-black">مركز الإشعارات الموحد (Push + Resend)</h2>
-            <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-              بث إشعارات التطبيق الفورية للعملاء والمناديب والمتاجر والزوار، مع إمكانية الإرسال المتزامن عبر البريد الإلكتروني Resend.
-            </p>
-          </div>
+    <div className="mx-auto max-w-7xl space-y-6 p-3 text-slate-900 sm:p-5" dir="rtl">
+      {/* Page header: plain title, segmented control, quiet refresh */}
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1">
+          <h2 className="text-[26px] font-black leading-tight tracking-[-0.01em] text-slate-950">الإشعارات</h2>
+          <p className="text-sm leading-relaxed text-slate-500">
+            أرسل إشعارًا لهواتف العملاء والمناديب والمتاجر، ومعه بريد إلكتروني عند الحاجة.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 bg-white/10 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setActiveTab('compose')}
-              className={`h-9 px-4 rounded-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activeTab === 'compose' ? 'bg-[#FF5900] text-white' : 'text-slate-200 hover:text-white'
-              }`}
-            >
-              <Send size={14} />
-              <span>إرسال إشعار وحملة بريد</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('history')}
-              className={`h-9 px-4 rounded-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activeTab === 'history' ? 'bg-[#FF5900] text-white' : 'text-slate-200 hover:text-white'
-              }`}
-            >
-              <History size={14} />
-              <span>سجل الحملات ({history.length})</span>
-            </button>
+        <div className="flex items-center gap-2">
+          <div role="tablist" aria-label="أقسام الإشعارات" className="inline-flex rounded-xl bg-slate-200/60 p-1">
+            {(
+              [
+                { id: 'compose', label: 'رسالة جديدة', Icon: Send },
+                { id: 'history', label: `السجل (${history.length})`, Icon: History },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(id)}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] px-4 text-[13px] font-bold transition-[background-color,color,box-shadow] duration-150 ${focusRing} ${
+                    active
+                      ? 'bg-white text-slate-950 shadow-[0_1px_3px_rgba(15,23,42,0.12)]'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Icon size={15} aria-hidden />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
             disabled={loadingStats}
             onClick={() => void loadCenterData()}
-            className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            aria-label="تحديث الأعداد"
+            title="تحديث الأعداد"
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white text-slate-600 ring-1 ring-slate-200 hover:text-slate-900 disabled:opacity-60 ${pressable} ${focusRing}`}
           >
-            <RefreshCw size={14} className={loadingStats ? 'animate-spin' : ''} />
-            <span>تحديث الأعداد</span>
+            <RefreshCw size={17} className={loadingStats ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden />
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Live Channel Readiness Bar */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-white border border-slate-200 p-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                stats?.pushProviderConfigured
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-amber-50 text-amber-700'
-              }`}
-            >
-              <Smartphone size={18} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-black text-slate-900">
-                قناة التطبيق (FCM Push + سجل التطبيق)
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                {stats
-                  ? `الأجهزة المسجلة: ${stats.audiences.all.pushDevices} جهاز · يشمل فئة الزوار sangoub_guests`
-                  : 'جارٍ فحص جاهزية الأجهزة...'}
-              </div>
-            </div>
-          </div>
-          <span
-            className={`text-[11px] font-black px-2.5 py-1 rounded-full border shrink-0 ${
-              stats?.pushProviderConfigured
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200'
-            }`}
-          >
-            {stats?.pushProviderConfigured ? 'FCM متصل' : 'يحتاج مفاتيح Firebase'}
-          </span>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  stats?.emailProviderConfigured
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-orange-50 text-orange-700'
-                }`}
-              >
-                <Mail size={18} />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-black text-slate-900">
-                  قناة البريد الإلكتروني (Resend)
-                </div>
-                <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                  {stats?.emailProviderConfigured
-                    ? `مربوط · الإرسال من: ${stats.resendFromEmail}`
-                    : 'جاهز برمجياً — أضف RESEND_API_KEY في Cloudflare Workers لتفعيل البث'}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {!stats?.emailProviderConfigured && (
+      {/* Channel readiness: one quiet line, details only when something needs fixing */}
+      <div className="rounded-2xl bg-white ring-1 ring-slate-200/80">
+        <div className="flex flex-col divide-y divide-slate-100 sm:flex-row sm:divide-x sm:divide-y-0 sm:divide-x-reverse">
+          <ChannelStatus
+            Icon={Smartphone}
+            title="إشعارات التطبيق"
+            ready={Boolean(stats?.pushProviderConfigured)}
+            loading={!stats}
+            readyLabel="متصل"
+            pendingLabel="يحتاج مفاتيح Firebase"
+            detail={stats ? `${stats.audiences.all.pushDevices} جهاز مسجّل، والزوار عبر قناة sangoub_guests` : 'جارٍ الفحص...'}
+          />
+          <ChannelStatus
+            Icon={Mail}
+            title="البريد الإلكتروني"
+            ready={Boolean(stats?.emailProviderConfigured)}
+            loading={!stats}
+            readyLabel="متصل"
+            pendingLabel="بانتظار المفتاح"
+            detail={
+              stats?.emailProviderConfigured
+                ? `يُرسل من ${stats.resendFromEmail}`
+                : 'أضف RESEND_API_KEY في Cloudflare لتفعيله'
+            }
+            action={
+              stats && !stats.emailProviderConfigured ? (
                 <button
                   type="button"
+                  aria-expanded={showResendGuide}
                   onClick={() => setShowResendGuide((prev) => !prev)}
-                  className="h-7 px-2.5 rounded-lg border border-orange-200 bg-orange-50 text-orange-800 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                  className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-bold text-[#C24400] hover:bg-orange-50 ${focusRing}`}
                 >
-                  <HelpCircle size={12} />
+                  <HelpCircle size={14} aria-hidden />
                   <span>طريقة الربط</span>
                 </button>
-              )}
-              <span
-                className={`text-[11px] font-black px-2.5 py-1 rounded-full border ${
-                  stats?.emailProviderConfigured
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-orange-50 text-orange-800 border-orange-200'
-                }`}
-              >
-                {stats?.emailProviderConfigured ? 'Resend جاهز' : 'بانتظار المفتاح'}
-              </span>
-            </div>
-          </div>
-
-          {showResendGuide && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
-              <div className="font-black text-slate-900">خطوات ربط Resend (دقيقة واحدة):</div>
-              <div>1. من لوحة Resend أضف النطاق <code dir="ltr" className="font-mono font-bold">sangoub.el7lm.com</code> أو النطاق الموثّق لديك وأنشئ مفتاح API Key.</div>
-              <div>2. في Cloudflare Workers (<code dir="ltr" className="font-mono">sangoub</code>) أضف السر <code dir="ltr" className="font-mono font-bold">RESEND_API_KEY</code> واختيارياً <code dir="ltr" className="font-mono font-bold">RESEND_FROM_EMAIL</code> (مثل <code dir="ltr" className="font-mono">Sangoub &lt;notifications@sangoub.el7lm.com&gt;</code>).</div>
-              <div>3. اضغط «تحديث الأعداد» ثم جرّب زر «إرسال بريد تجريبي لحسابي».</div>
-            </div>
-          )}
+              ) : null
+            }
+          />
         </div>
+
+        {showResendGuide && (
+          <ol className="space-y-1.5 border-t border-slate-100 px-4 py-3.5 text-[13px] leading-relaxed text-slate-600">
+            <li>
+              1. من لوحة Resend أضف النطاق <code dir="ltr" className="font-mono font-bold text-slate-800">sangoub.el7lm.com</code> وأنشئ مفتاح API.
+            </li>
+            <li>
+              2. في Cloudflare Workers (<code dir="ltr" className="font-mono">sangoub</code>) أضف السر{' '}
+              <code dir="ltr" className="font-mono font-bold text-slate-800">RESEND_API_KEY</code>، واختياريًا{' '}
+              <code dir="ltr" className="font-mono font-bold text-slate-800">RESEND_FROM_EMAIL</code>.
+            </li>
+            <li>3. اضغط زر التحديث أعلى الصفحة، ثم جرّب «إرسال بريد تجريبي لحسابي».</li>
+          </ol>
+        )}
       </div>
 
       {activeTab === 'compose' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Compose Form */}
-          <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-5">
-            {/* Quick Templates */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-black text-slate-700">
-                <Sparkles size={15} className="text-[#FF5900]" />
-                <span>قوالب جاهزة سريعة:</span>
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          {/* Compose */}
+          <form onSubmit={handleSend} className="space-y-6 lg:col-span-7">
+            {/* Templates */}
+            <Section title="ابدأ من قالب" hint="يملأ الحقول ويمكنك تعديلها">
+              <div className="flex flex-wrap gap-2 p-3">
+                {TEMPLATES.map((tmpl, idx) => {
+                  const active = title === tmpl.title;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleApplyTemplate(tmpl)}
+                      className={`rounded-full px-3.5 py-2 text-[13px] font-bold ring-1 ${pressable} ${focusRing} ${
+                        active
+                          ? 'bg-[#FF5900] text-white ring-[#FF5900]'
+                          : 'bg-slate-50 text-slate-700 ring-slate-200 hover:bg-white hover:ring-slate-300'
+                      }`}
+                    >
+                      {tmpl.label}
+                    </button>
+                  );
+                })}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {TEMPLATES.map((tmpl, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleApplyTemplate(tmpl)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-                      title === tmpl.title
-                        ? 'border-[#FF5900] bg-orange-50 text-orange-800'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-orange-300'
-                    }`}
-                  >
-                    {tmpl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            </Section>
 
-            <form onSubmit={handleSend} className="space-y-4">
-              {/* Audience Selector with Live Counts */}
-              <div className="space-y-2">
-                <label className="block text-xs font-black text-slate-800">الجمهور المستهدف:</label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {AUDIENCE_OPTIONS.map(({ id, label, Icon }) => {
-                    const active = audience === id;
-                    const bucket = stats?.audiences?.[id];
-                    return (
+            {/* Audience */}
+            <Section title="إلى من؟">
+              <div role="radiogroup" aria-label="الجمهور" className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-5">
+                {AUDIENCE_OPTIONS.map(({ id, label, Icon }) => {
+                  const active = audience === id;
+                  const bucket = stats?.audiences?.[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setAudience(id)}
+                      className={`flex min-h-[84px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-center ring-1 ${pressable} ${focusRing} ${
+                        active
+                          ? 'bg-orange-50 text-slate-950 ring-2 ring-[#FF5900]'
+                          : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon size={19} className={active ? 'text-[#FF5900]' : 'text-slate-400'} aria-hidden />
+                      <span className="text-[13px] font-bold">{label}</span>
+                      {bucket && id !== 'single' && (
+                        <span className="text-[11px] tabular-nums text-slate-500">
+                          {bucket.pushDevices} جهاز
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedAudienceStats && audience !== 'single' && (
+                <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] leading-relaxed text-slate-500">
+                  <strong className="tabular-nums text-slate-800">{selectedAudienceStats.users}</strong> حساب،{' '}
+                  <strong className="tabular-nums text-slate-800">{selectedAudienceStats.pushDevices}</strong> جهاز مسجّل،{' '}
+                  <strong className="tabular-nums text-slate-800">{selectedAudienceStats.emails}</strong> بريد صالح
+                  {(audience === 'all' || audience === 'clients') && '، ويصل أيضًا للزوار غير المسجّلين'}
+                </p>
+              )}
+            </Section>
+
+            {/* Message */}
+            <Section title="الرسالة">
+              <div className="space-y-4 p-4">
+                <Field label="العنوان" htmlFor="nc-title" counter={`${title.length} / 120`}>
+                  <input
+                    id="nc-title"
+                    type="text"
+                    value={title}
+                    maxLength={120}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="مثال: تحديث جديد لتطبيق سنجوب"
+                    className={`${fieldClass} h-11 font-bold`}
+                    required
+                  />
+                </Field>
+
+                <Field label="النص" htmlFor="nc-body" counter={`${body.length} / 500`}>
+                  <textarea
+                    id="nc-body"
+                    rows={4}
+                    value={body}
+                    maxLength={500}
+                    onChange={(e) => setBody(e.target.value)}
+                    placeholder="اكتب ما تريد أن يقرأه المستخدم..."
+                    className={`${fieldClass} py-2.5 leading-relaxed`}
+                    required
+                  />
+                </Field>
+
+                <div>
+                  <span className="mb-1.5 block text-[13px] font-bold text-slate-700">الصورة (اختياري)</span>
+                  <input
+                    type="file"
+                    ref={bannerFileInputRef}
+                    accept="image/*"
+                    onChange={handleBannerImageUpload}
+                    className="hidden"
+                  />
+                  <div className="flex items-center gap-3">
+                    <div className="relative flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-50 ring-1 ring-slate-200">
+                      {imageUrl ? (
+                        <img src={imageUrl} alt="صورة الإشعار" className="h-full w-full object-cover" />
+                      ) : (
+                        <ImageIcon size={20} className="text-slate-300" aria-hidden />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
                       <button
-                        key={id}
                         type="button"
-                        onClick={() => setAudience(id)}
-                        className={`rounded-xl border p-2.5 flex flex-col items-center justify-center gap-1 text-center transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#FF5900] bg-orange-50/70 text-orange-900 shadow-2xs'
-                            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
-                        }`}
+                        onClick={() => bannerFileInputRef.current?.click()}
+                        disabled={isUploadingBanner}
+                        className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[13px] font-bold text-white hover:bg-slate-800 disabled:opacity-60 ${pressable} ${focusRing}`}
                       >
-                        <Icon size={17} className={active ? 'text-[#FF5900]' : 'text-slate-500'} />
-                        <span className="text-xs font-black">{label}</span>
-                        {bucket && (
-                          <span className="text-[10px] font-bold text-slate-500 tabular-nums">
-                            {bucket.pushDevices} جهاز · {bucket.emails} بريد
-                          </span>
+                        {isUploadingBanner ? (
+                          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                        ) : (
+                          <Upload size={14} aria-hidden />
                         )}
+                        <span>{isUploadingBanner ? 'جارٍ الرفع...' : imageUrl ? 'تغيير الصورة' : 'رفع صورة'}</span>
                       </button>
-                    );
-                  })}
-                </div>
-                {selectedAudienceStats && (
-                  <p className="text-[11px] text-slate-500">
-                    النطاق المختار يحتوي على{' '}
-                    <strong className="text-slate-800 tabular-nums">{selectedAudienceStats.users}</strong> حساب
-                    {' · '}
-                    <strong className="text-slate-800 tabular-nums">{selectedAudienceStats.pushDevices}</strong> جهاز Push مسجل
-                    {' · '}
-                    <strong className="text-slate-800 tabular-nums">{selectedAudienceStats.emails}</strong> بريد إلكتروني صالح
-                    {(audience === 'all' || audience === 'clients') && ' (يشمل أيضاً الأجهزة غير المسجّلة عبر قناة الزوار sangoub_guests)'}
-                  </p>
-                )}
-              </div>
-
-              {/* Delivery Channels Selection */}
-              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <label className="block text-xs font-black text-slate-800">قنوات الإرسال:</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSendPush((prev) => !prev)}
-                    className={`min-h-12 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-right cursor-pointer transition-colors ${
-                      sendPush
-                        ? 'border-[#15323E] bg-[#15323E]/5 text-slate-900'
-                        : 'border-slate-200 bg-white text-slate-500'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Smartphone size={16} className={sendPush ? 'text-[#15323E]' : 'text-slate-400'} />
-                      <div>
-                        <div className="text-xs font-black">إشعار التطبيق (Push + السجل)</div>
-                        <div className="text-[10px] text-slate-500">إشعار فوري + صندوق الإشعارات داخل التطبيق</div>
-                      </div>
-                    </div>
-                    <span
-                      className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${
-                        sendPush ? 'bg-[#15323E] text-white' : 'border border-slate-300 bg-white text-transparent'
-                      }`}
-                    >
-                      <Check size={13} />
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !sendEmail;
-                      setSendEmail(next);
-                      if (next) setPreviewMode('email');
-                    }}
-                    className={`min-h-12 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-right cursor-pointer transition-colors ${
-                      sendEmail
-                        ? 'border-orange-500 bg-orange-50 text-orange-950'
-                        : 'border-slate-200 bg-white text-slate-500'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Mail size={16} className={sendEmail ? 'text-[#FF5900]' : 'text-slate-400'} />
-                      <div>
-                        <div className="text-xs font-black">البريد الإلكتروني (Resend)</div>
-                        <div className="text-[10px] text-slate-500">رسالة HTML رسمية لبريد المستخدمين والمختبرين</div>
-                      </div>
-                    </div>
-                    <span
-                      className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${
-                        sendEmail ? 'bg-[#FF5900] text-white' : 'border border-slate-300 bg-white text-transparent'
-                      }`}
-                    >
-                      <Check size={13} />
-                    </span>
-                  </button>
-                </div>
-
-                {sendEmail && (
-                  <div className="pt-2.5 mt-2 border-t border-slate-200 space-y-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        عنوان رسالة البريد (Subject - اختياري، يستخدم عنوان الإشعار افتراضياً):
-                      </label>
-                      <input
-                        type="text"
-                        value={emailSubject}
-                        maxLength={140}
-                        onChange={(e) => setEmailSubject(e.target.value)}
-                        placeholder={title || 'عنوان البريد الإلكتروني...'}
-                        className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        إيميلات إضافية (اختياري — مثلاً إيميلات مختبرين غير مسجلين بعد، مفصولة بفاصلة أو سطر جديد):
-                      </label>
-                      <textarea
-                        rows={2}
-                        dir="ltr"
-                        value={extraEmails}
-                        onChange={(e) => setExtraEmails(e.target.value)}
-                        placeholder="tester1@gmail.com, tester2@gmail.com"
-                        className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-mono"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500">
-                        المستلمون الصالحون: {selectedAudienceStats?.emails ?? 0} + إضافي
-                      </span>
-                      <button
-                        type="button"
-                        disabled={sendingTestEmail}
-                        onClick={() => void handleSendTestEmail()}
-                        className="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Mail size={13} />
-                        <span>{sendingTestEmail ? 'جارٍ الإرسال التجريبي...' : 'إرسال بريد تجريبي لحسابي'}</span>
-                      </button>
+                      {imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setImageUrl('')}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-bold text-rose-700 hover:bg-rose-50 ${pressable} ${focusRing}`}
+                        >
+                          <X size={14} aria-hidden />
+                          <span>إزالة</span>
+                        </button>
+                      )}
                     </div>
                   </div>
-                )}
-              </div>
-
-              {/* Notification Type & Deep Link */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-black text-slate-800 mb-1">نوع الإشعار:</label>
-                  <select
-                    value={type}
-                    onChange={(e) => setType(e.target.value as NotificationType)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
-                  >
-                    <option value="general">إعلان وتحديث عام</option>
-                    <option value="promo">عرض وتخفيض (تسويق)</option>
-                    <option value="operational">تنبيه تشغيلي</option>
-                    <option value="alert">إشعار عاجل</option>
-                  </select>
                 </div>
+              </div>
+            </Section>
 
-                <div>
-                  <label className="block text-xs font-black text-slate-800 mb-1">
-                    الإجراء عند النقر (Deep link / زر البريد):
-                  </label>
+            {/* On tap */}
+            <Section title="عند الضغط على الإشعار">
+              <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+                <Field label="يفتح" htmlFor="nc-target">
                   <select
+                    id="nc-target"
                     value={targetScreen}
                     onChange={(e) => setTargetScreen(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
+                    className={`${fieldClass} h-11 font-bold`}
                   >
                     <option value="app_update">تحديث التطبيق (يفتح المتجر)</option>
                     <option value="offers">شاشة العروض والخصومات</option>
@@ -738,283 +672,305 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                     <option value="orders">شاشة تتبع الطلبات</option>
                     <option value="store">متجر محدد</option>
                   </select>
-                </div>
-              </div>
+                </Field>
 
-              {targetScreen === 'store' && (
-                <div>
-                  <label className="block text-xs font-black text-slate-800 mb-1">اختر المتجر المستهدف:</label>
+                <Field label="نوع الإشعار" htmlFor="nc-type">
                   <select
-                    value={targetId}
-                    onChange={(e) => setTargetId(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
+                    id="nc-type"
+                    value={type}
+                    onChange={(e) => setType(e.target.value as NotificationType)}
+                    className={`${fieldClass} h-11 font-bold`}
                   >
-                    <option value="">-- اختر المتجر --</option>
-                    {stores.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
+                    <option value="general">إعلان وتحديث عام</option>
+                    <option value="promo">عرض وتخفيض (تسويق)</option>
+                    <option value="operational">تنبيه تشغيلي</option>
+                    <option value="alert">إشعار عاجل</option>
                   </select>
-                </div>
-              )}
+                </Field>
 
-              {/* Title Input */}
-              <div>
-                <div className="flex justify-between mb-1">
-                  <label className="text-xs font-black text-slate-800">عنوان الإشعار:</label>
-                  <span className="text-[11px] text-slate-400 tabular-nums">{title.length} / 120 حرف</span>
-                </div>
-                <input
-                  type="text"
-                  value={title}
-                  maxLength={120}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="مثال: تحديث جديد لتطبيق سنجوب 1.0.9"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-bold"
-                  required
-                />
-              </div>
-
-              {/* Body Input */}
-              <div>
-                <div className="flex justify-between mb-1">
-                  <label className="text-xs font-black text-slate-800">نص وتفاصيل الإشعار:</label>
-                  <span className="text-[11px] text-slate-400 tabular-nums">{body.length} / 500 حرف</span>
-                </div>
-                <textarea
-                  rows={3}
-                  value={body}
-                  maxLength={500}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="اكتب رسالة الإشعار بالتفصيل..."
-                  className="w-full rounded-xl border border-slate-200 p-3 text-xs leading-relaxed"
-                  required
-                />
-              </div>
-
-              {/* Banner Image Upload */}
-              <div>
-                <label className="block text-xs font-black text-slate-800 mb-1">صورة الإشعار أو البانر (اختياري):</label>
-                <input
-                  type="file"
-                  ref={bannerFileInputRef}
-                  accept="image/*"
-                  onChange={handleBannerImageUpload}
-                  className="hidden"
-                />
-                <div className="flex items-center gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                  <div className="w-14 h-14 rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0 relative">
-                    {imageUrl ? (
-                      <>
-                        <img src={imageUrl} alt="preview" className="w-full h-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => setImageUrl('')}
-                          className="absolute top-0.5 right-0.5 bg-black/70 text-white rounded-full w-4 h-4 flex items-center justify-center cursor-pointer"
-                          title="حذف الصورة"
-                        >
-                          <X size={10} />
-                        </button>
-                      </>
-                    ) : (
-                      <ImageIcon size={20} className="text-slate-400" />
-                    )}
+                {targetScreen === 'store' && (
+                  <div className="sm:col-span-2">
+                    <Field label="المتجر" htmlFor="nc-store">
+                      <select
+                        id="nc-store"
+                        value={targetId}
+                        onChange={(e) => setTargetId(e.target.value)}
+                        className={`${fieldClass} h-11 font-bold`}
+                      >
+                        <option value="">اختر المتجر</option>
+                        {stores.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-slate-800 mb-1">
-                      {imageUrl ? 'تم تعيين صورة للإشعار والرسالة البريدية' : 'لا توجد صورة مرفقة'}
-                    </p>
+                )}
+              </div>
+            </Section>
+
+            {/* Channels */}
+            <Section title="طريقة الإرسال">
+              <div className="divide-y divide-slate-100">
+                <ChannelToggle
+                  Icon={Smartphone}
+                  title="إشعار على الهاتف"
+                  description="يظهر فورًا ويُحفظ في صندوق الإشعارات داخل التطبيق"
+                  checked={sendPush}
+                  onToggle={() => setSendPush((prev) => !prev)}
+                />
+                <ChannelToggle
+                  Icon={Mail}
+                  title="بريد إلكتروني"
+                  description="رسالة بتصميم سنجوب تصل لبريد المستخدمين"
+                  checked={sendEmail}
+                  onToggle={() => {
+                    const next = !sendEmail;
+                    setSendEmail(next);
+                    if (next) setPreviewMode('email');
+                  }}
+                />
+              </div>
+
+              {sendEmail && (
+                <div className="space-y-4 border-t border-slate-100 bg-slate-50/60 p-4">
+                  <Field label="عنوان البريد (اختياري)" htmlFor="nc-subject" hint="إن تركته فارغًا يُستخدم عنوان الإشعار">
+                    <input
+                      id="nc-subject"
+                      type="text"
+                      value={emailSubject}
+                      maxLength={140}
+                      onChange={(e) => setEmailSubject(e.target.value)}
+                      placeholder={title || 'عنوان البريد'}
+                      className={`${fieldClass} h-11`}
+                    />
+                  </Field>
+                  <Field
+                    label="عناوين إضافية (اختياري)"
+                    htmlFor="nc-extra"
+                    hint="مثل مختبرين غير مسجّلين، افصل بينها بفاصلة أو سطر جديد"
+                  >
+                    <textarea
+                      id="nc-extra"
+                      rows={2}
+                      dir="ltr"
+                      value={extraEmails}
+                      onChange={(e) => setExtraEmails(e.target.value)}
+                      placeholder="tester1@gmail.com, tester2@gmail.com"
+                      className={`${fieldClass} py-2.5 font-mono text-[13px]`}
+                    />
+                  </Field>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] text-slate-500">
+                      المستلمون: <span className="tabular-nums">{selectedAudienceStats?.emails ?? 0}</span> بريد، والعناوين الإضافية
+                    </span>
                     <button
                       type="button"
-                      onClick={() => bannerFileInputRef.current?.click()}
-                      disabled={isUploadingBanner}
-                      className="h-8 px-3 rounded-lg bg-[#FF5900] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                      disabled={sendingTestEmail}
+                      onClick={() => void handleSendTestEmail()}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-[13px] font-bold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60 ${pressable} ${focusRing}`}
                     >
-                      {isUploadingBanner ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-                      <span>{isUploadingBanner ? 'جارٍ الرفع...' : imageUrl ? 'تغيير الصورة' : 'رفع صورة من جهازك'}</span>
+                      {sendingTestEmail ? (
+                        <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                      ) : (
+                        <Mail size={14} aria-hidden />
+                      )}
+                      <span>{sendingTestEmail ? 'جارٍ الإرسال...' : 'إرسال بريد تجريبي لحسابي'}</span>
                     </button>
                   </div>
                 </div>
-              </div>
+              )}
+            </Section>
 
+            {/* Send bar: floating material so the action stays in reach while scrolling */}
+            <div className="sticky bottom-3 z-10 space-y-2">
               {feedback && (
                 <div
-                  className={`p-3 rounded-xl border flex items-start gap-2.5 text-xs font-bold ${
+                  role={feedback.success ? 'status' : 'alert'}
+                  className={`flex items-start gap-2.5 rounded-2xl p-3.5 text-[13px] font-bold ring-1 ${
                     feedback.success
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                      ? 'bg-emerald-50 text-emerald-900 ring-emerald-200'
+                      : 'bg-rose-50 text-rose-900 ring-rose-200'
                   }`}
                 >
                   {feedback.success ? (
-                    <CheckCircle2 size={17} className="shrink-0 mt-0.5 text-emerald-600" />
+                    <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden />
                   ) : (
-                    <AlertCircle size={17} className="shrink-0 mt-0.5 text-rose-600" />
+                    <AlertCircle size={18} className="mt-0.5 shrink-0 text-rose-600" aria-hidden />
                   )}
-                  <span className="leading-relaxed">{feedback.message}</span>
+                  <span className="flex-1 leading-relaxed">{feedback.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFeedback(null)}
+                    aria-label="إخفاء الرسالة"
+                    className={`-m-1 rounded-lg p-1 opacity-60 hover:opacity-100 ${focusRing}`}
+                  >
+                    <X size={15} aria-hidden />
+                  </button>
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={sending}
-                className="w-full h-12 rounded-xl bg-gradient-to-l from-[#FF5900] to-orange-600 hover:from-[#E04E00] hover:to-orange-700 disabled:opacity-60 text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-              >
-                {sending ? (
-                  <>
-                    <Zap size={17} className="animate-spin" />
-                    <span>جارٍ البث...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send size={17} />
-                    <span>
-                      {sendPush && sendEmail
-                        ? 'بث الإشعار وإرسال البريد الإلكتروني الآن'
-                        : sendEmail
-                        ? 'إرسال عبر البريد الإلكتروني (Resend) الآن'
-                        : 'بث إشعار التطبيق الآن'}
-                    </span>
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
+              <div className="flex flex-col gap-3 rounded-2xl bg-white/80 p-3 shadow-[0_8px_30px_rgba(15,23,42,0.12)] ring-1 ring-slate-200/80 backdrop-blur-xl backdrop-saturate-150 sm:flex-row sm:items-center sm:justify-between supports-[not(backdrop-filter:blur(1px))]:bg-white">
+                <p className="px-1 text-[13px] leading-snug text-slate-600" aria-live="polite">
+                  {reachLine}
+                </p>
+                <button
+                  type="submit"
+                  disabled={sending || (!sendPush && !sendEmail)}
+                  className={`inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#FF5900] px-6 text-[15px] font-black text-white shadow-[0_2px_8px_rgba(255,89,0,0.35)] hover:bg-[#E85100] disabled:bg-slate-300 disabled:shadow-none ${pressable} ${focusRing}`}
+                >
+                  {sending ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                      <span>جارٍ الإرسال...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={17} aria-hidden />
+                      <span>{sendLabel}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
 
-          {/* Live Preview Panel (Phone + Resend Email Toggle) */}
-          <div className="lg:col-span-5">
-            <div className="rounded-3xl bg-gradient-to-br from-slate-900 to-[#15323E] p-5 text-white border border-slate-700 shadow-xl sticky top-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 bg-white/10 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewMode('phone')}
-                    className={`h-8 px-3 rounded-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer ${
-                      previewMode === 'phone' ? 'bg-[#FF5900] text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <Smartphone size={14} />
-                    <span>إشعار الهاتف</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewMode('email')}
-                    className={`h-8 px-3 rounded-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer ${
-                      previewMode === 'email' ? 'bg-[#FF5900] text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <Mail size={14} />
-                    <span>معاينة الإيميل</span>
-                  </button>
+          {/* Live preview */}
+          <aside className="lg:col-span-5 lg:sticky lg:top-5" aria-label="معاينة">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <h3 className="text-[13px] font-bold text-slate-500">المعاينة</h3>
+                <div role="tablist" aria-label="نوع المعاينة" className="inline-flex rounded-lg bg-slate-200/60 p-0.5">
+                  {(
+                    [
+                      { id: 'phone', label: 'الهاتف', Icon: Smartphone },
+                      { id: 'email', label: 'البريد', Icon: Mail },
+                    ] as const
+                  ).map(({ id, label, Icon }) => {
+                    const active = previewMode === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setPreviewMode(id)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-bold transition-[background-color,color,box-shadow] duration-150 ${focusRing} ${
+                          active ? 'bg-white text-slate-950 shadow-[0_1px_2px_rgba(15,23,42,0.12)]' : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        <Icon size={13} aria-hidden />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[11px] font-bold">
-                  {previewMode === 'phone' ? 'Android & iOS' : 'Resend HTML'}
-                </span>
               </div>
 
               {previewMode === 'phone' ? (
-                <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-[#FF5900] flex items-center justify-center font-black text-xs text-white">
-                        S
+                <div className="mx-auto w-full max-w-[360px] rounded-[2.6rem] bg-slate-900 p-2.5 shadow-[0_20px_50px_rgba(15,23,42,0.25)]">
+                  <div className="relative overflow-hidden rounded-[2.1rem] bg-[radial-gradient(120%_80%_at_80%_0%,#2B5566_0%,#15323E_45%,#0B1D25_100%)] px-3 pb-10 pt-4">
+                    <div className="mx-auto mb-6 h-6 w-24 rounded-full bg-black" aria-hidden />
+                    <div className="mb-8 text-center text-white">
+                      <div className="text-[56px] font-light leading-none tabular-nums tracking-[-0.03em]">{previewTime}</div>
+                      <div className="mt-1 text-[13px] text-white/70">شاشة القفل</div>
+                    </div>
+
+                    <div className="rounded-[1.3rem] bg-white/75 p-3 text-slate-900 shadow-[0_4px_16px_rgba(0,0,0,0.18)] backdrop-blur-2xl backdrop-saturate-150">
+                      <div className="flex items-start gap-2.5">
+                        <img
+                          src="/brand/sangoub-logo-64x64.png"
+                          alt=""
+                          className="h-9 w-9 shrink-0 rounded-[0.6rem] bg-white object-contain"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="truncate text-[14px] font-bold leading-tight">
+                              {title || 'عنوان الإشعار'}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-slate-500">الآن</span>
+                          </div>
+                          <p className="mt-0.5 line-clamp-4 whitespace-pre-line text-[13px] leading-snug text-slate-700">
+                            {body || 'نص الإشعار كما سيظهر للمستخدم.'}
+                          </p>
+                        </div>
                       </div>
-                      <span className="text-xs font-black text-slate-100">سنجوب</span>
-                      <span className="text-[11px] text-slate-400">· الآن</span>
+                      {imageUrl && (
+                        <div className="mt-2.5 overflow-hidden rounded-xl">
+                          <img src={imageUrl} alt="" className="max-h-40 w-full object-cover" />
+                        </div>
+                      )}
                     </div>
-                    <Bell size={14} className="text-[#FF5900]" />
-                  </div>
-                  <h4 className="text-sm font-black text-white leading-snug">
-                    {title || 'عنوان الإشعار يظهر هنا...'}
-                  </h4>
-                  <p className="text-xs text-slate-200 leading-relaxed">
-                    {body || 'تفاصيل الإشعار تظهر هنا كما ستصل لهواتف المستخدمين...'}
-                  </p>
-                  {imageUrl && (
-                    <div className="rounded-xl overflow-hidden max-h-36">
-                      <img src={imageUrl} alt="Banner" className="w-full h-full object-cover" />
+
+                    <div className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-white/75">
+                      {targetScreen === 'app_update' ? <Download size={13} aria-hidden /> : <ExternalLink size={13} aria-hidden />}
+                      <span>عند الضغط: {ctaPreviewLabel}</span>
                     </div>
-                  )}
-                  <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-orange-300 font-bold">
-                    <span>اضغط للفتح: {ctaPreviewLabel}</span>
-                    {targetScreen === 'app_update' ? <Download size={12} /> : <ExternalLink size={12} />}
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-white text-slate-900 overflow-hidden shadow-lg border border-slate-200">
-                  <div className="bg-[#15323E] px-4 py-3 border-b-4 border-[#FF5900] flex items-center justify-between gap-2 text-white">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-[#FF5900] flex items-center justify-center font-black text-sm">
-                        S
-                      </div>
-                      <div>
-                        <div className="text-xs font-black">سنجوب لتكنولوجيا التوصيل</div>
-                        <div className="text-[10px] text-slate-300 truncate max-w-44" dir="ltr">
-                          {stats?.resendFromEmail || 'notifications@sangoub.el7lm.com'}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  {imageUrl && (
-                    <img src={imageUrl} alt="Email Banner" className="w-full max-h-32 object-cover" />
-                  )}
-                  <div className="p-4 space-y-3">
-                    <div className="text-[11px] text-slate-500">
-                      الموضوع: <strong className="text-slate-800">{emailSubject.trim() || title || '—'}</strong>
-                    </div>
-                    <h4 className="text-sm font-black text-slate-950 leading-snug">{title || 'عنوان الرسالة'}</h4>
-                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">{body}</p>
-                    <div className="pt-1">
-                      <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5900] text-white text-xs font-black">
-                        {ctaPreviewLabel}
+                <div className="overflow-hidden rounded-2xl bg-white shadow-[0_12px_40px_rgba(15,23,42,0.12)] ring-1 ring-slate-200">
+                  <div className="space-y-1 border-b border-slate-100 bg-slate-50 px-4 py-3 text-[12px] text-slate-500">
+                    <div className="flex gap-2">
+                      <span className="w-10 shrink-0">من</span>
+                      <span className="truncate font-bold text-slate-800" dir="ltr">
+                        {stats?.resendFromEmail || 'notifications@sangoub.el7lm.com'}
                       </span>
                     </div>
+                    <div className="flex gap-2">
+                      <span className="w-10 shrink-0">الموضوع</span>
+                      <span className="truncate font-bold text-slate-800">{emailSubject.trim() || title || 'بدون عنوان'}</span>
+                    </div>
                   </div>
-                  <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-500">
-                    © سنجوب لتكنولوجيا التوصيل · متاح على Google Play وApp Store
+                  <div className="flex items-center gap-2.5 bg-[#15323E] px-4 py-3 text-white">
+                    <img src="/brand/sangoub-mark-white-64.png" alt="" className="h-7 w-7 object-contain" />
+                    <span className="text-[13px] font-bold">سنجوب</span>
+                  </div>
+                  {imageUrl && <img src={imageUrl} alt="" className="max-h-40 w-full object-cover" />}
+                  <div className="space-y-3 p-5">
+                    <h4 className="text-[17px] font-black leading-snug tracking-[-0.01em] text-slate-950">
+                      {title || 'عنوان الرسالة'}
+                    </h4>
+                    <p className="whitespace-pre-line text-[14px] leading-relaxed text-slate-700">{body}</p>
+                    <span className="inline-flex items-center rounded-xl bg-[#FF5900] px-4 py-2.5 text-[13px] font-black text-white">
+                      {ctaPreviewLabel}
+                    </span>
+                  </div>
+                  <div className="border-t border-slate-100 bg-slate-50 px-5 py-3 text-[11px] text-slate-500">
+                    سنجوب لتكنولوجيا التوصيل. متاح على Google Play وApp Store
                   </div>
                 </div>
               )}
-
-              <div className="rounded-2xl bg-black/25 p-3.5 text-xs space-y-1.5">
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">الجمهور الموجه له:</span>
-                  <strong className="text-orange-300">
-                    {AUDIENCE_OPTIONS.find((item) => item.id === audience)?.label}
-                  </strong>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">القنوات المفعلة:</span>
-                  <span className="text-sky-300 font-bold">
-                    {[sendPush && 'Push + السجل', sendEmail && 'بريد Resend'].filter(Boolean).join(' + ') || 'غير محدد'}
-                  </span>
-                </div>
-              </div>
             </div>
-          </div>
+          </aside>
         </div>
       ) : (
-        /* History Tab */
-        <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-black text-slate-900">سجل الحملات المرسلة مؤخراً</h3>
+        /* History */
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <h3 className="text-[13px] font-bold text-slate-500">
+              {filteredHistory.length} من {history.length} رسالة
+            </h3>
             <div className="flex flex-wrap gap-2">
               <select
+                aria-label="تصفية حسب الجمهور"
                 value={filterAudience}
                 onChange={(e) => setFilterAudience(e.target.value)}
-                className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
+                className={`${fieldClass.replace('w-full ', '')} h-10 w-auto font-bold`}
               >
-                <option value="all">كافة الجماهير</option>
+                <option value="all">كل الجماهير</option>
                 <option value="clients">العملاء</option>
                 <option value="couriers">المناديب</option>
                 <option value="stores">المتاجر</option>
               </select>
               <select
+                aria-label="تصفية حسب النوع"
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
-                className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold"
+                className={`${fieldClass.replace('w-full ', '')} h-10 w-auto font-bold`}
               >
-                <option value="all">كافة الأنواع</option>
+                <option value="all">كل الأنواع</option>
                 <option value="general">إعلان وتحديث عام</option>
                 <option value="promo">عروض وترويج</option>
                 <option value="operational">تنبيه تشغيلي</option>
@@ -1023,90 +979,234 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
             </div>
           </div>
 
-          {filteredHistory.length === 0 ? (
-            <div className="text-center py-10 text-slate-400 space-y-2">
-              <Bell size={34} className="mx-auto opacity-30" />
-              <p className="text-xs font-bold">لا توجد إشعارات سابقة مسجلة بهذه المعايير.</p>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {filteredHistory.map((item) => {
-                const emailSent = item.emailSentCount || 0;
-                const emailAttempted = item.emailRecipientCount || 0;
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-black ${
-                            item.type === 'promo'
-                              ? 'bg-amber-100 text-amber-800'
-                              : item.type === 'operational'
-                              ? 'bg-sky-100 text-sky-800'
-                              : item.type === 'alert'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-slate-200 text-slate-800'
-                          }`}
-                        >
-                          {item.type === 'promo'
-                            ? 'عروض وترويج'
-                            : item.type === 'operational'
-                            ? 'تشغيلي'
-                            : item.type === 'alert'
-                            ? 'عاجل'
-                            : 'عام'}
-                        </span>
-                        <span className="text-slate-600 font-bold">
-                          موجه إلى:{' '}
-                          {AUDIENCE_OPTIONS.find((a) => a.id === item.audience)?.label || item.audience}
-                        </span>
-                        <span className="text-slate-400">· {formatTimestamp(item.createdAt)}</span>
-                      </div>
-
-                      <h4 className="text-xs sm:text-sm font-black text-slate-900">{item.title}</h4>
-                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{item.body}</p>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-bold">
-                        <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700">
-                          وصل إلى {item.successCount || 0} هاتف · المستلمون: {item.recipientCount || 0}
-                        </span>
-                        {(item.channels?.includes('email') || emailAttempted > 0 || item.emailDeliveryStatus === 'unconfigured') && (
-                          <span className="px-2 py-0.5 rounded-lg bg-orange-50 border border-orange-200 text-orange-800 inline-flex items-center gap-1">
-                            <Mail size={11} />
+          <div className="rounded-2xl bg-white ring-1 ring-slate-200/80">
+            {filteredHistory.length === 0 ? (
+              <div className="space-y-3 px-6 py-14 text-center">
+                <Bell size={28} className="mx-auto text-slate-300" aria-hidden />
+                <p className="text-sm font-bold text-slate-700">
+                  {history.length === 0 ? 'لم تُرسل أي رسالة بعد' : 'لا توجد رسائل بهذه التصفية'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (history.length === 0) {
+                      setActiveTab('compose');
+                    } else {
+                      setFilterAudience('all');
+                      setFilterType('all');
+                    }
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-bold text-[#C24400] hover:bg-orange-50 ${pressable} ${focusRing}`}
+                >
+                  {history.length === 0 ? 'اكتب أول رسالة' : 'إظهار الكل'}
+                </button>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {filteredHistory.map((item) => {
+                  const emailSent = item.emailSentCount || 0;
+                  const emailAttempted = item.emailRecipientCount || 0;
+                  const meta = TYPE_META[item.type] ?? TYPE_META.general;
+                  const showEmail =
+                    item.channels?.includes('email') || emailAttempted > 0 || item.emailDeliveryStatus === 'unconfigured';
+                  return (
+                    <li key={item.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-500">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                            <span className={`h-2 w-2 rounded-full ${meta.dot}`} aria-hidden />
+                            {meta.label}
+                          </span>
+                          <span>إلى {AUDIENCE_OPTIONS.find((a) => a.id === item.audience)?.label || item.audience}</span>
+                          <span className="tabular-nums">{formatTimestamp(item.createdAt)}</span>
+                        </div>
+                        <h4 className="text-[15px] font-black leading-snug text-slate-950">{item.title}</h4>
+                        <p className="line-clamp-2 whitespace-pre-line text-[13px] leading-relaxed text-slate-600">
+                          {item.body}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 pt-1 text-[12px] text-slate-600">
+                          <span className="inline-flex items-center gap-1">
+                            <Smartphone size={13} className="text-slate-400" aria-hidden />
                             <span>
-                              البريد: {emailSent} / {emailAttempted}
-                              {item.emailDeliveryStatus === 'unconfigured' ? ' (غير مفعّل)' : ''}
+                              وصل إلى <strong className="tabular-nums text-slate-900">{item.successCount || 0}</strong> هاتف من{' '}
+                              <span className="tabular-nums">{item.recipientCount || 0}</span>
                             </span>
                           </span>
-                        )}
+                          {showEmail && (
+                            <span className="inline-flex items-center gap-1">
+                              <Mail size={13} className="text-slate-400" aria-hidden />
+                              <span>
+                                البريد <strong className="tabular-nums text-slate-900">{emailSent}</strong> من{' '}
+                                <span className="tabular-nums">{emailAttempted}</span>
+                                {item.emailDeliveryStatus === 'unconfigured' ? ' (غير مفعّل)' : ''}
+                              </span>
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTitle(item.title);
-                        setBody(item.body);
-                        setAudience(item.audience || 'all');
-                        setType(item.type || 'general');
-                        if (item.targetScreen) setTargetScreen(item.targetScreen);
-                        setActiveTab('compose');
-                      }}
-                      className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      <RotateCcw size={13} />
-                      <span>إعادة استخدام</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTitle(item.title);
+                          setBody(item.body);
+                          setAudience(item.audience || 'all');
+                          setType(item.type || 'general');
+                          if (item.targetScreen) setTargetScreen(item.targetScreen);
+                          setActiveTab('compose');
+                        }}
+                        className={`inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-lg px-3 text-[13px] font-bold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 ${pressable} ${focusRing}`}
+                      >
+                        <RotateCcw size={14} aria-hidden />
+                        <span>إعادة استخدام</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
       )}
     </div>
+  );
+}
+
+const TYPE_META: Record<NotificationType, { label: string; dot: string }> = {
+  general: { label: 'عام', dot: 'bg-slate-400' },
+  promo: { label: 'عروض', dot: 'bg-amber-500' },
+  operational: { label: 'تشغيلي', dot: 'bg-sky-500' },
+  alert: { label: 'عاجل', dot: 'bg-rose-500' },
+};
+
+// Press feedback lands on pointer-down and is skipped under reduced motion.
+const pressable =
+  'transition-transform duration-100 ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100';
+const focusRing =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5900]/60 focus-visible:ring-offset-2';
+const fieldClass =
+  'w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 focus:border-[#FF5900] focus:outline-none focus:ring-4 focus:ring-[#FF5900]/10';
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 px-1">
+        <h3 className="text-[13px] font-bold text-slate-500">{title}</h3>
+        {hint && <span className="text-[12px] text-slate-400">{hint}</span>}
+      </div>
+      <div className="rounded-2xl bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ring-1 ring-slate-200/80">{children}</div>
+    </section>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  counter,
+  hint,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  counter?: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <label htmlFor={htmlFor} className="text-[13px] font-bold text-slate-700">
+          {label}
+        </label>
+        {counter && <span className="text-[12px] tabular-nums text-slate-400">{counter}</span>}
+      </div>
+      {children}
+      {hint && <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+function ChannelStatus({
+  Icon,
+  title,
+  ready,
+  loading,
+  readyLabel,
+  pendingLabel,
+  detail,
+  action,
+}: {
+  Icon: LucideIcon;
+  title: string;
+  ready: boolean;
+  loading: boolean;
+  readyLabel: string;
+  pendingLabel: string;
+  detail: string;
+  action?: ReactNode;
+}) {
+  const dot = loading ? 'bg-slate-300' : ready ? 'bg-emerald-500' : 'bg-amber-500';
+  const label = loading ? 'جارٍ الفحص' : ready ? readyLabel : pendingLabel;
+  return (
+    <div className="flex flex-1 items-center gap-3 px-4 py-3">
+      <Icon size={18} className="shrink-0 text-slate-400" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
+          <span className="font-bold text-slate-900">{title}</span>
+          <span className={`inline-flex items-center gap-1.5 font-bold ${ready ? 'text-emerald-700' : loading ? 'text-slate-500' : 'text-amber-700'}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden />
+            {label}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-[12px] text-slate-500">{detail}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function ChannelToggle({
+  Icon,
+  title,
+  description,
+  checked,
+  onToggle,
+}: {
+  Icon: LucideIcon;
+  title: string;
+  description: string;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className={`flex w-full items-center gap-3 px-4 py-3.5 text-right first:rounded-t-2xl last:rounded-b-2xl hover:bg-slate-50/70 ${focusRing}`}
+    >
+      <span
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] transition-colors duration-150 ${
+          checked ? 'bg-[#FF5900] text-white' : 'bg-slate-100 text-slate-400'
+        }`}
+      >
+        <Icon size={18} aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-bold text-slate-900">{title}</span>
+        <span className="block text-[12px] leading-snug text-slate-500">{description}</span>
+      </span>
+      <span
+        aria-hidden
+        className={`relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors duration-200 ${checked ? 'bg-[#FF5900]' : 'bg-slate-200'}`}
+      >
+        <span
+          className={`absolute top-[2px] h-[26px] w-[26px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.18)] transition-[inset-inline-start] duration-200 ease-out motion-reduce:transition-none ${
+            checked ? 'start-[22px]' : 'start-[2px]'
+          }`}
+        />
+      </span>
+    </button>
   );
 }
