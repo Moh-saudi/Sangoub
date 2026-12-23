@@ -56,7 +56,10 @@ body {
 *, *::before, *::after {
   font-style: normal;
 }
-button, input, select, textarea { font: inherit; }
+/* Buttons reset in the base layer so their size and weight utilities apply.
+   Fields keep inheriting outside the layers so phone inputs never drop under 16px (iOS zooms on focus). */
+@layer base { button { font: inherit; } }
+input, select, textarea { font: inherit; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 button:disabled { cursor: not-allowed; opacity: .55; }
