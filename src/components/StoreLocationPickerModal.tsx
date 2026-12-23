@@ -307,162 +307,139 @@ export function StoreLocationPickerModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in"
+      aria-labelledby="store-location-title"
+      className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in"
       dir="rtl"
     >
-      <div className="bg-white rounded-3xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-2xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col h-[min(680px,94dvh)] animate-in zoom-in-95 duration-150">
         {/* Header */}
-        <header className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0">
-              <Compass size={18} />
-            </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-900">تحديد موقع المتجر على الخريطة</h3>
-              <p className="text-[11px] text-slate-500">حرك الدبوس أو ابحث لتحديد الإحداثيات واسم العنوان بدقة</p>
+        <header className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
+              <Compass size={16} />
+            </span>
+            <div className="min-w-0">
+              <h3 id="store-location-title" className="text-[15px]! font-black! text-slate-900 leading-tight">
+                موقع المتجر على الخريطة
+              </h3>
+              <p className="text-[12px]! text-slate-500 truncate leading-tight mt-0.5">حرّك الخريطة حتى يقف الدبوس على باب المتجر</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="w-8 h-8 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 shrink-0 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
           >
-            <X size={16} />
+            <X size={17} />
           </button>
         </header>
 
-        {/* Search Bar */}
-        <div className="p-3 bg-white border-b border-slate-100 relative z-30">
-          <div className="relative">
-            <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="ابحث عن اسم الشارع، الحي، أو المعلم في العاصمة..."
-              className="w-full pr-9 pl-8 py-2 text-xs bg-slate-50 hover:bg-white border border-slate-200 rounded-xl focus:border-orange-500 focus:bg-white focus:ring-1 focus:ring-orange-500 outline-none text-slate-900 font-bold transition-all"
-            />
-            {isSearching && (
-              <Loader2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-orange-600 animate-spin" />
+        {/* Map fills the remaining height; search floats on top of it */}
+        <div className="relative flex-1 min-h-[220px] w-full bg-slate-100 overflow-hidden">
+          <div
+            ref={mapContainerRef}
+            style={{ width: "100%", height: "100%", zIndex: 10 }}
+            className="absolute inset-0"
+          />
+
+          <div className="absolute top-2.5 inset-x-2.5 z-[500]">
+            <div className="relative">
+              <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 z-10 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="ابحث عن شارع أو حي أو معلم..."
+                aria-label="بحث في الخريطة"
+                className="w-full h-10 pr-9! pl-9! text-[13px]! bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none text-slate-900 font-semibold!"
+              />
+              {isSearching && (
+                <Loader2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-orange-600 animate-spin" />
+              )}
+            </div>
+
+            {showResultsDropdown && searchResults.length > 0 && (
+              <div className="mt-1 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden max-h-52 overflow-y-auto divide-y divide-slate-100">
+                {searchResults.map((res) => (
+                  <button
+                    key={res.place_id}
+                    type="button"
+                    onClick={() => handleSelectSearchResult(res)}
+                    className="w-full px-3 py-2 text-right text-[12px]! hover:bg-orange-50 flex items-center gap-2 text-slate-800 transition-colors cursor-pointer"
+                  >
+                    <MapPin size={13} className="text-orange-600 shrink-0" />
+                    <span className="font-bold! truncate">{res.display_name}</span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
-          {/* Autocomplete Dropdown */}
-          {showResultsDropdown && searchResults.length > 0 && (
-            <div className="absolute top-full inset-x-3 mt-1 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 max-h-52 overflow-y-auto divide-y divide-slate-100">
-              {searchResults.map((res) => (
-                <button
-                  key={res.place_id}
-                  type="button"
-                  onClick={() => handleSelectSearchResult(res)}
-                  className="w-full p-2.5 text-right text-xs hover:bg-orange-50 flex items-center gap-2 text-slate-800 transition-colors cursor-pointer"
-                >
-                  <MapPin size={14} className="text-orange-600 shrink-0" />
-                  <span className="font-bold truncate">{res.display_name}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Map Canvas with Center Pin */}
-        <div className="relative flex-1 w-full bg-slate-100 overflow-hidden min-h-[260px] sm:min-h-[300px]">
-          <div
-            ref={mapContainerRef}
-            style={{ width: "100%", height: "100%", minHeight: "260px", zIndex: 10 }}
-            className="w-full h-full"
-          />
-
-          {/* Center Pin Indicator */}
+          {/* Center pin */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-[400] flex flex-col items-center">
-            <div className="bg-slate-900 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg whitespace-nowrap mb-1 flex items-center gap-1 border border-white/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-ping" />
-              <span>{isResolving ? "جارٍ قراءة العنوان..." : "📍 موقع المتجر"}</span>
-            </div>
-
-            <svg
-              className="w-9 h-9 text-orange-600 drop-shadow-md"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
+            {isResolving && (
+              <div className="bg-slate-900 text-white text-[11px]! font-bold! px-2.5 py-0.5 rounded-full shadow-lg whitespace-nowrap mb-1">
+                جارٍ قراءة العنوان...
+              </div>
+            )}
+            <svg className="w-9 h-9 text-orange-600 drop-shadow-md" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
               <path d="M12 0C7.58 0 4 3.58 4 8c0 5.25 7 13 8 13s8-7.75 8-13c0-4.42-3.58-8-8-8zm0 11c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z" />
             </svg>
             <div className="w-2.5 h-1 bg-black/30 rounded-full blur-[1px] -mt-0.5" />
           </div>
 
-          {/* GPS Fly-to Button */}
           <button
             type="button"
             onClick={handleFlyToCurrentLocation}
             disabled={isLocatingUser}
-            className="absolute bottom-3 left-3 z-[400] p-2.5 rounded-xl bg-white shadow-md border border-slate-200 text-slate-700 hover:text-orange-600 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
+            className="absolute bottom-3 left-3 z-[400] h-9 px-3 rounded-lg bg-white shadow-md border border-slate-200 text-slate-700 hover:text-orange-600 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 text-[12px]! font-bold!"
             title="الانتقال إلى موقعي الحالي"
           >
             <Navigation size={14} className={`text-orange-600 ${isLocatingUser ? "animate-spin" : ""}`} />
-            <span className="text-[11px]">موقعي الحالي</span>
+            <span>موقعي الحالي</span>
           </button>
         </div>
 
-        {/* Bottom Details & Confirmation Card */}
-        <div className="p-3.5 sm:p-4 bg-white border-t border-slate-200 shrink-0 space-y-3 z-20">
-          <div className="bg-orange-50/60 border border-orange-200/80 rounded-2xl p-3 flex items-start gap-2.5">
-            <div className="w-7 h-7 rounded-xl bg-orange-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
-              <MapPin size={15} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black text-orange-900">
-                  العنوان المستخرج من الخريطة:
-                </span>
-                <span className="text-[9.5px] font-mono text-slate-500 bg-white px-1.5 py-0.5 rounded border border-orange-200 dir-ltr">
-                  {currentCoords.lat.toFixed(5)}, {currentCoords.lng.toFixed(5)}
-                </span>
-              </div>
-              <p className="text-xs font-bold text-slate-900 mt-1 leading-snug">
-                {isResolving ? (
-                  <span className="text-slate-500 font-normal flex items-center gap-1.5">
-                    <Loader2 size={12} className="animate-spin text-orange-600" />
-                    جارٍ قراءة الشارع والحي من الخريطة...
-                  </span>
-                ) : (
-                  resolvedAddress || "قم بتحريك الخريطة لتحديد عنوان المتجر"
-                )}
-              </p>
-            </div>
-          </div>
-
+        {/* Address + actions */}
+        <div className="px-4 py-3 bg-white border-t border-slate-200 shrink-0 space-y-2.5">
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-              تعديل أو تفصيل اسم الشارع والمنطقة:
-            </label>
+            <div className="flex items-baseline justify-between gap-2 mb-1">
+              <label htmlFor="store-location-address" className="text-[12px]! font-bold! text-slate-700">
+                العنوان
+              </label>
+              <span className="text-[11px]! font-mono text-slate-400" dir="ltr">
+                {currentCoords.lat.toFixed(5)}, {currentCoords.lng.toFixed(5)}
+              </span>
+            </div>
             <input
+              id="store-location-address"
               type="text"
               value={resolvedAddress}
               onChange={(e) => setResolvedAddress(e.target.value)}
-              placeholder="مثال: شارع مجلس النواب، الحي الحكومي، العاصمة الإدارية"
-              className="w-full px-3 py-2 bg-slate-50 focus:bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+              placeholder={isResolving ? "جارٍ قراءة الشارع والحي..." : "مثال: شارع مجلس النواب، الحي الحكومي"}
+              className="w-full h-9 px-3 bg-white border border-slate-300 rounded-lg text-[13px]! font-semibold! text-slate-900 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
             />
+            <p className="text-[11.5px]! text-slate-500 mt-1">يُقرأ من الخريطة تلقائيًا، ويمكنك تعديله أو إضافة رقم المبنى.</p>
           </div>
 
-          {error && <p className="text-xs text-red-600 font-medium">{error}</p>}
+          {error && <p className="text-[12px]! text-red-600 font-bold!">{error}</p>}
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="h-9 px-4 rounded-lg text-[13px]! font-bold! text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               إلغاء
             </button>
             <button
               type="button"
               onClick={handleConfirm}
-              className="px-5 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-5 rounded-lg bg-orange-600 hover:bg-orange-700 active:scale-[0.97] text-white text-[13px]! font-black! transition-[background-color,transform] flex items-center gap-1.5 cursor-pointer motion-reduce:active:scale-100"
             >
               <Check size={15} />
-              <span>تأكيد واعتماد موقع المتجر ✓</span>
+              <span>اعتماد هذا الموقع</span>
             </button>
           </div>
         </div>
@@ -470,4 +447,3 @@ export function StoreLocationPickerModal({
     </div>
   );
 }
-

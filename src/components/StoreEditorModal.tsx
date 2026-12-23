@@ -14,7 +14,6 @@ import {
   Truck,
   Percent,
   CreditCard,
-  Sparkles,
   Compass,
   ExternalLink,
   UtensilsCrossed,
@@ -326,23 +325,22 @@ export function StoreEditorModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in"
+      aria-labelledby="store-editor-title"
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in"
       dir="rtl"
     >
-      <div className="bg-white rounded-3xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[94dvh] animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <header className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-orange-600 text-white flex items-center justify-center font-black shadow-xs shrink-0">
-              <StoreIcon size={20} />
-            </div>
-            <div>
-              <h2 className="text-lg font-black text-slate-900">
+        <header className="px-4 sm:px-5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
+              <StoreIcon size={16} />
+            </span>
+            <div className="min-w-0">
+              <h2 id="store-editor-title" className="text-[15px]! font-black! text-slate-900 truncate leading-tight">
                 {store ? `تعديل متجر: ${store.name}` : "إضافة متجر جديد"}
               </h2>
-              <p className="text-xs text-slate-500">
-                إدارة تفاصيل المتجر، الموقع، نسب التعاقد والضرائب، والهوية البصرية الموحدة
-              </p>
+              <p className="text-[12px]! text-slate-500 truncate leading-tight mt-0.5">البيانات، الموقع، التوصيل، العمولة، الصور والتحويل</p>
             </div>
           </div>
           <button
@@ -350,684 +348,473 @@ export function StoreEditorModal({
             onClick={onClose}
             disabled={busy || isSaving}
             aria-label="إغلاق"
-            className="w-9 h-9 shrink-0 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+            className="w-8 h-8 shrink-0 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
           >
-            <X size={18} />
+            <X size={17} />
           </button>
         </header>
 
-        {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-5">
-          {/* Section 1: Basic Information */}
-          <section className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-5" aria-labelledby="store-basic-heading">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-200 text-slate-800">
-              <Building2 size={17} className="text-orange-600" />
-              <h3 id="store-basic-heading" className="text-sm font-black">البيانات الأساسية للمتجر</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div>
-                <label htmlFor="store-name-ar" className="block text-xs font-bold text-slate-700 mb-1">
-                  اسم المتجر بالعربية <span className="text-red-500">*</span>
-                </label>
-                <input
-                  id="store-name-ar"
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="مثال: سنجوب ماركت المركزي"
-                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="store-name-en" className="block text-xs font-bold text-slate-700 mb-1">
-                  الاسم بالإنجليزية (اختياري)
-                </label>
-                <input
-                  id="store-name-en"
-                  type="text"
-                  dir="ltr"
-                  value={nameEn}
-                  onChange={(e) => setNameEn(e.target.value)}
-                  placeholder="e.g. Sangoub Central Market"
-                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 text-right focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-            </div>
-
-            {/* Main category as a grid of choices */}
-            <fieldset>
-              <legend className="block text-xs font-bold text-slate-700 mb-2">
-                التصنيف الرئيسي <span className="text-red-500">*</span>
-                <span className="font-medium text-slate-500 mr-1.5">يحدد مكان ظهور المتجر في التطبيق</span>
-              </legend>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="التصنيف الرئيسي">
-                {editorCategories.map(([catId, label]) => {
-                  const Icon = categoryIcons[catId] || StoreIcon;
-                  const selected = category === catId;
-                  return (
-                    <button
-                      key={catId}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setCategory(catId)}
-                      className={`min-h-16 px-3 py-2.5 rounded-xl border text-right flex items-center gap-2.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
-                        selected
-                          ? "bg-orange-50 border-orange-500 text-orange-900 ring-1 ring-orange-500"
-                          : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${selected ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-500"}`}>
-                        <Icon size={16} />
-                      </span>
-                      <span className="text-xs font-bold leading-snug">{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            {/* Activity type: filterable list with custom fallback */}
-            <div>
-              <label htmlFor="store-activity-type" className="block text-xs font-bold text-slate-700 mb-1">
-                نوع النشاط <span className="text-red-500">*</span>
-                <span className="font-medium text-slate-500 mr-1.5">اختر من القائمة أو اكتب نشاطاً مخصصاً</span>
-              </label>
-              <div className="relative">
-                <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <input
-                  id="store-activity-type"
-                  type="text"
-                  required
-                  role="combobox"
-                  aria-expanded={activityListOpen}
-                  aria-controls="store-activity-options"
-                  aria-autocomplete="list"
-                  autoComplete="off"
-                  value={type}
-                  onChange={(e) => { setType(e.target.value); setActivityQuery(e.target.value); setActivityListOpen(true); }}
-                  onFocus={() => setActivityListOpen(true)}
-                  onBlur={() => window.setTimeout(() => setActivityListOpen(false), 120)}
-                  onKeyDown={(e) => { if (e.key === "Escape" && activityListOpen) { e.stopPropagation(); setActivityListOpen(false); } }}
-                  placeholder="ابحث: صيدلية، مخبز، كشري..."
-                  className="w-full min-h-11 pr-10 pl-3.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-              <div
-                id="store-activity-options"
-                role="listbox"
-                aria-label="أنواع النشاط المقترحة"
-                className="mt-2 flex flex-wrap gap-1.5"
-              >
-                {activityOptions.map(option => {
-                  const selected = option === type.trim();
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => { setType(option); setActivityQuery(""); setActivityListOpen(false); }}
-                      className={`min-h-9 px-3 rounded-full border text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
-                        selected
-                          ? "bg-slate-900 border-slate-900 text-white"
-                          : "bg-white border-slate-200 text-slate-700 hover:border-orange-400 hover:text-orange-800"
-                      }`}
-                    >
-                      {option}
-                    </button>
-                  );
-                })}
-                {activityOptions.length === 0 && (
-                  <p className="text-xs text-slate-600 py-1.5">
-                    لا يوجد اقتراح مطابق. سيُحفظ «{type.trim()}» كنوع نشاط مخصص.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <fieldset>
-              <legend className="block text-xs font-bold text-slate-700 mb-2">
-                حالة المتجر التشغيلية
-              </legend>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {statusOptions.map(option => {
-                  const selected = status === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setStatus(option.value)}
-                      className={`min-h-11 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
-                        selected ? option.activeClass : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${option.dotClass}`} />
-                      <span>{option.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          </section>
-
-          {/* Section 2: Address & Location */}
-          <div className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <div className="flex items-center gap-2 text-slate-800">
-                <MapPin size={17} className="text-orange-600" />
-                <h3 className="text-sm font-black">العنوان والموقع الجغرافي</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowLocationPicker(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-xs hover:shadow-sm transition-all cursor-pointer"
-              >
-                <Compass size={14} />
-                <span>📍 تحديد الموقع على الخريطة</span>
-              </button>
-            </div>
-
-            {/* Coordinates / Map status badge */}
-            {latitude !== undefined && longitude !== undefined ? (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  <span className="font-bold text-emerald-900 truncate">
-                    إحداثيات GPS المعتمدة:
-                    <span className="font-mono text-emerald-800 mr-1.5 dir-ltr">
-                      {latitude.toFixed(5)}, {longitude.toFixed(5)}
-                    </span>
-                  </span>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-5">
+            {/* Basic information */}
+            <EditorSection icon={Building2} title="البيانات الأساسية" id="store-basic-heading">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="store-name-ar" className={labelClass}>
+                    اسم المتجر بالعربية <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="store-name-ar"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="مثال: سنجوب ماركت المركزي"
+                    className={inputClass}
+                  />
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div>
+                  <label htmlFor="store-name-en" className={labelClass}>
+                    الاسم بالإنجليزية <span className="font-medium text-slate-400">(اختياري)</span>
+                  </label>
+                  <input
+                    id="store-name-en"
+                    type="text"
+                    dir="ltr"
+                    value={nameEn}
+                    onChange={(e) => setNameEn(e.target.value)}
+                    placeholder="e.g. Sangoub Central Market"
+                    className={`${inputClass} text-right`}
+                  />
+                </div>
+              </div>
+
+              <fieldset>
+                <legend className={labelClass}>
+                  التصنيف الرئيسي <span className="text-red-500">*</span>
+                  <span className="font-medium text-slate-400 mr-1.5">يحدد مكان ظهور المتجر في التطبيق</span>
+                </legend>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="radiogroup" aria-label="التصنيف الرئيسي">
+                  {editorCategories.map(([catId, label]) => {
+                    const Icon = categoryIcons[catId] || StoreIcon;
+                    const selected = category === catId;
+                    return (
+                      <button
+                        key={catId}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setCategory(catId)}
+                        className={`h-9 px-2.5 rounded-lg border text-right flex items-center gap-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                          selected
+                            ? "bg-orange-50 border-orange-500 text-orange-900"
+                            : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <span className={selected ? "text-orange-600" : "text-slate-400"}>
+                          <Icon size={15} />
+                        </span>
+                        <span className="text-[12px]! font-bold! truncate">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <div>
+                <label htmlFor="store-activity-type" className={labelClass}>
+                  نوع النشاط <span className="text-red-500">*</span>
+                  <span className="font-medium text-slate-400 mr-1.5">اختر أو اكتب نشاطاً مخصصاً</span>
+                </label>
+                <div className="relative">
+                  <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    id="store-activity-type"
+                    type="text"
+                    required
+                    role="combobox"
+                    aria-expanded={activityListOpen}
+                    aria-controls="store-activity-options"
+                    aria-autocomplete="list"
+                    autoComplete="off"
+                    value={type}
+                    onChange={(e) => { setType(e.target.value); setActivityQuery(e.target.value); setActivityListOpen(true); }}
+                    onFocus={() => setActivityListOpen(true)}
+                    onBlur={() => window.setTimeout(() => setActivityListOpen(false), 120)}
+                    onKeyDown={(e) => { if (e.key === "Escape" && activityListOpen) { e.stopPropagation(); setActivityListOpen(false); } }}
+                    placeholder="ابحث: صيدلية، مخبز، كشري..."
+                    className={`${inputClass} pr-9!`}
+                  />
+                </div>
+                <div
+                  id="store-activity-options"
+                  role="listbox"
+                  aria-label="أنواع النشاط المقترحة"
+                  className="mt-1.5 flex flex-wrap gap-1"
+                >
+                  {activityOptions.map(option => {
+                    const selected = option === type.trim();
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => { setType(option); setActivityQuery(""); setActivityListOpen(false); }}
+                        className={`h-7 px-2.5 rounded-full border text-[12px]! font-bold! transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                          selected
+                            ? "bg-slate-900 border-slate-900 text-white"
+                            : "bg-white border-slate-200 text-slate-600 hover:border-orange-400 hover:text-orange-800"
+                        }`}
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                  {activityOptions.length === 0 && (
+                    <p className="text-[12px]! text-slate-600 py-1">
+                      لا يوجد اقتراح مطابق. سيُحفظ «{type.trim()}» كنوع نشاط مخصص.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <fieldset>
+                <legend className={labelClass}>حالة المتجر</legend>
+                <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5 gap-0.5">
+                  {statusOptions.map(option => {
+                    const selected = status === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setStatus(option.value)}
+                        className={`h-8 px-3 rounded-md text-[12px]! font-bold! flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                          selected ? "bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${option.dotClass}`} />
+                        <span>{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </EditorSection>
+
+            {/* Address & location */}
+            <EditorSection
+              icon={MapPin}
+              title="العنوان والموقع"
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowLocationPicker(true)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[12px]! font-bold! transition-colors cursor-pointer"
+                >
+                  <Compass size={14} />
+                  <span>{latitude !== undefined && longitude !== undefined ? "تغيير على الخريطة" : "تحديد على الخريطة"}</span>
+                </button>
+              }
+            >
+              {latitude !== undefined && longitude !== undefined ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]!">
+                  <span className="inline-flex items-center gap-1.5 font-bold! text-emerald-700">
+                    <CheckCircle2 size={14} />
+                    الموقع محدد
+                  </span>
+                  <span className="font-mono text-slate-500" dir="ltr">
+                    {latitude.toFixed(5)}, {longitude.toFixed(5)}
+                  </span>
                   <a
                     href={`https://maps.google.com/?q=${latitude},${longitude}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1"
+                    className="inline-flex items-center gap-1 font-bold! text-slate-600 hover:text-orange-700 hover:underline"
                   >
-                    <span>فتح Google Maps</span>
+                    <span>فتح في Google Maps</span>
                     <ExternalLink size={11} />
                   </a>
-                  <button
-                    type="button"
-                    onClick={() => setShowLocationPicker(true)}
-                    className="text-[11px] font-bold text-orange-700 bg-orange-100 hover:bg-orange-200 px-2 py-0.5 rounded-lg transition-colors cursor-pointer"
-                  >
-                    تغيير
-                  </button>
                 </div>
+              ) : (
+                <p className="flex items-center gap-1.5 text-[12px]! font-bold! text-amber-700">
+                  <AlertCircle size={14} className="shrink-0" />
+                  لم يُحدَّد موقع المتجر على الخريطة بعد.
+                </p>
+              )}
+
+              <div>
+                <label htmlFor="store-address" className={labelClass}>
+                  العنوان داخل الحي <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  id="store-address"
+                  required
+                  rows={2}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="مثال: الحي الحكومي - مبنى سنترال سنجوب - أمام الميدان الرئيسي"
+                  className={`${inputClass} h-auto py-2 leading-relaxed resize-none`}
+                />
+                <p className={hintClass}>يُملأ تلقائيًا من الخريطة، ويمكنك إضافة علامة مميزة أو رقم المبنى.</p>
               </div>
-            ) : (
-              <div className="bg-amber-50 border border-amber-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-amber-800">
-                  <AlertCircle size={15} className="shrink-0 text-amber-600" />
-                  <span className="font-semibold text-[11.5px]">
-                    لم يتم تعيين إحداثيات المتجر بعد. اضغط على الزر لتحديد موقع المتجر على الخريطة بدقة.
-                  </span>
+            </EditorSection>
+
+            {/* Delivery + commission side by side on wide screens */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <EditorSection icon={Truck} title="الطلب والتوصيل">
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="store-min-order" className={labelClass}>
+                      أقل طلب (ج.م) <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      id="store-min-order"
+                      type="number"
+                      required
+                      min="0"
+                      max="100000"
+                      step="0.5"
+                      value={minOrder}
+                      onChange={(e) => setMinOrder(Number(e.target.value))}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="store-delivery-fee" className={labelClass}>
+                      التوصيل (ج.م) <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      id="store-delivery-fee"
+                      type="number"
+                      required
+                      min="0"
+                      max="1000"
+                      step="0.5"
+                      value={deliveryFee}
+                      onChange={(e) => setDeliveryFee(Number(e.target.value))}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="store-delivery-time" className={labelClass}>مدة التوصيل</label>
+                    <input
+                      id="store-delivery-time"
+                      type="text"
+                      value={deliveryTime}
+                      onChange={(e) => setDeliveryTime(e.target.value)}
+                      placeholder="15-25 دقيقة"
+                      className={inputClass}
+                    />
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowLocationPicker(true)}
-                  className="text-[11px] font-bold text-orange-700 bg-orange-100 hover:bg-orange-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer shrink-0"
-                >
-                  اختر من الخريطة
-                </button>
-              </div>
-            )}
+              </EditorSection>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                عنوان المتجر الفعلي داخل الحي <span className="text-red-500">*</span>
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="مثال: الحي الحكومي - مبنى سنترال سنجوب - أمام الميدان الرئيسي"
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 resize-none"
-              />
-              <p className="text-[11px] text-slate-500 mt-1">
-                💡 عند تحديد الموقع على الخريطة، يُملأ هذا الحقل باسم الشارع والحي تلقائيًا، ويمكنك إضافة علامة مميزة أو رقم المبنى.
-              </p>
-            </div>
-          </div>
-
-          {/* Section 3: Delivery & Ordering Parameters */}
-          <div className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-200 text-slate-800">
-              <Truck size={17} className="text-orange-600" />
-              <h3 className="text-sm font-black">إعدادات الطلب والتوصيل</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  الحد الأدنى للطلب (ج.م) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  max="100000"
-                  step="0.5"
-                  value={minOrder}
-                  onChange={(e) => setMinOrder(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  رسوم التوصيل (ج.م) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  max="1000"
-                  step="0.5"
-                  value={deliveryFee}
-                  onChange={(e) => setDeliveryFee(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  مدة التجهيز والتوصيل
-                </label>
-                <input
-                  type="text"
-                  value={deliveryTime}
-                  onChange={(e) => setDeliveryTime(e.target.value)}
-                  placeholder="مثال: 15-25 دقيقة"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4: Commission & Taxes */}
-          <div className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-200 text-slate-800">
-              <Percent size={17} className="text-orange-600" />
-              <h3 className="text-sm font-black">العمولة والضرائب الرسمية</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  نسبة سنجوب على سعر التاجر % (حتى 10)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="10"
-                  step="0.1"
-                  value={commissionRate}
-                  onChange={(e) => setCommissionRate(e.target.value)}
-                  placeholder="تترك فارغة حتى التعاقد"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-                <p className="mt-1 text-[11px] text-slate-500">تُضاف على سعر التاجر لكل صنف، فصنف بـ45 جنيهًا ونسبة 10% يُباع في التطبيق بـ49.50. تغييرها يعيد تسعير كل أصناف المتجر.</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  نسبة الضريبة المسجلة %
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={taxRate}
-                  onChange={(e) => setTaxRate(Number(e.target.value))}
-                  placeholder="الافتراضية: 0"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  رقم التسجيل الضريبي
-                </label>
-                <input
-                  type="text"
-                  maxLength={60}
-                  value={taxRegistrationNumber}
-                  onChange={(e) => setTaxRegistrationNumber(e.target.value)}
-                  placeholder="مطلوب في حال وجود ضريبة"
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-
-              <div className="md:col-span-3 pt-1">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <EditorSection icon={Percent} title="العمولة والضرائب">
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="store-commission" className={labelClass}>عمولة سنجوب %</label>
+                    <input
+                      id="store-commission"
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      value={commissionRate}
+                      onChange={(e) => setCommissionRate(e.target.value)}
+                      placeholder="حتى 10"
+                      aria-describedby="store-commission-hint"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="store-tax-rate" className={labelClass}>الضريبة %</label>
+                    <input
+                      id="store-tax-rate"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={taxRate}
+                      onChange={(e) => setTaxRate(Number(e.target.value))}
+                      placeholder="0"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="store-tax-number" className={labelClass}>رقم التسجيل</label>
+                    <input
+                      id="store-tax-number"
+                      type="text"
+                      maxLength={60}
+                      value={taxRegistrationNumber}
+                      onChange={(e) => setTaxRegistrationNumber(e.target.value)}
+                      placeholder="عند وجود ضريبة"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <p id="store-commission-hint" className={hintClass}>
+                  العمولة تُضاف على سعر التاجر: صنف بـ45 جنيهًا بعمولة 10% يُباع بـ49.50. تغييرها يعيد تسعير كل أصناف المتجر.
+                </p>
+                <label className="flex items-start gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={pricesIncludeTax}
                     onChange={(e) => setPricesIncludeTax(e.target.checked)}
-                    className="w-4 h-4 rounded text-orange-600 focus:ring-orange-500 border-slate-300 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded text-orange-600 focus:ring-orange-500 border-slate-300 cursor-pointer"
                   />
-                  <span className="text-xs font-bold text-slate-800">
-                    أسعار منتجات هذا المتجر تشمل ضريبة القيمة المضافة بالفعل
+                  <span className="text-[12px]! leading-snug">
+                    <span className="font-bold! text-slate-800">الأسعار تشمل ضريبة القيمة المضافة</span>
+                    <span className="block text-slate-500">إن لم تُفعَّل تُحسب الضريبة فوق السعر عند الطلب.</span>
                   </span>
                 </label>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  إذا كانت غير مفعلة، سيتم احتساب الضريبة بشكل منفصل فوق أسعار المنتجات وقت إتمام الطلب والفاتورة.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 5: Visual Identity & Secure Image Upload (Unified & Instant Replacement) */}
-          <div className="p-4 sm:p-5 bg-slate-50/70 rounded-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200 text-slate-800">
-              <div className="flex items-center gap-2">
-                <ImageIcon size={17} className="text-orange-600" />
-                <h3 className="text-sm font-black">الهوية البصرية وصور المتجر</h3>
-              </div>
-              <span className="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 flex items-center gap-1">
-                <Sparkles size={11} /> رفع موحد ومؤمن
-              </span>
+              </EditorSection>
             </div>
 
-            <p className="text-[11.5px] text-slate-600">
-              قم برفع غلاف وشعار المتجر مباشرة من جهازك. يتم الرفع فوراً وحفظ الصورة تلقائياً في التخزين الموحد واستبدال الصورة القديمة دون إظهار أي روابط مكشوفة.
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Cover Banner Uploader */}
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-800">صورة غلاف المتجر (Banner)</label>
-                  {bannerUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBannerUrl("");
-                        setBannerNotice("");
-                      }}
-                      className="text-[11px] text-red-600 hover:text-red-700 flex items-center gap-1 font-bold cursor-pointer"
-                    >
-                      <Trash2 size={12} />
-                      <span>إزالة الغلاف</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Banner Preview Box */}
-                <div className="w-full h-32 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden relative flex items-center justify-center">
-                  {bannerUrl ? (
-                    <img
-                      src={bannerUrl}
-                      alt="غلاف المتجر"
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = "/brand/sangoub-market-logo.jpg";
-                      }}
-                    />
-                  ) : (
-                    <div className="text-center p-3 text-slate-400">
-                      <ImageIcon size={28} className="mx-auto mb-1 opacity-50" />
-                      <span className="text-[11px]">لا يوجد غلاف محدد للمتجر</span>
-                    </div>
-                  )}
-
-                  {isUploadingBanner && (
-                    <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center text-white text-xs font-bold gap-2">
-                      <Loader2 size={18} className="animate-spin text-orange-500" />
-                      <span>جاري رفع الغلاف وتحديثه...</span>
-                    </div>
-                  )}
-                </div>
-
-                {bannerNotice && (
-                  <p className="text-[11px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1.5">
-                    <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                    <span>{bannerNotice}</span>
-                  </p>
-                )}
-
-                {/* Hidden File Input */}
-                <input
-                  type="file"
-                  ref={bannerInputRef}
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleImageUpload("banner", file);
-                    e.target.value = "";
-                  }}
-                />
-
-                <button
-                  type="button"
+            {/* Images */}
+            <EditorSection icon={ImageIcon} title="صور المتجر">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <ImageSlot
+                  label="الغلاف"
+                  shape="banner"
+                  url={bannerUrl}
+                  fallback="/brand/sangoub-market-logo.jpg"
+                  uploading={isUploadingBanner}
+                  notice={bannerNotice}
                   disabled={isUploadingBanner || busy || isSaving}
-                  onClick={() => bannerInputRef.current?.click()}
-                  className="w-full py-2 px-3.5 bg-orange-600 hover:bg-orange-700 active:scale-98 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer disabled:opacity-50"
-                >
-                  {isUploadingBanner ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      <span>جاري الرفع...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={14} />
-                      <span>{bannerUrl ? "استبدال صورة الغلاف من جهازك" : "رفع صورة غلاف من جهازك"}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Store Logo Uploader */}
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-800">شعار المتجر (Logo)</label>
-                  {logoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLogoUrl("");
-                        setLogoNotice("");
-                      }}
-                      className="text-[11px] text-red-600 hover:text-red-700 flex items-center gap-1 font-bold cursor-pointer"
-                    >
-                      <Trash2 size={12} />
-                      <span>إزالة الشعار</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Logo Preview Box */}
-                <div className="w-full h-32 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden relative flex items-center justify-center p-2">
-                  {logoUrl ? (
-                    <div className="w-24 h-24 rounded-2xl bg-white border border-slate-200 p-1 shadow-xs overflow-hidden flex items-center justify-center">
-                      <img
-                        src={logoUrl}
-                        alt="شعار المتجر"
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = "/brand/sangoub-mark-white-128.png";
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <div className="text-center p-3 text-slate-400">
-                      <StoreIcon size={28} className="mx-auto mb-1 opacity-50" />
-                      <span className="text-[11px]">لا يوجد شعار محدد</span>
-                    </div>
-                  )}
-
-                  {isUploadingLogo && (
-                    <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center text-white text-xs font-bold gap-2">
-                      <Loader2 size={18} className="animate-spin text-orange-500" />
-                      <span>جاري رفع الشعار وتحديثه...</span>
-                    </div>
-                  )}
-                </div>
-
-                {logoNotice && (
-                  <p className="text-[11px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1.5">
-                    <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                    <span>{logoNotice}</span>
-                  </p>
-                )}
-
-                {/* Hidden File Input */}
-                <input
-                  type="file"
-                  ref={logoInputRef}
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleImageUpload("logo", file);
-                    e.target.value = "";
-                  }}
+                  onPick={() => bannerInputRef.current?.click()}
+                  onRemove={() => { setBannerUrl(""); setBannerNotice(""); }}
                 />
-
-                <button
-                  type="button"
+                <ImageSlot
+                  label="الشعار"
+                  shape="logo"
+                  url={logoUrl}
+                  fallback="/brand/sangoub-mark-white-128.png"
+                  uploading={isUploadingLogo}
+                  notice={logoNotice}
                   disabled={isUploadingLogo || busy || isSaving}
-                  onClick={() => logoInputRef.current?.click()}
-                  className="w-full py-2 px-3.5 bg-orange-600 hover:bg-orange-700 active:scale-98 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer disabled:opacity-50"
-                >
-                  {isUploadingLogo ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      <span>جاري الرفع...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={14} />
-                      <span>{logoUrl ? "استبدال شعار المتجر من جهازك" : "رفع شعار من جهازك"}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 6: Payment Settings (InstaPay & Vodafone Cash) */}
-          <div className="p-4 sm:p-5 bg-orange-50/70 rounded-2xl border-2 border-orange-200 space-y-4">
-            <div className="flex items-center gap-2 pb-2 border-b border-orange-200 text-slate-800">
-              <CreditCard size={17} className="text-orange-600" />
-              <h3 className="text-sm font-black">إعدادات التحويل</h3>
-            </div>
-
-            {!paymentSettingsReady && (
-              <p role={paymentSettingsError ? "alert" : "status"} className={paymentSettingsError ? "text-xs text-red-700" : "text-xs text-slate-600"}>
-                {paymentSettingsError || 'جارٍ تحميل إعدادات التحويل…'}
-              </p>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div>
-                <label htmlFor="store-instapay-handle" className="block text-xs font-bold text-slate-700 mb-1.5">
-                  عنوان إنستاباي
-                </label>
-                <input
-                  id="store-instapay-handle"
-                  type="text"
-                  dir="ltr"
-                  value={paymentSettings.instapayHandle}
-                  disabled={!paymentSettingsReady}
-                  onChange={(e) => updatePaymentSetting('instapayHandle', e.target.value)}
-                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-slate-50"
+                  onPick={() => logoInputRef.current?.click()}
+                  onRemove={() => { setLogoUrl(""); setLogoNotice(""); }}
                 />
               </div>
+              <input
+                type="file"
+                ref={bannerInputRef}
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleImageUpload("banner", file);
+                  e.target.value = "";
+                }}
+              />
+              <input
+                type="file"
+                ref={logoInputRef}
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleImageUpload("logo", file);
+                  e.target.value = "";
+                }}
+              />
+            </EditorSection>
 
-              <div>
-                <label htmlFor="store-transfer-wallet" className="block text-xs font-bold text-slate-700 mb-1.5">
-                  رقم المحفظة الإلكترونية
-                </label>
-                <input
-                  id="store-transfer-wallet"
-                  type="tel"
-                  dir="ltr"
-                  value={paymentSettings.walletPhone}
-                  disabled={!paymentSettingsReady}
-                  onChange={(e) => updatePaymentSetting('walletPhone', e.target.value)}
-                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-slate-50"
-                />
+            {/* Transfer settings */}
+            <EditorSection icon={CreditCard} title="إعدادات التحويل">
+              {!paymentSettingsReady && (
+                <p role={paymentSettingsError ? "alert" : "status"} className={paymentSettingsError ? "text-[12px]! text-red-700" : "text-[12px]! text-slate-500"}>
+                  {paymentSettingsError || 'جارٍ تحميل إعدادات التحويل…'}
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label htmlFor="store-instapay-handle" className={labelClass}>عنوان إنستاباي</label>
+                  <input
+                    id="store-instapay-handle"
+                    type="text"
+                    dir="ltr"
+                    value={paymentSettings.instapayHandle}
+                    disabled={!paymentSettingsReady}
+                    onChange={(e) => updatePaymentSetting('instapayHandle', e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="store-transfer-wallet" className={labelClass}>رقم المحفظة</label>
+                  <input
+                    id="store-transfer-wallet"
+                    type="tel"
+                    dir="ltr"
+                    value={paymentSettings.walletPhone}
+                    disabled={!paymentSettingsReady}
+                    onChange={(e) => updatePaymentSetting('walletPhone', e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="store-instapay-link" className={labelClass}>رابط الدفع</label>
+                  <input
+                    id="store-instapay-link"
+                    type="url"
+                    dir="ltr"
+                    value={paymentSettings.instapayLink}
+                    disabled={!paymentSettingsReady}
+                    aria-describedby={paymentSettingsRestored ? "store-transfer-settings-restored" : undefined}
+                    onChange={(e) => updatePaymentSetting('instapayLink', e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
               </div>
-
-              <div className="md:col-span-2">
-                <label htmlFor="store-instapay-link" className="block text-xs font-bold text-slate-700 mb-1.5">
-                  رابط الدفع عبر إنستاباي
-                </label>
-                <input
-                  id="store-instapay-link"
-                  type="url"
-                  dir="ltr"
-                  value={paymentSettings.instapayLink}
-                  disabled={!paymentSettingsReady}
-                  aria-describedby={paymentSettingsRestored ? "store-transfer-settings-restored" : undefined}
-                  onChange={(e) => updatePaymentSetting('instapayLink', e.target.value)}
-                  className="w-full min-h-11 px-3.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-slate-50"
-                />
-                {paymentSettingsRestored && (
-                  <p id="store-transfer-settings-restored" className="mt-2 text-xs text-slate-700">
-                    استُعيد الرابط من هذا المتصفح. احفظ تعديلات المتجر لإتاحته في التطبيق.
-                  </p>
-                )}
-              </div>
-            </div>
+              {paymentSettingsRestored && (
+                <p id="store-transfer-settings-restored" className={hintClass}>
+                  استُعيد الرابط من هذا المتصفح. احفظ تعديلات المتجر لإتاحته في التطبيق.
+                </p>
+              )}
+            </EditorSection>
           </div>
 
-          </div>
-
-          {/* Action Footer: outside the scroll area so it never covers fields */}
-          <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 space-y-2.5" aria-live="polite">
+          {/* Footer stays outside the scroll area so it never covers fields */}
+          <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-white border-t border-slate-200 space-y-2" aria-live="polite">
             {saveSuccessMsg && (
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-                <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+              <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[12px]! font-bold! flex items-center gap-2">
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
                 <span>{saveSuccessMsg}</span>
               </div>
             )}
-
             {errorMsg && (
-              <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl text-red-700 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-                <AlertCircle size={16} className="shrink-0 text-red-600" />
+              <div className="px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-red-700 text-[12px]! font-bold! flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0 text-red-600" />
                 <span>{errorMsg}</span>
               </div>
             )}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={busy || isSaving}
                 onClick={onClose}
-                className="min-h-11 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition-colors cursor-pointer disabled:opacity-50"
+                className="h-9 px-4 hover:bg-slate-100 text-slate-600 rounded-lg text-[13px]! font-bold! transition-colors cursor-pointer disabled:opacity-50"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
                 disabled={busy || isSaving || isUploadingBanner || isUploadingLogo}
-                className="min-h-11 px-6 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                className="h-9 px-5 bg-orange-600 hover:bg-orange-700 active:scale-[0.97] text-white rounded-lg text-[13px]! font-black! flex items-center justify-center gap-1.5 transition-[background-color,transform] cursor-pointer disabled:opacity-50 motion-reduce:active:scale-100"
               >
                 {isSaving ? (
                   <>
                     <Loader2 size={15} className="animate-spin" />
-                    <span>جاري حفظ التعديلات...</span>
+                    <span>جارٍ الحفظ...</span>
                   </>
                 ) : (
                   <>
                     <Save size={15} />
-                    <span>{store ? "حفظ تعديلات المتجر" : "إضافة المتجر إلى الكتالوج"}</span>
+                    <span>{store ? "حفظ التعديلات" : "إضافة المتجر"}</span>
                   </>
                 )}
               </button>
@@ -1056,3 +843,113 @@ export function StoreEditorModal({
   );
 }
 
+const labelClass = "block text-[12px]! font-bold! text-slate-700 mb-1";
+const hintClass = "text-[11.5px]! leading-relaxed text-slate-500 mt-1";
+const inputClass =
+  "w-full h-9 px-3 bg-white border border-slate-300 rounded-lg text-[13px]! font-semibold! text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 disabled:bg-slate-50";
+
+function EditorSection({
+  icon: Icon,
+  title,
+  id,
+  action,
+  children,
+}: {
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  title: string;
+  id?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3" aria-labelledby={id}>
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+        <h3 id={id} className="flex items-center gap-1.5 text-[13px]! font-black! text-slate-800">
+          <Icon size={15} className="text-orange-600" />
+          {title}
+        </h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function ImageSlot({
+  label,
+  shape,
+  url,
+  fallback,
+  uploading,
+  notice,
+  disabled,
+  onPick,
+  onRemove,
+}: {
+  label: string;
+  shape: "banner" | "logo";
+  url: string;
+  fallback: string;
+  uploading: boolean;
+  notice: string;
+  disabled: boolean;
+  onPick: () => void;
+  onRemove: () => void;
+}) {
+  const box = shape === "banner" ? "w-28 h-16" : "w-16 h-16";
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-2.5">
+      <div className={`${box} relative shrink-0 overflow-hidden rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center`}>
+        {url ? (
+          <img
+            src={url}
+            alt={label}
+            className={`w-full h-full ${shape === "banner" ? "object-cover" : "object-contain p-1 bg-white"}`}
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = fallback;
+            }}
+          />
+        ) : shape === "banner" ? (
+          <ImageIcon size={18} className="text-slate-300" />
+        ) : (
+          <StoreIcon size={18} className="text-slate-300" />
+        )}
+        {uploading && (
+          <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
+            <Loader2 size={16} className="animate-spin text-white" />
+          </div>
+        )}
+      </div>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="text-[12px]! font-bold! text-slate-800">{label}</div>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onPick}
+            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[12px]! font-bold! transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+            <span>{uploading ? "جارٍ الرفع..." : url ? "استبدال" : "رفع صورة"}</span>
+          </button>
+          {url && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-red-600 hover:bg-red-50 text-[12px]! font-bold! cursor-pointer"
+            >
+              <Trash2 size={12} />
+              <span>إزالة</span>
+            </button>
+          )}
+        </div>
+        {notice && (
+          <p className="flex items-center gap-1 text-[11.5px]! font-bold! text-emerald-700">
+            <CheckCircle2 size={12} className="shrink-0" />
+            <span className="truncate">{notice}</span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

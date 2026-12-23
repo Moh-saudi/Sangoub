@@ -1841,23 +1841,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <button
                         type="button"
                         onClick={() => { setFormRole('courier'); setFormDuty('courier' as any); }}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'courier'
                             ? 'border-amber-600 bg-amber-50/90 text-amber-950 ring-2 ring-amber-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-amber-100 text-amber-700 flex items-center justify-center">
                             <Bike size={16} />
                           </span>
-                          {formRole === 'courier' && (
-                            <span className="w-2 h-2 rounded-full bg-amber-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">كابتن توصيل (طيار)</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">أسطول الفرع وتوصيل الطلبات</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">كابتن توصيل (طيار)</p>
+                          <p className="sr-only">أسطول الفرع وتوصيل الطلبات</p>
                         </div>
                       </button>
 
@@ -1865,23 +1862,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <button
                         type="button"
                         onClick={() => { setFormRole('restaurant'); setFormDuty('cashier'); }}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'restaurant' && formDuty === 'cashier'
                             ? 'border-emerald-600 bg-emerald-50/90 text-emerald-950 ring-2 ring-emerald-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center">
                             <Wallet size={16} />
                           </span>
-                          {formRole === 'restaurant' && formDuty === 'cashier' && (
-                            <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">كاشير ونقاط البيع</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">تحصيل الكاش وإدارة المبيعات</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">كاشير ونقاط البيع</p>
+                          <p className="sr-only">تحصيل الكاش وإدارة المبيعات</p>
                         </div>
                       </button>
 
@@ -1889,23 +1883,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <button
                         type="button"
                         onClick={() => { setFormRole('restaurant'); setFormDuty('accountant'); }}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'restaurant' && formDuty === 'accountant'
                             ? 'border-blue-600 bg-blue-50/90 text-blue-950 ring-2 ring-blue-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center">
                             <DollarSign size={16} />
                           </span>
-                          {formRole === 'restaurant' && formDuty === 'accountant' && (
-                            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">محاسب الفرع</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">تقفيل الورديات والتقارير</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">محاسب الفرع</p>
+                          <p className="sr-only">تقفيل الورديات والتقارير</p>
                         </div>
                       </button>
 
@@ -1913,23 +1904,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <button
                         type="button"
                         onClick={() => { setFormRole('restaurant'); setFormDuty('preparer'); }}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'restaurant' && formDuty === 'preparer'
                             ? 'border-orange-600 bg-orange-50/90 text-orange-950 ring-2 ring-orange-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-orange-100 text-orange-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-orange-100 text-orange-700 flex items-center justify-center">
                             <StoreIcon size={16} />
                           </span>
-                          {formRole === 'restaurant' && formDuty === 'preparer' && (
-                            <span className="w-2 h-2 rounded-full bg-orange-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">مسؤول تجهيز وتحضير</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">استقبال وتجهيز الطلبات</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">مسؤول تجهيز وتحضير</p>
+                          <p className="sr-only">استقبال وتجهيز الطلبات</p>
                         </div>
                       </button>
                     </div>
@@ -1939,23 +1927,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <button
                         type="button"
                         onClick={() => setFormRole('employee')}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'employee'
                             ? 'border-purple-600 bg-purple-50/90 text-purple-950 ring-2 ring-purple-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-purple-100 text-purple-700 flex items-center justify-center">
                             <Building2 size={16} />
                           </span>
-                          {formRole === 'employee' && (
-                            <span className="w-2 h-2 rounded-full bg-purple-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">عميل / مستخدم</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">أفراد، منازل، مقرات عمل، وشركات</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">عميل / مستخدم</p>
+                          <p className="sr-only">أفراد، منازل، مقرات عمل، وشركات</p>
                         </div>
                       </button>
 
@@ -1967,23 +1952,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                           const targetId = selectedStoreId || fixedStoreId || stores[0]?.id || '';
                           if (targetId) handleStoreChange(targetId);
                         }}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'restaurant'
                             ? 'border-emerald-600 bg-emerald-50/90 text-emerald-950 ring-2 ring-emerald-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center">
                             <StoreIcon size={16} />
                           </span>
-                          {formRole === 'restaurant' && (
-                            <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">تاجر / شريك</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">إدارة المتجر والطلبات</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">تاجر / شريك</p>
+                          <p className="sr-only">إدارة المتجر والطلبات</p>
                         </div>
                       </button>
 
@@ -1996,23 +1978,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                           }
                           setFormRole('courier');
                         }}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'courier'
                             ? 'border-amber-600 bg-amber-50/90 text-amber-950 ring-2 ring-amber-600/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-amber-100 text-amber-700 flex items-center justify-center">
                             <Bike size={16} />
                           </span>
-                          {formRole === 'courier' && (
-                            <span className="w-2 h-2 rounded-full bg-amber-600"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">كابتن توصيل</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">مندوب توصيل معتمد بالمنظومة</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">كابتن توصيل</p>
+                          <p className="sr-only">مندوب توصيل معتمد بالمنظومة</p>
                         </div>
                       </button>
 
@@ -2020,23 +1999,20 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                       <button
                         type="button"
                         onClick={() => setFormRole('admin')}
-                        className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
                           formRole === 'admin'
                             ? 'border-slate-800 bg-slate-100 text-slate-950 ring-2 ring-slate-800/20 shadow-xs'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="w-7 h-7 rounded-lg bg-slate-200 text-slate-800 flex items-center justify-center">
+                        <div className="flex items-center shrink-0">
+                          <span className="w-7 h-7 rounded-md bg-slate-200 text-slate-800 flex items-center justify-center">
                             <ShieldCheck size={16} />
                           </span>
-                          {formRole === 'admin' && (
-                            <span className="w-2 h-2 rounded-full bg-slate-800"></span>
-                          )}
                         </div>
-                        <div>
-                          <p className="font-bold text-xs text-slate-900">مدير المنظومة</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">صلاحيات إدارية ومالية كاملة</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs text-slate-900 truncate">مدير المنظومة</p>
+                          <p className="sr-only">صلاحيات إدارية ومالية كاملة</p>
                         </div>
                       </button>
                     </div>
@@ -2047,14 +2023,14 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                 </div>
 
                 {/* 2. Personal Avatar Upload (Now or Later) & Basic Credentials */}
-                <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-4 space-y-4">
+                <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3 space-y-3">
                   <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 border-b border-slate-200/60 pb-2">
                     <User size={15} className="text-teal-700" />
                     <span>2. الصورة الشخصية والبيانات الأساسية</span>
                   </h3>
 
                   {/* Avatar Upload Card */}
-                  <div className="bg-white border border-slate-200/90 rounded-xl p-2.5 sm:p-3 flex flex-col sm:flex-row items-center gap-3">
+                  <div className="flex items-center gap-3">
                     {/* Avatar Preview */}
                     <div className="relative shrink-0">
                       {formAvatarUrl ? (
@@ -2079,8 +2055,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                     </div>
 
                     {/* Avatar Upload Actions & Info */}
-                    <div className="flex-1 text-center sm:text-right space-y-1">
-                      <div className="flex items-center justify-center sm:justify-start gap-1.5 flex-wrap">
+                    <div className="flex-1 min-w-0 text-right space-y-0.5">
+                      <div className="flex items-center justify-start gap-1.5 flex-wrap">
                         <button
                           type="button"
                           onClick={() => avatarInputRef.current?.click()}
@@ -2101,7 +2077,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         )}
                       </div>
                       <p className="text-[10px] text-slate-400 leading-normal">
-                        صورة شخصية للحساب (الحد الأقصى 2 ميجابايت بصيغة JPG أو PNG أو WebP).
+                        اختيارية، حتى 2 ميجابايت (JPG أو PNG أو WebP).
                       </p>
                     </div>
                   </div>
