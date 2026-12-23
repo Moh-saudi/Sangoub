@@ -362,9 +362,9 @@ export function CustomerPOSReceipt({
                 <div key={item.id || idx} className="grid grid-cols-[1fr_1.75rem_2.75rem_3.25rem] gap-x-1.5 py-1.5 items-start">
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 leading-snug">{item.product.name}</p>
-                    {options.map(([group, value]) => (
-                      <p key={group} className="text-[10px] text-slate-500 leading-snug">{group}: {value}</p>
-                    ))}
+                    {options.length > 0 && (
+                      <p className="text-[10px] text-slate-500 leading-snug">{options.map(([, value]) => value).join('، ')}</p>
+                    )}
                     {extra > 0 && (
                       <p className="text-[10px] text-slate-500 leading-snug tabular-nums">
                         الصنف {num(item.product.price)} + إضافات {num(extra)}
