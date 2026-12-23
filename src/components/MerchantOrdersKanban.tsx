@@ -1033,6 +1033,7 @@ export function MerchantOrdersKanban({
             selectedStoreId={currentStoreId}
             onClose={() => setPrintingOrder(null)}
             showTabs={false}
+            kitchenTicket
           />
         </MerchantModal>
       )}

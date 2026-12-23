@@ -634,6 +634,7 @@ export function MerchantOrderHistory({
             selectedStoreId={currentStoreId}
             onClose={() => setPrintingOrder(null)}
             showTabs={false}
+            kitchenTicket
           />
         </MerchantModal>
       )}

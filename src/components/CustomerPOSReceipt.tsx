@@ -11,7 +11,13 @@ export interface CustomerPOSReceiptProps {
   selectedStoreId?: string;
   onClose?: () => void;
   showTabs?: boolean;
+  /** Merchant views: also offer the kitchen ticket (no prices, no customer details). */
+  kitchenTicket?: boolean;
 }
+
+type PrintTarget = 'both' | 'customer' | 'kitchen';
+const CUSTOMER_PAPER_ID = 'sangoub-pos-thermal-paper';
+const KITCHEN_PAPER_ID = 'sangoub-pos-kitchen-ticket';
 
 export function CustomerPOSReceipt({
   order,
@@ -19,7 +25,9 @@ export function CustomerPOSReceipt({
   selectedStoreId: initialStoreId,
   onClose,
   showTabs = true,
+  kitchenTicket = false,
 }: CustomerPOSReceiptProps) {
+  const [view, setView] = useState<'customer' | 'kitchen'>('customer');
   // Extract distinct store IDs from order items
   const storeIdsInOrder = Array.from(
     new Set(order.items.map((item) => item.product.storeId || '27d12743-8106-4ef0-ba3c-84abefdb75d6'))
@@ -103,9 +111,20 @@ export function CustomerPOSReceipt({
     : Math.max(0, itemsSubtotal + deliveryShare + serviceShare + tipShare - discountShare + (perStore ? 0 : orderAdditionalTax));
 
   // Clean 1-page printing isolating the receipt completely from background DOM
-  const handlePrint = () => {
-    const printEl = document.getElementById('sangoub-pos-thermal-paper');
-    if (!printEl) {
+  const handlePrint = (target: PrintTarget = 'customer') => {
+    const ids = target === 'both'
+      ? [KITCHEN_PAPER_ID, CUSTOMER_PAPER_ID]
+      : [target === 'kitchen' ? KITCHEN_PAPER_ID : CUSTOMER_PAPER_ID];
+    const sheets = ids
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => Boolean(el))
+      .map((el) => {
+        const copy = el.cloneNode(true) as HTMLElement;
+        copy.classList.remove('hidden');
+        return `<div class="print-sheet">${copy.outerHTML}</div>`;
+      })
+      .join('');
+    if (!sheets) {
       window.print();
       return;
     }
@@ -141,11 +160,14 @@ export function CustomerPOSReceipt({
               @page { size: 80mm auto; margin: 0; }
               html, body { background: #fff; margin: 0; }
               body { width: 76mm; margin: 0 auto; padding: 3mm 2mm; }
-              #sangoub-pos-thermal-paper { width: 100% !important; max-width: none !important; min-width: 0 !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+              body * { visibility: visible !important; }
+              #sangoub-pos-thermal-paper, #sangoub-pos-kitchen-ticket { position: static !important; margin: 0 !important; }
+              .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
+              #sangoub-pos-thermal-paper, #sangoub-pos-kitchen-ticket { width: 100% !important; max-width: none !important; min-width: 0 !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
             </style>
           </head>
           <body>
-            ${printEl.outerHTML}
+            ${sheets}
           </body>
           </html>
         `);
@@ -217,6 +239,11 @@ export function CustomerPOSReceipt({
     : [clean(order.buildingNumber) && `عمارة ${clean(order.buildingNumber)}`, clean(order.floorNumber) && `الدور ${clean(order.floorNumber)}`, clean((order as any).apartmentNumber) && `شقة ${clean((order as any).apartmentNumber)}`]
   ).filter(Boolean).join('، ');
   const invoiceNumber = order.orderNumber || order.id.slice(-6).toUpperCase();
+  const kitchenPieces = displayItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const scheduledAt = order.scheduledDeliveryTime ? new Date(order.scheduledDeliveryTime) : null;
+  const scheduledText = scheduledAt && !Number.isNaN(scheduledAt.getTime())
+    ? <><bdi dir="ltr">{`${pad(scheduledAt.getDate())}/${pad(scheduledAt.getMonth() + 1)}`}</bdi> <bdi>{`${pad(scheduledAt.getHours() % 12 || 12)}:${pad(scheduledAt.getMinutes())} ${scheduledAt.getHours() < 12 ? 'ص' : 'م'}`}</bdi></>
+    : clean(order.scheduledDeliveryTime);
 
   const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
     <div className="flex items-baseline justify-between gap-3">
@@ -229,14 +256,35 @@ export function CustomerPOSReceipt({
     <div className="pos-receipt-wrapper flex flex-col items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200" dir="rtl">
       {/* 1. Header Toolbar (Hidden on Print - Only POS Print and Close) */}
       <div className="no-print w-full max-w-[360px] flex items-center justify-between gap-2 mb-3 bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-        <button
-          type="button"
-          onClick={handlePrint}
-          className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-2 shadow-xs cursor-pointer active:scale-95"
-        >
-          <Printer size={15} />
-          <span>طباعة الفاتورة (POS 80mm)</span>
-        </button>
+        {kitchenTicket ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handlePrint('both')}
+              title="بون المطبخ ثم فاتورة العميل في ورقتين"
+              className="px-3 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
+            >
+              <Printer size={14} />
+              <span>طباعة الاثنين</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePrint(view)}
+              className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95"
+            >
+              {view === 'kitchen' ? 'طباعة البون فقط' : 'طباعة الفاتورة فقط'}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handlePrint('customer')}
+            className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-2 shadow-xs cursor-pointer active:scale-95"
+          >
+            <Printer size={15} />
+            <span>طباعة الفاتورة</span>
+          </button>
+        )}
 
         {onClose && (
           <button
@@ -248,6 +296,23 @@ export function CustomerPOSReceipt({
           </button>
         )}
       </div>
+
+      {kitchenTicket && (
+        <div className="no-print w-full max-w-[360px] grid grid-cols-2 gap-1 p-1 mb-3 bg-slate-100 rounded-xl" role="tablist">
+          {([['customer', 'فاتورة العميل'], ['kitchen', 'بون المطبخ']] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              onClick={() => setView(key)}
+              className={`h-8 rounded-lg text-xs font-bold transition cursor-pointer ${view === key ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 2. Multi-Store Switcher Tabs (Hidden on Print) */}
       {showTabs && isMultiStore && (
@@ -287,9 +352,9 @@ export function CustomerPOSReceipt({
 
       {/* 3. The 80mm thermal receipt */}
       <article
-        id="sangoub-pos-thermal-paper"
+        id={CUSTOMER_PAPER_ID}
         dir="rtl"
-        className="pos-receipt-paper w-full max-w-[80mm] min-w-[280px] bg-white text-slate-900 border border-slate-200 rounded-sm px-4 py-5 text-[11px] leading-relaxed select-text"
+        className={`${view === 'kitchen' ? 'hidden ' : ''}pos-receipt-paper w-full max-w-[80mm] min-w-[280px] bg-white text-slate-900 border border-slate-200 rounded-sm px-4 py-5 text-[11px] leading-relaxed select-text`}
         style={{ boxShadow: '0 4px 18px rgba(0,0,0,0.06)' }}
       >
         {/* Store */}
@@ -420,6 +485,66 @@ export function CustomerPOSReceipt({
           <p className="text-[9px] text-slate-400 mt-1 tabular-nums" dir="ltr">{order.id.slice(0, 18).toUpperCase()}</p>
         </footer>
       </article>
+
+      {/* 4. Kitchen ticket: what to prepare, nothing else */}
+      {kitchenTicket && (
+        <article
+          id={KITCHEN_PAPER_ID}
+          dir="rtl"
+          className={`${view === 'kitchen' ? '' : 'hidden '}w-full max-w-[80mm] min-w-[280px] bg-white text-slate-950 border border-slate-200 rounded-sm px-4 py-5 text-[12px] leading-snug select-text`}
+          style={{ boxShadow: '0 4px 18px rgba(0,0,0,0.06)' }}
+        >
+          <header className="text-center pb-3 border-b-2 border-slate-900">
+            <p className="text-[11px] font-bold text-slate-600">بون المطبخ · {activeStoreId === 'all' ? 'كل المتاجر' : storeName}</p>
+            <p className="text-[26px] font-extrabold tabular-nums leading-tight mt-1" dir="ltr">#{invoiceNumber.replace(/^SNG-/, '')}</p>
+            <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+              <bdi dir="ltr">{dateText}</bdi> · <bdi>{timeText}</bdi>
+            </p>
+            {order.isScheduled && scheduledText && (
+              <p className="mt-1.5 inline-block px-2 py-0.5 border-2 border-slate-900 rounded text-[12px] font-extrabold">
+                طلب مجدول: {scheduledText}
+              </p>
+            )}
+          </header>
+
+          <section className="divide-y divide-dashed divide-slate-300">
+            {displayItems.map((item, idx) => {
+              const values = Object.values(item.selectedOptions || {})
+                .flatMap((value) => (Array.isArray(value) ? value : String(value ?? '').split(MULTI_OPTION_SEPARATOR)))
+                .map((value) => String(value).trim())
+                .filter(Boolean);
+              return (
+                <div key={item.id || idx} className="py-2.5 flex items-start gap-2.5">
+                  <span className="shrink-0 min-w-9 h-9 px-1 rounded-md bg-slate-900 text-white flex items-center justify-center text-[16px] font-extrabold tabular-nums">
+                    {item.quantity}
+                  </span>
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <p className="text-[15px] font-extrabold leading-snug">{item.product.name}</p>
+                    {values.length > 0 && (
+                      <p className="text-[13px] font-semibold text-slate-700 mt-0.5">{values.join('، ')}</p>
+                    )}
+                    {clean(item.notes) && (
+                      <p className="mt-1 px-1.5 py-0.5 border border-slate-900 rounded text-[12px] font-bold">{clean(item.notes)}</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
+          {clean(order.notes) && (
+            <section className="mt-2 p-2 border-2 border-slate-900 rounded">
+              <p className="text-[11px] font-bold text-slate-600">ملاحظات الطلب</p>
+              <p className="text-[13px] font-bold mt-0.5">{clean(order.notes)}</p>
+            </section>
+          )}
+
+          <footer className="mt-3 pt-2 border-t-2 border-slate-900 flex items-center justify-between text-[12px] font-bold">
+            <span>عدد القطع</span>
+            <span className="tabular-nums text-[15px]">{kitchenPieces}</span>
+          </footer>
+        </article>
+      )}
 
       {/* Global Print Styles for POS 80mm and PDF Export (Strictly 1 Page) */}
       <style>{`
