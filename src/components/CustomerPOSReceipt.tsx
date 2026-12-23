@@ -3,6 +3,7 @@ import { Printer, MapPin, Store as StoreIcon } from 'lucide-react';
 import type { Order, Store } from '../types';
 import { formatEGP } from '../utils/orderCalculations';
 import { tafqeetEGP } from '../utils/tafqeet';
+import { MULTI_OPTION_SEPARATOR } from '../utils/productOptions';
 
 export interface CustomerPOSReceiptProps {
   order: Order;
@@ -79,10 +80,27 @@ export function CustomerPOSReceipt({
     ? Math.round((order.discount || 0) / storeCount)
     : (order.discount || 0);
 
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const orderSubtotal = Number(order.subtotal) || order.items.reduce(
+    (sum, item) => sum + (item.product.price + (item.extraPrice || 0)) * item.quantity,
+    0
+  );
+  const orderTip = Math.max(0, Number(order.tip) || 0);
+  const orderAdditionalTax = Math.max(0, Number(order.additionalTax) || 0);
+  // The service fee is not stored on its own; it is what the saved total holds beyond the other parts.
+  const orderServiceFee = Number(order.serviceFee) > 0
+    ? Number(order.serviceFee)
+    : hasExactOrderTotal
+      ? Math.max(0, round2(order.total - (orderSubtotal - (order.discount || 0) + actualDeliveryFee + orderTip + orderAdditionalTax)))
+      : 0;
+  const perStore = isMultiStore && activeStoreId !== 'all';
+  const serviceShare = perStore ? round2(orderServiceFee / storeCount) : orderServiceFee;
+  const tipShare = perStore ? 0 : orderTip;
+
   // Exact matching total between tracking and receipt
   const receiptTotal = hasExactOrderTotal && (activeStoreId === 'all' || !isMultiStore)
     ? order.total
-    : Math.max(0, itemsSubtotal + deliveryShare - discountShare);
+    : Math.max(0, itemsSubtotal + deliveryShare + serviceShare + tipShare - discountShare + (perStore ? 0 : orderAdditionalTax));
 
   // Clean 1-page printing isolating the receipt completely from background DOM
   const handlePrint = () => {
@@ -286,7 +304,7 @@ export function CustomerPOSReceipt({
             </div>
           )}
           <h2 className="text-[15px] font-extrabold text-slate-900">
-            {activeStoreId === 'all' ? 'سنجوب' : storeName}
+            {activeStoreId === 'all' ? 'سنجوب لتكنولوجيا التوصيل' : storeName}
           </h2>
           {activeStoreId === 'all' ? (
             <p className="text-[10px] text-slate-500 mt-0.5">فاتورة طلب من أكثر من متجر</p>
@@ -336,14 +354,23 @@ export function CustomerPOSReceipt({
             {displayItems.map((item, idx) => {
               const unitPrice = item.product.price + (item.extraPrice || 0);
               const lineTotal = unitPrice * item.quantity;
-              const options = item.selectedOptions && Object.keys(item.selectedOptions).length > 0
-                ? Object.entries(item.selectedOptions).map(([k, v]) => `${k}: ${v}`).join('، ')
-                : '';
+              const options = Object.entries(item.selectedOptions || {})
+                .map(([group, value]) => [group, Array.isArray(value) ? value.join('، ') : String(value ?? '').split(MULTI_OPTION_SEPARATOR).join('، ')] as const)
+                .filter(([, value]) => value.trim());
+              const extra = Number(item.extraPrice) || 0;
               return (
                 <div key={item.id || idx} className="grid grid-cols-[1fr_1.75rem_2.75rem_3.25rem] gap-x-1.5 py-1.5 items-start">
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 leading-snug">{item.product.name}</p>
-                    {options && <p className="text-[9px] text-slate-500 leading-snug">{options}</p>}
+                    {options.map(([group, value]) => (
+                      <p key={group} className="text-[10px] text-slate-500 leading-snug">{group}: {value}</p>
+                    ))}
+                    {extra > 0 && (
+                      <p className="text-[10px] text-slate-500 leading-snug tabular-nums">
+                        الصنف {num(item.product.price)} + إضافات {num(extra)}
+                      </p>
+                    )}
+                    {clean(item.notes) && <p className="text-[10px] text-amber-700 leading-snug">ملاحظة: {clean(item.notes)}</p>}
                   </div>
                   <span className="text-center tabular-nums">{item.quantity}</span>
                   <span className="text-left tabular-nums text-slate-600">{num(unitPrice)}</span>
@@ -352,13 +379,18 @@ export function CustomerPOSReceipt({
               );
             })}
           </div>
-          <p className="text-[9px] text-slate-400 pt-1">الأسعار بالجنيه المصري</p>
         </section>
 
         {/* Totals */}
         <section className="py-2.5 space-y-1">
           <Row label="إجمالي الأصناف"><span className="tabular-nums">{formatEGP(itemsSubtotal)}</span></Row>
-          <Row label="التوصيل"><span className="tabular-nums">{deliveryShare > 0 ? formatEGP(deliveryShare) : 'مجاني'}</span></Row>
+          <Row label="التوصيل"><span className="tabular-nums">{formatEGP(deliveryShare)}</span></Row>
+          {serviceShare > 0 && (
+            <Row label="رسوم الخدمة"><span className="tabular-nums">{formatEGP(serviceShare)}</span></Row>
+          )}
+          {tipShare > 0 && (
+            <Row label="إكرامية الكابتن"><span className="tabular-nums">{formatEGP(tipShare)}</span></Row>
+          )}
           {discountShare > 0 && (
             <div className="flex items-baseline justify-between gap-3 text-rose-700">
               <span>الخصم</span>
@@ -372,18 +404,19 @@ export function CustomerPOSReceipt({
           )}
         </section>
 
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-md bg-slate-900 text-white">
-          <span className="text-[11px] font-bold">الإجمالي المستحق</span>
-          <strong className="text-[17px] font-extrabold tabular-nums">{formatEGP(receiptTotal)}</strong>
+        <div className="flex items-baseline justify-between gap-3 pt-2 border-t-2 border-slate-900">
+          <span className="text-[12px] font-bold">الإجمالي المستحق</span>
+          <strong className="text-[13px] font-extrabold tabular-nums">{formatEGP(receiptTotal)}</strong>
         </div>
-        <p className="text-center text-[10px] text-slate-600 mt-1.5">{tafqeetEGP(receiptTotal)}</p>
+        <p className="text-[10px] text-slate-500 mt-1">{tafqeetEGP(receiptTotal)}</p>
 
         {/* Footer */}
         <footer className="mt-4 pt-3 border-t border-dashed border-slate-300 text-center">
           <div className="flex items-center justify-center gap-1.5">
             <img src="/brand/sangoub-logo-128x128.png" alt="" className="w-4 h-4 object-contain" />
-            <span className="text-[11px] font-bold text-slate-800">شكرًا لطلبك من سنجوب</span>
+            <span className="text-[11px] font-bold text-slate-800">سنجوب لتكنولوجيا التوصيل</span>
           </div>
+          <p className="text-[10px] text-slate-500 mt-0.5">شكرًا لطلبك</p>
           <p className="text-[9px] text-slate-400 mt-1 tabular-nums" dir="ltr">{order.id.slice(0, 18).toUpperCase()}</p>
         </footer>
       </article>

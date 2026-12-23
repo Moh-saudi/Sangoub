@@ -9,7 +9,7 @@ export const LAUNCH_CONFIG = {
   // Service area coverage
   serviceAreaLabel: 'العاصمة وكافة المناطق',
   // Legal / brand entity line
-  entityLine: 'سنجوب لتكنولوجيا التوصيل والطلب الذكي 🐿️',
+  entityLine: 'سنجوب لتكنولوجيا التوصيل',
   // Enable wallet & coupon
   showWallet: true,
   showCouponField: true,
