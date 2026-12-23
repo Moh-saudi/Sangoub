@@ -170,3 +170,12 @@ test('invoice lines show the service fee held in the total and name the coupon',
   assert.deepEqual(lines, [['قيمة المنتجات', 175], ['التوصيل', 8], ['رسوم الخدمة', 7], ['خصم الكوبون MOHP01', -15]]);
   assert.deepEqual(invoiceLines({ id: 'o-2', subtotal: 100, discount: 10, delivery_fee: 0, total_amount: 94 }).lines.at(-1), ['الخصم', -10]);
 });
+
+test('invoice email adds what the customer saved on offers', async () => {
+  const { invoiceOfferSavings } = await import('../server/customerEmails.ts');
+  assert.equal(invoiceOfferSavings([
+    { price: 28, original_price: 35, quantity: 2 },
+    { price: 48, original_price: null, quantity: 1 },
+    { price: 50, original_price: 45, quantity: 1 },
+  ]), 14);
+});

@@ -174,6 +174,16 @@ export function buildOrder(
   const tip = round(requestedTip);
   const taxes=orderTaxSnapshots(items,stores,discount);
   const serviceFee = calculateServiceFee(subtotal);
+  // Each store's invoice carries its share of the service fee, by its share of the items.
+  let serviceAllocated = 0;
+  taxes.storeSnapshots.forEach((snapshot, index, all) => {
+    const share = index === all.length - 1
+      ? round(serviceFee - serviceAllocated)
+      : round(subtotal ? (serviceFee * snapshot.subtotal) / subtotal : 0);
+    serviceAllocated = round(serviceAllocated + share);
+    snapshot.serviceFee = share;
+    snapshot.total = round(snapshot.total + share);
+  });
   const total = round(subtotal + deliveryFee + serviceFee - discount + tip + taxes.additionalTax);
   if (total > 100000) throw new OrderValidationError("قيمة الطلب تتجاوز الحد المسموح.");
   const phone = text("phone", 30);

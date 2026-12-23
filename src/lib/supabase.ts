@@ -754,6 +754,7 @@ export function subscribeToAdminOrders(
         estimatedDelivery: row.estimated_delivery || '',
         subtotal: Number(row.subtotal) || 0, deliveryFee: Number(row.delivery_fee) || 0, discount: Number(row.discount) || 0,
         couponCode: row.coupon_code || undefined,
+        storeSnapshots: Array.isArray(row.store_snapshots) ? row.store_snapshots : undefined,
         tip: Number(row.tip) || 0, taxTotal: Number(row.tax_total) || 0, total: Number(row.total_amount) || 0,
         ministry: row.delivery_ministry || '', floorNumber: row.delivery_floor || '', roomNumber: row.delivery_room || '',
         deliveryAddress: row.delivery_address || row.delivery_ministry || '',
@@ -769,6 +770,7 @@ export function subscribeToAdminOrders(
             storeId: item.store_id || row.store_id,
             name: item.product_name,
             price: Number(item.price) || 0,
+            originalPrice: Number(item.original_price) > 0 ? Number(item.original_price) : undefined,
             imageUrl: item.image_url || item.image || item.product_image || item.imageUrl || item.products?.image_url || ''
           },
           quantity: Number(item.quantity) || 1,

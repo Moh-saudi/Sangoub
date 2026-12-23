@@ -79,14 +79,23 @@ export function CustomerPOSReceipt({
       ? Math.max(0, order.total - itemsSubtotal)
       : 15;
 
-  const deliveryShare = isMultiStore && activeStoreId !== 'all'
-    ? Math.round(actualDeliveryFee / storeCount)
-    : actualDeliveryFee;
+  // Orders saved since the store shares are kept carry each store's own figures;
+  // older ones fall back to an even split.
+  const savedShare = isMultiStore && activeStoreId !== 'all'
+    ? order.storeSnapshots?.find((snap) => snap.id === activeStoreId)
+    : undefined;
 
-  // Proportional discount if any
-  const discountShare = isMultiStore && activeStoreId !== 'all'
-    ? Math.round((order.discount || 0) / storeCount)
-    : (order.discount || 0);
+  const deliveryShare = savedShare
+    ? Number(savedShare.deliveryFee) || 0
+    : isMultiStore && activeStoreId !== 'all'
+      ? Math.round(actualDeliveryFee / storeCount)
+      : actualDeliveryFee;
+
+  const discountShare = savedShare
+    ? Number(savedShare.discount) || 0
+    : isMultiStore && activeStoreId !== 'all'
+      ? Math.round((order.discount || 0) / storeCount)
+      : (order.discount || 0);
 
   const round2 = (value: number) => Math.round(value * 100) / 100;
   const orderSubtotal = Number(order.subtotal) || order.items.reduce(
@@ -102,13 +111,21 @@ export function CustomerPOSReceipt({
       ? Math.max(0, round2(order.total - (orderSubtotal - (order.discount || 0) + actualDeliveryFee + orderTip + orderAdditionalTax)))
       : 0;
   const perStore = isMultiStore && activeStoreId !== 'all';
-  const serviceShare = perStore ? round2(orderServiceFee / storeCount) : orderServiceFee;
+  const serviceShare = savedShare && typeof savedShare.serviceFee === 'number'
+    ? savedShare.serviceFee
+    : perStore ? round2(orderServiceFee / storeCount) : orderServiceFee;
   const tipShare = perStore ? 0 : orderTip;
+  const offerSavings = round2(displayItems.reduce((sum, item) => {
+    const before = Number(item.product.originalPrice) || 0;
+    return before > item.product.price ? sum + (before - item.product.price) * item.quantity : sum;
+  }, 0));
 
   // Exact matching total between tracking and receipt
   const receiptTotal = hasExactOrderTotal && (activeStoreId === 'all' || !isMultiStore)
     ? order.total
-    : Math.max(0, itemsSubtotal + deliveryShare + serviceShare + tipShare - discountShare + (perStore ? 0 : orderAdditionalTax));
+    : savedShare && typeof savedShare.serviceFee === 'number'
+      ? Number(savedShare.total) || 0
+      : Math.max(0, itemsSubtotal + deliveryShare + serviceShare + tipShare - discountShare + (perStore ? 0 : orderAdditionalTax));
 
   // Clean 1-page printing isolating the receipt completely from background DOM
   const handlePrint = (target: PrintTarget = 'customer') => {
@@ -438,7 +455,12 @@ export function CustomerPOSReceipt({
                     {clean(item.notes) && <p className="text-[10px] text-amber-700 leading-snug">ملاحظة: {clean(item.notes)}</p>}
                   </div>
                   <span className="text-center tabular-nums">{item.quantity}</span>
-                  <span className="text-left tabular-nums text-slate-600">{num(unitPrice)}</span>
+                  <span className="text-left tabular-nums text-slate-600">
+                    {num(unitPrice)}
+                    {Number(item.product.originalPrice) > item.product.price && (
+                      <s className="block text-[9px] text-slate-400">{num(Number(item.product.originalPrice) + extra)}</s>
+                    )}
+                  </span>
                   <span className="text-left tabular-nums font-bold">{num(lineTotal)}</span>
                 </div>
               );
@@ -474,6 +496,11 @@ export function CustomerPOSReceipt({
           <strong className="text-[13px] font-extrabold tabular-nums">{formatEGP(receiptTotal)}</strong>
         </div>
         <p className="text-[10px] text-slate-500 mt-1">{tafqeetEGP(receiptTotal)}</p>
+        {offerSavings > 0 && (
+          <p className="mt-1.5 text-[11px] font-bold text-emerald-700">
+            وفّرت من العروض <span className="tabular-nums">{formatEGP(offerSavings)}</span>
+          </p>
+        )}
 
         {/* Footer */}
         <footer className="mt-4 pt-3 border-t border-dashed border-slate-300 text-center">

@@ -57,6 +57,8 @@ function mapSupabaseOrder(order: any) {
     subtotal: Number(order.subtotal) || 0,
     deliveryFee: Number(order.delivery_fee) || 0,
     discount: Number(order.discount) || 0,
+    couponCode: order.coupon_code || undefined,
+    storeSnapshots: Array.isArray(order.store_snapshots) ? order.store_snapshots : undefined,
     tip: Number(order.tip) || 0,
     taxTotal: Number(order.tax_total) || 0,
     includedTax: Number(order.included_tax) || 0,
@@ -83,7 +85,7 @@ function mapSupabaseOrder(order: any) {
       : undefined,
     items: (order.order_items || []).map((item: any) => ({
       id: item.id,
-      product: { id: item.product_id, storeId: item.store_id || order.store_id, name: item.product_name, price: Number(item.price) || 0, imageUrl: item.image_url || item.product?.image_url || '' },
+      product: { id: item.product_id, storeId: item.store_id || order.store_id, name: item.product_name, price: Number(item.price) || 0, originalPrice: Number(item.original_price) > 0 ? Number(item.original_price) : undefined, imageUrl: item.image_url || item.product?.image_url || '' },
       quantity: Number(item.quantity) || 1,
       selectedOptions: item.selected_options || {},
       extraPrice: Number(item.extra_price) || 0,

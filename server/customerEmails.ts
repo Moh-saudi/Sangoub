@@ -32,8 +32,19 @@ export type InvoiceItem = {
   product_name?: string | null;
   price?: number | string | null;
   extra_price?: number | string | null;
+  original_price?: number | string | null;
   quantity?: number | string | null;
 };
+
+/** What the customer saved on items bought on offer (price before offer minus price paid). */
+export function invoiceOfferSavings(items: InvoiceItem[]) {
+  const saved = items.reduce((sum, item) => {
+    const before = num(item.original_price);
+    const paid = num(item.price);
+    return before > paid ? sum + (before - paid) * Math.max(1, Math.round(num(item.quantity))) : sum;
+  }, 0);
+  return Math.round(saved * 100) / 100;
+}
 
 const num = (value: unknown) => {
   const parsed = Number(value);
@@ -74,6 +85,7 @@ export function buildInvoiceEmail(order: InvoiceOrder, items: InvoiceItem[], ori
   const date = invoiceDate(order.created_at);
   const payment = PAYMENT_LABELS[order.payment_method || ''] || 'غير محدد';
   const { lines, total } = invoiceLines(order);
+  const savings = invoiceOfferSavings(items);
   const cell = `font-family:${FONT};font-size:14px;line-height:1.6;color:#374151;padding:10px 0;border-bottom:1px solid #F3F4F6;`;
 
   const itemRows = items.map((item) => {
@@ -110,7 +122,7 @@ export function buildInvoiceEmail(order: InvoiceOrder, items: InvoiceItem[], ori
 <tr>
 <td style="font-family:${FONT};font-size:16px;font-weight:bold;color:#111827;padding:12px 0 0;text-align:right;border-top:2px solid #111827;">الإجمالي</td>
 <td style="font-family:${FONT};font-size:18px;font-weight:bold;color:#FF5900;padding:12px 0 0;text-align:left;white-space:nowrap;direction:ltr;border-top:2px solid #111827;">${money(total)}</td>
-</tr></table>`;
+</tr></table>${savings > 0 ? emailParagraph(`وفّرت من العروض في هذا الطلب ${money(savings)}.`) : ''}`;
 
   const html = renderSangoubEmail({
     origin,
@@ -134,6 +146,7 @@ export function buildInvoiceEmail(order: InvoiceOrder, items: InvoiceItem[], ori
     '',
     ...lines.map(([label, value]) => `${label}: ${money(value)}`),
     `الإجمالي: ${money(total)}`,
+    ...(savings > 0 ? [`وفّرت من العروض: ${money(savings)}`] : []),
     '',
     'مع خالص التحية،',
     SANGOUB_SIGNATURE.name,

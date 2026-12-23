@@ -357,3 +357,27 @@ test("variant pricing: override main option, delta add-ons, both separators", ()
   assert.throws(() => order({ "نوع الخبز": "شامي", "إضافات الفول والفلافل": "جبنة رومي" }), /غير متاح/);
   assert.throws(() => order({ "نوع الخبز": "شامي + بلدي" }), /غير/);
 });
+
+test("each store's snapshot carries its share of the coupon and service fee", () => {
+  const p2 = { ...product, id: "p2", storeId: "s2", price: 90, optionGroups: [] } as Product;
+  const s2 = { ...store, id: "s2", name: "متجر 2", deliveryFee: 15 } as Store;
+  const coupon = { code: "OFF20", discountType: "fixed", value: 20, minOrder: 0 } as Coupon;
+  const input = { ...payload(), couponCode: "OFF20", items: [...payload().items, { product: { id: "p2" }, quantity: 1, selectedOptions: {} }] };
+  const order = buildOrder(input, "real-uid", new Map([[product.id, product], [p2.id, p2]]), new Map([[store.id, store], [s2.id, s2]]), coupon);
+  const [a, b] = order.storeSnapshots!;
+  // Items 70 + 90 = 160; service fee 4% = 6.4; coupon 20 split 70:90.
+  assert.equal(order.serviceFee, 6.4);
+  assert.equal(a.discount + b.discount, 20);
+  assert.equal(a.discount, 8.75);
+  assert.equal((a.serviceFee || 0) + (b.serviceFee || 0), 6.4);
+  assert.equal(a.serviceFee, 2.8);
+  assert.equal(a.total, 70 - 8.75 + 10 + 2.8);
+  assert.equal(Math.round((a.total + b.total + order.tip) * 100) / 100, order.total);
+});
+
+test("the item keeps its price before an offer for the saved order", () => {
+  const onOffer = { ...product, originalPrice: 40 } as Product;
+  const order = build(payload(), onOffer);
+  assert.equal(order.items[0].product.originalPrice, 40);
+  assert.equal(order.items[0].product.price, 30);
+});
