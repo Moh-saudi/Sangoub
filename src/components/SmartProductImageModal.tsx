@@ -4,7 +4,6 @@ import {
   Sparkles,
   Loader2,
   Search,
-  Link2,
   ExternalLink,
   Upload,
   Database,
@@ -112,19 +111,19 @@ export function SmartProductImageModal({
         title="البحث عن صورة للمنتج"
         subtitle={product.name}
         icon={<Sparkles size={16} />}
-        size="3xl"
+        size="4xl"
         busy={savingUrl !== null || uploading}
         footer={
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            className="h-9 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
           >
-            إغلاق النافذة
+            إغلاق
           </button>
         }
       >
-          {/* Search Form */}
+          {/* Search */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -133,19 +132,22 @@ export function SmartProductImageModal({
             className="flex gap-2"
           >
             <div className="relative flex-1">
+              <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="اكتب اسم الصنف للبحث عنه..."
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-500 focus:bg-white transition-colors"
+                placeholder="اكتب اسم الصنف للبحث عنه"
+                aria-label="اسم الصنف للبحث"
+                className="w-full h-9 pr-9 pl-8 bg-white border border-slate-200 rounded-xl text-[13px] font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-500 transition-colors"
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs px-1"
+                  className="absolute left-2 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                   title="مسح"
+                  aria-label="مسح"
                 >
                   <X size={13} />
                 </button>
@@ -154,88 +156,98 @@ export function SmartProductImageModal({
             <button
               type="submit"
               disabled={loading || !searchTerm.trim()}
-              className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition cursor-pointer disabled:opacity-50 shrink-0 shadow-xs flex items-center gap-1.5 whitespace-nowrap"
+              className="h-9 px-4 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0 flex items-center gap-1.5 active:scale-[0.97]"
             >
               {loading ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-              <span>بحث تلقائي</span>
+              <span>بحث</span>
             </button>
           </form>
 
-          {/* Quick Actions Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {/* Other ways to set the image */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setIsGalleryOpen(true)}
-              className="flex items-center justify-between px-3 py-2.5 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-xl text-xs text-orange-950 font-bold transition cursor-pointer whitespace-nowrap"
+              className="h-8 px-3 bg-white hover:bg-orange-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-bold transition-colors cursor-pointer flex items-center gap-1.5"
             >
-              <div className="flex items-center gap-2">
-                <Sparkles size={14} className="text-[#FF5900] shrink-0" />
-                <span>معرض الأصناف المعتمدة</span>
-              </div>
-              <span className="px-2 py-0.5 rounded-lg bg-orange-200/80 text-orange-900 text-[11px] font-bold">
-                تصفح ↗
-              </span>
+              <Sparkles size={13} className="text-[#FF5900]" />
+              <span>معرض الأصناف</span>
             </button>
-
             <a
               href={googleImagesUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-between px-3 py-2.5 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl text-xs text-sky-950 font-bold transition cursor-pointer whitespace-nowrap"
-              title="فتح بحث صور جوجل في نافذة جديدة"
+              className="h-8 px-3 bg-white hover:bg-sky-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-bold transition-colors flex items-center gap-1.5"
+              title="يفتح بحث صور جوجل في نافذة جديدة"
             >
-              <div className="flex items-center gap-2">
-                <Globe size={14} className="text-sky-600 shrink-0" />
-                <span>البحث في صور Google</span>
-              </div>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-200/80 text-sky-900 text-[11px] font-bold">
-                <ExternalLink size={11} />
-                فتح ↗
-              </span>
+              <Globe size={13} className="text-sky-600" />
+              <span>صور Google</span>
+              <ExternalLink size={11} className="text-slate-400" />
             </a>
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="h-8 px-3 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-bold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-wait"
+            >
+              {uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} className="text-slate-500" />}
+              <span>{uploading ? 'جارٍ الرفع…' : 'رفع من جهازك'}</span>
+            </button>
+            <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+              <input
+                type="url"
+                value={directUrl}
+                onChange={(e) => setDirectUrl(e.target.value)}
+                placeholder="أو الصق رابط صورة"
+                aria-label="رابط صورة"
+                dir={directUrl ? 'ltr' : 'rtl'}
+                className="flex-1 min-w-0 h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 text-right placeholder:text-slate-400 focus:outline-none focus:border-amber-500 transition-colors"
+              />
+              <button
+                type="button"
+                disabled={!directUrl.trim() || savingUrl !== null}
+                onClick={() => handleApply(directUrl)}
+                className="h-8 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-30 cursor-pointer shrink-0"
+              >
+                تطبيق
+              </button>
+            </div>
           </div>
 
-          {/* Results Section */}
+          {uploadError && (
+            <p className="text-xs text-rose-700 bg-rose-50 px-3 py-2 rounded-lg border border-rose-200 font-bold">
+              {uploadError}
+            </p>
+          )}
+
+          {/* Results */}
           <div>
-            <div className="flex items-center justify-between mb-2 px-1">
-              <span className="text-xs font-bold text-slate-700">
-                الصور المقترحة:
-              </span>
-              <span className="text-[11px] text-slate-500 font-bold">
-                {candidates.length > 0 ? `${candidates.length} صورة متوفرة` : 'لا توجد نتائج'}
-              </span>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold text-slate-700">صور مقترحة</span>
+              {!loading && candidates.length > 0 && (
+                <span className="text-[11px] text-slate-500">{candidates.length} صورة · اضغط على الصورة لاختيارها</span>
+              )}
             </div>
 
             {loading ? (
-              <div className="py-10 flex flex-col items-center justify-center text-slate-500 space-y-2">
-                <Loader2 size={24} className="animate-spin text-amber-600" />
-                <span className="text-xs font-bold">جارٍ البحث عن أفضل صورة مطابقة…</span>
+              <div className="py-10 flex flex-col items-center justify-center text-slate-500 gap-2">
+                <Loader2 size={22} className="animate-spin text-amber-600" />
+                <span className="text-xs font-bold">جارٍ البحث عن صور مطابقة…</span>
               </div>
             ) : candidates.length === 0 ? (
-              <div className="py-6 text-center text-slate-500 border border-dashed border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50/60">
-                <p className="text-xs font-bold text-slate-700">لم يتم العثور على صورة تلقائية مطابقة لهذا الاسم.</p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <a
-                    href={googleImagesUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition shadow-xs"
-                  >
-                    <ExternalLink size={13} />
-                    <span>البحث في Google وحفظ الصورة</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
-                  >
-                    <Upload size={13} />
-                    <span>رفع صورة من جهازك</span>
-                  </button>
-                </div>
+              <div className="py-8 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/60">
+                <p className="text-xs font-bold text-slate-700">لم نجد صورة مطابقة لهذا الاسم.</p>
+                <p className="text-[11px] text-slate-500 mt-1">جرّب اسمًا أقصر، أو ارفع صورة من جهازك، أو ابحث في صور Google.</p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
                 {candidates.map((cand, idx) => {
                   let sourceTag = '';
                   let cleanName = cand.label;
@@ -252,6 +264,7 @@ export function SmartProductImageModal({
                     sourceTag = 'مركزي';
                     cleanName = cand.label.replace(/^كتالوج مركزي:\s*/, '');
                   }
+                  const isCurrent = Boolean(product.imageUrl) && product.imageUrl === cand.url;
 
                   return (
                     <button
@@ -259,13 +272,14 @@ export function SmartProductImageModal({
                       type="button"
                       disabled={savingUrl !== null}
                       onClick={() => handleApply(cand.url)}
-                      className="border border-slate-200 hover:border-amber-500 rounded-2xl overflow-hidden transition-all shadow-2xs hover:shadow-xs group bg-white flex flex-col text-right cursor-pointer disabled:opacity-50 relative focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      title={`اختيار: ${cleanName}`}
+                      className={`group rounded-xl overflow-hidden bg-white border text-right flex flex-col cursor-pointer transition-[border-color,box-shadow] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 hover:border-amber-500 hover:shadow-sm active:scale-[0.98] ${isCurrent ? 'border-amber-500 ring-1 ring-amber-500' : 'border-slate-200'}`}
                     >
-                      <div className="h-24 sm:h-28 w-full overflow-hidden bg-slate-50 flex items-center justify-center p-2 relative">
+                      <div className="relative aspect-square w-full bg-slate-50 overflow-hidden">
                         <img
                           src={cand.url}
                           alt={cleanName}
-                          className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                          className="w-full h-full object-cover"
                           loading="lazy"
                           onError={(e) => {
                             const imgEl = e.currentTarget;
@@ -273,100 +287,38 @@ export function SmartProductImageModal({
                             const parent = imgEl.parentElement;
                             if (parent && !parent.querySelector('.img-broken-badge')) {
                               const fallback = document.createElement('span');
-                              fallback.className = 'img-broken-badge text-[10px] font-bold text-slate-400';
+                              fallback.className = 'img-broken-badge absolute inset-0 flex items-center justify-center text-[10px] font-bold text-slate-400';
                               fallback.textContent = 'تعذر تحميل الصورة';
                               parent.appendChild(fallback);
                             }
                           }}
                         />
-                        {sourceTag && (
-                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-slate-900/80 text-white text-[9px] font-bold backdrop-blur-xs flex items-center gap-0.5">
-                            {cand.source === 'master_spu' && <Database size={9} />}
-                            <span>{sourceTag}</span>
-                          </span>
+                        <span className="absolute inset-x-0 bottom-0 py-1.5 bg-amber-500/95 text-white text-[11px] font-bold text-center flex items-center justify-center gap-1 translate-y-full group-hover:translate-y-0 group-focus-visible:translate-y-0 transition-transform duration-150">
+                          <Check size={12} />
+                          اختيار
+                        </span>
+                        {isCurrent && (
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[9px] font-bold">الحالية</span>
                         )}
                         {savingUrl === cand.url && (
-                          <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-2xs flex items-center justify-center text-white text-[11px] font-bold gap-1">
+                          <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center text-white text-[11px] font-bold gap-1">
                             <Loader2 size={14} className="animate-spin" />
-                            <span>جارٍ التعيين…</span>
+                            <span>جارٍ الحفظ…</span>
                           </div>
                         )}
                       </div>
-
-                      <div className="p-2 bg-white border-t border-slate-100 flex flex-col justify-between flex-1 w-full gap-1">
-                        <div className="min-h-[2.4em]">
-                          <p className="text-[11px] font-bold text-slate-800 line-clamp-2 leading-tight" title={cleanName}>
-                            {cleanName}
-                          </p>
-                        </div>
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-50 mt-auto">
-                          <span className="text-[9.5px] font-semibold text-slate-400 truncate max-w-[65px]">
-                            {sourceTag || 'اقتراح'}
-                          </span>
-                          <span className="text-[10px] text-amber-800 bg-amber-50 group-hover:bg-amber-500 group-hover:text-white border border-amber-200/80 px-2 py-0.5 rounded-md font-bold transition-colors shrink-0">
-                            اختيار ✓
-                          </span>
-                        </div>
+                      <div className="px-2 py-1.5 border-t border-slate-100">
+                        <p className="text-[11px] font-bold text-slate-800 truncate">{cleanName}</p>
+                        <p className="text-[10px] text-slate-400 flex items-center gap-1">
+                          {cand.source === 'master_spu' && <Database size={9} />}
+                          {sourceTag || 'اقتراح'}
+                        </p>
                       </div>
                     </button>
                   );
                 })}
               </div>
             )}
-          </div>
-
-          {/* Upload & Link Options */}
-          <div className="pt-3 border-t border-slate-100 space-y-2.5">
-            <span className="text-xs font-bold text-slate-800 block">
-              طرق إضافية لتعيين الصورة:
-            </span>
-
-            {uploadError && (
-              <p className="text-xs text-rose-700 bg-rose-50 p-2.5 rounded-xl border border-rose-200 font-bold">
-                {uploadError}
-              </p>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {/* File Upload from Device */}
-              <div>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                  className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap disabled:opacity-60 disabled:cursor-wait"
-                >
-                  <Upload size={14} className="text-amber-400" />
-                  <span>{uploading ? 'جارٍ رفع الصورة…' : 'رفع صورة من جهازك'}</span>
-                </button>
-              </div>
-
-              {/* Direct Image URL input */}
-              <div className="flex gap-1.5">
-                <input
-                  type="url"
-                  value={directUrl}
-                  onChange={(e) => setDirectUrl(e.target.value)}
-                  placeholder="أو الصق رابط صورة هنا..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-500 focus:bg-white transition-colors"
-                />
-                <button
-                  type="button"
-                  disabled={!directUrl.trim() || savingUrl !== null}
-                  onClick={() => handleApply(directUrl)}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold transition disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  تطبيق
-                </button>
-              </div>
-            </div>
           </div>
       </MerchantModal>
 
