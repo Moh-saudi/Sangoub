@@ -21,6 +21,14 @@ on:
         description: 'Send the build to App Store Connect (TestFlight)'
         type: boolean
         default: true
+      runner:
+        description: 'GitHub Mac type (pick another if the run waits and gets cancelled)'
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
 
 permissions:
   contents: read
@@ -31,7 +39,7 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 75
     defaults:
       run:
