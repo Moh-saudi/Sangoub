@@ -894,9 +894,9 @@ export function BulkProductImportModal({
       title="استيراد الأصناف عبر ملف إكسيل"
       subtitle="إضافة وتحديث المنتجات دفعة واحدة بملف Excel أو CSV"
       icon={<FileSpreadsheet size={18} />}
-      size="xl"
+      size="4xl"
       busy={importing}
-      bodyClassName="p-4 sm:p-5 space-y-3.5"
+      bodyClassName="p-4 sm:p-5 space-y-3"
       footer={
         importResult?.completed ? (
           <div className="w-full flex items-center justify-between gap-2">
@@ -941,7 +941,7 @@ export function BulkProductImportModal({
               className="h-9 px-5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40"
             >
               {importing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
-              <span>{importing ? 'جارٍ الاستيراد…' : `بدء استيراد ${validCount} صنف`}</span>
+              <span>{importing ? 'جارٍ الاستيراد…' : validCount > 0 ? `استيراد ${validCount} صنف` : 'بدء الاستيراد'}</span>
             </button>
           </>
         )
@@ -1005,35 +1005,19 @@ export function BulkProductImportModal({
                 </div>
               )}
 
-              <div className="pt-1 w-full max-w-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSuccess(importResult.successCount);
-                    onClose();
-                  }}
-                  className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black rounded-xl text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <Check size={18} />
-                  <span>عرض المنتجات في القائمة ({importResult.successCount} صنف)</span>
-                </button>
-              </div>
             </div>
           ) : (
-            <div className="space-y-6">
-          {/* Single Template Download Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <FileSpreadsheet size={18} />
+            <div className="space-y-3">
+          {/* Template */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-emerald-50/60 border border-emerald-200/80 rounded-xl">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <FileSpreadsheet size={16} />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 mb-0.5">
-                  <h4 className="text-xs font-black text-slate-900 truncate">نموذج Excel متعدد الشيتات المعتمد</h4>
-                  <span className="text-[9px] bg-emerald-200/70 text-emerald-900 px-1.5 py-0.2 rounded font-bold">بدون دمج الأعمدة</span>
-                </div>
-                <p className="text-[10px] text-slate-500">
-                  شيت منفصل لـ <strong>بيانات_الأصناف</strong> + شيت <strong>خيارات_الأصناف</strong> (صف لكل خيار وسعر) + شيت <strong>مجموعات_الإضافات</strong>، مع توافق كامل مع الملفات القديمة.
+                <h4 className="text-[13px] font-bold text-slate-900">نموذج الإكسيل</h4>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  ثلاثة شيتات: <strong className="text-slate-700">بيانات_الأصناف</strong>، و<strong className="text-slate-700">خيارات_الأصناف</strong> (صف لكل خيار بسعره)، و<strong className="text-slate-700">مجموعات_الإضافات</strong>. الملفات القديمة تعمل أيضًا.
                 </p>
               </div>
             </div>
@@ -1041,90 +1025,105 @@ export function BulkProductImportModal({
               <button
                 type="button"
                 onClick={() => handleDownloadTemplate(false)}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                title="تحميل ملف إكسيل معبأ بأمثلة للأقسام"
+                className="h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-[0.97] cursor-pointer"
+                title="ملف إكسيل فيه أمثلة"
               >
                 <Download size={13} />
-                <span>نموذج بأمثلة (.xlsx)</span>
+                <span>نموذج بأمثلة</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleDownloadTemplate(true)}
-                className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                title="تحميل ملف إكسيل فارغ"
+                className="h-8 px-3 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-[0.97] cursor-pointer"
+                title="ملف إكسيل فارغ"
               >
                 <FileDown size={13} />
-                <span>نموذج فارغ (.xlsx)</span>
+                <span>نموذج فارغ</span>
               </button>
             </div>
           </div>
 
-          {/* Store Indicator */}
+          {/* Target store */}
           {selectedStoreId ? (
-            <div className="flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-              <span className="text-[11px] font-bold text-slate-500">الفرع المستهدف:</span>
-              <span className="font-bold text-slate-800 text-xs">{targetStore?.name || "المتجر الحالي"}</span>
+            <div className="flex items-center gap-2 px-3 h-9 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+              <span className="font-semibold text-slate-500">الفرع:</span>
+              <span className="font-bold text-slate-900">{targetStore?.name || "المتجر الحالي"}</span>
             </div>
           ) : (
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                المتجر المستهدف للاستيراد:
-              </label>
+            <div className="flex items-center gap-2">
+              <label htmlFor="bulk-import-store" className="text-xs font-semibold text-slate-600 shrink-0">المتجر:</label>
               <select
+                id="bulk-import-store"
                 value={defaultStoreId}
                 onChange={e => setDefaultStoreId(e.target.value)}
                 disabled={importing}
-                className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-bold focus:outline-none focus:border-emerald-600"
+                className="flex-1 h-9 px-2.5 border border-slate-200 rounded-xl text-xs bg-white font-bold focus:outline-none focus:border-emerald-600"
               >
                 {stores.map(store => (
                   <option key={store.id} value={store.id}>
-                    {store.name} ({store.locationInDistrict || 'الحي الحكومي'})
+                    {store.name}{store.locationInDistrict ? ` (${store.locationInDistrict})` : ''}
                   </option>
                 ))}
               </select>
             </div>
           )}
 
-          {/* Step 2: Upload Dropzone */}
-          <div className="p-4 sm:p-5 bg-slate-50/70 border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-2xl text-center space-y-2 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
-              <UploadCloud size={20} />
+          {/* File */}
+          <input
+            type="file"
+            ref={fileInputRef}
+            accept=".xlsx,.xls,.csv"
+            onChange={handleFileChange}
+            disabled={parsing || importing}
+            className="hidden"
+            id="excel-file-upload-input"
+          />
+          {file ? (
+            <div className="flex items-center gap-3 p-3 bg-white border border-slate-200 rounded-xl">
+              <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                {parsing ? <Loader2 size={17} className="animate-spin" /> : <FileSpreadsheet size={17} />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-bold text-slate-900 truncate text-right" dir="auto">{file.name}</p>
+                <p className="text-[11px] text-slate-500">
+                  {parsing ? 'جارٍ قراءة الملف…' : `${(file.size / 1024).toFixed(1)} كيلوبايت`}
+                </p>
+              </div>
+              <label
+                htmlFor="excel-file-upload-input"
+                className={`h-8 px-3 rounded-lg border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
+                  parsing || importing
+                    ? 'border-slate-200 text-slate-400 pointer-events-none'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer'
+                }`}
+              >
+                <UploadCloud size={13} />
+                <span>تغيير الملف</span>
+              </label>
             </div>
-            <div>
-              <h4 className="font-bold text-xs text-slate-800">
-                {file ? file.name : 'اختر ملف إكسيل (.xlsx, .xls) أو CSV'}
-              </h4>
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                {file ? `${(file.size / 1024).toFixed(1)} كيلوبايت` : 'اسحب الملف هنا أو اضغط للاختيار من جهازك'}
-              </p>
-            </div>
-
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept=".xlsx,.xls,.csv"
-              onChange={handleFileChange}
-              disabled={parsing || importing}
-              className="hidden"
-              id="excel-file-upload-input"
-            />
-
+          ) : (
             <label
               htmlFor="excel-file-upload-input"
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs cursor-pointer shadow-2xs transition-all ${
+              className={`flex items-center gap-3 p-4 border-2 border-dashed rounded-xl transition-colors ${
                 parsing || importing
-                  ? 'bg-slate-200 text-slate-500 pointer-events-none'
-                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  ? 'border-slate-200 bg-slate-50 pointer-events-none'
+                  : 'border-slate-300 bg-slate-50/60 hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer'
               }`}
             >
-              {parsing ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-              <span>{parsing ? 'جارٍ قراءة الملف…' : file ? 'تغيير الملف' : 'اختيار ملف الإكسيل'}</span>
+              <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                {parsing ? <Loader2 size={18} className="animate-spin" /> : <UploadCloud size={18} />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-bold text-slate-900">{parsing ? 'جارٍ قراءة الملف…' : 'اختر ملف الإكسيل'}</p>
+                <p className="text-[11px] text-slate-500">ملف ‎.xlsx أو ‎.xls أو ‎.csv من جهازك</p>
+              </div>
+              <span className="h-8 px-3 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center shrink-0">اختيار ملف</span>
             </label>
-          </div>
+          )}
 
           {/* Error Message */}
           {errorMessage && (
-            <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-2xl flex items-center gap-2">
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl flex items-center gap-2">
               <AlertTriangle size={16} className="shrink-0" />
               <span>{errorMessage}</span>
             </div>
@@ -1134,25 +1133,16 @@ export function BulkProductImportModal({
           {parsedRows.length > 0 && (
             <div className="space-y-3">
               {workbookMeta && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700">
-                  <span>الشيت المقروء: <strong className="text-slate-950">{workbookMeta.sheetName}</strong></span>
-                  <span className={`px-2 py-0.5 rounded-md ${workbookMeta.hasOptionsSheet ? 'bg-emerald-100 text-emerald-800' : workbookMeta.hasExtendedColumns ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'}`}>
-                    {workbookMeta.hasOptionsSheet
-                      ? `وضع متعدد الشيتات النظيف (${workbookMeta.parsedOptionsCount} خيار في ${workbookMeta.optionsSheetName || 'خيارات_الأصناف'})`
-                      : workbookMeta.hasExtendedColumns
-                        ? 'توافق عكسي مع عمود الخيارات المدمج (يُنصح بشيت خيارات_الأصناف)'
-                        : 'توافق عكسي (القالب القياسي 12 عموداً)'}
-                  </span>
-                  {workbookMeta.hasAddonGroupsSheet && (
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
-                      تمت قراءة شيت مجموعات_الإضافات ({parsedAddonGroups.length} مجموعة)
-                    </span>
-                  )}
-                </div>
+                <p className="text-[11px] text-slate-500">
+                  قُرئ شيت <strong className="text-slate-700">{workbookMeta.sheetName}</strong>
+                  {workbookMeta.hasOptionsSheet ? ` · ${workbookMeta.parsedOptionsCount} خيار من شيت ${workbookMeta.optionsSheetName || 'خيارات_الأصناف'}` : ''}
+                  {workbookMeta.hasAddonGroupsSheet ? ` · ${parsedAddonGroups.length} مجموعة إضافات` : ''}
+                  {!workbookMeta.hasOptionsSheet && workbookMeta.hasExtendedColumns ? ' · الخيارات من عمود داخل الشيت' : ''}
+                </p>
               )}
 
               {variantSheetErrors.length > 0 && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-right space-y-1.5">
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-right space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs font-black text-amber-900">
                     <span className="flex items-center gap-1.5">
                       <AlertTriangle size={14} className="shrink-0 text-amber-600" />
@@ -1179,15 +1169,15 @@ export function BulkProductImportModal({
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-slate-800">
-                    تمت قراءة <strong className="text-slate-950 font-black">{parsedRows.length}</strong> صف في الملف:
+                  <span className="text-[13px] font-bold text-slate-900">
+                    {parsedRows.length} صنف في الملف
                   </span>
                   <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                    {validCount} صالح للاستيراد [نجاح]
+                    {validCount} جاهز
                   </span>
                   {invalidCount > 0 && (
                     <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-red-100 text-red-800">
-                      {invalidCount} به أخطاء [خطأ]
+                      {invalidCount} فيه أخطاء
                     </span>
                   )}
                 </div>
@@ -1197,7 +1187,7 @@ export function BulkProductImportModal({
                     <button
                       type="button"
                       onClick={handleExportValidationErrors}
-                      className="px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 flex items-center gap-1 cursor-pointer"
+                      className="h-7 px-2.5 rounded-lg text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 flex items-center gap-1 cursor-pointer"
                     >
                       <FileDown size={13} />
                       <span>تصدير تقرير الأخطاء</span>
@@ -1206,7 +1196,7 @@ export function BulkProductImportModal({
                       <button
                         type="button"
                         onClick={() => setFilterOnlyErrors(!filterOnlyErrors)}
-                        className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                           filterOnlyErrors
                             ? 'bg-red-600 text-white'
                             : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'
@@ -1220,32 +1210,32 @@ export function BulkProductImportModal({
               </div>
 
               {/* Table Preview */}
-              <div className="border border-slate-200 rounded-2xl overflow-x-auto overflow-y-auto max-h-72">
-                <table className="w-full min-w-[760px] text-right text-xs">
-                  <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 z-10">
+              <div className="border border-slate-200 rounded-xl overflow-auto max-h-[46vh]">
+                <table className="w-full min-w-[640px] text-right text-xs">
+                  <thead className="bg-slate-50 text-slate-500 text-[11px] font-bold sticky top-0 z-10 shadow-[0_1px_0_#e2e8f0]">
                     <tr>
-                      <th className="p-2.5 whitespace-nowrap">#</th>
-                      <th className="p-2.5 min-w-[160px]">اسم الصنف</th>
-                      <th className="p-2.5 whitespace-nowrap">المتجر</th>
-                      <th className="p-2.5 whitespace-nowrap">التصنيف</th>
-                      <th className="p-2.5 whitespace-nowrap">سعر التاجر</th>
-                      <th className="p-2.5 whitespace-nowrap">الباركود</th>
-                      <th className="p-2.5 min-w-[230px]">الحالة</th>
+                      <th className="px-3 py-2 whitespace-nowrap w-14">الصف</th>
+                      <th className="px-3 py-2">اسم الصنف</th>
+                      {!selectedStoreId && <th className="px-3 py-2 whitespace-nowrap">المتجر</th>}
+                      <th className="px-3 py-2 whitespace-nowrap">التصنيف</th>
+                      <th className="px-3 py-2 whitespace-nowrap">سعر التاجر</th>
+                      <th className="px-3 py-2 whitespace-nowrap">الباركود</th>
+                      <th className="px-3 py-2 whitespace-nowrap">الحالة</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(filterOnlyErrors ? parsedRows.filter(r => !r.isValid) : parsedRows).map(row => (
                       <tr key={row.index} className={row.isValid ? 'hover:bg-slate-50 align-top' : 'bg-red-50/50 align-top'}>
-                        <td className="p-2.5 text-slate-500 font-mono whitespace-nowrap">صف {row.excelRowNumber ?? row.index + 1}</td>
-                        <td className="p-2.5 font-bold text-slate-900 min-w-[160px]">{row.name || '—'}</td>
-                        <td className="p-2.5 text-slate-600 whitespace-nowrap">{row.storeName || '—'}</td>
-                        <td className="p-2.5 text-slate-600 whitespace-nowrap">{row.category || 'عام'}</td>
-                        <td className="p-2.5 font-bold text-slate-900 whitespace-nowrap tabular-nums">{Number.isFinite(row.price) && row.price > 0 ? `${row.price} ج.م` : '—'}</td>
-                        <td className="p-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">{row.barcode || '—'}</td>
-                        <td className="p-2.5 min-w-[230px]">
+                        <td className="px-3 py-2 text-slate-400 tabular-nums whitespace-nowrap">{row.excelRowNumber ?? row.index + 1}</td>
+                        <td className="px-3 py-2 font-bold text-slate-900">{row.name || '—'}</td>
+                        {!selectedStoreId && <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{row.storeName || '—'}</td>}
+                        <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{row.category || 'عام'}</td>
+                        <td className="px-3 py-2 font-bold text-slate-900 whitespace-nowrap tabular-nums">{Number.isFinite(row.price) && row.price > 0 ? `${row.price} ج.م` : '—'}</td>
+                        <td className="px-3 py-2 text-[11px] text-slate-500 whitespace-nowrap tabular-nums" dir="ltr">{row.barcode || '—'}</td>
+                        <td className="px-3 py-2">
                           {row.isValid ? (
                             <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-bold whitespace-nowrap">
-                              <CheckCircle2 size={13} className="shrink-0" /> جاهز {row.optionGroups?.length ? `(${row.optionGroups.length} مجموعات)` : ''}
+                              <CheckCircle2 size={13} className="shrink-0" /> جاهز{row.optionGroups?.length ? ` · ${row.optionGroups.length} مجموعة خيارات` : ''}
                             </span>
                           ) : (
                             <div className="text-[11px] text-red-700 font-bold leading-relaxed">
@@ -1264,7 +1254,7 @@ export function BulkProductImportModal({
 
               {/* Import Progress Bar */}
               {importing && (
-                <div className="space-y-1.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200 animate-in fade-in">
+                <div className="space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                     <span className="flex items-center gap-2">
                       <RefreshCw size={14} className="animate-spin text-emerald-600" />
