@@ -4,7 +4,7 @@ import { getResendFromAddress, normalizeValidEmail, sendResendEmails } from './r
 import { buildInvoiceEmail } from './customerEmails.ts';
 
 export const INVOICE_ORDER_COLUMNS =
-  'id,customer_id,order_number,created_at,restaurant_name,customer_name,delivery_address,payment_method,subtotal,delivery_fee,discount,tip,additional_tax,total_amount,order_items(product_name,price,extra_price,quantity)';
+  'id,customer_id,order_number,created_at,restaurant_name,customer_name,delivery_address,payment_method,subtotal,delivery_fee,discount,coupon_code,tip,additional_tax,total_amount,order_items(product_name,price,extra_price,quantity)';
 
 /**
  * Emails the invoice of a delivered order to its customer, unless the customer

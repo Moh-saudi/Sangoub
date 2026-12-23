@@ -37,6 +37,7 @@ function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
     subtotal: Number(row.subtotal) || 0,
     deliveryFee: Number(row.delivery_fee) || 0,
     discount: Number(row.discount) || 0,
+    couponCode: row.coupon_code || row.couponCode || undefined,
     tip: Number(row.tip) || 0,
     taxTotal: Number(row.tax_total) || 0,
     total: totalAmount,

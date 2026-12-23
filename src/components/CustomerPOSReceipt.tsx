@@ -458,8 +458,8 @@ export function CustomerPOSReceipt({
           )}
           {discountShare > 0 && (
             <div className="flex items-baseline justify-between gap-3 text-rose-700">
-              <span>الخصم</span>
-              <span className="font-semibold tabular-nums" dir="ltr">- {formatEGP(discountShare)}</span>
+              <span>{clean(order.couponCode) ? <>خصم الكوبون <bdi dir="ltr" className="font-semibold">{clean(order.couponCode)}</bdi></> : 'الخصم'}</span>
+              <span className="font-semibold tabular-nums"><bdi dir="ltr">-{num(discountShare)}</bdi> ج.م</span>
             </div>
           )}
           {taxTotal > 0 && (

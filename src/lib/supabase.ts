@@ -753,6 +753,7 @@ export function subscribeToAdminOrders(
         orderNumber: row.order_number || row.id, orderStatus: orderStatusForApp(row.status), status: orderStatusForApp(row.status),
         estimatedDelivery: row.estimated_delivery || '',
         subtotal: Number(row.subtotal) || 0, deliveryFee: Number(row.delivery_fee) || 0, discount: Number(row.discount) || 0,
+        couponCode: row.coupon_code || undefined,
         tip: Number(row.tip) || 0, taxTotal: Number(row.tax_total) || 0, total: Number(row.total_amount) || 0,
         ministry: row.delivery_ministry || '', floorNumber: row.delivery_floor || '', roomNumber: row.delivery_room || '',
         deliveryAddress: row.delivery_address || row.delivery_ministry || '',

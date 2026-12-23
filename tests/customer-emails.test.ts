@@ -159,3 +159,14 @@ test('releases the welcome claim when sending fails', async () => {
     assert.deepEqual(fresh.writes.at(-1).values, { welcome_email_sent_at: null });
   } finally { fetch.restore(); }
 });
+
+test('invoice lines show the service fee held in the total and name the coupon', async () => {
+  const { invoiceLines } = await import('../server/customerEmails.ts');
+  // A real coupon order: 175 items, 15 off with MOHP01, 8 delivery, saved total 175 (4% service fee = 7).
+  const { lines, total } = invoiceLines({
+    id: 'o-1', subtotal: '175.00', discount: '15.00', coupon_code: 'MOHP01', delivery_fee: '8.00', tip: '0.00', additional_tax: '0.00', total_amount: '175.00',
+  });
+  assert.equal(total, 175);
+  assert.deepEqual(lines, [['قيمة المنتجات', 175], ['التوصيل', 8], ['رسوم الخدمة', 7], ['خصم الكوبون MOHP01', -15]]);
+  assert.deepEqual(invoiceLines({ id: 'o-2', subtotal: 100, discount: 10, delivery_fee: 0, total_amount: 94 }).lines.at(-1), ['الخصم', -10]);
+});

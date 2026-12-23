@@ -45,6 +45,8 @@ function mapSupabaseOrder(row: any) {
     subtotal: Number(row.subtotal ?? totalVal),
     deliveryFee: Number(row.delivery_fee ?? row.deliveryFee ?? 0),
     serviceFee: Number(row.service_fee ?? row.serviceFee ?? 0),
+    discount: Number(row.discount ?? 0),
+    couponCode: row.coupon_code || row.couponCode || undefined,
     total: totalVal,
     paymentMethod: row.payment_method || row.paymentMethod || 'cash',
     paymentStatus: row.payment_status || row.paymentStatus || 'pending',

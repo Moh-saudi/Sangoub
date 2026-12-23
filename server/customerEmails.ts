@@ -22,6 +22,7 @@ export type InvoiceOrder = {
   subtotal?: number | string | null;
   delivery_fee?: number | string | null;
   discount?: number | string | null;
+  coupon_code?: string | null;
   tip?: number | string | null;
   additional_tax?: number | string | null;
   total_amount?: number | string | null;
@@ -63,7 +64,8 @@ export function invoiceLines(order: InvoiceOrder) {
   if (service > 0.009) lines.push(['رسوم الخدمة', service]);
   if (tax > 0.009) lines.push(['ضريبة إضافية', tax]);
   if (tip > 0.009) lines.push(['إكرامية المندوب', tip]);
-  if (discount > 0.009) lines.push(['الخصم', -discount]);
+  const coupon = String(order.coupon_code || '').trim();
+  if (discount > 0.009) lines.push([coupon ? `خصم الكوبون ${coupon}` : 'الخصم', -discount]);
   return { lines, total };
 }
 
