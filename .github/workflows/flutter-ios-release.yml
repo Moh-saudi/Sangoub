@@ -109,8 +109,13 @@ jobs:
           import jwt
           key_id = os.environ["KEY_ID"].strip()
           issuer = os.environ["ISSUER_ID"].strip()
-          if key_id != os.environ["KEY_ID"] or issuer != os.environ["ISSUER_ID"]:
-              print("::warning::A key id or issuer id secret has spaces or a new line around it")
+          for name, raw in (("APP_STORE_CONNECT_KEY_ID", os.environ["KEY_ID"]),
+                            ("APP_STORE_CONNECT_ISSUER_ID", os.environ["ISSUER_ID"])):
+              if raw != raw.strip():
+                  print(f"::warning::{name} has spaces or a new line around it; edit the secret and paste the value alone")
+          import re
+          print("Key id looks right:", "yes" if re.fullmatch(r"[A-Z0-9]{10}", key_id) else "no")
+          print("Issuer id looks right:", "yes" if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", issuer) else "no")
           path = os.path.join(os.environ["RUNNER_TEMP"], "asc", f"AuthKey_{os.environ['KEY_ID']}.p8")
           now = int(time.time())
           token = jwt.encode({"iss": issuer, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
@@ -126,6 +131,14 @@ jobs:
           status, _ = get(f"{base}/apps?limit=1")
           print(f"Apple answered the key with HTTP {status}")
           if status == 401:
+              # An Individual key signs without an issuer; see whether that is it.
+              token = jwt.encode({"sub": "user", "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
+                                 open(path).read(), algorithm="ES256", headers={"kid": key_id, "typ": "JWT"})
+              alt, _ = get(f"{base}/apps?limit=1")
+              print(f"Same key as an Individual key: HTTP {alt}")
+              if alt == 200:
+                  print("::error::This is an Individual API key. Create a Team key (Users and Access > Integrations > App Store Connect API > Team Keys) with Admin access and use its Key ID, Issuer ID and .p8.")
+                  sys.exit(1)
               print("::error::Apple refused the key (401). Check that APP_STORE_CONNECT_ISSUER_ID is the Issuer ID shown above the Team Keys list, that APP_STORE_CONNECT_KEY_ID matches the .p8 file name, and that the key is a Team key, not an Individual key.")
               sys.exit(1)
           if status == 403:
@@ -167,8 +180,8 @@ jobs:
             -archivePath build/Runner.xcarchive \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
-            -authenticationKeyID "$KEY_ID" \
-            -authenticationKeyIssuerID "$ISSUER_ID" \
+            -authenticationKeyID "$(echo $KEY_ID)" \
+            -authenticationKeyIssuerID "$(echo $ISSUER_ID)" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Automatic
 
@@ -201,8 +214,8 @@ jobs:
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
-            -authenticationKeyID "$KEY_ID" \
-            -authenticationKeyIssuerID "$ISSUER_ID"
+            -authenticationKeyID "$(echo $KEY_ID)" \
+            -authenticationKeyIssuerID "$(echo $ISSUER_ID)"
 
       - name: Report the build
         env:
