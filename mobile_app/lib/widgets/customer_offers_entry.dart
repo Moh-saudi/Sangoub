@@ -110,14 +110,12 @@ class _OfferPreviewCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: AppImage(
-                      urlOrPath: offer.effectiveImageUrl,
-                      width: 116,
-                      fit: BoxFit.contain,
-                      fallbackIcon: Icons.local_offer_outlined,
-                    ),
+                  // Full-bleed photo, clipped to the tile's rounded corners.
+                  AppImage(
+                    urlOrPath: offer.effectiveImageUrl,
+                    width: 160,
+                    fit: BoxFit.cover,
+                    fallbackIcon: Icons.local_offer_outlined,
                   ),
                   if (percent > 0)
                     PositionedDirectional(

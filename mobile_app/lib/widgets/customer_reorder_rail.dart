@@ -76,16 +76,19 @@ class CustomerReorderRail extends StatelessWidget {
                   children: [
                     Container(
                       height: cardWidth,
-                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: const Color(0xFFEEF0F3)),
                       ),
+                      // The photo fills the tile and takes its rounded
+                      // corners, instead of a small square inside a frame.
+                      clipBehavior: Clip.antiAlias,
                       child: AppImage(
                         urlOrPath: product.effectiveImageUrl,
-                        width: 100,
-                        fit: BoxFit.contain,
+                        width: cardWidth,
+                        height: cardWidth,
+                        fit: BoxFit.cover,
                         fallbackIcon: Icons.shopping_bag_outlined,
                       ),
                     ),

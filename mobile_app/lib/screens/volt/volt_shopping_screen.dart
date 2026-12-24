@@ -1422,7 +1422,7 @@ class _LineMatchesState extends State<_LineMatches> {
           ] else if (ordered.isNotEmpty) ...[
             const SizedBox(height: 4),
             SizedBox(
-              height: 212,
+              height: 226,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: ordered.length,
@@ -1753,15 +1753,16 @@ class _ProductChoice extends StatelessWidget {
                 Stack(
                   children: [
                     Container(
-                      height: 118,
+                      height: 132,
                       width: double.infinity,
                       color: _canvas,
-                      padding: const EdgeInsets.all(4),
                       child: Opacity(
                         opacity: blocked ? .45 : 1,
                         child: AppImage(
                           urlOrPath: product.imageUrl,
-                          fit: BoxFit.contain,
+                          width: 152,
+                          height: 132,
+                          fit: BoxFit.cover,
                           fallbackIcon: Icons.inventory_2_outlined,
                         ),
                       ),
