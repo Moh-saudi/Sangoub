@@ -79,7 +79,23 @@ jobs:
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/asc"
-          printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8"
+          key="$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8"
+          # Windows editors save CRLF line ends, which break the key.
+          printf '%s\n' "$KEY_P8" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$' > "$key"
+          # Describe the file without printing any of the key itself.
+          head_ok=no; tail_ok=no
+          [ "$(head -n1 "$key")" = "-----BEGIN PRIVATE KEY-----" ] && head_ok=yes
+          [ "$(tail -n1 "$key")" = "-----END PRIVATE KEY-----" ] && tail_ok=yes
+          echo "Key file: $(wc -l < "$key" | tr -d ' ') lines, begin line $head_ok, end line $tail_ok"
+          echo "Key id length: ${#KEY_ID}"
+          if [ "$head_ok" != yes ] || [ "$tail_ok" != yes ]; then
+            echo "::error::APP_STORE_CONNECT_API_KEY_P8 must be the whole .p8 file, from the BEGIN line to the END line"
+            exit 1
+          fi
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+            echo "::error::APP_STORE_CONNECT_API_KEY_P8 is not a readable private key; paste the .p8 file again"
+            exit 1
+          fi
 
       - name: Resolve packages from the lockfile
         run: flutter pub get --enforce-lockfile
