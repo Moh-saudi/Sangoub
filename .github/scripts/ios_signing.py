@@ -125,7 +125,12 @@ def create():
         private_key,
         certificate,
         None,
-        serialization.BestAvailableEncryption(password.encode()),
+        # macOS `security import` only reads the older PKCS#12 encryption.
+        serialization.PrivateFormat.PKCS12.encryption_builder()
+        .kdf_rounds(50000)
+        .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+        .hmac_hash(hashes.SHA1())
+        .build(password.encode()),
     )
     p12_path = os.path.join(SIGN_DIR, "dist.p12")
     with open(p12_path, "wb") as f:
