@@ -101,6 +101,7 @@ jobs:
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           python3 -m pip install --quiet --disable-pip-version-check 'pyjwt[crypto]' >/dev/null 2>&1 \
             || python3 -m pip install --quiet --break-system-packages 'pyjwt[crypto]' >/dev/null
@@ -110,11 +111,14 @@ jobs:
           key_id = os.environ["KEY_ID"].strip()
           issuer = os.environ["ISSUER_ID"].strip()
           for name, raw in (("APP_STORE_CONNECT_KEY_ID", os.environ["KEY_ID"]),
-                            ("APP_STORE_CONNECT_ISSUER_ID", os.environ["ISSUER_ID"])):
+                            ("APP_STORE_CONNECT_ISSUER_ID", os.environ["ISSUER_ID"]),
+                            ("APPLE_TEAM_ID", os.environ["TEAM_ID"])):
               if raw != raw.strip():
                   print(f"::warning::{name} has spaces or a new line around it; edit the secret and paste the value alone")
           import re
           print("Key id looks right:", "yes" if re.fullmatch(r"[A-Z0-9]{10}", key_id) else "no")
+          team_ok = bool(re.fullmatch(r"[A-Z0-9]{10}", os.environ["TEAM_ID"].strip()))
+          print("Team id looks right:", "yes" if team_ok else "no")
           print("Issuer id looks right:", "yes" if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", issuer) else "no")
           path = os.path.join(os.environ["RUNNER_TEMP"], "asc", f"AuthKey_{os.environ['KEY_ID']}.p8")
           now = int(time.time())
@@ -144,10 +148,23 @@ jobs:
           if status == 403:
               print("::error::The key works but lacks access (403). Create a Team key with Admin access.")
               sys.exit(1)
+          problems = []
+          if not team_ok:
+              problems.append("APPLE_TEAM_ID is not a 10-character Team ID; copy it again from developer.apple.com > Membership details")
           status, bundle = get(f"{base}/bundleIds?filter[identifier]=com.el7lm.sangoub")
-          print("Bundle id registered:", "yes" if status == 200 and bundle.get("data") else f"no (HTTP {status})")
+          has_bundle = status == 200 and bool(bundle.get("data"))
+          print("Bundle id registered:", "yes" if has_bundle else "no")
+          if not has_bundle:
+              problems.append("com.el7lm.sangoub is not registered; add it in developer.apple.com > Identifiers")
           status, apps = get(f"{base}/apps?filter[bundleId]=com.el7lm.sangoub")
-          print("App in App Store Connect:", "yes" if status == 200 and apps.get("data") else f"no (HTTP {status})")
+          has_app = status == 200 and bool(apps.get("data"))
+          print("App in App Store Connect:", "yes" if has_app else "no")
+          if not has_app:
+              problems.append("No app with com.el7lm.sangoub in App Store Connect; create it under Apps > + > New App")
+          for p in problems:
+              print(f"::error::{p}")
+          if problems:
+              sys.exit(1)
           PY
 
       - name: Resolve packages from the lockfile
@@ -182,7 +199,7 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
             -authenticationKeyID "$(echo $KEY_ID)" \
             -authenticationKeyIssuerID "$(echo $ISSUER_ID)" \
-            DEVELOPMENT_TEAM="$TEAM_ID" \
+            DEVELOPMENT_TEAM="$(echo $TEAM_ID)" \
             CODE_SIGN_STYLE=Automatic
 
       - name: Export and send to App Store Connect
@@ -201,7 +218,7 @@ jobs:
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>${destination}</string>
-            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>teamID</key><string>$(echo $TEAM_ID)</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>
