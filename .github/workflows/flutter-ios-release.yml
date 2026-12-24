@@ -154,6 +154,16 @@ jobs:
           status, bundle = get(f"{base}/bundleIds?filter[identifier]=com.el7lm.sangoub")
           has_bundle = status == 200 and bool(bundle.get("data"))
           print("Bundle id registered:", "yes" if has_bundle else "no")
+          if has_bundle:
+              seed = bundle["data"][0]["attributes"].get("seedId", "")
+              same = seed == os.environ["TEAM_ID"].strip()
+              print("APPLE_TEAM_ID matches the team of the bundle id:", "yes" if same else "no")
+              if not same:
+                  problems.append("APPLE_TEAM_ID is a different team from the one that owns com.el7lm.sangoub; copy the Team ID shown on developer.apple.com > Membership details while that team is selected (top right)")
+          status, _ = get(f"{base}/certificates?limit=1")
+          print(f"Key can read signing certificates: HTTP {status}")
+          if status != 200:
+              problems.append("The key cannot manage signing certificates; it needs Admin access (App Store Connect > Users and Access > Integrations > Team Keys)")
           if not has_bundle:
               problems.append("com.el7lm.sangoub is not registered; add it in developer.apple.com > Identifiers")
           status, apps = get(f"{base}/apps?filter[bundleId]=com.el7lm.sangoub")
