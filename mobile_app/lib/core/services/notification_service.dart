@@ -62,6 +62,23 @@ class NotificationService with WidgetsBindingObserver {
   final _binding = NotificationDeviceBinding();
 
   bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _isIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// The platform name the server accepts: android, ios or web, in lower
+  /// case. TargetPlatform.iOS.name is "iOS", which the server rejected, so
+  /// no iPhone was ever registered for notifications.
+  String get _platformName =>
+      kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
+
+  /// iOS gives an FCM token only after Apple's push token has arrived, which
+  /// can take a few seconds after launch; asking earlier throws.
+  Future<bool> _apnsReady() async {
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (await _fcm.getAPNSToken() != null) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return false;
+  }
 
   Future<NotificationSettings> _ensureNotificationPermission({
     bool forceAndroidPrompt = false,
@@ -385,13 +402,14 @@ class NotificationService with WidgetsBindingObserver {
                   AuthorizationStatus.provisional)) {
         return null;
       }
+      if (_isIos && !await _apnsReady()) return null;
       final token = await _fcm.getToken();
       if (!_ownsToken(uid, epoch) || token == null || token.isEmpty) {
         return null;
       }
       await ApiService().registerNotificationToken(
         token,
-        kIsWeb ? 'web' : defaultTargetPlatform.name,
+        _platformName,
         expectedUserId: uid,
       );
       if (!_ownsToken(uid, epoch)) return null;
@@ -405,7 +423,7 @@ class NotificationService with WidgetsBindingObserver {
             try {
               await ApiService().registerNotificationToken(
                 newToken,
-                kIsWeb ? 'web' : defaultTargetPlatform.name,
+                _platformName,
                 expectedUserId: uid,
               );
             } catch (error) {
