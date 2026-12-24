@@ -1422,7 +1422,7 @@ class _LineMatchesState extends State<_LineMatches> {
           ] else if (ordered.isNotEmpty) ...[
             const SizedBox(height: 4),
             SizedBox(
-              height: 222,
+              height: 212,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: ordered.length,
@@ -1753,10 +1753,10 @@ class _ProductChoice extends StatelessWidget {
                 Stack(
                   children: [
                     Container(
-                      height: 92,
+                      height: 118,
                       width: double.infinity,
                       color: _canvas,
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(4),
                       child: Opacity(
                         opacity: blocked ? .45 : 1,
                         child: AppImage(
@@ -1803,7 +1803,7 @@ class _ProductChoice extends StatelessWidget {
                 ),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1819,7 +1819,9 @@ class _ProductChoice extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          storeName,
+                          deliveryTime.isEmpty
+                              ? storeName
+                              : '$storeName · $deliveryTime',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.cairo(fontSize: 11, color: _muted),
@@ -1851,16 +1853,6 @@ class _ProductChoice extends StatelessWidget {
                               ),
                           ],
                         ),
-                        if (deliveryTime.isNotEmpty)
-                          Text(
-                            'التوصيل: $deliveryTime',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.cairo(
-                              fontSize: 10.5,
-                              color: _muted,
-                            ),
-                          ),
                       ],
                     ),
                   ),

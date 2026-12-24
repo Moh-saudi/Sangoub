@@ -889,7 +889,9 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                   child: PageView.builder(
                     controller: _offersPageController,
                     itemCount: banners.length,
-                    padEnds: banners.length == 1,
+                    // Centre every banner so both edges show the same
+                    // margin, instead of the first one hugging the screen.
+                    padEnds: true,
                     onPageChanged: (index) =>
                         setState(() => _currentOfferIndex = index),
                     itemBuilder: (context, index) => Padding(
