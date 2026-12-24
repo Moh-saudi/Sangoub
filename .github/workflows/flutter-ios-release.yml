@@ -88,7 +88,7 @@ jobs:
         env:
           BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          args="--release --config-only --obfuscate --split-debug-info=build/ios-symbols"
+          args="--release --config-only --no-codesign --obfuscate --split-debug-info=build/ios-symbols"
           if [ -n "$BUILD_NUMBER" ]; then
             case "$BUILD_NUMBER" in
               *[!0-9]*) echo "::error::Build number must be digits only"; exit 1 ;;
