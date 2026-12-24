@@ -49,6 +49,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Use the newest Xcode on the runner
+        run: |
+          # App Store Connect only accepts builds from Xcode 26 or later.
+          newest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n1)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest/Contents/Developer"; fi
+          xcodebuild -version
+          major=$(xcodebuild -version | head -n1 | awk '{print $2}' | cut -d. -f1)
+          echo "Installed Xcode apps: $(ls -d /Applications/Xcode_*.app 2>/dev/null | xargs -n1 basename | tr '\n' ' ')"
+          if [ "$major" -lt 26 ]; then
+            echo "::error::This Mac type has Xcode $major only; Apple needs Xcode 26 or later. Run again with another Mac type (macos-26 or macos-15)."
+            exit 1
+          fi
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.44.6'
