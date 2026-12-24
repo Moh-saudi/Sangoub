@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'api_service.dart';
+import 'courier_profile.dart';
 import 'supabase_service.dart';
 
 /// A nearby store asking this courier to carry one of its orders. The
@@ -513,6 +514,15 @@ class CourierService {
         if (heading != null && heading >= 0) 'heading': heading,
       },
   });
+
+  /// The record the administration keeps for this courier.
+  Future<CourierRecord> account() async =>
+      CourierRecord.fromMap(await _operation({'action': 'courier-account'}));
+
+  /// Starts or stops work. While stopped the store sees it when choosing a
+  /// courier, and ready-order announcements are not sent.
+  Future<void> setWorking(bool working) =>
+      _operation({'action': 'courier-duty', 'working': working});
 
   /// Tells the admin fleet map the app is running while the courier is not
   /// receiving orders. It carries no location.

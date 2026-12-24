@@ -284,6 +284,7 @@ class ApiService {
     String deviceToken,
     String platform, {
     String? expectedUserId,
+    bool? muted,
   }) async {
     final session = SupabaseService().client.auth.currentSession;
     if (expectedUserId != null && session?.user.id != expectedUserId) {
@@ -302,6 +303,7 @@ class ApiService {
             'action': 'register-token',
             'token': deviceToken,
             'platform': platform,
+            'muted': ?muted,
           }),
         )
         .timeout(const Duration(seconds: 20));

@@ -247,7 +247,7 @@ async function fetchAudienceDirectory(admin: any, actorUid: string): Promise<Rec
 async function registerDevice(req: any, res: any) {
   const { actor, verified } = await operationIdentity(req);
   if (!verified) throw new AdminError(403, 'أكد بريدك أو هاتفك قبل تفعيل إشعارات الجهاز.');
-  const { token, platform } = req.body || {};
+  const { token, platform, muted } = req.body || {};
   if (typeof token !== 'string' || token.length < 20 || token.length > 2048 || !['android', 'ios', 'web'].includes(platform))
     throw new AdminError(400, 'بيانات جهاز الإشعارات غير صالحة.');
 
@@ -262,6 +262,7 @@ async function registerDevice(req: any, res: any) {
     token,
     platform,
     enabled: true,
+    ...(typeof muted === 'boolean' ? { muted } : {}),
     last_seen_at: now,
     updated_at: now,
   }, { onConflict: 'token' });
@@ -455,12 +456,12 @@ export async function sendPushToUsers(
   }
 
   // 2. Fetch device FCM tokens
-  let devices: Array<{ id: string; user_id: string; token: string; platform: string }> = [];
+  let devices: Array<{ id: string; user_id: string; token: string; platform: string; muted: boolean }> = [];
   try {
     for (const userChunk of chunk(userIds, 500)) {
       devices.push(...await fetchAllRows((from, to) => admin
         .from('notification_devices')
-        .select('id,user_id,token,platform')
+        .select('id,user_id,token,platform,muted')
         .eq('enabled', true)
         .in('user_id', userChunk)
         .range(from, to)));
@@ -495,7 +496,7 @@ export async function sendPushToUsers(
           ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
         },
         data: recipientNotificationData(dataPayload, device.user_id),
-        ...customerNotificationDelivery(type, targetScreen),
+        ...customerNotificationDelivery(type, targetScreen, device.muted === true),
         webpush: {
           headers: { Urgency: 'high' },
           notification: {

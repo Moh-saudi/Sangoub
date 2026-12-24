@@ -5,6 +5,7 @@ import { merchantTracking } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
 import { nearbyDispatch, nearbyDispatchActions } from '../nearbyDispatch.ts';
 import { classifyPresence, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
+import { courierAccount } from '../courierAccount.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
@@ -26,7 +27,7 @@ export function orderNotificationStage(status: string): 'preparing' | 'ready' | 
 async function notifyCouriersOrderReady(orderId: string) {
  const client = supabaseAdminClient();
  const { data: order } = await client.from('orders').select('restaurant_name').eq('id', orderId).maybeSingle();
- const { data: couriers } = await client.from('profiles').select('id').in('role', ['courier', 'store_courier']);
+ const { data: couriers } = await client.from('profiles').select('id').in('role', ['courier', 'store_courier']).eq('off_duty', false);
  const courierIds = (couriers || []).map(courier => courier.id).filter(Boolean);
  await sendPushToUsers(courierIds, {
   title: 'طلب جديد جاهز للتوصيل',
@@ -256,6 +257,9 @@ export default async function handler(req: any, res: any) {
    });
 
    return res.status(200).json({ couriers, updatedAt: nowIso });
+  }
+  if (input.action === 'courier-account' || input.action === 'courier-duty') {
+   return res.status(200).json(await courierAccount(input, context));
   }
   if (input.action === 'courier-presence') {
    requireOperationalAccess(context);

@@ -1538,7 +1538,7 @@ export function OrderDetailsDrawer({
     : { label: 'مع المندوب', tone: 'bg-indigo-50 text-indigo-700' };
 
   const options = [
-    ...storeFleet.map((c: any) => ({ id: String(c.id), name: cleanCourierName(c.name || c.full_name || '') || 'مندوب المتجر', hint: c.phone ? String(c.phone) : 'مندوب المتجر' })),
+    ...storeFleet.map((c: any) => ({ id: String(c.id), name: cleanCourierName(c.name || c.full_name || '') || 'مندوب المتجر', hint: c.offDuty ? 'متوقف عن العمل الآن' : c.phone ? String(c.phone) : 'مندوب المتجر' })),
     { id: PLATFORM, name: 'مندوب سنجوب قريب', hint: 'نرسل الطلب لأقرب مندوب متاح' },
   ];
   const chosen = options.find(option => option.id === courier);

@@ -76,6 +76,10 @@ class CourierController extends ChangeNotifier {
   bool _loadingEarnings = false;
   List<VoltRequest> _voltRequests = const [];
   CourierProfile? _profile;
+  CourierRecord? _record;
+  bool _recordFailed = false;
+  bool _offDuty = false;
+  bool _changingDuty = false;
 
   List<CourierTask> get tasks => _tasks;
   List<CourierDispatchRequest> get requests => _requests
@@ -97,6 +101,14 @@ class CourierController extends ChangeNotifier {
   bool get loadingEarnings => _loadingEarnings;
   List<VoltRequest> get voltRequests => _voltRequests;
   CourierProfile? get profile => _profile;
+
+  /// The administration's record of this courier; null until it loads.
+  CourierRecord? get record => _record;
+  bool get recordFailed => _recordFailed;
+
+  /// The courier stopped work from the settings.
+  bool get offDuty => _offDuty;
+  bool get changingDuty => _changingDuty;
   CourierService get service => _service;
 
   /// Volt trips are only for couriers working with Sangoub; tests and
@@ -111,6 +123,7 @@ class CourierController extends ChangeNotifier {
     unawaited(_checkInbox());
     unawaited(refreshEarnings());
     unawaited(refreshProfile());
+    unawaited(refreshRecord());
     _tasksTimer ??= Timer.periodic(_tasksEvery, (_) => refreshTasks());
     _inboxTimer ??= Timer.periodic(_inboxEvery, (_) => _checkInbox());
     unawaited(_reportPresence());
@@ -167,6 +180,44 @@ class CourierController extends ChangeNotifier {
       notifyListeners();
     } catch (_) {
       // The header falls back to the signed-in name.
+    }
+  }
+
+  Future<void> refreshRecord() async {
+    try {
+      final record = await _service.account();
+      if (_disposed) return;
+      _record = record;
+      _recordFailed = false;
+      if (!_changingDuty) _offDuty = record.offDuty;
+    } catch (_) {
+      if (_disposed) return;
+      _recordFailed = true;
+    }
+    notifyListeners();
+  }
+
+  /// Starts or stops work. Stopping also stops nearby requests and location
+  /// sharing. Returns false, with [error] set, when it was not saved.
+  Future<bool> setWorking(bool working) async {
+    if (_changingDuty) return false;
+    _changingDuty = true;
+    _error = null;
+    notifyListeners();
+    try {
+      await _service.setWorking(working);
+      _offDuty = !working;
+      if (!working && _available) await setAvailable(false);
+      return true;
+    } on ApiRequestException catch (error) {
+      _error = error.message;
+      return false;
+    } catch (_) {
+      _error = 'تعذر حفظ حالة العمل. تحقق من الإنترنت.';
+      return false;
+    } finally {
+      _changingDuty = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -265,6 +316,7 @@ class CourierController extends ChangeNotifier {
 
   Future<void> setAvailable(bool value) async {
     if (_switching || value == _available) return;
+    if (value && _offDuty && !await setWorking(true)) return;
     _switching = true;
     _error = null;
     notifyListeners();

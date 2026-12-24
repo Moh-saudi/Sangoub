@@ -1,14 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
 import '../../core/services/cloudflare_r2_service.dart';
 import '../../core/services/courier_profile.dart';
+import '../../core/services/notification_service.dart';
 import '../../providers/courier_controller.dart';
 import '../../widgets/app_image.dart';
 import 'courier_ui.dart';
 
-/// "حسابي": the courier's photo, contact number and vehicle, which the
-/// store and the customer see, plus support and sign-out.
+/// This phone's notification switches; tests replace it.
+class CourierNotificationSettings {
+  const CourierNotificationSettings();
+
+  Future<({bool enabled, bool muted})> load(String uid) async {
+    final service = NotificationService.instance;
+    final ready =
+        await service.pushReady(uid) ??
+        await service.permissionStatusName() == 'authorized';
+    return (enabled: ready, muted: await service.isMuted(uid));
+  }
+
+  Future<bool> setEnabled(String uid, bool enabled) =>
+      NotificationService.instance.setDeviceNotificationsEnabled(uid, enabled);
+
+  Future<bool> setMuted(String uid, bool muted) =>
+      NotificationService.instance.setMuted(uid, muted);
+
+  Future<void> openPhoneSettings() => openAppSettings();
+}
+
+/// "حسابي": work and notification settings, everything recorded about the
+/// courier, support and sign-out. The details open for reading; the courier
+/// presses "تعديل" to change the ones the store and the customer see, and
+/// asks the administration to change the rest.
 class CourierProfileTab extends StatefulWidget {
   const CourierProfileTab({
     super.key,
@@ -17,6 +42,8 @@ class CourierProfileTab extends StatefulWidget {
     required this.userId,
     required this.onNotifications,
     required this.onSignOut,
+    this.onPushChanged,
+    this.notifications = const CourierNotificationSettings(),
   });
 
   final CourierController controller;
@@ -24,12 +51,15 @@ class CourierProfileTab extends StatefulWidget {
   final String? userId;
   final VoidCallback onNotifications;
   final VoidCallback onSignOut;
+  final VoidCallback? onPushChanged;
+  final CourierNotificationSettings notifications;
 
   @override
   State<CourierProfileTab> createState() => _CourierProfileTabState();
 }
 
-class _CourierProfileTabState extends State<CourierProfileTab> {
+class _CourierProfileTabState extends State<CourierProfileTab>
+    with WidgetsBindingObserver {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _plate = TextEditingController();
@@ -42,16 +72,106 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
   bool _backpack = false;
   bool _saving = false;
   bool _uploading = false;
+  bool _editing = false;
+
+  /// Null until this phone answers.
+  bool? _pushOn;
+  bool _muted = false;
+  bool _changingPush = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_takeProfile);
     _takeProfile();
+    WidgetsBinding.instance.addObserver(this);
+    _loadPush();
+    if (widget.controller.record == null) widget.controller.refreshRecord();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The courier may be back from the phone's notification settings.
+    if (state == AppLifecycleState.resumed) _loadPush();
+  }
+
+  Future<void> _loadPush() async {
+    final uid = widget.userId;
+    if (uid == null || _changingPush) return;
+    try {
+      final state = await widget.notifications.load(uid);
+      if (!mounted || _changingPush) return;
+      setState(() {
+        _pushOn = state.enabled;
+        _muted = state.muted;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _pushOn ??= false);
+    }
+  }
+
+  Future<void> _setPush(bool enabled) async {
+    final uid = widget.userId;
+    if (uid == null || _changingPush) return;
+    setState(() => _changingPush = true);
+    var saved = false;
+    try {
+      saved = await widget.notifications.setEnabled(uid, enabled);
+    } catch (_) {
+      // Read again below: the phone may have changed even so.
+    }
+    if (!mounted) return;
+    setState(() => _changingPush = false);
+    if (saved) {
+      setState(() => _pushOn = enabled);
+      _say(enabled ? 'الإشعارات تعمل على هذا الهاتف.' : 'أوقفت الإشعارات على هذا الهاتف.');
+    } else {
+      await _loadPush();
+      if (!mounted) return;
+      if (enabled && _pushOn != true) {
+        _say('اسمح بإشعارات سنجوب من إعدادات الهاتف.', error: true);
+        await widget.notifications.openPhoneSettings();
+      } else if (!enabled && _pushOn == true) {
+        _say('تعذر إيقاف الإشعارات. أعد المحاولة.', error: true);
+      }
+    }
+    widget.onPushChanged?.call();
+  }
+
+  Future<void> _setMuted(bool muted) async {
+    final uid = widget.userId;
+    if (uid == null || _changingPush) return;
+    setState(() => _changingPush = true);
+    var saved = false;
+    try {
+      saved = await widget.notifications.setMuted(uid, muted);
+    } catch (_) {
+      saved = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _changingPush = false;
+      if (saved) _muted = muted;
+    });
+    if (saved) {
+      _say(muted ? 'ستظهر الإشعارات بدون صوت.' : 'عاد صوت الإشعارات.');
+    } else {
+      _say('تعذر حفظ الاختيار. تحقق من الإنترنت وأعد المحاولة.', error: true);
+    }
+  }
+
+  Future<void> _setWorking(bool working) async {
+    final saved = await widget.controller.setWorking(working);
+    if (saved) {
+      _say(working ? 'بدأت العمل.' : 'أوقفت العمل.');
+    } else {
+      _say(widget.controller.error ?? 'تعذر حفظ حالة العمل.', error: true);
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_takeProfile);
     for (final field in [_name, _phone, _plate, _make, _model]) {
       field.dispose();
@@ -63,21 +183,27 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
   void _takeProfile() {
     final profile = widget.controller.profile;
     if (profile == null || identical(profile, _base)) return;
-    final first = _base == null;
     _base = profile;
-    if (!first && _saving) return;
-    setState(() {
-      _name.text = profile.fullName;
-      _phone.text = profile.phone;
-      _plate.text = profile.vehiclePlate;
-      _make.text = profile.vehicleMake;
-      _model.text = profile.vehicleModel;
-      _vehicle = profile.vehicleType;
-      _avatar = profile.avatarUrl;
-      _box = profile.hasThermalBox;
-      _backpack = profile.hasThermalBackpack;
-    });
+    if (_editing) return;
+    setState(() => _fill(profile));
   }
+
+  void _fill(CourierProfile profile) {
+    _name.text = profile.fullName;
+    _phone.text = profile.phone;
+    _plate.text = profile.vehiclePlate;
+    _make.text = profile.vehicleMake;
+    _model.text = profile.vehicleModel;
+    _vehicle = profile.vehicleType;
+    _avatar = profile.avatarUrl;
+    _box = profile.hasThermalBox;
+    _backpack = profile.hasThermalBackpack;
+  }
+
+  void _cancelEdit() => setState(() {
+    _editing = false;
+    _fill(_base ?? const CourierProfile());
+  });
 
   Future<void> _pickAvatar() async {
     final owner = widget.userId;
@@ -155,6 +281,7 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
           hasThermalBackpack: _backpack,
         ),
       );
+      if (mounted) setState(() => _editing = false);
       _say('تم حفظ بياناتك.');
     } catch (_) {
       _say('تعذر حفظ البيانات. تحقق من الإنترنت وأعد المحاولة.', error: true);
@@ -246,6 +373,7 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
                 ),
                 child: avatar,
               ),
+              if (_editing)
               PositionedDirectional(
                 bottom: -4,
                 end: -4,
@@ -346,14 +474,16 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
   );
 
   Widget _gear({
+    Key? key,
     required IconData icon,
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) => InkWell(
+    key: key,
     borderRadius: BorderRadius.circular(14),
-    onTap: () => onChanged(!value),
+    onTap: onChanged == null ? null : () => onChanged(!value),
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -406,92 +536,284 @@ class _CourierProfileTabState extends State<CourierProfileTab> {
     trailing: chevron ? const Icon(Icons.chevron_left_rounded, color: CourierColors.muted) : null,
   );
 
+  Widget _line(String label, String value, {Color? color}) => CourierRow(
+    label,
+    value.trim().isEmpty ? 'غير مسجل' : value.trim(),
+    valueColor: value.trim().isEmpty ? CourierColors.amber : color,
+  );
+
+  static const _divider = Divider(height: 1, color: CourierColors.line);
+
+  Widget _settings() {
+    final controller = widget.controller;
+    final pushOn = _pushOn ?? false;
+    final waiting = _pushOn == null || _changingPush;
+    return CourierPanel(
+      key: const ValueKey('courier-settings'),
+      title: 'الإعدادات',
+      icon: Icons.settings_rounded,
+      child: Column(
+        children: [
+          _gear(
+            key: const ValueKey('courier-setting-work'),
+            icon: Icons.power_settings_new_rounded,
+            title: controller.offDuty ? 'أنت متوقف عن العمل' : 'أنت تعمل الآن',
+            subtitle: controller.offDuty
+                ? 'شغّله عندما تعود لاستقبال الطلبات'
+                : 'أوقفه عند الراحة ليعرف المتجر أنك غير متاح',
+            value: !controller.offDuty,
+            onChanged: controller.changingDuty || controller.record == null ? null : _setWorking,
+          ),
+          _divider,
+          _gear(
+            key: const ValueKey('courier-setting-push'),
+            icon: pushOn ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
+            title: 'إشعارات هذا الهاتف',
+            subtitle: _pushOn == null
+                ? 'جارٍ الفحص...'
+                : pushOn
+                ? 'تصلك الطلبات والشاشة مقفولة'
+                : 'متوقفة، لن يصلك الطلب والتطبيق مقفول',
+            value: pushOn,
+            onChanged: waiting ? null : _setPush,
+          ),
+          _divider,
+          _gear(
+            key: const ValueKey('courier-setting-mute'),
+            icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            title: 'كتم صوت الإشعارات',
+            subtitle: _muted ? 'يظهر الإشعار بدون صوت' : 'يصلك كل طلب بصوت سنجوب',
+            value: _muted,
+            onChanged: waiting || !pushOn ? null : _setMuted,
+          ),
+          _divider,
+          _tile(
+            key: const ValueKey('courier-setting-phone'),
+            icon: Icons.phonelink_setup_rounded,
+            color: CourierColors.blue,
+            title: 'إعدادات الإشعارات في الهاتف',
+            subtitle: 'شاشة القفل والشعار والصوت',
+            onTap: widget.notifications.openPhoneSettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _details(CourierProfile? profile) => [
+    CourierPanel(
+      title: 'بياناتي',
+      icon: Icons.badge_rounded,
+      trailing: TextButton.icon(
+        key: const ValueKey('courier-profile-edit'),
+        onPressed: profile == null ? null : () => setState(() => _editing = true),
+        icon: const Icon(Icons.edit_rounded, size: 16),
+        label: const Text('تعديل'),
+      ),
+      child: Column(
+        children: [
+          _line('الاسم', profile?.fullName ?? ''),
+          _line('رقم الهاتف', profile?.phone ?? ''),
+          _line('البريد', widget.email),
+          _line(
+            'جهة العمل',
+            profile?.storeCourier ?? false
+                ? (widget.controller.record?.storeName ?? '')
+                : 'سنجوب',
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 12),
+    CourierPanel(
+      title: 'وسيلة التوصيل',
+      icon: Icons.two_wheeler_rounded,
+      child: Column(
+        children: [
+          _line('النوع', profile?.vehicleRecorded ?? false ? profile!.vehicleName : ''),
+          _line('رقم اللوحة', profile?.vehiclePlate ?? ''),
+          _line('الماركة', profile?.vehicleMake ?? ''),
+          _line('الموديل', profile?.vehicleModel ?? ''),
+          _line('صندوق حراري مثبت', profile?.hasThermalBox ?? false ? 'موجود' : 'لا يوجد'),
+          _line('حقيبة ظهر عازلة', profile?.hasThermalBackpack ?? false ? 'موجودة' : 'لا توجد'),
+        ],
+      ),
+    ),
+  ];
+
+  List<Widget> _form() => [
+    CourierPanel(
+      title: 'تعديل بياناتي',
+      icon: Icons.badge_rounded,
+      child: Column(
+        children: [
+          TextField(
+            key: const ValueKey('courier-profile-name'),
+            controller: _name,
+            onChanged: (_) => setState(() {}),
+            decoration: _field('الاسم كما يظهر للعميل', icon: Icons.person_outline_rounded),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr,
+            decoration: _field('رقم الهاتف', hint: '01xxxxxxxxx', icon: Icons.phone_outlined),
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 12),
+    CourierPanel(
+      title: 'وسيلة التوصيل',
+      icon: Icons.two_wheeler_rounded,
+      child: Column(
+        children: [
+          _vehiclePicker(),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _plate,
+            decoration: _field('رقم اللوحة', hint: 'مثال: س ع ق 194', icon: Icons.pin_outlined),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: TextField(controller: _make, decoration: _field('الماركة'))),
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: _model, decoration: _field('الموديل'))),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _gear(
+            icon: Icons.inventory_2_rounded,
+            title: 'صندوق حراري مثبت',
+            subtitle: 'يحفظ الطلبات الكبيرة ساخنة أو باردة',
+            value: _box,
+            onChanged: (value) => setState(() => _box = value),
+          ),
+          _divider,
+          _gear(
+            icon: Icons.backpack_rounded,
+            title: 'حقيبة ظهر عازلة',
+            subtitle: 'مناسبة لطلبات المطاعم والمشروبات',
+            value: _backpack,
+            onChanged: (value) => setState(() => _backpack = value),
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 12),
+    FilledButton.icon(
+      key: const ValueKey('courier-profile-save'),
+      style: courierPrimaryButton(CourierColors.orange),
+      onPressed: _saving || _uploading ? null : _save,
+      icon: _saving
+          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : const Icon(Icons.check_rounded),
+      label: const Text('حفظ التعديلات'),
+    ),
+    const SizedBox(height: 8),
+    OutlinedButton(
+      key: const ValueKey('courier-profile-cancel'),
+      style: courierSecondaryButton(),
+      onPressed: _saving || _uploading ? null : _cancelEdit,
+      child: const Text('إلغاء'),
+    ),
+  ];
+
+  Widget _recordPanel() {
+    final record = widget.controller.record;
+    final expiry = DateTime.tryParse(record?.licenseExpiryDate ?? '');
+    final now = DateTime.now();
+    final expired = expiry != null && expiry.isBefore(DateTime(now.year, now.month, now.day));
+    Color? check(String status) => switch (status) {
+      'passed' => CourierColors.green,
+      'failed' => CourierColors.red,
+      _ => null,
+    };
+    return CourierPanel(
+      key: const ValueKey('courier-record'),
+      title: 'بياناتي لدى الإدارة',
+      icon: Icons.verified_user_rounded,
+      child: record == null
+          ? widget.controller.recordFailed
+                ? Column(
+                    children: [
+                      Text('تعذر تحميل البيانات.', style: courierText(13, color: CourierColors.red)),
+                      TextButton(
+                        onPressed: widget.controller.refreshRecord,
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  )
+                : const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _line('الرقم القومي', record.nationalId),
+                _line('هاتف الطوارئ', record.emergencyPhone),
+                _line('العنوان الحالي', record.currentAddress),
+                _line('عنوان البطاقة', record.idCardAddress),
+                const Divider(height: 20, color: CourierColors.line),
+                _line('رقم رخصة القيادة', record.drivingLicenseNumber),
+                _line('تاريخ إصدار الرخصة', record.licenseIssueDate),
+                _line(
+                  'تاريخ انتهاء الرخصة',
+                  expired ? '${record.licenseExpiryDate} (منتهية)' : record.licenseExpiryDate,
+                  color: expired ? CourierColors.red : null,
+                ),
+                _line('سنة صنع المركبة', record.vehicleYear),
+                const Divider(height: 20, color: CourierColors.line),
+                _line('تحليل المخدرات', record.drugTest, color: check(record.drugTestStatus)),
+                _line('تاريخ التحليل', record.drugTestDate),
+                _line('الفيش الجنائي', record.criminalRecord, color: check(record.criminalRecordStatus)),
+                _line('تاريخ الفيش', record.criminalRecordDate),
+                const SizedBox(height: 10),
+                Text(
+                  'هذه البيانات تسجلها الإدارة بعد مراجعة المستندات.',
+                  style: courierText(12, color: CourierColors.muted, height: 1.5),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('courier-record-request'),
+                  style: courierSecondaryButton(),
+                  onPressed: () => courierOpenWhatsApp(
+                    courierSupportPhone,
+                    'مرحبًا، أنا كابتن في سنجوب (${widget.email}) وأريد تعديل بياناتي المسجلة لدى الإدارة.',
+                  ),
+                  icon: const Icon(Icons.edit_note_rounded, size: 20),
+                  label: const Text('طلب تعديل من الإدارة'),
+                ),
+              ],
+            ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) => _page(),
+  );
+
+  Widget _page() {
     final profile = widget.controller.profile;
-    final approved = profile?.approved ?? true;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
-        _hero(approved),
+        _hero(profile?.approved ?? true),
         const SizedBox(height: 14),
-        CourierPanel(
-          title: 'بياناتي',
-          icon: Icons.badge_rounded,
-          child: Column(
-            children: [
-              TextField(
-                controller: _name,
-                onChanged: (_) => setState(() {}),
-                decoration: _field('الاسم كما يظهر للعميل', icon: Icons.person_outline_rounded),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                textDirection: TextDirection.ltr,
-                decoration: _field('رقم الهاتف', hint: '01xxxxxxxxx', icon: Icons.phone_outlined),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        CourierPanel(
-          title: 'وسيلة التوصيل',
-          icon: Icons.two_wheeler_rounded,
-          child: Column(
-            children: [
-              _vehiclePicker(),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _plate,
-                decoration: _field('رقم اللوحة', hint: 'مثال: س ع ق 194', icon: Icons.pin_outlined),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _make, decoration: _field('الماركة'))),
-                  const SizedBox(width: 10),
-                  Expanded(child: TextField(controller: _model, decoration: _field('الموديل'))),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        CourierPanel(
-          title: 'معدات الحفظ',
-          icon: Icons.ac_unit_rounded,
-          child: Column(
-            children: [
-              _gear(
-                icon: Icons.inventory_2_rounded,
-                title: 'صندوق حراري مثبت',
-                subtitle: 'يحفظ الطلبات الكبيرة ساخنة أو باردة',
-                value: _box,
-                onChanged: (value) => setState(() => _box = value),
-              ),
-              const Divider(height: 1, color: CourierColors.line),
-              _gear(
-                icon: Icons.backpack_rounded,
-                title: 'حقيبة ظهر عازلة',
-                subtitle: 'مناسبة لطلبات المطاعم والمشروبات',
-                value: _backpack,
-                onChanged: (value) => setState(() => _backpack = value),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          key: const ValueKey('courier-profile-save'),
-          style: courierPrimaryButton(CourierColors.orange),
-          onPressed: _saving || _uploading ? null : _save,
-          icon: _saving
-              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Icon(Icons.check_rounded),
-          label: const Text('حفظ التعديلات'),
-        ),
+        if (_editing) ..._form() else ...[
+          _settings(),
+          const SizedBox(height: 12),
+          ..._details(profile),
+          const SizedBox(height: 12),
+          _recordPanel(),
+        ],
         const SizedBox(height: 16),
         CourierPanel(
           padding: const EdgeInsets.symmetric(vertical: 6),

@@ -10,6 +10,7 @@ class CourierProfile {
     this.email = '',
     this.avatarUrl,
     this.vehicleType = 'motorcycle',
+    this.vehicleRecorded = true,
     this.vehiclePlate = '',
     this.vehicleMake = '',
     this.vehicleModel = '',
@@ -30,6 +31,7 @@ class CourierProfile {
       vehicleType: vehicleNames.containsKey(text('vehicle_type'))
           ? text('vehicle_type')
           : 'motorcycle',
+      vehicleRecorded: vehicleNames.containsKey(text('vehicle_type')),
       vehiclePlate: text('vehicle_plate'),
       vehicleMake: text('vehicle_make'),
       vehicleModel: text('vehicle_model'),
@@ -57,6 +59,9 @@ class CourierProfile {
   final String email;
   final String? avatarUrl;
   final String vehicleType;
+
+  /// False when no vehicle was chosen yet and the default is shown.
+  final bool vehicleRecorded;
   final String vehiclePlate;
   final String vehicleMake;
   final String vehicleModel;
@@ -109,6 +114,71 @@ class CourierProfile {
     courierStatus: courierStatus,
     storeId: storeId,
   );
+}
+
+/// What the administration recorded about the courier. The courier reads it
+/// and asks the administration to change it. An empty text means missing.
+class CourierRecord {
+  const CourierRecord({
+    this.storeName = '',
+    this.offDuty = false,
+    this.nationalId = '',
+    this.emergencyPhone = '',
+    this.currentAddress = '',
+    this.idCardAddress = '',
+    this.drivingLicenseNumber = '',
+    this.licenseIssueDate = '',
+    this.licenseExpiryDate = '',
+    this.vehicleYear = '',
+    this.drugTestStatus = '',
+    this.drugTestDate = '',
+    this.criminalRecordStatus = '',
+    this.criminalRecordDate = '',
+  });
+
+  factory CourierRecord.fromMap(Map<String, dynamic> map) {
+    String text(String key) => '${map[key] ?? ''}'.trim();
+    return CourierRecord(
+      storeName: text('storeName'),
+      offDuty: map['offDuty'] == true,
+      nationalId: text('nationalId'),
+      emergencyPhone: text('emergencyPhone'),
+      currentAddress: text('currentAddress'),
+      idCardAddress: text('idCardAddress'),
+      drivingLicenseNumber: text('drivingLicenseNumber'),
+      licenseIssueDate: text('licenseIssueDate'),
+      licenseExpiryDate: text('licenseExpiryDate'),
+      vehicleYear: text('vehicleYear'),
+      drugTestStatus: text('drugTestStatus'),
+      drugTestDate: text('drugTestDate'),
+      criminalRecordStatus: text('criminalRecordStatus'),
+      criminalRecordDate: text('criminalRecordDate'),
+    );
+  }
+
+  static const _checks = {
+    'passed': 'سليم',
+    'failed': 'غير مجتاز',
+    'pending': 'قيد الفحص',
+  };
+
+  final String storeName;
+  final bool offDuty;
+  final String nationalId;
+  final String emergencyPhone;
+  final String currentAddress;
+  final String idCardAddress;
+  final String drivingLicenseNumber;
+  final String licenseIssueDate;
+  final String licenseExpiryDate;
+  final String vehicleYear;
+  final String drugTestStatus;
+  final String drugTestDate;
+  final String criminalRecordStatus;
+  final String criminalRecordDate;
+
+  String get drugTest => _checks[drugTestStatus] ?? '';
+  String get criminalRecord => _checks[criminalRecordStatus] ?? '';
 }
 
 /// Reads and saves the signed-in courier's profile.

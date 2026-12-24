@@ -3,9 +3,10 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from './customerNotificationDelivery.ts';
 
-test('iOS gets service pushes while promotional messages remain in the inbox', () => {
+test('iOS gets service pushes and announcements while offers remain in the inbox', () => {
+  assert.equal(canSendCustomerPush('promo', 'ios'), false);
+  assert.equal(canSendCustomerPush('general', 'ios'), true);
   for (const type of ['general', 'promo']) {
-    assert.equal(canSendCustomerPush(type, 'ios'), false);
     assert.equal(canSendCustomerPush(type, 'android'), true);
     assert.equal(canSendCustomerPush(type, 'web'), true);
   }
@@ -30,12 +31,26 @@ test('courier work rings on the courier channel with its own call', () => {
   assert.equal(payload.android.priority, 'high');
   assert.equal(payload.android.notification?.channelId, 'sangoub_courier_v1');
   assert.equal(payload.android.notification?.sound, 'sangoub_courier_call');
+  assert.equal(payload.apns.payload?.aps.sound, 'sangoub_courier_call.wav');
   assert.equal(customerNotificationDelivery('promo', 'courier-tasks').android.notification?.channelId, 'sangoub_offers_v1');
   assert.equal(customerNotificationDelivery('operational', 'orders').android.notification?.channelId, 'sangoub_orders_v1');
   const android = readFileSync(new URL('../mobile_app/android/app/src/main/res/raw/sangoub_courier_call.wav', import.meta.url));
   const foreground = readFileSync(new URL('../mobile_app/assets/sounds/sangoub_courier_call.wav', import.meta.url));
+  const ios = readFileSync(new URL('../mobile_app/ios/Runner/sangoub_courier_call.wav', import.meta.url));
   assert.deepEqual(android, foreground);
+  assert.deepEqual(android, ios);
   assert.equal(android.toString('ascii', 0, 4), 'RIFF');
+  assert.match(readFileSync(new URL('../mobile_app/ios/Runner.xcodeproj/project.pbxproj', import.meta.url), 'utf8'), /sangoub_courier_call.wav in Resources/);
+});
+
+test('a muted phone still gets the notification, without a sound', () => {
+  for (const screen of ['courier-tasks', 'orders']) {
+    const payload = customerNotificationDelivery('operational', screen, true);
+    assert.equal(payload.android.priority, 'high');
+    assert.equal(payload.android.notification?.channelId, 'sangoub_silent_v1');
+    assert.equal(payload.android.notification?.sound, undefined);
+    assert.equal(payload.apns.payload?.aps.sound, undefined);
+  }
 });
 
 test('recipient identity is set by the device owner and does not mutate the campaign data', () => {

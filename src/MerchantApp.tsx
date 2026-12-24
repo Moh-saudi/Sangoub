@@ -380,7 +380,7 @@ export default function MerchantApp() {
             console.warn('Failed to fetch products from Supabase:', err);
             return [] as Product[];
           }),
-          Promise.resolve(supabase.from('profiles').select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id')
+          Promise.resolve(supabase.from('profiles').select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id, off_duty')
             .eq('role', 'courier').eq('store_id', targetStoreUuid).then(r => r.data || [])).catch(() => [])
         ]);
 
@@ -423,7 +423,8 @@ export default function MerchantApp() {
               vehiclePlate: c.vehicle_plate,
               storeId: c.store_id || '',
               courierStatus: c.courier_status || 'active',
-              status: c.courier_status === 'active' ? 'available' : 'busy'
+              offDuty: c.off_duty === true,
+              status: c.off_duty ? 'offline' : c.courier_status === 'active' ? 'available' : 'busy'
             })));
           }
           const rawStores = (Array.isArray(sbStores) && sbStores.length > 0) ? sbStores : (Array.isArray(fallbackDashboard?.stores) && fallbackDashboard.stores.length > 0 ? fallbackDashboard.stores : []);

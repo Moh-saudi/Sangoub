@@ -4147,7 +4147,7 @@ function MerchantOrderTracking({
                       <option value="">-- اختر كابتن توصيل --</option>
                       {availableCouriers.map((c: any) => (
                         <option key={c.id} value={c.id}>
-                          {cleanCourierName(c.name || c.full_name, c.phone)} {c.phone ? `(${c.phone})` : ''}
+                          {cleanCourierName(c.name || c.full_name, c.phone)} {c.phone ? `(${c.phone})` : ''}{c.offDuty ? ' - متوقف عن العمل الآن' : ''}
                         </option>
                       ))}
                     </select>

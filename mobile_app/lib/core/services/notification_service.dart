@@ -135,6 +135,9 @@ class NotificationService with WidgetsBindingObserver {
     await android?.createNotificationChannel(
       NotificationPresentation.courierChannel,
     );
+    await android?.createNotificationChannel(
+      NotificationPresentation.silentChannel,
+    );
     final localLaunch = await _localNotifications
         .getNotificationAppLaunchDetails();
     if (localLaunch?.didNotificationLaunchApp == true) {
@@ -302,6 +305,9 @@ class NotificationService with WidgetsBindingObserver {
     _foregroundBanners.add(notification);
     if (!chime) return;
     try {
+      final owner =
+          notification.tap.ownerId ?? SupabaseService().currentUser?.id;
+      if (owner != null && await isMuted(owner)) return;
       await _chimeGate.request(ownerId: notification.tap.ownerId);
     } catch (error) {
       debugPrint('Notification chime unavailable: ${error.runtimeType}');
@@ -372,6 +378,49 @@ class NotificationService with WidgetsBindingObserver {
       ) ??
       true;
 
+  Future<void> _registerToken(String uid, String token) async =>
+      ApiService().registerNotificationToken(
+        token,
+        _platformName,
+        expectedUserId: uid,
+        muted: await isMuted(uid),
+      );
+
+  /// Whether this account's notifications arrive on this phone without a
+  /// sound.
+  Future<bool> isMuted(String owner) async =>
+      (await SharedPreferences.getInstance()).getBool(
+        'notifications_muted_$owner',
+      ) ??
+      false;
+
+  /// Mutes or unmutes this phone. With the app closed the server chooses the
+  /// sound, so the choice is kept only once the server has it.
+  Future<bool> setMuted(String owner, bool muted) async {
+    if (SupabaseService().currentUser?.id != owner) return false;
+    final preferences = await SharedPreferences.getInstance();
+    final before = preferences.getBool('notifications_muted_$owner') ?? false;
+    await preferences.setBool('notifications_muted_$owner', muted);
+    // A phone that is off tells the server when it is turned on again.
+    if (!await _deviceEnabled(owner)) return true;
+    try {
+      await _tokenWork(() async {
+        if (SupabaseService().currentUser?.id != owner) {
+          throw StateError('Account changed.');
+        }
+        if (_isIos && !await _apnsReady()) throw StateError('No push token.');
+        final token = await _fcm.getToken();
+        if (token == null || token.isEmpty) throw StateError('No push token.');
+        await _registerToken(owner, token);
+      });
+      return true;
+    } catch (error) {
+      debugPrint('Mute not saved: ${error.runtimeType}');
+      await preferences.setBool('notifications_muted_$owner', before);
+      return false;
+    }
+  }
+
   Future<bool> setDeviceNotificationsEnabled(String owner, bool enabled) async {
     if (SupabaseService().currentUser?.id != owner) return false;
     final preferences = await SharedPreferences.getInstance();
@@ -407,11 +456,7 @@ class NotificationService with WidgetsBindingObserver {
       if (!_ownsToken(uid, epoch) || token == null || token.isEmpty) {
         return null;
       }
-      await ApiService().registerNotificationToken(
-        token,
-        _platformName,
-        expectedUserId: uid,
-      );
+      await _registerToken(uid, token);
       if (!_ownsToken(uid, epoch)) return null;
       unawaited(_leaveGuestTopic());
       await _tokenRefreshSubscription?.cancel();
@@ -421,11 +466,7 @@ class NotificationService with WidgetsBindingObserver {
           _tokenWork(() async {
             if (!_ownsToken(uid, epoch)) return;
             try {
-              await ApiService().registerNotificationToken(
-                newToken,
-                _platformName,
-                expectedUserId: uid,
-              );
+              await _registerToken(uid, newToken);
             } catch (error) {
               debugPrint('FCM token refresh failed: ${error.runtimeType}');
             }
@@ -512,7 +553,7 @@ class NotificationService with WidgetsBindingObserver {
       _notificationId(orderId),
       title,
       body,
-      NotificationPresentation.details(),
+      NotificationPresentation.details(muted: await isMuted(owner)),
       payload: NotificationTap(
         screen: 'track',
         targetId: orderId,

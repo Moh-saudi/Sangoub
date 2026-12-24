@@ -39,9 +39,40 @@ class NotificationPresentation {
     showBadge: true,
   );
 
+  /// A phone muted from the app's settings: shown, but without a sound.
+  static const silentChannel = AndroidNotificationChannel(
+    'sangoub_silent_v1',
+    'إشعارات بدون صوت',
+    description: 'تظهر الإشعارات بدون صوت عند كتمها من التطبيق',
+    importance: Importance.defaultImportance,
+    playSound: false,
+    enableVibration: false,
+    showBadge: true,
+  );
+
   static bool isPromotion(String? type) => type == 'promo' || type == 'general';
 
-  static NotificationDetails details({String? type}) {
+  static NotificationDetails details({String? type, bool muted = false}) {
+    if (muted) {
+      return NotificationDetails(
+        android: AndroidNotificationDetails(
+          silentChannel.id,
+          silentChannel.name,
+          channelDescription: silentChannel.description,
+          icon: icon,
+          playSound: false,
+          enableVibration: false,
+          visibility: NotificationVisibility.private,
+          color: const Color(0xFFFF5900),
+          onlyAlertOnce: true,
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: false,
+        ),
+      );
+    }
     final channel = isPromotion(type) ? offerChannel : orderChannel;
     return NotificationDetails(
       android: AndroidNotificationDetails(

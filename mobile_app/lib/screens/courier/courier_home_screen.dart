@@ -95,6 +95,21 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     if (ready == false && openSettings) await openAppSettings();
   }
 
+  /// Turns notifications back on, also when the courier had stopped them
+  /// from the settings, or opens the phone's settings when it refuses.
+  Future<void> _enablePush() async {
+    final uid = context.read<AuthProvider>().currentUser?.id;
+    if (uid != null && widget.pushStatus == null) {
+      await NotificationService.instance.setDeviceNotificationsEnabled(uid, true);
+    }
+    await _checkPush(openSettings: true);
+  }
+
+  Future<bool> _muted() async {
+    final uid = context.read<AuthProvider>().currentUser?.id;
+    return uid != null && await NotificationService.instance.isMuted(uid);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -129,6 +144,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     unawaited(HapticFeedback.heavyImpact());
     if (_underTest || _requestOpen) return;
     try {
+      if (await _muted()) return;
       final player = _call ??= AudioPlayer();
       await player.stop();
       await player.play(AssetSource('sounds/sangoub_courier_call.wav'));
@@ -138,14 +154,15 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
   }
 
   Future<void> _startRinging() async {
+    unawaited(HapticFeedback.heavyImpact());
     try {
+      if (await _muted() || !_requestOpen) return;
       final player = _ring ??= AudioPlayer();
       await player.setReleaseMode(ReleaseMode.loop);
       await player.play(AssetSource('sounds/sangoub_courier_call.wav'));
     } catch (_) {
-      // Vibration below still tells the courier.
+      // The vibration above still tells the courier.
     }
-    unawaited(HapticFeedback.heavyImpact());
   }
 
   Future<void> _stopRinging() async {
@@ -291,7 +308,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
                         pushBanner: _pushReady == false
                             ? _PushBanner(
                                 checking: _checkingPush,
-                                onEnable: () => _checkPush(openSettings: true),
+                                onEnable: _enablePush,
                               )
                             : null,
                       ),
@@ -312,6 +329,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
                         userId: auth.currentUser?.id,
                         onNotifications: inbox == null ? () {} : _openNotifications,
                         onSignOut: _signOut,
+                        onPushChanged: _checkPush,
                       ),
                     ],
                   ),
@@ -1433,7 +1451,13 @@ class _AvailabilityCard extends StatelessWidget {
     final storeCourier = controller.profile?.storeCourier ?? false;
     final String title;
     final String text;
-    if (storeCourier && !busy) {
+    final offDuty = controller.offDuty;
+    if (offDuty && !busy) {
+      title = 'أنت متوقف عن العمل';
+      text = storeCourier
+          ? 'يظهر للمتجر أنك متوقف الآن. ابدأ العمل عندما تعود.'
+          : 'لن تصلك الطلبات القريبة حتى تبدأ العمل.';
+    } else if (storeCourier && !busy) {
       title = 'مندوب متجر';
       text = 'طلبات متجرك تصلك هنا مباشرة مع إشعار ورنين، ولا تحتاج تفعيل استقبال الطلبات القريبة.';
     } else if (busy) {
@@ -1462,7 +1486,7 @@ class _AvailabilityCard extends StatelessWidget {
                 width: 12,
                 height: 12,
                 decoration: BoxDecoration(
-                  color: storeCourier && !busy ? const Color(0xFF34D399) : const Color(0xFFCBD5E1),
+                  color: storeCourier && !busy && !offDuty ? const Color(0xFF34D399) : const Color(0xFFCBD5E1),
                   shape: BoxShape.circle,
                 ),
               ),
@@ -1472,6 +1496,16 @@ class _AvailabilityCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(text, style: courierText(13, color: CourierColors.muted, height: 1.5)),
+          if (offDuty && !busy && (storeCourier || blocked)) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const ValueKey('courier-start-work'),
+              style: courierPrimaryButton(const Color(0xFF059669)),
+              onPressed: controller.changingDuty ? null : () => controller.setWorking(true),
+              icon: const Icon(Icons.power_settings_new_rounded),
+              label: const Text('ابدأ العمل'),
+            ),
+          ],
           if (!busy && !blocked && !storeCourier) ...[
             const SizedBox(height: 16),
             FilledButton.icon(
@@ -1484,7 +1518,7 @@ class _AvailabilityCard extends StatelessWidget {
               label: Text(switching ? 'جارٍ تحديد موقعك...' : 'ابدأ استقبال الطلبات'),
             ),
           ],
-          if (error != null && !storeCourier) ...[
+          if (error != null && (!storeCourier || offDuty)) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(10),

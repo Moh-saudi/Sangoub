@@ -94,7 +94,7 @@ export function KitchenDisplay({
       try {
         const { data } = await supabase
           .from('profiles')
-          .select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id')
+          .select('id, full_name, phone, avatar_url, vehicle_type, vehicle_plate, courier_status, store_id, off_duty')
           .eq('role', 'courier');
         if (active && data && data.length > 0) {
           // Exclude any courier belonging to other stores
@@ -112,7 +112,8 @@ export function KitchenDisplay({
             vehiclePlate: c.vehicle_plate,
             storeId: c.store_id || '',
             courierStatus: c.courier_status || 'active',
-            status: c.courier_status === 'active' ? 'available' : 'busy'
+            offDuty: c.off_duty === true,
+            status: c.off_duty ? 'offline' : c.courier_status === 'active' ? 'available' : 'busy'
           })));
         }
       } catch (err) {
@@ -585,7 +586,7 @@ export function KitchenDisplay({
                                   <option value="">-- اضغط لاختيار المندوب المتفرغ --</option>
                                   {fleetCouriers.map((c: any) => {
                                     const load = getCourierWorkload(c.id);
-                                    const isAvailable = c.courierStatus === 'active' || c.status === 'available';
+                                    const isAvailable = !c.offDuty && (c.courierStatus === 'active' || c.status === 'available');
                                     const statusText = !isAvailable ? '⚪ في استراحة' : (load === 0 ? '🟢 متفرغ (0 مهام)' : `🟡 لديه ${load} مهام نشطة`);
                                     return (
                                       <option key={c.id} value={c.id}>
