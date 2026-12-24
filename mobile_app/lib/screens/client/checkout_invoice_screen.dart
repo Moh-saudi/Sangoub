@@ -94,7 +94,6 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
   ({String key, CheckoutPricing pricing})? _reviewedQuote;
   bool _applyingCoupon = false;
   bool _transferLoaded = false;
-  bool _transferLoading = false;
   StoreTransferInfo? _transferInfo;
   int _transferRequest = 0;
 
@@ -103,14 +102,12 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final request = ++_transferRequest;
     setState(() {
       _transferLoaded = true;
-      _transferLoading = true;
       _transferInfo = null;
     });
     final info =
         await (widget.loadTransferInfo ?? ApiService().storeTransferInfo)();
     if (!mounted || request != _transferRequest) return;
     setState(() {
-      _transferLoading = false;
       _transferInfo = info;
       if (_selectedPaymentMethod == 'vodafone_cash' &&
           info?.walletPhone == null) {
@@ -1408,8 +1405,6 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     child: CheckoutPaymentMethods(
       selectedMethod: _selectedPaymentMethod,
       transferInfo: _transferInfo,
-      transferLoading: _transferLoading,
-      enforceTransferAvailability: true,
       onChanged: _isProcessing
           ? null
           : (method) {

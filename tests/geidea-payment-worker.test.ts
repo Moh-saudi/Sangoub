@@ -69,7 +69,8 @@ test('payment return links open tracking and ignore payment status parameters', 
   assert.match(html, /فتح التطبيق/);
   assert.doesNotMatch(html, /status=paid/);
   const ios = await paymentReturn({ request: new Request(url, { headers: { 'User-Agent': 'iPhone' } }) });
-  assert.ok((await ios.text()).includes(`com.el7lm.sangoub://payment/return?orderId=${order}`));
+  assert.equal(ios.status, 302);
+  assert.equal(ios.headers.get('location'), `com.el7lm.sangoub://payment/return?orderId=${order}`);
   const legacy = await paymentReturn({ request: new Request(`${path}?orderId=${order}&orderId=provider-order&responseCode=xxx&sessionId=test`) });
   assert.ok((await legacy.text()).includes(`com.el7lm.sangoub://payment/return?orderId=${order}`));
   const invalid = await paymentReturn({ request: new Request(url + '&sangoubOrderId=invalid') });
@@ -338,28 +339,32 @@ test('Worker creates and safely renews Geidea sessions for the same order', asyn
   assert.equal((await post('/api/orders', change)).status, 401);
   assert.equal((await post('/api/orders', change, 'another-token')).status, 404);
   assert.equal(lookupCount, 0);
-  providerOrders = [];
-  const awaitingCancellation = await post('/api/orders', change, 'owner-token');
-  assert.equal(awaitingCancellation.status, 409);
-  assert.equal((await awaitingCancellation.json()).code, 'CARD_PAYMENT_PENDING');
+  lookupIncomplete = true;
+  assert.equal((await post('/api/orders', change, 'owner-token')).status, 503);
+  lookupIncomplete = false;
   const failedAttempt = { merchantReferenceId: reference, status: 'Failed', detailedStatus: 'OrderFailed',
     totalAuthorizedAmount: 0, totalCapturedAmount: 0 };
-  providerOrders = [failedAttempt];
-  assert.equal((await post('/api/orders', change, 'owner-token')).status, 409);
-  assert.equal(checkedSessionAt, null);
+  // Leaving the page without a card, or after a declined one, frees the order.
+  for (const attempts of [[], [failedAttempt]]) {
+    providerOrders = attempts;
+    assert.equal((await post('/api/orders', change, 'owner-token')).status, 200);
+    checkedSessionAt = null;
+  }
   const cancelled = { ...failedAttempt, status: 'Cancelled', detailedStatus: 'OrderCancelled' };
   providerOrders = [cancelled, { ...cancelled, status: 'Success', detailedStatus: 'Paid', totalCapturedAmount: amount }];
   assert.equal((await post('/api/orders', change, 'owner-token')).status, 409);
-  const cancellationCode = { codes: { responseCode: '010', detailedResponseCode: '002' } };
-  providerOrders = [{ ...failedAttempt, status: 'InProgress', transactions: [cancellationCode] }];
-  assert.equal((await post('/api/orders', change, 'owner-token')).status, 409);
-  providerOrders = [{ ...failedAttempt, transactions: [cancellationCode] }];
+  providerOrders = [{ ...failedAttempt, status: 'InProgress' }];
+  const inProgress = await post('/api/orders', change, 'owner-token');
+  assert.equal(inProgress.status, 409);
+  assert.equal((await inProgress.json()).code, 'CARD_PAYMENT_PENDING');
+  assert.equal(checkedSessionAt, null);
+  providerOrders = [cancelled];
   const changedAfterCancellation = await post('/api/orders', {
     ...change, previousMethod: 'geidea', paymentMethod: 'instapay',
   }, 'owner-token');
   assert.equal(changedAfterCancellation.status, 200);
   assert.deepEqual(await changedAfterCancellation.json(), { orderId, paymentMethod: 'instapay', paymentStatus: 'pending' });
-  assert.equal(lookupCount, 5);
+  assert.equal(lookupCount, 6);
   checkedSessionAt = null;
   activeSession = false;
   providerOrders = [{ merchantReferenceId: reference, status: 'InProgress', totalAuthorizedAmount: 0, totalCapturedAmount: 0 }];
@@ -371,7 +376,7 @@ test('Worker creates and safely renews Geidea sessions for the same order', asyn
   const changed = await post('/api/orders', change, 'owner-token');
   assert.equal(changed.status, 200);
   assert.deepEqual(await changed.json(), { orderId, paymentMethod: 'cash', paymentStatus: 'cash_on_delivery' });
-  assert.equal(lookupCount, 8);
+  assert.equal(lookupCount, 9);
   for (const choice of ['instapay', 'vodafone_cash', 'geidea']) {
     const updated = await post('/api/orders', { ...change, previousMethod: 'cash', paymentMethod: choice }, 'owner-token');
     assert.equal(updated.status, 200);

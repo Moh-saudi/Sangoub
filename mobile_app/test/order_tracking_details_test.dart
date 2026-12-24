@@ -119,6 +119,12 @@ void main() {
             attempts.add(method);
             throw const ApiRequestException('جلسة البطاقة لا تزال مفتوحة.');
           },
+          loadTransferInfo: () async => (
+            instapayHandle: 'sangoub@instapay',
+            instapayLink: null,
+            walletPhone: '01000000000',
+            accountName: null,
+          ),
         ),
       );
       await tester.pumpWidget(details());
@@ -185,6 +191,36 @@ void main() {
       expect(attempts, ['instapay', 'geidea']);
     },
   );
+
+  testWidgets('changing payment hides a transfer method that is not configured', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        OrderTrackingDetails(
+          order: fixture(method: 'geidea', serverCheckout: true),
+          onClose: () {},
+          onRefresh: () {},
+          onSupport: () {},
+          onChangePayment: (_) async {},
+          loadTransferInfo: () async => (
+            instapayHandle: null,
+            instapayLink: null,
+            walletPhone: '01000000000',
+            accountName: null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final change = find.text('تغيير طريقة الدفع');
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    expect(find.text('نقدًا عند الاستلام (كاش)'), findsOneWidget);
+    expect(find.text('فودافون كاش ومحافظ'), findsOneWidget);
+    expect(find.text('إنستاباي (InstaPay)'), findsNothing);
+  });
 
   testWidgets('a saved transfer has an action until it is under review', (
     tester,

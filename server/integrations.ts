@@ -203,7 +203,6 @@ export class GeideaGateway {
   public static async hasUnpaidClosedAttempts(
     referenceId: string,
     providerId: string | null,
-    { requireCancellation = false } = {},
   ) {
     const creds = ASIMA_CONFIG.geidea.environment === 'test'
       ? ASIMA_CONFIG.geidea.test : ASIMA_CONFIG.geidea.live;
@@ -229,7 +228,6 @@ export class GeideaGateway {
         detailedStatus?: string;
         totalAuthorizedAmount?: number;
         totalCapturedAmount?: number;
-        transactions?: Array<{ codes?: { responseCode?: string; detailedResponseCode?: string } } | null>;
       } | null>;
     } = await response.json();
     if (data.responseCode !== '000' || !Array.isArray(data.orders) ||
@@ -239,22 +237,10 @@ export class GeideaGateway {
     if (providerId && !data.orders.some(order => order?.orderId === providerId)) return false;
 
     // A failed 3DS attempt is not final while the provider order is InProgress.
-    const cancelled = (order: (typeof data.orders)[number]) =>
-      order?.status === 'Cancelled' && order.detailedStatus === 'OrderCancelled';
-    const allClosed = data.orders.every(order => order?.merchantReferenceId === referenceId &&
+    return data.orders.every(order => order?.merchantReferenceId === referenceId &&
       order.totalAuthorizedAmount === 0 && order.totalCapturedAmount === 0 &&
       ((order.status === 'Failed' && order.detailedStatus === 'OrderFailed') ||
-        cancelled(order)));
-    if (!allClosed || !requireCancellation) return allClosed;
-
-    // Geidea can report a closed HPP cancellation as a failed authentication
-    // carrying its cancellation code. A failed or empty lookup is insufficient.
-    return data.orders.some(order => cancelled(order) ||
-      (Array.isArray(order?.transactions) && order.transactions.some(transaction => {
-        const codes = transaction?.codes;
-        return codes?.responseCode === '010' &&
-          ['001', '002', '010.001', '010.002'].includes(codes.detailedResponseCode ?? '');
-      })));
+        (order.status === 'Cancelled' && order.detailedStatus === 'OrderCancelled')));
   }
 
   /**

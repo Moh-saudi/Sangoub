@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../courier/courier_home_screen.dart';
 import '../merchant/merchant_account_screen.dart';
 import '../../widgets/customer_reorder_rail.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
@@ -118,7 +120,12 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
   Future<void> _openReturnedPayment(Uri uri) async {
     final orderId = paymentReturnOrderId(uri);
-    if (!mounted || orderId == null || orderId == _openPaymentOrder) return;
+    if (!mounted || orderId == null) return;
+    // iOS keeps the payment page on top of the app until it is closed here.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      unawaited(closeInAppWebView().catchError((Object _) {}));
+    }
+    if (orderId == _openPaymentOrder) return;
     _openPaymentOrder = orderId;
     try {
       _customerShell?.select(context, 2);

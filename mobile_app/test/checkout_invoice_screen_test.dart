@@ -541,7 +541,7 @@ void main() {
     expect(find.byKey(const ValueKey('checkout-copy-wallet')), findsOneWidget);
   });
 
-  testWidgets('unconfigured InstaPay and Vodafone Cash are disabled without fallback text', (
+  testWidgets('unconfigured InstaPay and Vodafone Cash are hidden', (
     tester,
   ) async {
     final cart = CartProvider()..addProduct(_product, quantity: 1);
@@ -574,20 +574,9 @@ void main() {
 
     expect(find.textContaining('غير مسجّل'), findsNothing);
 
-    final instapay = find.text('إنستاباي (InstaPay)');
-    await tester.ensureVisible(instapay);
-    await tester.pumpAndSettle();
-    await tester.tap(instapay);
-    await tester.pumpAndSettle();
+    expect(find.text('نقدًا عند الاستلام (كاش)'), findsOneWidget);
+    expect(find.text('إنستاباي (InstaPay)'), findsNothing);
+    expect(find.text('فودافون كاش ومحافظ'), findsNothing);
     expect(find.byKey(const ValueKey('checkout-transfer-info')), findsNothing);
-    expect(find.textContaining('غير مسجّل'), findsNothing);
-
-    final wallet = find.text('فودافون كاش ومحافظ');
-    await tester.ensureVisible(wallet);
-    await tester.pumpAndSettle();
-    await tester.tap(wallet);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('checkout-transfer-info')), findsNothing);
-    expect(find.textContaining('غير مسجّل'), findsNothing);
   });
 }

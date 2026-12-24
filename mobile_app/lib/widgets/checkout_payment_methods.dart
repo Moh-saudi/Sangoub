@@ -14,15 +14,11 @@ class CheckoutPaymentMethods extends StatefulWidget {
     required this.selectedMethod,
     required this.onChanged,
     this.transferInfo,
-    this.transferLoading = false,
-    this.enforceTransferAvailability = false,
   });
 
   final String selectedMethod;
   final ValueChanged<String>? onChanged;
   final StoreTransferInfo? transferInfo;
-  final bool transferLoading;
-  final bool enforceTransferAvailability;
 
   @override
   State<CheckoutPaymentMethods> createState() => _CheckoutPaymentMethodsState();
@@ -71,12 +67,9 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
     final hasInstapay =
         widget.transferInfo?.instapayHandle != null ||
         widget.transferInfo?.instapayLink != null;
-    final walletEnabled =
-        !widget.enforceTransferAvailability ||
-        (!widget.transferLoading && hasWallet);
-    final instapayEnabled =
-        !widget.enforceTransferAvailability ||
-        (!widget.transferLoading && hasInstapay);
+    // A transfer method is only offered once its number or link is configured.
+    final showWallet = hasWallet || widget.selectedMethod == 'vodafone_cash';
+    final showInstapay = hasInstapay || widget.selectedMethod == 'instapay';
     final showTransferPanel =
         (widget.selectedMethod == 'vodafone_cash' && hasWallet) ||
         (widget.selectedMethod == 'instapay' && hasInstapay);
@@ -100,20 +93,22 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
           'نقدًا عند الاستلام (كاش)',
           icon: Icons.payments_outlined,
         ),
-        const Divider(height: 1, color: AppColors.border),
-        _paymentRow(
-          'vodafone_cash',
-          'فودافون كاش ومحافظ',
-          asset: 'assets/icons/payment/vodafone cach.png',
-          rowEnabled: walletEnabled,
-        ),
-        const Divider(height: 1, color: AppColors.border),
-        _paymentRow(
-          'instapay',
-          'إنستاباي (InstaPay)',
-          asset: 'assets/icons/payment/instapay.png',
-          rowEnabled: instapayEnabled,
-        ),
+        if (showWallet) ...[
+          const Divider(height: 1, color: AppColors.border),
+          _paymentRow(
+            'vodafone_cash',
+            'فودافون كاش ومحافظ',
+            asset: 'assets/icons/payment/vodafone cach.png',
+          ),
+        ],
+        if (showInstapay) ...[
+          const Divider(height: 1, color: AppColors.border),
+          _paymentRow(
+            'instapay',
+            'إنستاباي (InstaPay)',
+            asset: 'assets/icons/payment/instapay.png',
+          ),
+        ],
         const Divider(height: 1, color: AppColors.border),
         _paymentRow(
           'geidea',
@@ -305,10 +300,9 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
     IconData? icon,
     String? asset,
     String? detail,
-    bool rowEnabled = true,
   }) {
     final selected = widget.selectedMethod == id;
-    final enabled = widget.onChanged != null && rowEnabled;
+    final enabled = widget.onChanged != null;
     return Semantics(
       checked: selected,
       inMutuallyExclusiveGroup: true,
@@ -319,74 +313,71 @@ class _CheckoutPaymentMethodsState extends State<CheckoutPaymentMethods> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: !enabled ? null : () => widget.onChanged!(id),
-          child: Opacity(
-            opacity: rowEnabled ? 1.0 : 0.45,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              child: Row(
-                children: [
-                  Container(
-                    width: id == 'geidea' ? 49 : 27,
-                    height: 27,
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            child: Row(
+              children: [
+                Container(
+                  width: id == 'geidea' ? 49 : 27,
+                  height: 27,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: id == 'cash'
+                        ? const Color(0xFF059669)
+                        : Colors.white,
+                    border: Border.all(
                       color: id == 'cash'
-                          ? const Color(0xFF059669)
-                          : Colors.white,
-                      border: Border.all(
-                        color: id == 'cash'
-                            ? Colors.transparent
-                            : AppColors.border,
-                      ),
-                      borderRadius: BorderRadius.circular(7),
+                          ? Colors.transparent
+                          : AppColors.border,
                     ),
-                    child: asset != null
-                        ? Image.asset(
-                            asset,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) =>
-                                const Icon(Icons.payment_outlined, size: 14),
-                          )
-                        : Icon(icon, size: 16, color: Colors.white),
+                    borderRadius: BorderRadius.circular(7),
                   ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: _text(11, weight: FontWeight.w700)),
-                        if (detail != null)
-                          Text(
-                            detail,
-                            style: _text(10, color: AppColors.textSecondary),
+                  child: asset != null
+                      ? Image.asset(
+                          asset,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.payment_outlined, size: 14),
+                        )
+                      : Icon(icon, size: 16, color: Colors.white),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: _text(11, weight: FontWeight.w700)),
+                      if (detail != null)
+                        Text(
+                          detail,
+                          style: _text(10, color: AppColors.textSecondary),
+                        ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 13,
+                  height: 13,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? AppColors.primary : Colors.white,
+                    border: Border.all(
+                      color: selected
+                          ? AppColors.primary
+                          : const Color(0xFFCBD5E1),
+                    ),
+                  ),
+                  child: selected
+                      ? const Center(
+                          child: CircleAvatar(
+                            radius: 2.5,
+                            backgroundColor: Colors.white,
                           ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 13,
-                    height: 13,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: selected ? AppColors.primary : Colors.white,
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.primary
-                            : const Color(0xFFCBD5E1),
-                      ),
-                    ),
-                    child: selected
-                        ? const Center(
-                            child: CircleAvatar(
-                              radius: 2.5,
-                              backgroundColor: Colors.white,
-                            ),
-                          )
-                        : null,
-                  ),
-                ],
-              ),
+                        )
+                      : null,
+                ),
+              ],
             ),
           ),
         ),

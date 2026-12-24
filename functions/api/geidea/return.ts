@@ -20,6 +20,14 @@ export function onRequest({ request }: { request: Request }) {
   const appUrl = android
     ? `intent://${appPath}#Intent;scheme=${appId};package=${appId};end`
     : `${appId}://${appPath}`;
+  // The iPhone in-app browser ignores a script that opens an app without a tap,
+  // but follows a redirect. Only the app requests this return URL.
+  if (valid && appOrderIds.length === 1 && /iPhone|iPad|iPod/i.test(request.headers.get('User-Agent') || '')) {
+    return new Response(null, {
+      status: 302,
+      headers: { Location: appUrl, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
+    });
+  }
   const nonce = crypto.randomUUID();
   const heading = valid ? 'متابعة الطلب في سنجوب' : 'رابط الطلب غير صالح';
   const html = `<!doctype html>

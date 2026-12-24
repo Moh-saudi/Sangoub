@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
-import '../core/constants/colors.dart';
 import '../models/product_model.dart';
 import '../providers/cart_provider.dart';
 import '../providers/catalog_provider.dart';
@@ -27,31 +25,19 @@ Future<bool> addProductWithStoreSwitch(
     final shouldReplace = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(
-          'تغيير المتجر في السلة؟',
-          style: GoogleFonts.cairo(
-            fontWeight: FontWeight.w900,
-            color: AppColors.navy,
-          ),
-        ),
+        title: const Text('تغيير المتجر في السلة؟'),
         content: Text(
           'سلتك تحتوي أصنافًا من ${currentStore?.name ?? 'متجر آخر'}. '
           'هل تريد إفراغها وإضافة المنتج من ${newStore?.name ?? product.storeName}؟',
-          style: GoogleFonts.cairo(fontSize: 13),
-          textAlign: TextAlign.right,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text('إبقاء السلة', style: GoogleFonts.cairo()),
+            child: const Text('إبقاء السلة'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'إفراغ واستبدال',
-              style: GoogleFonts.cairo(color: Colors.white),
-            ),
+            child: const Text('إفراغ واستبدال'),
           ),
         ],
       ),

@@ -46,6 +46,49 @@ class AppTheme {
         primary: AppColors.primary,
         secondary: AppColors.navy,
         surface: AppColors.surface,
+        // Seeded containers come out pink; sheets, menus and dialogs are white.
+        surfaceContainerLow: Colors.white,
+        surfaceContainer: Colors.white,
+        surfaceContainerHigh: Colors.white,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        titleTextStyle: GoogleFonts.cairo(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          color: AppColors.navy,
+        ),
+        contentTextStyle: GoogleFonts.cairo(
+          fontSize: 13,
+          height: 1.6,
+          color: AppColors.textSecondary,
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: GoogleFonts.cairo(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: GoogleFonts.cairo(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
       scaffoldBackgroundColor: AppColors.background,
       textTheme: baseTextTheme.copyWith(

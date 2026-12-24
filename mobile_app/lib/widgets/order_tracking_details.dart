@@ -19,6 +19,7 @@ class _OrderPaymentActions extends StatefulWidget {
     required this.changingPayment,
     required this.resumingPayment,
     this.onChange,
+    this.loadTransferInfo,
     this.onResume,
     this.onTransfer,
   });
@@ -27,6 +28,7 @@ class _OrderPaymentActions extends StatefulWidget {
   final bool changingPayment;
   final bool resumingPayment;
   final Future<void> Function(String)? onChange;
+  final Future<StoreTransferInfo?> Function()? loadTransferInfo;
   final VoidCallback? onResume;
   final VoidCallback? onTransfer;
 
@@ -37,6 +39,17 @@ class _OrderPaymentActions extends StatefulWidget {
 class _OrderPaymentActionsState extends State<_OrderPaymentActions> {
   String? _selection;
   String? _error;
+  StoreTransferInfo? _transferInfo;
+
+  Future<void> _openMethods() async {
+    setState(() {
+      _selection = widget.currentMethod;
+      _error = null;
+    });
+    final info =
+        await (widget.loadTransferInfo ?? ApiService().storeTransferInfo)();
+    if (mounted) setState(() => _transferInfo = info);
+  }
 
   Future<void> _confirm(String method) async {
     final change = widget.onChange;
@@ -90,12 +103,7 @@ class _OrderPaymentActionsState extends State<_OrderPaymentActions> {
             ),
           if (widget.onChange != null)
             TextButton(
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
-                      _selection = widget.currentMethod;
-                      _error = null;
-                    }),
+              onPressed: busy ? null : _openMethods,
               child: const Text('تغيير طريقة الدفع'),
             ),
         ],
@@ -107,6 +115,7 @@ class _OrderPaymentActionsState extends State<_OrderPaymentActions> {
       children: [
         CheckoutPaymentMethods(
           selectedMethod: selected,
+          transferInfo: _transferInfo,
           onChanged: busy
               ? null
               : (method) => setState(() {
@@ -177,6 +186,7 @@ class OrderTrackingDetails extends StatelessWidget {
     this.resumingPayment = false,
     this.onContinueTransfer,
     this.onChangePayment,
+    this.loadTransferInfo,
     this.changingPayment = false,
   });
 
@@ -197,6 +207,7 @@ class OrderTrackingDetails extends StatelessWidget {
   final bool resumingPayment;
   final VoidCallback? onContinueTransfer;
   final Future<void> Function(String)? onChangePayment;
+  final Future<StoreTransferInfo?> Function()? loadTransferInfo;
   final bool changingPayment;
 
   static const _edge = Color(0xFFE2E8F0);

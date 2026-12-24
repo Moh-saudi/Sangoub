@@ -28,9 +28,10 @@ export async function changeOrderPayment(orderId: string, uid: string, from: Ord
   let result = await switchIfEligible(null);
   if (result?.state === 'verify') {
     const requireCancellation = result.requiresCancellation === true;
-    const closed = await GeideaGateway.hasUnpaidClosedAttempts(
-      result.referenceId, result.providerId, { requireCancellation },
-    );
+    // Leaving the card page before entering a card creates no order at Geidea, so
+    // no cancellation is ever reported. A complete lookup with nothing paid and
+    // nothing in progress is enough for the customer to choose another method.
+    const closed = await GeideaGateway.hasUnpaidClosedAttempts(result.referenceId, result.providerId);
     if (!closed) return { state: 'payment_pending' };
     result = await switchIfEligible(result.sessionUpdatedAt, requireCancellation ? result.referenceId : null);
     if (result?.state === 'verify') return { state: 'payment_pending' };
