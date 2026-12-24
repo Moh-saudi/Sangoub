@@ -665,6 +665,7 @@ class OrderTrackingDetails extends StatelessWidget {
               onResume: resume,
               onTransfer: transfer,
               onChange: change,
+              loadTransferInfo: loadTransferInfo,
             ),
           ],
         ],

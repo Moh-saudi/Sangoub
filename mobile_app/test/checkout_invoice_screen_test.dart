@@ -349,7 +349,11 @@ void main() {
         expect(requests, 0);
         expect(find.byTooltip('تحديد الموقع على الخريطة'), findsOneWidget);
         final card = find.text('بطاقة بنكية (فيزا / ماستر)');
-        await tester.scrollUntilVisible(card.hitTestable(), 120);
+        await tester.scrollUntilVisible(
+          card.hitTestable(),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(card.hitTestable());
         await tester.pumpAndSettle();
         expect(requests, 0);
