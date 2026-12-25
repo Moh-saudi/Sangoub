@@ -15,11 +15,14 @@ import '../../core/services/courier_profile.dart';
 import '../../core/services/courier_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/volt_service.dart';
+import '../../models/notification_destination.dart';
+import '../../models/notification_tap.dart';
 import '../../models/volt_request.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/courier_controller.dart';
 import '../../providers/notification_inbox_provider.dart';
 import '../../widgets/app_image.dart';
+import '../client/notification_navigation.dart';
 import 'courier_earnings_tab.dart';
 import 'courier_history_tab.dart';
 import 'courier_order_screen.dart';
@@ -39,10 +42,10 @@ class CourierHomeScreen extends StatefulWidget {
   final Future<bool?> Function(String uid)? pushStatus;
 
   @override
-  State<CourierHomeScreen> createState() => _CourierHomeScreenState();
+  State<CourierHomeScreen> createState() => CourierHomeScreenState();
 }
 
-class _CourierHomeScreenState extends State<CourierHomeScreen>
+class CourierHomeScreenState extends State<CourierHomeScreen>
     with WidgetsBindingObserver {
   late final CourierController _controller;
   AudioPlayer? _ring;
@@ -250,6 +253,37 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     _controller.refreshEarnings();
   }
 
+  /// Opens what a tapped notification is about: the courier's order, the
+  /// store page for an app update, the offers, a store or a product.
+  Future<void> openNotification(NotificationTap tap) async {
+    if (!mounted) return;
+    if (tap.isInbox) return _openNotifications();
+    final target = NotificationDestination.resolve(
+      tap.screen,
+      tap.targetId,
+      legacyOrder: true,
+    );
+    if (target.kind == NotificationDestinationKind.courierTask ||
+        target.kind == NotificationDestinationKind.order) {
+      // The order may have been assigned while the app was closed.
+      await _controller.refreshTasks();
+      if (!mounted) return;
+      _select(0);
+      final id = target.id;
+      if (id != null && _controller.tasks.any((task) => task.id == id)) {
+        unawaited(_openOrder(id));
+      }
+      return;
+    }
+    await openCustomerNotificationTarget(
+      context,
+      screen: tap.screen,
+      targetId: tap.targetId,
+      waitForClose: false,
+      expectedOwnerId: tap.ownerId,
+    );
+  }
+
   void _openNotifications() {
     showModalBottomSheet<void>(
       context: context,
@@ -267,6 +301,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
             _select(1);
           }
         },
+        onTarget: (tap) => unawaited(openNotification(tap)),
       ),
     );
   }
@@ -1259,9 +1294,12 @@ class _VoltCardState extends State<_VoltCard> {
 }
 
 class _NotificationsSheet extends StatelessWidget {
-  const _NotificationsSheet({required this.onOrder});
+  const _NotificationsSheet({required this.onOrder, required this.onTarget});
 
   final ValueChanged<String> onOrder;
+
+  /// Anything that is not an order: an app update, offers, a store.
+  final ValueChanged<NotificationTap> onTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -1348,10 +1386,29 @@ class _NotificationsSheet extends StatelessWidget {
                           ),
                           onTap: () {
                             if (!item.isRead) inbox.markRead(item.id).catchError((_) {});
-                            final target = item.targetId;
-                            if (target != null && target.isNotEmpty) {
-                              Navigator.of(context).pop();
-                              onOrder(target);
+                            final target = NotificationDestination.resolve(
+                              item.targetScreen,
+                              item.targetId,
+                              legacyOrder: true,
+                            );
+                            switch (target.kind) {
+                              case NotificationDestinationKind.none:
+                                break;
+                              case NotificationDestinationKind.courierTask:
+                              case NotificationDestinationKind.order:
+                                Navigator.of(context).pop();
+                                if (target.id case final id?) onOrder(id);
+                              case NotificationDestinationKind.offers:
+                              case NotificationDestinationKind.store:
+                              case NotificationDestinationKind.product:
+                              case NotificationDestinationKind.appUpdate:
+                                Navigator.of(context).pop();
+                                onTarget(
+                                  NotificationTap(
+                                    screen: item.targetScreen ?? '',
+                                    targetId: item.targetId ?? '',
+                                  ),
+                                );
                             }
                           },
                         );

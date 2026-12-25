@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:sangoub_customer_app/core/services/courier_service.dart';
+import 'package:sangoub_customer_app/models/notification_tap.dart';
 import 'package:sangoub_customer_app/models/user_model.dart';
 import 'package:sangoub_customer_app/providers/auth_provider.dart';
 import 'package:sangoub_customer_app/providers/courier_controller.dart';
@@ -19,6 +20,9 @@ import 'bundled_fonts.dart';
 class _Courier extends Fake with ChangeNotifier implements AuthProvider {
   @override
   bool get isCourierMode => true;
+
+  @override
+  String? get authenticatedUserId => 'c1';
 
   @override
   UserModel? get currentUser =>
@@ -453,6 +457,63 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('courier-push-off')), findsOneWidget);
     expect(find.text('تفعيل الإشعارات'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
+  testWidgets('a tapped notification opens the courier order it is about', (
+    tester,
+  ) async {
+    await loadBundledTestFonts();
+    final server = _Server()
+      ..tasks = [
+        {
+          'id': 'o1',
+          'orderNumber': 'SNG-7',
+          'orderStatus': 'ready',
+          'profileName': 'أحمد',
+          'paymentMethod': 'cash',
+          'total': 95,
+          'amountToCollect': 95,
+          'items': <Object>[],
+          'pickupPoints': <Object>[],
+          'stops': <Object>[],
+          'received': true,
+        },
+      ];
+    final controller = CourierController(service: server.service());
+    final screen = GlobalKey<CourierHomeScreenState>();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>(
+        create: (_) => _Courier(),
+        child: MaterialApp(
+          home: CourierHomeScreen(
+            key: screen,
+            controller: controller,
+            pushStatus: (_) async => true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // An order that is not the courier's opens the tasks, not a page.
+    await tester.runAsync(
+      () => screen.currentState!.openNotification(
+        const NotificationTap(screen: 'courier-tasks', targetId: 'other'),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CourierOrderScreen), findsNothing);
+
+    await tester.runAsync(
+      () => screen.currentState!.openNotification(
+        const NotificationTap(screen: 'courier-tasks', targetId: 'o1'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CourierOrderScreen), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     controller.dispose();

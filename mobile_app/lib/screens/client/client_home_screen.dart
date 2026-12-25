@@ -48,6 +48,10 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   /// Only the launcher listens to this, so scrolling never rebuilds the tabs.
   final _launcherVisible = ValueNotifier<bool>(true);
 
+  /// The courier screens, when a courier is signed in: they open their own
+  /// notifications.
+  final _courier = GlobalKey<CourierHomeScreenState>();
+
   bool _onUserScroll(UserScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
     switch (notification.direction) {
@@ -162,6 +166,14 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       },
       navigate: (target) async {
         if (!mounted) return;
+        if (context.read<AuthProvider>().isCourierMode) {
+          // Right after sign-in the courier screens appear with the next frame.
+          if (_courier.currentState == null) {
+            await WidgetsBinding.instance.endOfFrame;
+          }
+          await _courier.currentState?.openNotification(target);
+          return;
+        }
         if (target.isInbox) {
           await _openNotifications();
           return;
@@ -273,7 +285,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     final auth = Provider.of<AuthProvider>(context);
     // An approved courier signed in with the administration's email and
     // password works from the courier screens; everyone else shops.
-    if (auth.isCourierMode) return const CourierHomeScreen();
+    if (auth.isCourierMode) return CourierHomeScreen(key: _courier);
     // A store account manages its store on the website, not in the customer app.
     if (auth.isMerchantAccount) return const MerchantAccountScreen();
     final cart = Provider.of<CartProvider>(context);

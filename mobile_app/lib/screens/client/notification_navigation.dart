@@ -81,6 +81,8 @@ Future<void> openCustomerNotificationTarget(
           const SnackBar(content: Text('حدّث سنجوب من متجر التطبيقات.')),
         );
       }
+    // Couriers open their own work from the courier screens.
+    case NotificationDestinationKind.courierTask:
     case NotificationDestinationKind.none:
       break;
   }

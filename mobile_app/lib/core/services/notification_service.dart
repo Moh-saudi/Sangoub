@@ -165,7 +165,11 @@ class NotificationService with WidgetsBindingObserver {
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
         _receiveRemoteTap,
       );
-      final initial = await _fcm.getInitialMessage();
+      // Never let a phone that does not answer hold up the rest.
+      final initial = await _fcm.getInitialMessage().timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => null,
+      );
       if (initial != null) _receiveRemoteTap(initial);
     } catch (error) {
       debugPrint('FCM initialization unavailable: ${error.runtimeType}');

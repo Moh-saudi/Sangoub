@@ -441,6 +441,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           NotificationDestinationKind.store => Icons.storefront_outlined,
           NotificationDestinationKind.product => Icons.shopping_bag_outlined,
           NotificationDestinationKind.appUpdate => Icons.system_update_rounded,
+          NotificationDestinationKind.courierTask => Icons.two_wheeler_rounded,
           NotificationDestinationKind.none => switch (notification.type) {
             _ when orderNotice => Icons.receipt_long_outlined,
             'promo' => Icons.local_offer_outlined,
@@ -450,7 +451,9 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         };
     final image = notification.imageUrl;
     final date = notification.createdAt?.toLocal();
-    final hasDestination = destination != NotificationDestinationKind.none;
+    final hasDestination =
+        destination != NotificationDestinationKind.none &&
+        destination != NotificationDestinationKind.courierTask;
     final title =
         stage?.label ??
         (orderNotice

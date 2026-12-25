@@ -5,6 +5,9 @@ enum NotificationDestinationKind {
   store,
   product,
   appUpdate,
+
+  /// A courier's order, or the courier's tasks when no order is named.
+  courierTask,
 }
 
 class NotificationDestination {
@@ -26,6 +29,12 @@ class NotificationDestination {
     if (target == 'app_update') {
       return const NotificationDestination(
         NotificationDestinationKind.appUpdate,
+      );
+    }
+    if (target == 'courier-tasks') {
+      return NotificationDestination(
+        NotificationDestinationKind.courierTask,
+        id.isEmpty ? null : id,
       );
     }
     if (id.isEmpty) {

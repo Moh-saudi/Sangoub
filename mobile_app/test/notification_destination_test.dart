@@ -85,4 +85,19 @@ void main() {
       isTrue,
     );
   });
+
+  test('a courier notification opens the courier order or the tasks', () {
+    final order = NotificationDestination.resolve('courier-tasks', 'order-1');
+    expect(order.kind, NotificationDestinationKind.courierTask);
+    expect(order.id, 'order-1');
+    expect(NotificationDestination.resolve('courier-tasks', '').id, isNull);
+    expect(
+      NotificationTap.fromData({
+        'screen': 'courier-tasks',
+        'targetId': 'order-1',
+        'userId': 'c1',
+      }).isSupported,
+      isTrue,
+    );
+  });
 }

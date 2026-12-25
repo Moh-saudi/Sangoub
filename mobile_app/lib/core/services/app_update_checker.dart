@@ -84,8 +84,16 @@ class AppUpdateChecker {
         // No network: nothing to open.
       }
     }
+    // Until the App Store page exists, iPhones get new versions from TestFlight.
+    if (url == null && !kIsWeb && Platform.isIOS) {
+      url = Uri.parse('itms-beta://');
+    }
     if (url == null) return false;
-    return launchUrl(url, mode: LaunchMode.externalApplication);
+    try {
+      return await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Asks a moment after the first screen is up, once per app start.
