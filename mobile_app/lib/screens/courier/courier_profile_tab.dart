@@ -521,19 +521,22 @@ class _CourierProfileTabState extends State<CourierProfileTab>
     String? subtitle,
     required VoidCallback onTap,
     bool chevron = true,
-  }) => ListTile(
-    key: key,
-    onTap: onTap,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-    leading: Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-      child: Icon(icon, size: 20, color: color),
+  }) => Material(
+    type: MaterialType.transparency,
+    child: ListTile(
+      key: key,
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+        child: Icon(icon, size: 20, color: color),
+      ),
+      title: Text(title, style: courierText(14, weight: FontWeight.w800, color: color == CourierColors.red ? color : CourierColors.ink)),
+      subtitle: subtitle == null ? null : Text(subtitle, style: courierText(12, color: CourierColors.muted)),
+      trailing: chevron ? const Icon(Icons.chevron_left_rounded, color: CourierColors.muted) : null,
     ),
-    title: Text(title, style: courierText(14, weight: FontWeight.w800, color: color == CourierColors.red ? color : CourierColors.ink)),
-    subtitle: subtitle == null ? null : Text(subtitle, style: courierText(12, color: CourierColors.muted)),
-    trailing: chevron ? const Icon(Icons.chevron_left_rounded, color: CourierColors.muted) : null,
   );
 
   Widget _line(String label, String value, {Color? color}) => CourierRow(
