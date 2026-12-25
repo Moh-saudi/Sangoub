@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 device=$1
 app=$2
 work=$(mktemp -d)
-xcodegen generate --quiet --project "$work" --spec project.yml --project-root .
+cp project.yml TapTest.swift "$work/"
+(cd "$work" && xcodegen generate --quiet) || exit 1
 xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl install "$device" "$app"
 xcodebuild build-for-testing -quiet -project "$work/TapTest.xcodeproj" -scheme TapTest \
