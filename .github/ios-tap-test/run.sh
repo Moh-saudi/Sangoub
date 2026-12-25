@@ -2,14 +2,17 @@
 # Usage: run.sh <simulator id> <Runner.app>. Sends notifications to the app on
 # the simulator while TapTest taps them.
 set -u
+step() { echo "$(date -u +%T) $*"; }
 cd "$(dirname "$0")"
 device=$1
 app=$2
 work=$(mktemp -d)
 cp project.yml TapTest.swift "$work/"
 (cd "$work" && xcodegen generate --quiet) || exit 1
+step "starting the simulator"
 xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl install "$device" "$app"
+step "building the tap test"
 xcodebuild build-for-testing -quiet -project "$work/TapTest.xcodeproj" -scheme TapTest \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/dd" || exit 1
 
@@ -24,12 +27,15 @@ check() { # <test> <title> <screen>
     done
   ) &
   local sender=$!
+  step "$1"
   xcodebuild test-without-building -project "$work/TapTest.xcodeproj" -scheme TapTest \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/dd" \
-    -parallel-testing-enabled NO -only-testing:"TapTest/TapTest/$1" > "$work/$1.log" 2>&1
-  local code=$?
+    -parallel-testing-enabled NO -test-timeouts-enabled YES \
+    -maximum-test-execution-time-allowance 360 \
+    -only-testing:"TapTest/TapTest/$1" 2>&1 | cut -c1-220 |
+    grep --line-buffered -vE "^ *$|DVT|IDETest|Command line"
+  local code=${PIPESTATUS[0]}
   kill "$sender"
-  grep -E "TAPTEST|error:|Test Case.*(passed|failed)" -A60 "$work/$1.log" | cut -c1-220 | head -150
   if [ $code -ne 0 ]; then
     echo "--- app log for $1"
     xcrun simctl spawn "$device" log show --last 4m --style compact \
