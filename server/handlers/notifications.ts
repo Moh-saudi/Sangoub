@@ -2,6 +2,7 @@ import { sendOrderInvoiceEmail } from '../orderInvoiceEmail.ts';
 import { operationIdentity } from '../operations.ts';
 import { requireAdmin, AdminError, adminError } from '../adminRequest.ts';
 import { personSearch, splitAudiences, type RoleAudience } from '../notificationAudience.ts';
+import { describePushFailures, pushFailureRecord, type PushFailure } from '../pushFailures.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
@@ -460,6 +461,7 @@ export async function sendPushToUsers(
   let failureCount = 0;
   let fcmError: string | null = null;
   const invalidDeviceIds: string[] = [];
+  const failures: PushFailure[] = [];
 
   try {
     const messaging = firebaseMessagingService();
@@ -489,6 +491,7 @@ export async function sendPushToUsers(
       failureCount += response.failureCount;
       response.responses.forEach((result, index) => {
         const code = result.error?.code || '';
+        if (!result.success) failures.push({ platform: batch[index].platform, code, detail: result.error?.message });
         if (!result.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(code))
           invalidDeviceIds.push(batch[index].id);
       });
@@ -497,6 +500,9 @@ export async function sendPushToUsers(
     fcmError = error?.message || 'تعذر الاتصال بخدمة التنبيهات.';
     failureCount = devices.length - successCount;
   }
+
+  fcmError ??= pushFailureRecord(failures);
+  if (failures.length) console.warn('Push failures:', fcmError);
 
   // 4. Disable invalid tokens
   if (invalidDeviceIds.length) {
@@ -515,7 +521,7 @@ export async function sendPushToUsers(
         ? 'partial'
         : 'failed';
 
-  return { successCount, failureCount, recipientCount: userIds.length, deviceCount: devices.length, fcmDeliveryStatus, fcmError };
+  return { successCount, failureCount, recipientCount: userIds.length, deviceCount: devices.length, fcmDeliveryStatus, fcmError, failureText: describePushFailures(failures) };
 }
 
 export default async function handler(req: any, res: any) {
@@ -890,12 +896,13 @@ export default async function handler(req: any, res: any) {
     if (enablePush) {
       if (pushResult.successCount > 0) {
         summaryParts.push(`وصل إشعار Push إلى ${pushResult.successCount} من أصل ${pushResult.deviceCount} جهاز`);
+        if (pushResult.failureText) summaryParts.push(`لم يصل إلى ${pushResult.failureText}`);
       } else if (pushResult.fcmDeliveryStatus === 'delivered') {
         summaryParts.push(`لم يصل الإشعار لأي هاتف مسجّل الدخول: لا يوجد جهاز مسجّل للإشعارات عند ${userIds.length} مستخدم في هذه الفئة. أُرسل فقط للهواتف التي تستخدم التطبيق كزائر، ويظهر للباقين في صندوق التنبيهات عند فتح التطبيق`);
       } else if (pushResult.fcmDeliveryStatus === 'recorded_only') {
         summaryParts.push('لم يصل الإشعار لأي هاتف: لا يوجد جهاز مسجّل للإشعارات في هذه الفئة. حُفظ في صندوق التنبيهات ويظهر عند فتح التطبيق');
       } else {
-        summaryParts.push(pushResult.fcmError || 'تعذر إرسال إشعار Push للأجهزة');
+        summaryParts.push(pushResult.failureText ? `لم يصل الإشعار إلى ${pushResult.failureText}` : pushResult.fcmError || 'تعذر إرسال إشعار Push للأجهزة');
       }
     }
     if (enableEmail) {
