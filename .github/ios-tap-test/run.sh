@@ -17,6 +17,8 @@ cp project.yml TapTest.swift "$work/"
 step "starting the simulator"
 xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl install "$device" "$app"
+# The location question would cover the screen and block every tap.
+xcrun simctl privacy "$device" grant location $id
 step "building"
 xcodebuild build-for-testing -quiet -project "$work/TapTest.xcodeproj" -scheme TapTest \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/dd" || exit 1
