@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -109,7 +110,33 @@ class NotificationService with WidgetsBindingObserver {
     );
   }
 
+  static const _nativeTaps = MethodChannel('sangoub/notification_taps');
+
+  /// Receives tapped notifications straight from the iPhone app. The messaging
+  /// plugin loses taps when iOS starts the app or its own setup runs late; a
+  /// tap both report is opened once, by its message id.
+  Future<void> _listenForNativeTaps() async {
+    if (!_isIos) return;
+    _nativeTaps.setMethodCallHandler((call) async {
+      if (call.method == 'tapped') _receiveNativeTap(call.arguments);
+    });
+    try {
+      final waiting = await _nativeTaps.invokeListMethod<Object?>('listen');
+      waiting?.forEach(_receiveNativeTap);
+    } catch (error) {
+      debugPrint('Notification taps unavailable: ${error.runtimeType}');
+    }
+  }
+
+  void _receiveNativeTap(Object? value) {
+    final tap = NotificationTap.fromNative(value);
+    if (tap == null) return;
+    _inboxUpdates.add(null);
+    _taps.add(tap);
+  }
+
   Future<void> _initialize() async {
+    await _listenForNativeTaps();
     await _localNotifications.initialize(
       const InitializationSettings(
         android: AndroidInitializationSettings(NotificationPresentation.icon),

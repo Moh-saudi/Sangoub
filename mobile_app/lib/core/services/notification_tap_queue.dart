@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'package:flutter/foundation.dart';
 import '../../models/notification_tap.dart';
 
 /// Holds cold-start taps until the customer shell has replaced the splash.
@@ -63,7 +64,8 @@ class NotificationTapQueue {
             _handled.add(tap.key);
             if (_handled.length > 64) _handled.remove(_handled.first);
           }
-        } catch (_) {
+        } catch (error) {
+          debugPrint('Notification tap not opened: $error');
           // A failed navigation may be retried by tapping the notification again.
         } finally {
           _active = null;

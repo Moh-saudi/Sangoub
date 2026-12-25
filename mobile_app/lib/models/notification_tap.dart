@@ -37,6 +37,14 @@ class NotificationTap {
     );
   }
 
+  /// A tapped push message as the iPhone app passes it on.
+  static NotificationTap? fromNative(Object? value) {
+    if (value is! Map) return null;
+    final data = value.map((key, item) => MapEntry('$key', item));
+    final id = data['gcm.message_id'];
+    return NotificationTap.fromData(data, messageId: id is String ? id : null);
+  }
+
   String get key => messageId != null && messageId!.isNotEmpty
       ? 'message:$messageId'
       : 'target:$screen:$targetId:${ownerId ?? ''}';

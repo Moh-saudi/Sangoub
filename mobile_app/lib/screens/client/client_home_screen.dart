@@ -144,7 +144,28 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     }
   }
 
+  /// A notification can start the app before the account has loaded. Wait for
+  /// it, so a courier's tap is not opened in the customer screens.
+  Future<void> _accountReady() async {
+    final auth = context.read<AuthProvider>();
+    bool loading() =>
+        auth.isAuthenticated && auth.currentUser == null && auth.isLoading;
+    if (!loading()) return;
+    final ready = Completer<void>();
+    void check() {
+      if (!loading() && !ready.isCompleted) ready.complete();
+    }
+
+    auth.addListener(check);
+    await ready.future.timeout(const Duration(seconds: 10), onTimeout: () {});
+    auth.removeListener(check);
+    // The right screens appear with the next frame.
+    if (mounted) await WidgetsBinding.instance.endOfFrame;
+  }
+
   Future<void> _handleNotificationTap(NotificationTap tap) async {
+    if (!mounted) return;
+    await _accountReady();
     if (!mounted) return;
     await NotificationTapRouter(
       currentOwner: () =>

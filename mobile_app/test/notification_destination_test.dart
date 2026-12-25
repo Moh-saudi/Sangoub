@@ -100,4 +100,20 @@ void main() {
       isTrue,
     );
   });
+
+  test('a tap passed on by the iPhone app opens its target once', () {
+    final tap = NotificationTap.fromNative({
+      'gcm.message_id': 'm1',
+      'screen': 'offers',
+      'userId': 'account-a',
+    })!;
+    expect(tap.screen, 'offers');
+    expect(tap.ownerId, 'account-a');
+    // The same key as the messaging plugin's report, so it opens once.
+    expect(
+      tap.key,
+      NotificationTap.fromData({'screen': 'offers'}, messageId: 'm1').key,
+    );
+    expect(NotificationTap.fromNative(null), isNull);
+  });
 }
