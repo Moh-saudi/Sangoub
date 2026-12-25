@@ -60,6 +60,7 @@ class NotificationTapQueue {
         _active = tap;
         try {
           await _handler!(tap);
+          debugPrint('Notification tap opened: ${tap.screen}');
           if (epoch == _epoch && tap.messageId != null) {
             _handled.add(tap.key);
             if (_handled.length > 64) _handled.remove(_handled.first);

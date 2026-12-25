@@ -1,52 +1,75 @@
 #!/bin/bash
-# Usage: run.sh <simulator id> <Runner.app>. Sends notifications to the app on
-# the simulator while TapTest taps them.
+# Usage: run.sh <simulator id> <Runner.app> <output folder>. Sends push
+# messages to the app on the simulator, taps them, and checks in the app's log
+# that the right screen opened. A picture of each result is saved.
 set -u
-step() { echo "$(date -u +%T) $*"; }
 cd "$(dirname "$0")"
 device=$1
 app=$2
+out=$3
+id=com.el7lm.sangoub
 work=$(mktemp -d)
+mkdir -p "$out"
+step() { echo "TAPTEST $(date -u +%T) $*"; }
+
 cp project.yml TapTest.swift "$work/"
 (cd "$work" && xcodegen generate --quiet) || exit 1
 step "starting the simulator"
 xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl install "$device" "$app"
-step "building the tap test"
+step "building"
 xcodebuild build-for-testing -quiet -project "$work/TapTest.xcodeproj" -scheme TapTest \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/dd" || exit 1
+xcrun simctl spawn "$device" log stream --style compact \
+  --predicate 'process == "Runner"' > "$work/app.log" 2>/dev/null &
+logger=$!
 
-check() { # <test> <title> <screen>
-  (
-    while true; do
-      sleep 12
-      n=$RANDOM$RANDOM
-      printf '{"aps":{"alert":{"title":"%s","body":"%s"},"sound":"sangoub_chime.wav"},"gcm.message_id":"%s","type":"general","screen":"%s"}' \
-        "$2" "$n" "$n" "$3" > "$work/push.apns"
-      xcrun simctl push "$device" com.el7lm.sangoub "$work/push.apns" >/dev/null 2>&1
-    done
-  ) &
-  local sender=$!
-  step "$1"
+touch_screen() { # <test>
   xcodebuild test-without-building -project "$work/TapTest.xcodeproj" -scheme TapTest \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/dd" \
     -parallel-testing-enabled NO -test-timeouts-enabled YES \
-    -maximum-test-execution-time-allowance 360 \
-    -only-testing:"TapTest/TapTest/$1" 2>&1 | cut -c1-220 |
-    grep --line-buffered -vE "^ *$|DVT|IDETest|Command line"
-  local code=${PIPESTATUS[0]}
+    -maximum-test-execution-time-allowance 180 \
+    -only-testing:"TapTest/TapTest/$1" 2>&1 |
+    grep -E "error:|Test Case.*(passed|failed)" | cut -c1-220
+}
+
+check() { # <name> <running|closed> <screen>
+  step "$1"
+  xcrun simctl launch "$device" $id >/dev/null
+  sleep 20
+  if [ "$2" = closed ]; then xcrun simctl terminate "$device" $id; fi
+  local before
+  before=$(wc -l < "$work/app.log")
+  (
+    while true; do
+      sleep 10
+      n=$RANDOM$RANDOM
+      printf '{"aps":{"alert":{"title":"TAP-CHECK","body":"%s"}},"gcm.message_id":"%s","type":"general","screen":"%s"}' \
+        "$n" "$n" "$3" > "$work/push.apns"
+      xcrun simctl push "$device" $id "$work/push.apns" >/dev/null 2>&1
+    done
+  ) &
+  local sender=$!
+  touch_screen testTapNotification
   kill "$sender"
-  if [ $code -ne 0 ]; then
-    echo "--- app log for $1"
-    xcrun simctl spawn "$device" log show --last 4m --style compact \
-      --predicate 'process == "Runner"' 2>/dev/null |
-      grep -iE "flutter|notification|messag" | cut -c1-260 | tail -80
+  sleep 25
+  xcrun simctl io "$device" screenshot "$out/$1.png" >/dev/null 2>&1
+  if tail -n +"$before" "$work/app.log" | grep -q "Notification tap opened: $3"; then
+    step "$1: OPENED"
+  else
+    step "$1: NOT OPENED"
+    tail -n +"$before" "$work/app.log" | grep -iE "flutter|notif|messag|error" | cut -c1-240 | tail -60
+    failed=1
   fi
-  return $code
+  xcrun simctl terminate "$device" $id
 }
 
 failed=0
-check testOffersFromBackground OFFERS-CHECK offers || failed=1
-check testOffersFromClosed OFFERS-CHECK offers || failed=1
-check testUpdateFromClosed UPDATE-CHECK app_update || failed=1
+step "first start"
+xcrun simctl launch "$device" $id >/dev/null
+touch_screen testAllowNotifications
+check tap-offers-running running offers
+check tap-offers-closed closed offers
+check tap-update-closed closed app_update
+kill "$logger"
 exit $failed

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       store_media:
-        description: Only take the App Store pictures and video
+        description: Only test notification taps and take the App Store pictures
         type: boolean
         default: false
   pull_request:
@@ -71,7 +71,7 @@ jobs:
           xcodebuild test -quiet -workspace ios/Runner.xcworkspace -scheme Runner \
             -destination "platform=iOS Simulator,id=$device" -only-testing:RunnerTests
   ios-tap-test:
-    if: github.event_name == 'workflow_dispatch' && !inputs.store_media
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -98,43 +98,34 @@ jobs:
       - run: which xcodegen || brew install --quiet xcodegen
       - run: flutter pub get --enforce-lockfile
       - run: flutter build ios --debug --simulator --no-pub
-      - name: Tap real notifications on a simulator
-        timeout-minutes: 35
-        run: |
-          device=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,v in sorted(json.load(sys.stdin)['devices'].items(), reverse=True) if 'iOS' in r for d in v if d['name'].startswith('iPhone')))")
-          ../.github/ios-tap-test/run.sh "$device" "$PWD/build/ios/iphonesimulator/Runner.app"
-  ios-store-media:
-    if: github.event_name == 'workflow_dispatch' && inputs.store_media
-    runs-on: macos-26
-    env:
-      BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
-    defaults:
-      run:
-        working-directory: mobile_app
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.44.6'
-          channel: stable
-          cache: true
-      - run: which xcodegen || brew install --quiet xcodegen
-      - run: flutter pub get --enforce-lockfile
-      - run: flutter build ios --debug --simulator --no-pub
-      - name: Take the pictures and the video
-        timeout-minutes: 30
+      - name: Choose the simulator
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,v in sorted(json.load(sys.stdin)['devices'].items(), reverse=True) if 'iOS' in r for d in v if d['name'].endswith('Pro Max')))")
-          ../.github/ios-store-media/run.sh "$device" "$PWD/build/ios/iphonesimulator/Runner.app" "$RUNNER_TEMP/media"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          echo "APP=$PWD/build/ios/iphonesimulator/Runner.app" >> "$GITHUB_ENV"
+          echo "MEDIA=$RUNNER_TEMP/media" >> "$GITHUB_ENV"
+      - name: Tap real notifications on a simulator
+        id: tap
+        continue-on-error: true
+        timeout-minutes: 25
+        run: ../.github/ios-tap-test/run.sh "$DEVICE" "$APP" "$MEDIA"
+      - name: Take the App Store pictures and video
+        if: inputs.store_media
+        continue-on-error: true
+        timeout-minutes: 25
+        run: ../.github/ios-store-media/run.sh "$DEVICE" "$APP" "$MEDIA"
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-store-media
+          name: ios-pictures-${{ matrix.runner }}
           path: ${{ runner.temp }}/media
       - name: Print the pictures as text
         run: |
-          cd "$RUNNER_TEMP/media"
+          cd "$MEDIA"
           for file in *.png; do
             echo "FILE $file"
             base64 -i "$file" | fold -w 4000
             echo "END $file"
           done
+      - name: Fail when a notification opened the wrong screen
+        if: steps.tap.outcome != 'success'
+        run: exit 1

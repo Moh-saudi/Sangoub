@@ -39,6 +39,17 @@ final class StoreMedia: XCTestCase {
     sleep(2)
   }
 
+  /// The app's moving pictures never rest, and the test tool waits for that
+  /// before every touch. Skip the wait.
+  override class func setUp() {
+    let name = NSSelectorFromString("waitForQuiescenceIncludingAnimationsIdle:isPreEvent:")
+    guard let process = NSClassFromString("XCUIApplicationProcess"),
+      let method = class_getInstanceMethod(process, name)
+    else { return }
+    let skip: @convention(block) (AnyObject, Bool, Bool) -> Void = { _, _, _ in }
+    method_setImplementation(method, imp_implementationWithBlock(skip))
+  }
+
   func testWalk() {
     continueAfterFailure = true
     app.launch()
