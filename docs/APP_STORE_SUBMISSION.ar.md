@@ -31,7 +31,7 @@
 - تابع حالة الطلب وموقع المندوب على الخريطة.
 - احفظ عناوينك واطلب مرة أخرى بسهولة.
 
-التوصيل متاح في مناطق الخدمة داخل مصر.
+التوصيل متاح في العاصمة الإدارية الجديدة والحي الحكومي ومناطق الخدمة في القاهرة.
 ```
 
 ## خصوصية التطبيق (App Privacy)
@@ -55,7 +55,7 @@
 ## ملاحظات للمراجِع (Review Notes)
 
 ```
-Sangoub delivers food, groceries and pharmacy items in Egypt. All payments are for physical goods delivered to the customer, so In-App Purchase is not used.
+Sangoub delivers food, groceries and pharmacy items in Egypt: the New Administrative Capital, its Government District, and service areas in Cairo. To test an order from outside these areas, choose a delivery address in the Government District by hand. All payments are for physical goods delivered to the customer, so In-App Purchase is not used.
 
 Browsing works without an account. Sign-in is needed only to place an order.
 
@@ -65,7 +65,7 @@ Two demo accounts are provided:
 
 Background location: only couriers use it. It starts when the courier turns on "متاح" (available) on the courier home screen, so nearby orders can reach them and the customer can follow the delivery. It stops when they turn it off. Customers are never tracked in the background.
 
-AI: the grouped order screen can turn a voice recording or a photo of a shopping list into products, using Google Gemini. The app names the service and asks for permission before the first use. The customer can refuse and type the list.
+AI: the grouped order screen can turn a voice recording or a photo of a shopping list into products, using a third-party AI service. The app says so and asks for permission before the first use. The customer can refuse and type the list.
 
 Account deletion: Account > Settings > Account details > Delete account. Courier accounts are created by our administration, not in the app.
 
@@ -76,10 +76,10 @@ Courier account: [email] / [password]
 
 - [ ] حساب تجريبي لعميل وحساب لمندوب مفعّل، وكلمتا المرور في App Store Connect فقط.
 - [ ] متجر واحد على الأقل مفتوح ومتاح للطلب في وقت المراجعة.
-- [ ] لقطات شاشة حقيقية من النسخة المرسلة.
-- [ ] تجربة الدخول بحساب Apple بنجاح.
+- [ ] لقطات شاشة آيفون حقيقية من النسخة المرسلة. الإصدار الأول للآيفون فقط، فلا حاجة لصور الآيباد.
+- [x] تجربة الدخول بحساب Apple بنجاح.
 - [ ] استبيان العمر (Age Rating).
 - [ ] التوفر: مصر.
-- [ ] مفتاح Gemini على خطة مدفوعة، لأن سياستنا تقول إن الشركاء لا يستخدمون البيانات لأغراضهم.
+- [ ] خدمة الذكاء الاصطناعي على خطة مدفوعة، لأن سياستنا تقول إن الشركاء لا يستخدمون البيانات لأغراضهم.
 
 بعد النشر: ضع رابط التطبيق في `iosStoreUrl` داخل `public/app/android-version.json`، ليفتح إشعار التحديث صفحة App Store بدل TestFlight.

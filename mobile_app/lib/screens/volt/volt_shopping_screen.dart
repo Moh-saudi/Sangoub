@@ -470,18 +470,18 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       builder: (dialog) => AlertDialog(
         title: const Text('قراءة القائمة بالذكاء الاصطناعي'),
         content: const Text(
-          'لتحويل صوتك أو صورة قائمتك إلى منتجات، يرسل سنجوب التسجيل أو الصورة إلى خدمة Gemini من شركة Google. لا نرسل معها اسمك أو رقمك أو عنوانك.\n\nيمكنك الرفض وكتابة القائمة بنفسك.',
+          'لتحويل التسجيل الصوتي أو صورة القائمة إلى منتجات، يتم إرسالها إلى خدمة ذكاء اصطناعي خارجية لقراءتها، بدون إرفاق بيانات الحساب.\n\nيمكن الرفض وكتابة القائمة يدويًا.',
         ),
         actions: [
           TextButton(
             key: const ValueKey('volt-ai-refuse'),
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('سأكتبها بنفسي'),
+            child: const Text('كتابة القائمة'),
           ),
           TextButton(
             key: const ValueKey('volt-ai-allow'),
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('أوافق'),
+            child: const Text('موافقة'),
           ),
         ],
       ),

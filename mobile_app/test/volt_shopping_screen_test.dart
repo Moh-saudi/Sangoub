@@ -405,7 +405,7 @@ void main() {
 
     await tester.tap(mic);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Gemini'), findsOneWidget);
+    expect(find.textContaining('خدمة ذكاء اصطناعي خارجية'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('volt-ai-refuse')));
     await tester.pumpAndSettle();
     expect(stop, findsNothing);
