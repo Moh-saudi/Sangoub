@@ -29,7 +29,7 @@ touch_screen() { # <test>
   xcodebuild test-without-building -project "$work/TapTest.xcodeproj" -scheme TapTest \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/dd" \
     -parallel-testing-enabled NO -test-timeouts-enabled YES \
-    -maximum-test-execution-time-allowance 180 \
+    -maximum-test-execution-time-allowance 420 \
     -only-testing:"TapTest/TapTest/$1" 2>&1 |
     grep -E "error:|Test Case.*(passed|failed)" | cut -c1-220
 }
@@ -72,8 +72,8 @@ failed=0
 step "first start"
 xcrun simctl launch "$device" $id >/dev/null
 touch_screen testAllowNotifications
+check tap-update-closed closed app_update
 check tap-offers-running running offers
 check tap-offers-closed closed offers
-check tap-update-closed closed app_update
 kill "$logger"
 exit $failed

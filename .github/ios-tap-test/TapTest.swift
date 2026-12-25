@@ -15,8 +15,15 @@ final class TapTest: XCTestCase {
     XCUIDevice.shared.press(.home)
     let banner = springboard.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS 'TAP-CHECK'")).firstMatch
-    XCTAssertTrue(banner.waitForExistence(timeout: 90), "no notification appeared")
-    banner.tap()
-    sleep(4)
+    // A banner can leave between seeing it and touching it, so touch its place
+    // on the screen and try the next one until the app is in front.
+    let app = XCUIApplication(bundleIdentifier: "com.el7lm.sangoub")
+    for _ in 1...6 {
+      guard banner.waitForExistence(timeout: 60) else { break }
+      springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+      sleep(4)
+      if app.state == .runningForeground { return }
+    }
+    XCTFail("no notification could be tapped")
   }
 }
