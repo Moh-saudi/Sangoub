@@ -1,0 +1,19 @@
+name: StoreMedia
+options:
+  bundleIdPrefix: com.el7lm.sangoub.check
+targets:
+  StoreMedia:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: '16.0'
+    sources: [StoreMedia.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: 'YES'
+      CODE_SIGNING_ALLOWED: 'NO'
+schemes:
+  StoreMedia:
+    build:
+      targets:
+        StoreMedia: [test]
+    test:
+      targets: [StoreMedia]

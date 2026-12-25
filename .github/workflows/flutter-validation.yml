@@ -1,6 +1,11 @@
 name: Flutter contract validation
 on:
   workflow_dispatch:
+    inputs:
+      store_media:
+        description: Only take the App Store pictures and video
+        type: boolean
+        default: false
   pull_request:
     paths: ['mobile_app/**', '.github/workflows/flutter-validation.yml']
   push:
@@ -10,6 +15,7 @@ permissions:
   contents: read
 jobs:
   validate-flutter:
+    if: ${{ !inputs.store_media }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,7 +30,7 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
   validate-ios:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.store_media
     runs-on: macos-26
     env:
       BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
@@ -43,7 +49,7 @@ jobs:
       - run: flutter build ios --release --no-codesign --no-pub
       - run: plutil -lint build/ios/iphoneos/Runner.app/Info.plist build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
   ios-launch-test:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.store_media
     runs-on: macos-26
     env:
       BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
@@ -65,7 +71,7 @@ jobs:
           xcodebuild test -quiet -workspace ios/Runner.xcworkspace -scheme Runner \
             -destination "platform=iOS Simulator,id=$device" -only-testing:RunnerTests
   ios-tap-test:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.store_media
     strategy:
       fail-fast: false
       matrix:
@@ -97,3 +103,38 @@ jobs:
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,v in sorted(json.load(sys.stdin)['devices'].items(), reverse=True) if 'iOS' in r for d in v if d['name'].startswith('iPhone')))")
           ../.github/ios-tap-test/run.sh "$device" "$PWD/build/ios/iphonesimulator/Runner.app"
+  ios-store-media:
+    if: github.event_name == 'workflow_dispatch' && inputs.store_media
+    runs-on: macos-26
+    env:
+      BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+      - run: which xcodegen || brew install --quiet xcodegen
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ios --debug --simulator --no-pub
+      - name: Take the pictures and the video
+        timeout-minutes: 30
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,v in sorted(json.load(sys.stdin)['devices'].items(), reverse=True) if 'iOS' in r for d in v if d['name'].endswith('Pro Max')))")
+          ../.github/ios-store-media/run.sh "$device" "$PWD/build/ios/iphonesimulator/Runner.app" "$RUNNER_TEMP/media"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-store-media
+          path: ${{ runner.temp }}/media
+      - name: Print the pictures as text
+        run: |
+          cd "$RUNNER_TEMP/media"
+          for file in *.png; do
+            echo "FILE $file"
+            base64 -i "$file" | fold -w 4000
+            echo "END $file"
+          done
