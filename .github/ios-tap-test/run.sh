@@ -41,7 +41,7 @@ check() { # <name> <running|closed> <screen>
   sleep 20
   if [ "$2" = closed ]; then xcrun simctl terminate "$device" $id; fi
   local before
-  before=$(wc -l < "$work/app.log")
+  before=$(($(wc -l < "$work/app.log") + 1)) # macOS pads the number with spaces
   (
     while true; do
       sleep 12
@@ -57,11 +57,12 @@ check() { # <name> <running|closed> <screen>
   step "$1: tapped"
   sleep 25
   xcrun simctl io "$device" screenshot "$out/$1.png" >/dev/null 2>&1
-  if tail -n +"$before" "$work/app.log" | grep -q "Notification tap opened: $3"; then
+  tail -n +"$before" "$work/app.log" > "$work/part.log"
+  if grep "Notification tap opened: $3" "$work/part.log" | cut -c1-200; [ "${PIPESTATUS[0]}" = 0 ]; then
     step "$1: OPENED"
   else
     step "$1: NOT OPENED"
-    tail -n +"$before" "$work/app.log" | grep -iE "flutter|notif|messag|error" | cut -c1-240 | tail -60
+    grep -iE "flutter|notif|messag|error" "$work/part.log" | cut -c1-240 | tail -60
     failed=1
   fi
   xcrun simctl terminate "$device" $id

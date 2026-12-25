@@ -11,6 +11,8 @@ final class TapTest: XCTestCase {
   }
 
   func testTapNotification() {
+    // iOS shows no banner over the open app; leave it running behind.
+    XCUIDevice.shared.press(.home)
     let banner = springboard.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS 'TAP-CHECK'")).firstMatch
     XCTAssertTrue(banner.waitForExistence(timeout: 90), "no notification appeared")
