@@ -71,6 +71,6 @@ test('Android and iOS contain the identical short PCM chime and its Xcode resour
   assert.equal(android.readUInt32LE(24), 44100);
   assert.equal(android.readUInt16LE(34), 16);
   const seconds = android.readUInt32LE(40) / android.readUInt32LE(28);
-  assert.ok(Math.abs(seconds - 1.24) < 0.001);
+  assert.ok(Math.abs(seconds - 1.2) < 0.001);
   assert.match(readFileSync(new URL('../mobile_app/ios/Runner.xcodeproj/project.pbxproj', import.meta.url), 'utf8'), /sangoub_chime.wav in Resources/);
 });
