@@ -38,6 +38,7 @@ const _warn = Color(0xFFB54708);
 const _warnSoft = Color(0xFFFFF6E5);
 
 const _mutedKey = 'sangoub_volt_voice_muted_v1';
+const _aiAllowedKey = 'sangoub_ai_reading_allowed_v1';
 
 enum _Busy { none, micStarting, recording, transcribing, readingPhoto }
 
@@ -99,6 +100,7 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
   String? _reply;
   Uint8List? _replyAudio;
   bool _muted = false;
+  bool _aiAllowed = false;
   bool _speaking = false;
   int _replyRequest = 0;
   AudioPlayer? _player;
@@ -455,10 +457,46 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
     });
   }
 
+  // ── Permission to use the AI service ───────────────────────────────────
+
+  /// Asks once before a photo or a recording first goes to the outside AI
+  /// service; the answer is kept on this device.
+  Future<bool> _allowAiReading() async {
+    if (_aiAllowed || (_preferences?.getBool(_aiAllowedKey) ?? false)) {
+      return true;
+    }
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('قراءة القائمة بالذكاء الاصطناعي'),
+        content: const Text(
+          'لتحويل صوتك أو صورة قائمتك إلى منتجات، يرسل سنجوب التسجيل أو الصورة إلى خدمة Gemini من شركة Google. لا نرسل معها اسمك أو رقمك أو عنوانك.\n\nيمكنك الرفض وكتابة القائمة بنفسك.',
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('volt-ai-refuse'),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('سأكتبها بنفسي'),
+          ),
+          TextButton(
+            key: const ValueKey('volt-ai-allow'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('أوافق'),
+          ),
+        ],
+      ),
+    );
+    if (agreed != true) return false;
+    _aiAllowed = true;
+    unawaited(_preferences?.setBool(_aiAllowedKey, true));
+    return true;
+  }
+
   // ── Photo ──────────────────────────────────────────────────────────────
 
   Future<void> _pickPhoto() async {
     if (_isBusy) return;
+    if (!await _allowAiReading() || !mounted) return;
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
@@ -525,6 +563,7 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
 
   Future<void> _startRecording() async {
     if (_isBusy) return;
+    if (!await _allowAiReading() || !mounted || _isBusy) return;
     setState(() {
       _busy = _Busy.micStarting;
       _error = null;

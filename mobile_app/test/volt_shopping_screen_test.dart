@@ -195,6 +195,10 @@ void main() {
   setUpAll(loadBundledTestFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  void allowAi() => SharedPreferences.setMockInitialValues({
+    'sangoub_ai_reading_allowed_v1': true,
+  });
+
   testWidgets('hub offers the grouped order and the courier trip', (
     tester,
   ) async {
@@ -340,6 +344,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844) * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
+    allowAi();
     final audio = File('${Directory.systemTemp.path}/volt_test_voice.m4a');
     await tester.runAsync(() => audio.writeAsBytes([0, 1, 2]));
     final reader = _Reader();
@@ -385,12 +390,44 @@ void main() {
     expect(preferences.getBool('sangoub_volt_voice_muted_v1'), isTrue);
   });
 
+  testWidgets('a recording starts only after the customer allows the AI', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        VoltShoppingScreen(reader: _Reader(), recorder: _Recorder('unused')),
+        CartProvider(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mic = find.byKey(const ValueKey('volt-shopping-mic'));
+    final stop = find.byKey(const ValueKey('volt-shopping-stop'));
+
+    await tester.tap(mic);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Gemini'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('volt-ai-refuse')));
+    await tester.pumpAndSettle();
+    expect(stop, findsNothing);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('sangoub_ai_reading_allowed_v1'), isNull);
+
+    await tester.tap(mic);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('volt-ai-allow')));
+    await tester.pumpAndSettle();
+    expect(stop, findsOneWidget);
+    expect(preferences.getBool('sangoub_ai_reading_allowed_v1'), isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('voice confirmation matches sandwich alias and opens invoice', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844) * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
+    allowAi();
     final audio = File('${Directory.systemTemp.path}/volt_test_confirm.m4a');
     await tester.runAsync(() => audio.writeAsBytes([0, 1, 2]));
     final reader = _Reader(
