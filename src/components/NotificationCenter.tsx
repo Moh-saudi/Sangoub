@@ -24,10 +24,12 @@ import {
   Smartphone,
   Store as StoreIcon,
   Upload,
+  UserRound,
   Users,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { NotificationPersonPicker, type NotificationPerson } from './NotificationPersonPicker';
 
 interface NotificationCenterProps {
   stores?: Store[];
@@ -142,7 +144,7 @@ const AUDIENCE_OPTIONS: Array<{ id: AudienceKey; label: string; Icon: any }> = [
   { id: 'clients', label: 'العملاء', Icon: ShoppingBag },
   { id: 'couriers', label: 'المناديب', Icon: Bike },
   { id: 'stores', label: 'المتاجر', Icon: StoreIcon },
-  { id: 'single', label: 'حسابي للاختبار', Icon: Smartphone },
+  { id: 'single', label: 'شخص محدد', Icon: UserRound },
 ];
 
 export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
@@ -153,6 +155,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
   const [title, setTitle] = useState('تحديث جديد لتطبيق سنجوب');
   const [body, setBody] = useState(UPDATE_BODY);
   const [audience, setAudience] = useState<AudienceKey>('all');
+  const [person, setPerson] = useState<NotificationPerson | null>(null);
   const [type, setType] = useState<NotificationType>('general');
   const [targetScreen, setTargetScreen] = useState('app_update');
   const [targetId, setTargetId] = useState('');
@@ -246,6 +249,18 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
     }
   };
 
+  const pickSelf = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+      setFeedback({ success: false, message: 'يرجى تسجيل الدخول بحساب الإدارة.' });
+      return;
+    }
+    setPerson({
+      id: session.user.id, name: 'حسابي', phone: '', role: 'admin',
+      devices: stats?.audiences?.single?.pushDevices ?? 0,
+    });
+  };
+
   const handleApplyTemplate = (tmpl: (typeof TEMPLATES)[number]) => {
     setTitle(tmpl.title);
     setBody(tmpl.body);
@@ -296,6 +311,11 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
       return;
     }
 
+    if (audience === 'single' && !person) {
+      setFeedback({ success: false, message: 'اختر الشخص الذي سيصله الإشعار.' });
+      return;
+    }
+
     setSending(true);
     setFeedback(null);
 
@@ -306,7 +326,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
       if (!session?.access_token) throw new Error('يرجى تسجيل الدخول بحساب الإدارة.');
 
       const token = session.access_token;
-      const targetUid = audience === 'single' ? session.user.id : undefined;
+      const targetUid = audience === 'single' ? person?.id : undefined;
       const response = await fetch(apiUrl('/api/notifications'), {
         method: 'POST',
         headers: {
@@ -386,7 +406,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
       : 'الصفحة الرئيسية لسنجوب';
 
   const reachLine = (() => {
-    if (audience === 'single') return 'سيصل إلى حسابك فقط للاختبار';
+    if (audience === 'single') return person ? `سيصل إلى ${person.name} فقط` : 'اختر الشخص أولًا';
     if (!selectedAudienceStats) return 'جارٍ حساب عدد المستلمين...';
     const parts: string[] = [];
     if (sendPush) parts.push(`${selectedAudienceStats.pushDevices} جهاز`);
@@ -570,6 +590,9 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                   );
                 })}
               </div>
+              {audience === 'single' && (
+                <NotificationPersonPicker person={person} onChange={setPerson} onPickSelf={pickSelf} />
+              )}
               {selectedAudienceStats && audience !== 'single' && (
                 <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] leading-relaxed text-slate-500">
                   <strong className="tabular-nums text-slate-800">{selectedAudienceStats.users}</strong> حساب،{' '}
@@ -963,6 +986,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                 <option value="clients">العملاء</option>
                 <option value="couriers">المناديب</option>
                 <option value="stores">المتاجر</option>
+                <option value="single">شخص محدد</option>
               </select>
               <select
                 aria-label="تصفية حسب النوع"
@@ -1051,6 +1075,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                           setTitle(item.title);
                           setBody(item.body);
                           setAudience(item.audience || 'all');
+                          setPerson(null);
                           setType(item.type || 'general');
                           if (item.targetScreen) setTargetScreen(item.targetScreen);
                           setActiveTab('compose');

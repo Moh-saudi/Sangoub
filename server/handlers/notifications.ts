@@ -1,6 +1,7 @@
 import { sendOrderInvoiceEmail } from '../orderInvoiceEmail.ts';
 import { operationIdentity } from '../operations.ts';
 import { requireAdmin, AdminError, adminError } from '../adminRequest.ts';
+import { personSearch, splitAudiences, type RoleAudience } from '../notificationAudience.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
@@ -34,12 +35,6 @@ const TYPE_LABELS: Record<(typeof types)[number], string> = {
   alert: 'إشعار عاجل',
   general: 'إعلان عام',
 };
-const roleIds: Record<string, string[]> = {
-  clients: ['customer'],
-  couriers: ['courier', 'store_courier'],
-  stores: ['store_owner', 'store_manager', 'kitchen_staff', 'store_accountant'],
-};
-
 function chunk<T>(items: T[], size: number): T[][] {
   const result: T[][] = [];
   for (let index = 0; index < items.length; index += size) result.push(items.slice(index, index + size));
@@ -119,26 +114,36 @@ async function audienceUserIds(admin: any, audience: string, targetUid?: string)
     return [data.id];
   }
 
-  const profileRoles = audience === 'clients' ? ['employee'] : audience === 'couriers' ? ['courier'] : ['restaurant'];
-  const profiles = await fetchAllRows((from, to) => {
-    const query = admin.from('profiles').select('id,role');
-    return audience === 'all' ? query.range(from, to) : query.in('role', profileRoles).range(from, to);
-  });
-  const ids = new Set<string>();
-  if (audience === 'all') {
-    for (const profile of profiles || []) ids.add(profile.id);
-    return [...ids];
-  }
-
-  for (const profile of profiles || []) if (profileRoles.includes(profile.role)) ids.add(profile.id);
-
+  const profiles = await fetchAllRows((from, to) => admin.from('profiles').select('id,role').order('id').range(from, to));
+  if (audience === 'all') return [...new Set<string>(profiles.map(profile => profile.id))];
   const assignments = await fetchAllRows((from, to) => admin
-    .from('user_roles')
-    .select('user_id')
-    .in('role_id', roleIds[audience] || [])
-    .range(from, to));
-  for (const assignment of assignments || []) ids.add(assignment.user_id);
-  return [...ids];
+    .from('user_roles').select('user_id,role_id').order('id').range(from, to));
+  return [...splitAudiences(profiles, assignments)[audience as RoleAudience]];
+}
+
+/** Up to 20 accounts matching a name or a phone, with their active phones. */
+async function findPeople(input: any, res: any) {
+  const search = personSearch(input.query);
+  if (!search) return res.status(200).json({ ok: true, people: [] });
+  const admin = supabaseAdminClient();
+  const query = admin.from('profiles').select('id,full_name,phone,role');
+  const { data, error } = await (search.phone ? query.ilike('phone', search.phone) : query.ilike('full_name', search.name!))
+    .order('full_name').limit(20);
+  if (error) throw new AdminError(503, 'تعذر البحث عن الحسابات. أعد المحاولة.');
+  const ids = (data || []).map(row => row.id);
+  const devices = new Map<string, number>();
+  if (ids.length) {
+    const { data: rows, error: deviceError } = await admin.from('notification_devices')
+      .select('user_id').eq('enabled', true).in('user_id', ids);
+    if (deviceError) throw new AdminError(503, 'تعذر قراءة أجهزة الحسابات. أعد المحاولة.');
+    for (const row of rows || []) devices.set(row.user_id, (devices.get(row.user_id) || 0) + 1);
+  }
+  return res.status(200).json({
+    ok: true,
+    people: (data || []).map(row => ({
+      id: row.id, name: row.full_name || 'بدون اسم', phone: row.phone || '', role: row.role || '', devices: devices.get(row.id) || 0,
+    })),
+  });
 }
 
 interface AudienceBucket {
@@ -178,40 +183,11 @@ async function fetchAudienceDirectory(admin: any, actorUid: string): Promise<Rec
     }
   }
 
-  const rolesByUserId = new Map<string, Set<string>>();
-  for (const assignment of assignments || []) {
-    if (!assignment?.user_id || !assignment?.role_id) continue;
-    let set = rolesByUserId.get(assignment.user_id);
-    if (!set) {
-      set = new Set<string>();
-      rolesByUserId.set(assignment.user_id, set);
-    }
-    set.add(assignment.role_id);
-  }
-
   const sets: Record<(typeof audiences)[number], Set<string>> = {
-    all: new Set<string>(),
-    clients: new Set<string>(),
-    couriers: new Set<string>(),
-    stores: new Set<string>(),
+    ...splitAudiences(profiles, assignments),
+    all: new Set<string>(profiles.map((profile: any) => profile.id).filter(Boolean)),
     single: new Set<string>(actorUid ? [actorUid] : []),
   };
-
-  for (const profile of profiles || []) {
-    const uid = profile?.id;
-    if (!uid) continue;
-    sets.all.add(uid);
-    const assigned = rolesByUserId.get(uid);
-    if (profile.role === 'employee' || roleIds.clients.some((r) => assigned?.has(r))) {
-      sets.clients.add(uid);
-    }
-    if (profile.role === 'courier' || roleIds.couriers.some((r) => assigned?.has(r))) {
-      sets.couriers.add(uid);
-    }
-    if (profile.role === 'restaurant' || roleIds.stores.some((r) => assigned?.has(r))) {
-      sets.stores.add(uid);
-    }
-  }
 
   const summarize = (userSet: Set<string>): AudienceBucket => {
     const userIds = [...userSet];
@@ -560,6 +536,8 @@ export default async function handler(req: any, res: any) {
     );
     if (req.method === 'GET' || (req.method === 'POST' && req.body?.action === 'list'))
       return await listCampaigns(res);
+
+    if (req.method === 'POST' && req.body?.action === 'find-person') return await findPeople(req.body, res);
 
     if (req.method === 'POST' && req.body?.action === 'stats') {
       const admin = supabaseAdminClient();

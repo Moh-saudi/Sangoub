@@ -10,6 +10,7 @@ import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts
 import { createHash } from 'node:crypto';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
 import { AdminError, adminError, validId } from '../adminRequest.ts';
+import { readyOrderCouriers } from '../notificationAudience.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { operationIdentity, requireOperationalAccess, resolveAuthorizedStoreId, rolloutReady } from '../operations.ts';
 import { sendCustomerOrderStage, sendPushToUsers } from './notifications.ts';
@@ -26,9 +27,16 @@ export function orderNotificationStage(status: string): 'preparing' | 'ready' | 
 
 async function notifyCouriersOrderReady(orderId: string) {
  const client = supabaseAdminClient();
- const { data: order } = await client.from('orders').select('restaurant_name').eq('id', orderId).maybeSingle();
- const { data: couriers } = await client.from('profiles').select('id').in('role', ['courier', 'store_courier']).eq('off_duty', false);
- const courierIds = (couriers || []).map(courier => courier.id).filter(Boolean);
+ const { data: order } = await client.from('orders').select('restaurant_name,store_id,store_ids').eq('id', orderId).maybeSingle();
+ if (!order) return;
+ const { data: couriers, error } = await client.from('profiles').select('id,store_id').in('role', ['courier', 'store_courier']).eq('off_duty', false);
+ if (error) throw error;
+ if (!couriers?.length) return;
+ const { data: assignments, error: rolesError } = await client.from('user_roles').select('user_id,role_id,store_id')
+  .in('user_id', couriers.map(courier => courier.id));
+ if (rolesError) throw rolesError;
+ const storeIds = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
+ const courierIds = readyOrderCouriers(storeIds, couriers, assignments || []);
  await sendPushToUsers(courierIds, {
   title: 'طلب جديد جاهز للتوصيل',
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
