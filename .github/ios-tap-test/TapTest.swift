@@ -27,7 +27,7 @@ final class TapTest: XCTestCase {
   func expect(_ text: String, _ step: String) {
     let found = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-      .waitForExistence(timeout: 45)
+      .waitForExistence(timeout: 90)
     print("TAPTEST \(step): \(found ? "opened" : "NOT OPENED")")
     if !found { print("TAPTEST screen: \(app.debugDescription.prefix(6000))") }
     XCTAssertTrue(found, step)

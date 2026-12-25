@@ -30,6 +30,12 @@ check() { # <test> <title> <screen>
   local code=$?
   kill "$sender"
   grep -E "TAPTEST|error:|Test Case.*(passed|failed)" -A60 "$work/$1.log" | cut -c1-220 | head -150
+  if [ $code -ne 0 ]; then
+    echo "--- app log for $1"
+    xcrun simctl spawn "$device" log show --last 4m --style compact \
+      --predicate 'process == "Runner"' 2>/dev/null |
+      grep -iE "flutter|notification|messag" | cut -c1-260 | tail -80
+  fi
   return $code
 }
 
