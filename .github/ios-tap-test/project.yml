@@ -1,0 +1,19 @@
+name: TapTest
+options:
+  bundleIdPrefix: com.el7lm.sangoub.check
+targets:
+  TapTest:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: '16.0'
+    sources: [TapTest.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: 'YES'
+      CODE_SIGNING_ALLOWED: 'NO'
+schemes:
+  TapTest:
+    build:
+      targets:
+        TapTest: [test]
+    test:
+      targets: [TapTest]
