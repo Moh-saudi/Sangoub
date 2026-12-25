@@ -255,6 +255,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
       setFeedback({ success: false, message: 'يرجى تسجيل الدخول بحساب الإدارة.' });
       return;
     }
+    setFeedback(null);
     setPerson({
       id: session.user.id, name: 'حسابي', phone: '', role: 'admin',
       devices: stats?.audiences?.single?.pushDevices ?? 0,
@@ -591,7 +592,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                 })}
               </div>
               {audience === 'single' && (
-                <NotificationPersonPicker person={person} onChange={setPerson} onPickSelf={pickSelf} />
+                <NotificationPersonPicker person={person} onChange={(next) => { setPerson(next); setFeedback(null); }} onPickSelf={pickSelf} />
               )}
               {selectedAudienceStats && audience !== 'single' && (
                 <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] leading-relaxed text-slate-500">
