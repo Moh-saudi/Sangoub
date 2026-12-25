@@ -23,6 +23,7 @@ xcodebuild build-for-testing -quiet -project "$work/TapTest.xcodeproj" -scheme T
 xcrun simctl spawn "$device" log stream --style compact \
   --predicate 'process == "Runner"' > "$work/app.log" 2>/dev/null &
 logger=$!
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
 
 touch_screen() { # <test>
   xcodebuild test-without-building -project "$work/TapTest.xcodeproj" -scheme TapTest \
@@ -36,13 +37,14 @@ touch_screen() { # <test>
 check() { # <name> <running|closed> <screen>
   step "$1"
   xcrun simctl launch "$device" $id >/dev/null
+  step "$1: app started"
   sleep 20
   if [ "$2" = closed ]; then xcrun simctl terminate "$device" $id; fi
   local before
   before=$(wc -l < "$work/app.log")
   (
     while true; do
-      sleep 10
+      sleep 12
       n=$RANDOM$RANDOM
       printf '{"aps":{"alert":{"title":"TAP-CHECK","body":"%s"}},"gcm.message_id":"%s","type":"general","screen":"%s"}' \
         "$n" "$n" "$3" > "$work/push.apns"
@@ -52,6 +54,7 @@ check() { # <name> <running|closed> <screen>
   local sender=$!
   touch_screen testTapNotification
   kill "$sender"
+  step "$1: tapped"
   sleep 25
   xcrun simctl io "$device" screenshot "$out/$1.png" >/dev/null 2>&1
   if tail -n +"$before" "$work/app.log" | grep -q "Notification tap opened: $3"; then

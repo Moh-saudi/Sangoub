@@ -26,9 +26,15 @@ final class StoreMedia: XCTestCase {
 
   func shot(_ name: String) {
     sleep(2)
-    print("SHOT \(name)")
-    fflush(stdout)
-    sleep(4)
+    // The simulator shares the Mac's files, so the test saves pictures itself.
+    let folder = ProcessInfo.processInfo.environment["MEDIA_FOLDER"] ?? "/tmp"
+    let file = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
+    do {
+      try XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
+      print("SHOT \(name)")
+    } catch {
+      XCTFail("MEDIA not saved: \(error)")
+    }
   }
 
   func scroll(_ from: CGFloat, _ to: CGFloat) {
@@ -58,16 +64,16 @@ final class StoreMedia: XCTestCase {
       if button.waitForExistence(timeout: 12) { button.tap() }
     }
     sleep(6)
-    press("إغلاق العرض", wait: 6)
+    press("إغلاق العرض", wait: 5)
     shot("home")
     scroll(0.75, 0.3)
     shot("home-products")
     press("المتاجر")
     shot("stores")
-    press("الشبراوي")
+    press("كشريستا")
+    sleep(3)
     shot("store")
-    scroll(0.8, 0.35)
-    shot("store-menu")
+    if press("كشري جامبو") { shot("product") }
     app.terminate()
     app.launch()
     sleep(12)
@@ -78,13 +84,18 @@ final class StoreMedia: XCTestCase {
     let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
     if field.waitForExistence(timeout: 10) {
       field.tap()
+      sleep(2)
+      let tip = app.buttons["Continue"]
+      if tip.exists { tip.tap() }
       sleep(1)
-      field.typeText("2 كشري\n3 فول\n2 طعمية")
+      field.typeText("2 فول\n3 طعمية\n1 بطاطس")
       sleep(1)
       shot("list-writing")
       press("إرسال القائمة")
-      sleep(3)
+      sleep(4)
       shot("list-review")
+      scroll(0.45, 0.2)
+      shot("list-review-more")
     }
   }
 }

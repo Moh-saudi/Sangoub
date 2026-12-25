@@ -104,16 +104,16 @@ jobs:
           echo "DEVICE=$device" >> "$GITHUB_ENV"
           echo "APP=$PWD/build/ios/iphonesimulator/Runner.app" >> "$GITHUB_ENV"
           echo "MEDIA=$RUNNER_TEMP/media" >> "$GITHUB_ENV"
-      - name: Tap real notifications on a simulator
-        id: tap
-        continue-on-error: true
-        timeout-minutes: 25
-        run: ../.github/ios-tap-test/run.sh "$DEVICE" "$APP" "$MEDIA"
       - name: Take the App Store pictures and video
         if: inputs.store_media
         continue-on-error: true
         timeout-minutes: 25
         run: ../.github/ios-store-media/run.sh "$DEVICE" "$APP" "$MEDIA"
+      - name: Tap real notifications on a simulator
+        id: tap
+        continue-on-error: true
+        timeout-minutes: 45
+        run: ../.github/ios-tap-test/run.sh "$DEVICE" "$APP" "$MEDIA"
       - uses: actions/upload-artifact@v4
         with:
           name: ios-pictures-${{ matrix.runner }}
@@ -121,7 +121,8 @@ jobs:
       - name: Print the pictures as text
         run: |
           cd "$MEDIA"
-          for file in *.png; do
+          for file in *.png *.mp4; do
+            [ -f "$file" ] || continue
             echo "FILE $file"
             base64 -i "$file" | fold -w 4000
             echo "END $file"
