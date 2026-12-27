@@ -572,6 +572,28 @@ class ProductModel {
   String get prepTime => preparationTime;
   int get reviewsCount => ratingCount;
 
+  /// The main choice the listed [price] buys, such as "تمن كيلو (125 جم)",
+  /// so a list never shows a price without saying what it is for. Null when
+  /// every choice costs the same, or when no choice matches the price.
+  String? get listedPriceChoice {
+    for (final group in optionGroups) {
+      if (!group.isPrimary) continue;
+      final options = group.availableOptions;
+      if (options.length < 2) continue;
+      double cost(ProductOptionItem option) =>
+          getOptionPricingMode(option, group) == 'override'
+          ? getOptionPriceValue(option)
+          : price + getOptionPriceValue(option);
+      final costs = options.map(cost).toSet();
+      if (costs.length < 2) continue;
+      for (final option in options) {
+        if ((cost(option) - price).abs() < 0.005) return option.name;
+      }
+      return null;
+    }
+    return null;
+  }
+
   List<ProductOption> get sizes => _optionsFor('حجم', 'size');
   List<ProductOption> get addOns => optionGroups
       .where((group) => !_isSizeGroup(group.title))

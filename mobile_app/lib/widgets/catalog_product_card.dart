@@ -238,6 +238,17 @@ class CatalogProductCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (product.listedPriceChoice case final choice?)
+                          Text(
+                            choice,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.cairo(
+                              fontSize: AppTheme.catalogMetadataSize,
+                              color: AppColors.textSecondary,
+                              height: 1.2,
+                            ),
+                          ),
                       ],
                     ),
                   ),

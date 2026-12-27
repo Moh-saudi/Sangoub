@@ -146,6 +146,17 @@ class FavoritesScreen extends StatelessWidget {
                                     color: AppColors.primary,
                                   ),
                                 ),
+                                if (product.listedPriceChoice
+                                    case final choice?)
+                                  Text(
+                                    choice,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.cairo(
+                                      fontSize: AppTheme.catalogMetadataSize,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
                                 if (store != null && !store.isOpen)
                                   Text(
                                     store.statusLabel,

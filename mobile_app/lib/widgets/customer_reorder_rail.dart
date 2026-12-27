@@ -65,7 +65,10 @@ class CustomerReorderRail extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(width: 10),
           itemBuilder: (context, index) {
             final product = products[index];
-            final price = formatCheckoutMoney(product.price);
+            final choice = product.listedPriceChoice;
+            final price = choice == null
+                ? formatCheckoutMoney(product.price)
+                : '${formatCheckoutMoney(product.price)} · $choice';
             return SizedBox(
               width: cardWidth,
               child: InkWell(
@@ -107,6 +110,7 @@ class CustomerReorderRail extends StatelessWidget {
                     Text(
                       price,
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.cairo(
                         fontSize: AppTheme.catalogTitleSize,
                         fontWeight: FontWeight.w800,
