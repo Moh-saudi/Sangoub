@@ -3,7 +3,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../courier/courier_home_screen.dart';
-import '../merchant/merchant_account_screen.dart';
+import '../merchant/merchant_home_gate.dart';
 import '../../widgets/customer_reorder_rail.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
@@ -330,8 +330,11 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     // An approved courier signed in with the administration's email and
     // password works from the courier screens; everyone else shops.
     if (auth.isCourierMode) return CourierHomeScreen(key: _courier);
-    // A store account manages its store on the website, not in the customer app.
-    if (auth.isMerchantAccount) return const MerchantAccountScreen();
+    // A store's cashier handles orders here; other store accounts manage the
+    // store on the website.
+    if (auth.isMerchantAccount) {
+      return MerchantHomeGate(key: ValueKey(auth.authenticatedUserId));
+    }
     final cart = Provider.of<CartProvider>(context);
     final orders = context.read<OrdersProvider>();
     final catalog = context.read<CatalogProvider>();
