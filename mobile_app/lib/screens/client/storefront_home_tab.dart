@@ -299,6 +299,16 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
         _openProductDetails(product);
         return;
       }
+      if (target.isNotEmpty) {
+        // A product of a large store is read when the campaign is opened.
+        unawaited(
+          catalog.ensureProducts([target]).then((_) {
+            final loaded = catalog.getProductById(target);
+            if (loaded != null && mounted) _openProductDetails(loaded);
+          }),
+        );
+        return;
+      }
     }
     final uri = Uri.tryParse((campaign['targetPath'] ?? '').toString());
     if (uri != null && !uri.hasScheme && !uri.hasAuthority) {

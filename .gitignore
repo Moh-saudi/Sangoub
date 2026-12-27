@@ -32,3 +32,4 @@ migration-artifacts/
 *.ndjson
 *private-import.sql
 scripts/output/
+hyperone-missing-pictures.txt

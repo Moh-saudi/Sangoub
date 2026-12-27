@@ -21,6 +21,10 @@ class StoreModel {
   final DateTime? updatedAt;
   final bool archived;
 
+  /// A store with thousands of products: the app reads its products a page
+  /// at a time when its page opens, not with the catalog at start.
+  final bool catalogOnDemand;
+
   const StoreModel({
     required this.id,
     required this.name,
@@ -41,6 +45,7 @@ class StoreModel {
     this.ratingCount = 0,
     this.updatedAt,
     this.archived = false,
+    this.catalogOnDemand = false,
   });
 
   String get normalizedStatus {
@@ -121,6 +126,8 @@ class StoreModel {
         (data['updated_at'] ?? data['updatedAt'] ?? '').toString(),
       ),
       archived: data['archived'] == true,
+      catalogOnDemand:
+          (data['catalog_on_demand'] ?? data['catalogOnDemand']) == true,
     );
   }
 }

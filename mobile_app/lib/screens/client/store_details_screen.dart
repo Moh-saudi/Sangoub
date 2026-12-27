@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:google_fonts/google_fonts.dart';
@@ -5,11 +8,13 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/catalog_category_tree.dart';
 import '../../models/product_model.dart';
 import '../../models/store_model.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/app_image.dart';
+import '../../widgets/catalog_category_rows.dart';
 import '../../widgets/catalog_product_card.dart';
 import '../../widgets/checkout_totals.dart';
 import '../../widgets/store_delivery_label.dart';
@@ -38,11 +43,26 @@ class StoreDetailsScreen extends StatefulWidget {
 
 class _StoreDetailsScreenState extends State<StoreDetailsScreen> {
   final TextEditingController _searchController = TextEditingController();
-  String? _selectedCategory;
+
+  /// The selected category, from the main category down; empty for all.
+  List<String> _path = const [];
   String _search = '';
+
+  // Stores with thousands of products are read from the server a page at a
+  // time, inside the selected category and search.
+  bool _remoteStarted = false;
+  CatalogCategoryTree? _remoteTree;
+  List<ProductModel> _remote = const [];
+  bool _remoteLoading = false;
+  bool _remoteDone = false;
+  bool _remoteFailed = false;
+  int _remoteRequest = 0;
+  String _remoteSearch = '';
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -51,9 +71,17 @@ class _StoreDetailsScreenState extends State<StoreDetailsScreen> {
   void didUpdateWidget(covariant StoreDetailsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.storeId != widget.storeId) {
-      _selectedCategory = null;
+      _searchDebounce?.cancel();
+      _path = const [];
       _search = '';
       _searchController.clear();
+      _remoteStarted = false;
+      _remoteTree = null;
+      _remote = const [];
+      _remoteSearch = '';
+      _remoteDone = false;
+      _remoteFailed = false;
+      _remoteRequest++;
     }
   }
 
@@ -69,26 +97,126 @@ class _StoreDetailsScreenState extends State<StoreDetailsScreen> {
     showProductDetailsModal(context, product);
   }
 
+  void _startRemote() {
+    if (_remoteStarted) return;
+    _remoteStarted = true;
+    _loadRemoteTree();
+    unawaited(_loadRemote(reset: true));
+  }
+
+  void _loadRemoteTree() {
+    final storeId = widget.storeId;
+    context
+        .read<CatalogProvider>()
+        .storeCategoryTree(storeId)
+        .then((tree) {
+          if (mounted && storeId == widget.storeId) {
+            setState(() => _remoteTree = tree);
+          }
+        })
+        .catchError((Object _) {});
+  }
+
+  Future<void> _loadRemote({bool reset = false}) async {
+    if (!reset && (_remoteLoading || _remoteDone || _remoteFailed)) return;
+    final request = ++_remoteRequest;
+    final catalog = context.read<CatalogProvider>();
+    final offset = reset ? 0 : _remote.length;
+    setState(() {
+      _remoteLoading = true;
+      _remoteFailed = false;
+      if (reset) {
+        _remote = const [];
+        _remoteDone = false;
+      }
+    });
+    try {
+      final page = await catalog.storeProductsPage(
+        widget.storeId,
+        path: _path,
+        search: _remoteSearch,
+        offset: offset,
+      );
+      if (!mounted || request != _remoteRequest) return;
+      setState(() {
+        _remote = [..._remote, ...page];
+        _remoteDone = page.length < CatalogProvider.storePageSize;
+        _remoteLoading = false;
+      });
+    } catch (error) {
+      debugPrint('Store page request failed: $error');
+      if (!mounted || request != _remoteRequest) return;
+      setState(() {
+        _remoteLoading = false;
+        _remoteFailed = true;
+      });
+    }
+  }
+
+  void _retryRemote() {
+    if (_remoteTree == null) _loadRemoteTree();
+    unawaited(_loadRemote(reset: true));
+  }
+
+  void _selectPath(List<String> path, {required bool remote}) {
+    if (listEquals(path, _path)) return;
+    setState(() => _path = List.unmodifiable(path));
+    if (remote) unawaited(_loadRemote(reset: true));
+  }
+
+  void _onSearchChanged(String value, {required bool remote}) {
+    setState(() => _search = value.trim());
+    if (!remote) return;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted || _search == _remoteSearch) return;
+      _remoteSearch = _search;
+      unawaited(_loadRemote(reset: true));
+    });
+  }
+
+  void _showAll({required bool remote}) {
+    _searchDebounce?.cancel();
+    setState(() {
+      _path = const [];
+      _search = '';
+      _remoteSearch = '';
+      _searchController.clear();
+    });
+    if (remote) unawaited(_loadRemote(reset: true));
+  }
+
   @override
   Widget build(BuildContext context) {
     final catalog = context.watch<CatalogProvider>();
     final store = catalog.getStoreById(widget.storeId);
-    final products = catalog.getProductsForStore(widget.storeId);
+    final remote = store?.catalogOnDemand == true;
+    if (remote && !_remoteStarted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startRemote();
+      });
+    }
+    final products = remote
+        ? const <ProductModel>[]
+        : catalog.getProductsForStore(widget.storeId);
     final offers = catalog.availableOffers(storeId: widget.storeId);
-    final categories = products
-        .map((product) => product.category.trim())
-        .where((category) => category.isNotEmpty)
-        .toSet();
+    final tree = remote
+        ? _remoteTree
+        : CatalogCategoryTree.fromProducts(products);
+    final path = tree == null ? _path : tree.validPrefix(_path);
     final query = _search.toLowerCase();
-    final visibleProducts = products.where((product) {
-      if (_selectedCategory != null &&
-          product.category.trim() != _selectedCategory) {
-        return false;
-      }
-      return query.isEmpty ||
-          product.name.toLowerCase().contains(query) ||
-          product.description.toLowerCase().contains(query);
-    }).toList();
+    final visibleProducts = remote
+        ? _remote
+        : products.where((product) {
+            if (!CatalogCategoryTree.contains(product, path)) return false;
+            return query.isEmpty ||
+                product.name.toLowerCase().contains(query) ||
+                product.nameEn.toLowerCase().contains(query) ||
+                product.description.toLowerCase().contains(query);
+          }).toList();
+    final waiting = remote
+        ? _remote.isEmpty && (_remoteLoading || !_remoteStarted)
+        : catalog.isLoading && products.isEmpty;
 
     if (store == null) {
       return Scaffold(
@@ -190,126 +318,153 @@ class _StoreDetailsScreenState extends State<StoreDetailsScreen> {
                 );
               },
             ),
-      body: CustomScrollView(
-        scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-        slivers: [
-          SliverToBoxAdapter(
-            child: _StoreHeader(
-              store: store,
-              onBack: _goBack,
-              embedded: widget.embedded,
-            ),
-          ),
-          if (offers.isNotEmpty)
+      body: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (remote &&
+              notification.metrics.axis == Axis.vertical &&
+              notification.metrics.extentAfter < 900) {
+            unawaited(_loadRemote());
+          }
+          return false;
+        },
+        child: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+          slivers: [
             SliverToBoxAdapter(
-              child: CustomerOffersEntry(
-                title: 'عروض المتجر',
-                offers: offers,
-                onOpenProduct: _openProduct,
-                onOpen: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        OffersScreen(initialStoreId: widget.storeId),
-                  ),
-                ),
+              child: _StoreHeader(
+                store: store,
+                onBack: _goBack,
+                embedded: widget.embedded,
               ),
             ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    height:
-                        (MediaQuery.textScalerOf(
-                                      context,
-                                    ).scale(AppTheme.filterLabelSize) *
-                                    1.4 +
-                                29)
-                            .clamp(44.0, double.infinity),
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _CategoryChip(
-                          label: 'الكل (${products.length})',
-                          selected: _selectedCategory == null,
-                          onTap: () => setState(() => _selectedCategory = null),
-                        ),
-                        for (final category in categories)
-                          _CategoryChip(
-                            label: category,
-                            selected: _selectedCategory == category,
-                            onTap: () =>
-                                setState(() => _selectedCategory = category),
-                          ),
-                      ],
+            if (offers.isNotEmpty)
+              SliverToBoxAdapter(
+                child: CustomerOffersEntry(
+                  title: 'عروض المتجر',
+                  offers: offers,
+                  onOpenProduct: _openProduct,
+                  onOpen: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          OffersScreen(initialStoreId: widget.storeId),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  CompactSearchField(
-                    controller: _searchController,
-                    hintText: 'ابحث داخل قائمة المتجر…',
-                    onChanged: (value) =>
-                        setState(() => _search = value.trim()),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
-          if (visibleProducts.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
-                padding: catalog.isLoading && products.isEmpty
-                    ? const EdgeInsets.symmetric(horizontal: 12)
-                    : const EdgeInsets.all(24),
-                child: catalog.isLoading && products.isEmpty
-                    ? const CustomerSkeleton(
-                        layout: CustomerSkeletonLayout.products,
-                        label: 'جارٍ تحميل منتجات المتجر…',
-                        inline: true,
-                      )
-                    : Column(
-                        children: [
-                          const Icon(
-                            Icons.shopping_bag_outlined,
-                            size: 28,
-                            color: AppColors.textMuted,
-                          ),
-                          Text(
-                            'لا توجد منتجات مطابقة في هذا القسم',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.cairo(
-                              fontSize: AppTheme.catalogTitleSize,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => setState(() {
-                              _selectedCategory = null;
-                              _search = '';
-                              _searchController.clear();
-                            }),
-                            child: const Text('عرض كل منتجات المتجر'),
-                          ),
-                        ],
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (tree != null)
+                      CatalogCategoryRows(
+                        tree: tree,
+                        path: path,
+                        onSelect: (selected) =>
+                            _selectPath(selected, remote: remote),
                       ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              sliver: SliverGrid.builder(
-                gridDelegate: CatalogProductCard.gridDelegate(context),
-                itemCount: visibleProducts.length,
-                itemBuilder: (context, index) => CatalogProductCard(
-                  showMerchantLogo: false,
-                  product: visibleProducts[index],
-                  onOpen: () => _openProduct(visibleProducts[index]),
+                    const SizedBox(height: 6),
+                    CompactSearchField(
+                      controller: _searchController,
+                      hintText: 'ابحث داخل قائمة المتجر…',
+                      onChanged: (value) =>
+                          _onSearchChanged(value, remote: remote),
+                    ),
+                  ],
                 ),
               ),
             ),
-        ],
+            if (visibleProducts.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: waiting
+                      ? const EdgeInsets.symmetric(horizontal: 12)
+                      : const EdgeInsets.all(24),
+                  child: waiting
+                      ? const CustomerSkeleton(
+                          layout: CustomerSkeletonLayout.products,
+                          label: 'جارٍ تحميل منتجات المتجر…',
+                          inline: true,
+                        )
+                      : remote && _remoteFailed
+                      ? Column(
+                          children: [
+                            Text(
+                              'تعذر تحميل منتجات المتجر. تحقق من الاتصال.',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.cairo(
+                                fontSize: AppTheme.catalogTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _retryRemote,
+                              child: const Text('إعادة المحاولة'),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            const Icon(
+                              Icons.shopping_bag_outlined,
+                              size: 28,
+                              color: AppColors.textMuted,
+                            ),
+                            Text(
+                              'لا توجد منتجات مطابقة في هذا القسم',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.cairo(
+                                fontSize: AppTheme.catalogTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => _showAll(remote: remote),
+                              child: const Text('عرض كل منتجات المتجر'),
+                            ),
+                          ],
+                        ),
+                ),
+              )
+            else ...[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                sliver: SliverGrid.builder(
+                  gridDelegate: CatalogProductCard.gridDelegate(context),
+                  itemCount: visibleProducts.length,
+                  itemBuilder: (context, index) => CatalogProductCard(
+                    showMerchantLogo: false,
+                    product: visibleProducts[index],
+                    onOpen: () => _openProduct(visibleProducts[index]),
+                  ),
+                ),
+              ),
+              if (remote && !_remoteDone)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Center(
+                      child: _remoteFailed
+                          ? TextButton(
+                              onPressed: () {
+                                setState(() => _remoteFailed = false);
+                                unawaited(_loadRemote());
+                              },
+                              child: const Text('تعذر التحميل، أعد المحاولة'),
+                            )
+                          : const SizedBox.square(
+                              dimension: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -573,45 +728,6 @@ class _InfoChip extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsetsDirectional.only(end: 8),
-    child: ChoiceChip(
-      label: Text(
-        label,
-        maxLines: 1,
-        style: GoogleFonts.cairo(
-          fontSize: AppTheme.filterLabelSize,
-          height: 1.2,
-        ),
-      ),
-      selected: selected,
-      showCheckmark: false,
-      onSelected: (_) => onTap(),
-      selectedColor: AppColors.primary,
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : AppColors.navy,
-        fontWeight: FontWeight.w800,
-      ),
-      side: BorderSide(
-        color: selected ? AppColors.primary : const Color(0xFFE5E7EB),
-      ),
-      backgroundColor: Colors.white,
     ),
   );
 }

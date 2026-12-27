@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +23,10 @@ class FavoritesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final favorites = context.watch<FavoritesProvider>();
     final catalog = context.watch<CatalogProvider>();
+    // Favourites from large stores are not in the catalog loaded at start.
+    if (!catalog.isLoading) {
+      unawaited(catalog.ensureProducts(favorites.productIds));
+    }
     final products = favorites.productIds
         .map(catalog.getProductById)
         .where((product) => product != null)

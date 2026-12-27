@@ -8,6 +8,7 @@ import '../core/services/delivery_service_coverage.dart';
 import '../core/services/supabase_service.dart';
 import '../models/product_model.dart';
 import '../models/store_model.dart';
+import '../models/catalog_category_tree.dart';
 import '../models/customer_catalog_visibility.dart';
 import '../models/customer_product_filter.dart';
 import 'package:flutter/foundation.dart';
@@ -259,6 +260,8 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (_disposed) return;
 
       _loadedFromServer = true;
+      _storeTrees.clear();
+      _missingProductIds.clear();
       _applyRows(results[0], results[1]);
       unawaited(_saveCatalog(results[0], results[1]));
       final openStoreIds = _stores
@@ -321,6 +324,118 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
       !product.id.startsWith('00000000-') &&
       !_isTestContent(product.name);
 
+  /// Category trees and products of on-demand stores, read when needed and
+  /// kept in memory only (never in the saved catalog).
+  final Map<String, Future<CatalogCategoryTree>> _storeTrees = {};
+  final Map<String, ProductModel> _onDemandById = {};
+  final Set<String> _missingProductIds = {};
+  final Set<String> _pendingProductIds = {};
+
+  /// Products of an on-demand store asked for in one page.
+  static const storePageSize = 40;
+
+  bool isOnDemandStore(String storeId) =>
+      getStoreById(storeId)?.catalogOnDemand == true;
+
+  /// The categories of an on-demand store with their product counts.
+  Future<CatalogCategoryTree> storeCategoryTree(String storeId) {
+    final cached = _storeTrees[storeId];
+    if (cached != null) return cached;
+    final request = _supabase.client
+        .rpc('store_catalog_tree', params: {'p_store_id': storeId})
+        .then(
+          (rows) => CatalogCategoryTree([
+            for (final row in rows as List)
+              if (row is Map)
+                (
+                  [
+                    for (final part in (row['path'] as List? ?? const []))
+                      part.toString(),
+                  ],
+                  (row['product_count'] as num?)?.toInt() ?? 0,
+                ),
+          ]),
+        );
+    _storeTrees[storeId] = request;
+    request.then<void>(
+      (_) {},
+      onError: (Object _) => _storeTrees.remove(storeId),
+    );
+    return request;
+  }
+
+  /// One page of an on-demand store's products inside [path] and matching
+  /// [search]. A page shorter than [storePageSize] is the last one.
+  Future<List<ProductModel>> storeProductsPage(
+    String storeId, {
+    List<String> path = const [],
+    String search = '',
+    int offset = 0,
+  }) async {
+    final rows = await _supabase.client.rpc(
+      'store_catalog_page',
+      params: {
+        'p_store_id': storeId,
+        'p_path': path.isEmpty ? null : path,
+        'p_search': search.trim().isEmpty ? null : search.trim(),
+        'p_limit': storePageSize,
+        'p_offset': offset,
+      },
+    );
+    final products = _onDemandRows(rows as List);
+    if (products.isNotEmpty && !_disposed) notifyListeners();
+    return products;
+  }
+
+  /// Reads products the loaded catalog does not hold (from on-demand
+  /// stores), so favourites, notifications and campaigns can open them.
+  Future<void> ensureProducts(Iterable<String> ids) async {
+    final missing = {
+      for (final id in ids)
+        if (id.isNotEmpty &&
+            getProductById(id) == null &&
+            !_missingProductIds.contains(id) &&
+            !_pendingProductIds.contains(id))
+          id,
+    }.take(200).toList();
+    if (missing.isEmpty) return;
+    _pendingProductIds.addAll(missing);
+    try {
+      final rows = await _supabase.client.rpc(
+        'catalog_products_by_ids',
+        params: {'p_ids': missing},
+      );
+      final found = _onDemandRows(rows as List).map((p) => p.id).toSet();
+      _missingProductIds.addAll(missing.where((id) => !found.contains(id)));
+      if (found.isNotEmpty && !_disposed) notifyListeners();
+    } catch (error) {
+      debugPrint('Products by id request failed: $error');
+    } finally {
+      _pendingProductIds.removeAll(missing);
+    }
+  }
+
+  List<ProductModel> _onDemandRows(List rows) {
+    final products = <ProductModel>[];
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final product = ProductModel.fromMap(Map<String, dynamic>.from(row));
+      if (!product.isAvailable ||
+          !_isCustomerVisibleProduct(product) ||
+          !_visibility.product(product)) {
+        continue;
+      }
+      final store = _storeById[product.storeId];
+      if (product.storeId.isNotEmpty && store == null) continue;
+      final visible = product.storeName.isEmpty && store != null
+          ? product.withStoreName(store.name)
+          : product;
+      _onDemandById[visible.id] = visible;
+      products.add(visible);
+    }
+    return products;
+  }
+
   StoreModel? getStoreById(String storeId) =>
       _storeById[storeId] ??
       stores.where((store) => store.id == storeId).firstOrNull;
@@ -328,6 +443,7 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
   ProductModel? getProductById(String productId) {
     final product =
         _productById[productId] ??
+        _onDemandById[productId] ??
         products.where((entry) => entry.id == productId).firstOrNull;
     return product == null ? null : _withStoreName(product);
   }

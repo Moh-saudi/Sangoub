@@ -474,6 +474,14 @@ class ProductModel {
   final double? originalPrice;
   final String category;
   final String categoryId;
+
+  /// Category names from the main category down to the deepest one; empty
+  /// when the product only has [category].
+  final List<String> categoryPath;
+
+  /// [categoryPath], or [category] alone when the product has no path.
+  List<String> get categoryTrail =>
+      categoryPath.isNotEmpty ? categoryPath : [category.trim()];
   final String brand, offerTitle, offerStatus;
   final String offerPlacement;
   final int? offerPriority;
@@ -509,6 +517,7 @@ class ProductModel {
     this.originalPrice,
     required this.category,
     this.categoryId = '',
+    this.categoryPath = const [],
     this.brand = '',
     this.specifications = const {},
     this.offerTitle = '',
@@ -580,6 +589,7 @@ class ProductModel {
     originalPrice: originalPrice,
     category: category,
     categoryId: categoryId,
+    categoryPath: categoryPath,
     brand: brand,
     specifications: specifications,
     offerTitle: offerTitle,
@@ -671,6 +681,11 @@ class ProductModel {
       originalPrice: originalPrice,
       category: text(data['category']) ?? 'عام',
       categoryId: text(data['category_id'] ?? data['categoryId']) ?? '',
+      categoryPath: List.unmodifiable([
+        if (data['category_path'] ?? data['categoryPath'] case final List path)
+          for (final part in path)
+            if (part is String && part.trim().isNotEmpty) part.trim(),
+      ]),
       brand: text(data['brand'] ?? data['brand_name']) ?? '',
       specifications: Map.unmodifiable({
         if (specs is Map)

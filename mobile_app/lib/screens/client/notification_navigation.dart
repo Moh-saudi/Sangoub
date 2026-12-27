@@ -60,6 +60,7 @@ Future<void> openCustomerNotificationTarget(
     case NotificationDestinationKind.product:
       final catalog = context.read<CatalogProvider>();
       if (catalog.isLoading) await catalog.refresh();
+      await catalog.ensureProducts([destination.id!]);
       if (!context.mounted) return;
       final product = catalog.getProductById(destination.id!);
       if (product != null && product.isAvailable) {
