@@ -168,7 +168,7 @@ function openSettings() {
     title: 'إعدادات طابع سنجوب',
     autoHideMenuBar: true,
     resizable: false,
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
@@ -190,7 +190,7 @@ function createDashboard(visible) {
     show: visible,
     title: 'طابع سنجوب',
     autoHideMenuBar: true,
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       sandbox: true,

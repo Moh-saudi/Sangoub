@@ -19,9 +19,9 @@
     "appId": "com.el7lm.sangoub.printer",
     "productName": "Sangoub Printer",
     "artifactName": "SangoubPrinter-Setup-${version}.${ext}",
-    "directories": { "output": "dist", "buildResources": "build" },
+    "directories": { "output": "dist", "buildResources": "src" },
     "files": ["src/**/*", "package.json"],
-    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "win": { "target": "nsis", "icon": "src/icon.png" },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
