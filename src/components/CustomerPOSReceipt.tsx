@@ -176,7 +176,10 @@ export function CustomerPOSReceipt({
             <style>
               @page { size: 80mm auto; margin: 0; }
               html, body { background: #fff; margin: 0; }
-              body { width: 76mm; margin: 0 auto; padding: 3mm 2mm; }
+              /* 80 mm printers print only the middle 72 mm: keep 5 mm clear on each side. */
+              body { width: 80mm; box-sizing: border-box; margin: 0; padding: 0 5mm; }
+              body, body * { color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .print-sheet { padding: 2mm 0 6mm; }
               body * { visibility: visible !important; }
               #sangoub-pos-thermal-paper, #sangoub-pos-kitchen-ticket { position: static !important; margin: 0 !important; }
               .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
@@ -199,6 +202,19 @@ export function CustomerPOSReceipt({
         Promise.race([Promise.all(loaded), timeout])
           .then(() => frameDoc.fonts?.ready)
           .then(() => {
+            // Each sheet gets a page exactly as long as it is, so the printer
+            // does not feed a full A4 length of blank paper after it.
+            const pxToMm = 25.4 / 96;
+            const rules = Array.from(frameDoc.querySelectorAll<HTMLElement>('.print-sheet'))
+              .map((sheet, index) => {
+                const height = Math.ceil(sheet.getBoundingClientRect().height * pxToMm) + 2;
+                sheet.style.page = `sheet${index}`;
+                return `@page sheet${index} { size: 80mm ${Math.max(height, 40)}mm; margin: 0; }`;
+              })
+              .join('\n');
+            const pageSizes = frameDoc.createElement('style');
+            pageSizes.textContent = rules;
+            frameDoc.head.appendChild(pageSizes);
             iframe.contentWindow?.focus();
             iframe.contentWindow?.print();
           });
@@ -518,13 +534,14 @@ export function CustomerPOSReceipt({
         <article
           id={KITCHEN_PAPER_ID}
           dir="rtl"
-          className={`${view === 'kitchen' ? '' : 'hidden '}w-full max-w-[80mm] min-w-[280px] bg-white text-slate-950 border border-slate-200 rounded-sm px-4 py-5 text-[12px] leading-snug select-text`}
+          className={`${view === 'kitchen' ? '' : 'hidden '}w-full max-w-[80mm] min-w-[280px] bg-white text-black border border-slate-200 rounded-sm px-4 py-5 text-[12px] leading-snug select-text`}
           style={{ boxShadow: '0 4px 18px rgba(0,0,0,0.06)' }}
         >
           <header className="text-center pb-3 border-b-2 border-slate-900">
-            <p className="text-[11px] font-bold text-slate-600">بون المطبخ · {activeStoreId === 'all' ? 'كل المتاجر' : storeName}</p>
-            <p className="text-[26px] font-extrabold tabular-nums leading-tight mt-1" dir="ltr">#{invoiceNumber.replace(/^SNG-/, '')}</p>
-            <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+            <p className="text-[15px] font-extrabold">بون المطبخ</p>
+            <p className="text-[13px] font-bold">{activeStoreId === 'all' ? 'كل المتاجر' : storeName}</p>
+            <p className="text-[28px] font-black tabular-nums leading-tight mt-1" dir="ltr">#{invoiceNumber.replace(/^SNG-/, '')}</p>
+            <p className="text-[13px] font-bold mt-0.5 tabular-nums">
               <bdi dir="ltr">{dateText}</bdi> · <bdi>{timeText}</bdi>
             </p>
             {order.isScheduled && scheduledText && (
@@ -534,7 +551,7 @@ export function CustomerPOSReceipt({
             )}
           </header>
 
-          <section className="divide-y divide-dashed divide-slate-300">
+          <section className="divide-y-2 divide-dashed divide-black">
             {displayItems.map((item, idx) => {
               const values = Object.values(item.selectedOptions || {})
                 .flatMap((value) => (Array.isArray(value) ? value : String(value ?? '').split(MULTI_OPTION_SEPARATOR)))
@@ -542,16 +559,16 @@ export function CustomerPOSReceipt({
                 .filter(Boolean);
               return (
                 <div key={item.id || idx} className="py-2.5 flex items-start gap-2.5">
-                  <span className="shrink-0 min-w-9 h-9 px-1 rounded-md bg-slate-900 text-white flex items-center justify-center text-[16px] font-extrabold tabular-nums">
-                    {item.quantity}
+                  <span className="shrink-0 min-w-10 h-10 px-1 rounded-md border-[3px] border-black flex items-center justify-center text-[20px] font-black tabular-nums" dir="ltr">
+                    {item.quantity}×
                   </span>
                   <div className="min-w-0 flex-1 pt-0.5">
-                    <p className="text-[15px] font-extrabold leading-snug">{item.product.name}</p>
-                    {values.length > 0 && (
-                      <p className="text-[13px] font-semibold text-slate-700 mt-0.5">{values.join('، ')}</p>
-                    )}
+                    <p className="text-[17px] font-black leading-snug">{item.product.name}</p>
+                    {values.map((value) => (
+                      <p key={value} className="text-[14px] font-bold mt-0.5">- {value}</p>
+                    ))}
                     {clean(item.notes) && (
-                      <p className="mt-1 px-1.5 py-0.5 border border-slate-900 rounded text-[12px] font-bold">{clean(item.notes)}</p>
+                      <p className="mt-1 px-1.5 py-0.5 border-2 border-black rounded text-[14px] font-extrabold">ملاحظة: {clean(item.notes)}</p>
                     )}
                   </div>
                 </div>
@@ -560,15 +577,22 @@ export function CustomerPOSReceipt({
           </section>
 
           {clean(order.notes) && (
-            <section className="mt-2 p-2 border-2 border-slate-900 rounded">
-              <p className="text-[11px] font-bold text-slate-600">ملاحظات الطلب</p>
-              <p className="text-[13px] font-bold mt-0.5">{clean(order.notes)}</p>
+            <section className="mt-2 p-2 border-[3px] border-black rounded">
+              <p className="text-[13px] font-extrabold">ملاحظات الطلب</p>
+              <p className="text-[15px] font-extrabold mt-0.5">{clean(order.notes)}</p>
             </section>
           )}
 
-          <footer className="mt-3 pt-2 border-t-2 border-slate-900 flex items-center justify-between text-[12px] font-bold">
-            <span>عدد القطع</span>
-            <span className="tabular-nums text-[15px]">{kitchenPieces}</span>
+          <footer className="mt-3 pt-2 border-t-2 border-black">
+            <div className="flex items-center justify-between text-[14px] font-extrabold">
+              <span>عدد الأصناف</span>
+              <span className="tabular-nums">{displayItems.length}</span>
+            </div>
+            <div className="flex items-center justify-between text-[14px] font-extrabold">
+              <span>عدد القطع</span>
+              <span className="tabular-nums text-[17px]">{kitchenPieces}</span>
+            </div>
+            <p className="mt-2 text-center text-[12px] font-bold">- - - نهاية البون - - -</p>
           </footer>
         </article>
       )}
