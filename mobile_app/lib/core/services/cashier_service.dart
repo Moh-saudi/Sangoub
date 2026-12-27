@@ -236,6 +236,15 @@ class CashierService {
         'next': next == CashierStage.ready ? 'ready' : 'preparing',
       });
 
+  /// Records the pickup with the code shown in the courier's app.
+  Future<void> handOver(String orderId, String storeId, String code) =>
+      _operation({
+        'action': 'store-handover',
+        'orderId': orderId,
+        'storeId': storeId,
+        'code': code,
+      });
+
   List<CashierOrder> _orders(Map<String, dynamic> data, String storeId) =>
       (data['items'] is List ? data['items'] as List : const [])
           .whereType<Map>()

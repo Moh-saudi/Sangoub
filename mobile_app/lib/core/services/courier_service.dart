@@ -549,6 +549,16 @@ class CourierService {
     'confirmed': true,
   });
 
+  /// The 4-digit code the store's cashier types to record the pickup.
+  Future<String> handoverCode(String orderId, String storeId) async {
+    final data = await _operation({
+      'action': 'courier-handover-code',
+      'orderId': orderId,
+      'storeId': storeId,
+    });
+    return '${data['code'] ?? ''}';
+  }
+
   Future<void> depart(String orderId) =>
       _operation({'action': 'depart', 'orderId': orderId});
 

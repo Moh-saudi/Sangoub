@@ -67,6 +67,10 @@ class _Server {
           }), 200);
         case 'portal-active':
           return _json(({'items': rows}), 200);
+        case 'store-handover':
+          return body['code'] == '1234'
+              ? _json({'ok': true})
+              : _json({'error': 'الكود غير صحيح.'}, 400);
         case 'store-stage':
           return _json(({'ticket': true, 'status': body['next']}), 200);
       }
@@ -226,5 +230,78 @@ void main() {
       );
     }
     controller.stop();
+  });
+
+  test('handing over sends the code and reports a wrong one', () async {
+    final server = _Server([_order('a', 'ready')]);
+    final controller = CashierController(
+      storeId: _store,
+      service: server.service(),
+    );
+    await controller.refresh();
+    final order = controller.orders.single;
+    expect(await controller.handOver(order, '9999'), 'الكود غير صحيح.');
+    expect(await controller.handOver(order, '1234'), isNull);
+    final sent = server.calls.lastWhere((c) => c['action'] == 'store-handover');
+    expect(sent, {
+      'action': 'store-handover',
+      'orderId': 'a',
+      'storeId': _store,
+      'code': '1234',
+    });
+    controller.dispose();
+  });
+
+  testWidgets('a ready order with a courier offers the handover', (
+    tester,
+  ) async {
+    var asked = false;
+    final row = _order('a', 'ready')..['courierName'] = 'أحمد';
+    final order = CashierOrder.fromMap(row, _store);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: CashierOrderCard(
+              order: order,
+              onAdvance: (_) {},
+              onHandOver: () => asked = true,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('المندوب جاي يستلم: أحمد'), findsOneWidget);
+    await tester.tap(find.text('تسليم للمندوب بالكود'));
+    expect(asked, isTrue);
+  });
+
+  testWidgets('the code dialog accepts only four digits', (tester) async {
+    String? result = 'none';
+    final order = CashierOrder.fromMap(_order('a', 'ready'), _store);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await showDialog<String>(
+              context: context,
+              builder: (_) => HandoverCodeDialog(order: order),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '12');
+    await tester.pump();
+    final confirm = find.widgetWithText(FilledButton, 'تأكيد التسليم');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), '1234');
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(result, '1234');
   });
 }

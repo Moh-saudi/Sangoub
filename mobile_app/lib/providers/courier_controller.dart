@@ -454,6 +454,9 @@ class CourierController extends ChangeNotifier {
 
   Future<void> depart(CourierTask task) => _service.depart(task.id);
 
+  Future<String> handoverCode(CourierTask task, String storeId) =>
+      _service.handoverCode(task.id, storeId);
+
   Future<void> deliver(
     CourierTask task, {
     required String code,

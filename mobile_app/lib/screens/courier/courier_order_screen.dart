@@ -221,6 +221,15 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
       ];
     }
     return [
+      for (final point in ready)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _HandoverCode(
+            key: ValueKey('courier-handover-${point.storeId}'),
+            storeName: point.name,
+            load: () => widget.controller.handoverCode(task, point.storeId),
+          ),
+        ),
       _CheckLine(
         key: const ValueKey('courier-items-checked'),
         value: _itemsChecked,
@@ -828,6 +837,64 @@ class _ReceiptPhoto extends StatelessWidget {
             icon: const Icon(Icons.close_rounded, color: CourierColors.muted),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The code the courier reads to the store's cashier, who types it to
+/// record the pickup. A store without the cashier screen uses the button.
+class _HandoverCode extends StatefulWidget {
+  const _HandoverCode({super.key, required this.storeName, required this.load});
+
+  final String storeName;
+  final Future<String> Function() load;
+
+  @override
+  State<_HandoverCode> createState() => _HandoverCodeState();
+}
+
+class _HandoverCodeState extends State<_HandoverCode> {
+  late Future<String> _code = widget.load();
+
+  @override
+  Widget build(BuildContext context) {
+    return CourierPanel(
+      color: CourierColors.amberSoft,
+      borderColor: const Color(0xFFFDE68A),
+      child: FutureBuilder<String>(
+        future: _code,
+        builder: (context, snapshot) {
+          final code = snapshot.data ?? '';
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'كود التسليم في ${widget.storeName}',
+                style: courierText(13, weight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              if (snapshot.connectionState != ConnectionState.done)
+                const Center(child: CircularProgressIndicator())
+              else if (code.length == 4)
+                Text(
+                  code.split('').join(' '),
+                  textAlign: TextAlign.center,
+                  textDirection: TextDirection.ltr,
+                  style: courierText(34, weight: FontWeight.w900),
+                )
+              else
+                TextButton(
+                  onPressed: () => setState(() => _code = widget.load()),
+                  child: const Text('تعذر تحميل الكود. اضغط للمحاولة مرة أخرى.'),
+                ),
+              Text(
+                'قول الكود للكاشير عشان يسجّل إنك استلمت الطلب.',
+                style: courierText(12, weight: FontWeight.w600, color: CourierColors.amber),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

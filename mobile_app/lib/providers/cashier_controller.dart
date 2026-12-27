@@ -112,6 +112,25 @@ class CashierController extends ChangeNotifier {
     }
   }
 
+  /// Hands an order to its courier with the code from the courier's app.
+  /// Returns an error message, or null.
+  Future<String?> handOver(CashierOrder order, String code) async {
+    if (!_busy.add(order.id)) return null;
+    notifyListeners();
+    try {
+      await _service.handOver(order.id, storeId, code);
+      return null;
+    } catch (error) {
+      return '$error';
+    } finally {
+      _busy.remove(order.id);
+      if (!_disposed) {
+        notifyListeners();
+        unawaited(refresh());
+      }
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;

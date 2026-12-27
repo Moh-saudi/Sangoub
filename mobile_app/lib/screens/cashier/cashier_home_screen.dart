@@ -113,6 +113,27 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     );
   }
 
+  Future<void> _handOver(CashierOrder order) async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (_) => HandoverCodeDialog(order: order),
+    );
+    if (code == null || !mounted) return;
+    final problem = await _controller.handOver(order, code);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        backgroundColor: problem == null ? const Color(0xFF047857) : null,
+        content: Text(
+          problem ?? 'اتسلّم الطلب #${order.orderNumber} للمندوب.',
+          style: _text(13, color: Colors.white),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openDashboard() async {
     try {
       await launchUrl(
@@ -231,6 +252,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                     stage: stage,
                     busy: _controller.isBusy,
                     onAdvance: _advance,
+                    onHandOver: _handOver,
                     onRefresh: _controller.refresh,
                     error: _controller.error,
                   ),
@@ -249,6 +271,7 @@ class _OrderList extends StatelessWidget {
     required this.stage,
     required this.busy,
     required this.onAdvance,
+    required this.onHandOver,
     required this.onRefresh,
     this.error,
   });
@@ -257,6 +280,7 @@ class _OrderList extends StatelessWidget {
   final CashierStage stage;
   final bool Function(String orderId) busy;
   final Future<void> Function(CashierOrder, CashierStage) onAdvance;
+  final Future<void> Function(CashierOrder) onHandOver;
   final Future<void> Function() onRefresh;
   final String? error;
 
@@ -298,6 +322,7 @@ class _OrderList extends StatelessWidget {
                 order: order,
                 busy: busy(order.id),
                 onAdvance: (next) => onAdvance(order, next),
+                onHandOver: () => onHandOver(order),
               ),
             ),
         ],
@@ -312,6 +337,7 @@ class CashierOrderCard extends StatelessWidget {
     super.key,
     required this.order,
     required this.onAdvance,
+    this.onHandOver,
     this.busy = false,
     this.now,
   });
@@ -319,6 +345,9 @@ class CashierOrderCard extends StatelessWidget {
   final CashierOrder order;
   final bool busy;
   final void Function(CashierStage next) onAdvance;
+
+  /// Asks for the courier's code; null hides the button.
+  final VoidCallback? onHandOver;
 
   /// Tests fix the clock.
   final DateTime? now;
@@ -463,9 +492,24 @@ class CashierOrderCard extends StatelessWidget {
           onPressed: () => onAdvance(CashierStage.ready),
         );
       case CashierStage.ready:
-        return order.courierName.isEmpty
-            ? _Note('جاهز، ومستني مندوب يقبل الطلب.')
-            : _CourierLine(order: order, text: 'المندوب جاي يستلم');
+        if (order.courierName.isEmpty) {
+          return _Note('جاهز، ومستني مندوب يقبل الطلب.');
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _CourierLine(order: order, text: 'المندوب جاي يستلم'),
+            if (onHandOver != null) ...[
+              const SizedBox(height: 8),
+              _ActionButton(
+                label: 'تسليم للمندوب بالكود',
+                busy: busy,
+                color: _ink,
+                onPressed: onHandOver!,
+              ),
+            ],
+          ],
+        );
       case CashierStage.withCourier:
         return _CourierLine(order: order, text: 'استلمه المندوب');
       case CashierStage.done:
@@ -590,6 +634,73 @@ class _Message extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Asks the cashier for the 4-digit code shown in the courier's app.
+class HandoverCodeDialog extends StatefulWidget {
+  const HandoverCodeDialog({super.key, required this.order});
+  final CashierOrder order;
+
+  @override
+  State<HandoverCodeDialog> createState() => _HandoverCodeDialogState();
+}
+
+class _HandoverCodeDialogState extends State<HandoverCodeDialog> {
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = RegExp(r'^[0-9]{4}$').hasMatch(_code.text);
+    return AlertDialog(
+      title: Text('كود التسليم', style: _text(18, weight: FontWeight.w800)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'اطلب من ${widget.order.courierName.isEmpty ? 'المندوب' : widget.order.courierName} الكود اللي ظاهر في تطبيقه للطلب #${widget.order.orderNumber}.',
+            style: _text(13, color: _muted),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _code,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            maxLength: 4,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            style: _text(30, weight: FontWeight.w900),
+            decoration: const InputDecoration(
+              counterText: '',
+              hintText: '----',
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (ready) Navigator.of(context).pop(_code.text);
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('إلغاء', style: _text(14)),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: _orange),
+          onPressed: ready ? () => Navigator.of(context).pop(_code.text) : null,
+          child: Text('تأكيد التسليم', style: _text(14, color: Colors.white)),
+        ),
+      ],
     );
   }
 }
