@@ -1,5 +1,6 @@
 import { supabase, signInWithSupabaseGoogle, signOutFromSupabase, getSupabaseStores, getSupabaseProducts, resolveSupabaseStoreUuid, subscribeToCatalog } from './lib/supabase';
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
+import { useAutoPrint } from './lib/useAutoPrint';
 import { normalizeOrder } from './utils/orderIntegration';
 import { matchStoreId } from './utils/storeAssets';
 import { PreparationTasks } from './components/PreparationTasks';
@@ -105,6 +106,7 @@ export default function MerchantApp() {
   const [authorityStores, setAuthorityStores] = useState<Store[]>([]);
 
   const feed = useActivePortalOrders(access === 'merchant' ? (identity?.uid || profile?.id) : undefined, profile?.storeId);
+  useAutoPrint(feed.items, profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined, stores, access === 'merchant' && !feed.loading);
   const [catalogLoading, setCatalogLoading] = useState(() => {
     try {
       const cached = localStorage.getItem('sangoub_merchant_cached_products_v1');

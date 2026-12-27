@@ -1,0 +1,34 @@
+{
+  "name": "sangoub-print-agent",
+  "productName": "Sangoub Printer",
+  "version": "1.0.0",
+  "description": "Prints Sangoub kitchen tickets and invoices on the store's printers.",
+  "main": "src/main.js",
+  "private": true,
+  "author": "Sangoub",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test src/*.test.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.el7lm.sangoub.printer",
+    "productName": "Sangoub Printer",
+    "artifactName": "SangoubPrinter-Setup-${version}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "طابع سنجوب",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    }
+  }
+}

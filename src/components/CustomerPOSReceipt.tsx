@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Printer, MapPin, Store as StoreIcon } from 'lucide-react';
 import type { Order, Store } from '../types';
 import { formatEGP } from '../utils/orderCalculations';
 import { tafqeetEGP } from '../utils/tafqeet';
 import { MULTI_OPTION_SEPARATOR } from '../utils/productOptions';
+import { collectSheets, printAgent, printDocument } from '../lib/printAgent';
 
 export interface CustomerPOSReceiptProps {
   order: Order;
@@ -16,8 +17,8 @@ export interface CustomerPOSReceiptProps {
 }
 
 type PrintTarget = 'both' | 'customer' | 'kitchen';
-const CUSTOMER_PAPER_ID = 'sangoub-pos-thermal-paper';
-const KITCHEN_PAPER_ID = 'sangoub-pos-kitchen-ticket';
+export const CUSTOMER_PAPER_ID = 'sangoub-pos-thermal-paper';
+export const KITCHEN_PAPER_ID = 'sangoub-pos-kitchen-ticket';
 
 export function CustomerPOSReceipt({
   order,
@@ -127,21 +128,35 @@ export function CustomerPOSReceipt({
       ? Number(savedShare.total) || 0
       : Math.max(0, itemsSubtotal + deliveryShare + serviceShare + tipShare - discountShare + (perStore ? 0 : orderAdditionalTax));
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [agentNote, setAgentNote] = useState('');
+  const printTitle = `فاتورة سنجوب #${order.orderNumber || order.id}`;
+
   // Clean 1-page printing isolating the receipt completely from background DOM
   const handlePrint = (target: PrintTarget = 'customer') => {
     const ids = target === 'both'
       ? [KITCHEN_PAPER_ID, CUSTOMER_PAPER_ID]
       : [target === 'kitchen' ? KITCHEN_PAPER_ID : CUSTOMER_PAPER_ID];
-    const sheets = ids
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => Boolean(el))
-      .map((el) => {
-        const copy = el.cloneNode(true) as HTMLElement;
-        copy.classList.remove('hidden');
-        return `<div class="print-sheet">${copy.outerHTML}</div>`;
-      })
-      .join('');
-    if (!sheets) {
+    const root: ParentNode = rootRef.current ?? document;
+
+    // Inside the Sangoub print agent each sheet goes to its own printer.
+    const agent = printAgent();
+    if (agent) {
+      const jobs = ids.map((id) => ({ id, sheets: collectSheets(root, [id]) })).filter((job) => job.sheets.length);
+      setAgentNote('جارٍ الطباعة…');
+      void Promise.all(jobs.map((job) => agent.print({
+        html: printDocument(printTitle, job.sheets),
+        role: job.id === KITCHEN_PAPER_ID ? 'kitchen' : 'customer',
+        title: printTitle,
+      }))).then((results) => {
+        const failed = results.find((result) => !result.ok);
+        setAgentNote(failed ? (failed.error || 'تعذرت الطباعة.') : 'اتبعت للطابعة.');
+      }).catch(() => setAgentNote('تعذرت الطباعة.'));
+      return;
+    }
+
+    const sheets = collectSheets(root, ids);
+    if (!sheets.length) {
       window.print();
       return;
     }
@@ -161,36 +176,9 @@ export function CustomerPOSReceipt({
       }
 
       const frameDoc = iframe.contentWindow?.document;
-      const pageStyles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-        .map((node) => node.outerHTML)
-        .join('\n');
       if (frameDoc) {
         frameDoc.open();
-        frameDoc.write(`
-          <!DOCTYPE html>
-          <html dir="rtl">
-          <head>
-            <meta charset="utf-8" />
-            <title>فاتورة سنجوب #${order.orderNumber || order.id}</title>
-            ${pageStyles}
-            <style>
-              @page { size: 80mm auto; margin: 0; }
-              html, body { background: #fff; margin: 0; }
-              /* 80 mm printers print only the middle 72 mm: keep 5 mm clear on each side. */
-              body { width: 80mm; box-sizing: border-box; margin: 0; padding: 0 5mm; }
-              body, body * { color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-              .print-sheet { padding: 2mm 0 6mm; }
-              body * { visibility: visible !important; }
-              #sangoub-pos-thermal-paper, #sangoub-pos-kitchen-ticket { position: static !important; margin: 0 !important; }
-              .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
-              #sangoub-pos-thermal-paper, #sangoub-pos-kitchen-ticket { width: 100% !important; max-width: none !important; min-width: 0 !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
-            </style>
-          </head>
-          <body>
-            ${sheets}
-          </body>
-          </html>
-        `);
+        frameDoc.write(printDocument(printTitle, sheets));
         frameDoc.close();
         const links = Array.from(frameDoc.querySelectorAll('link[rel="stylesheet"]')) as HTMLLinkElement[];
         const loaded = links.map((link) => new Promise<void>((done) => {
@@ -286,7 +274,7 @@ export function CustomerPOSReceipt({
   );
 
   return (
-    <div className="pos-receipt-wrapper flex flex-col items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200" dir="rtl">
+    <div ref={rootRef} className="pos-receipt-wrapper flex flex-col items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200" dir="rtl">
       {/* 1. Header Toolbar (Hidden on Print - Only POS Print and Close) */}
       <div className="no-print w-full max-w-[360px] flex items-center justify-between gap-2 mb-3 bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
         {kitchenTicket ? (
@@ -329,6 +317,10 @@ export function CustomerPOSReceipt({
           </button>
         )}
       </div>
+
+      {agentNote && (
+        <p role="status" className="no-print w-full max-w-[360px] mb-2 text-center text-xs font-bold text-slate-600">{agentNote}</p>
+      )}
 
       {kitchenTicket && (
         <div className="no-print w-full max-w-[360px] grid grid-cols-2 gap-1 p-1 mb-3 bg-slate-100 rounded-xl" role="tablist">

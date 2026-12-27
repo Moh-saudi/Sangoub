@@ -1,0 +1,40 @@
+name: print-agent-build
+
+# Builds the Sangoub Printer installer for Windows. The installer is kept as
+# a workflow artifact (private to the repository), not a public release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'print-agent/**'
+      - '.github/workflows/print-agent-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: print-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: print-agent/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SangoubPrinter-Setup
+          path: print-agent/dist/SangoubPrinter-Setup-*.exe
+          retention-days: 30
+          if-no-files-found: error

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>إعدادات طابع سنجوب</title>
+<style>
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; margin: 0; background: #f7f7f8; color: #111827; }
+  header { background: #ff5900; color: #fff; padding: 18px 22px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .9; }
+  main { padding: 18px 22px; }
+  section { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  label.title { display: block; font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  .hint { color: #6b7280; font-size: 12px; margin: 0 0 8px; }
+  .row { display: flex; gap: 8px; }
+  select { flex: 1; font: inherit; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }
+  button { font: inherit; font-weight: 700; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid #d1d5db; background: #fff; }
+  button.primary { background: #ff5900; border-color: #ff5900; color: #fff; width: 100%; padding: 11px; font-size: 15px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 6px 0; }
+  #status { min-height: 20px; font-size: 13px; font-weight: 700; margin: 10px 0 0; }
+  .ok { color: #047857; } .bad { color: #b91c1c; }
+  footer { color: #9ca3af; font-size: 11px; text-align: center; padding-bottom: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>طابع سنجوب</h1>
+  <p>اختار الطابعة اللي يطلع عليها بون المطبخ، والطابعة اللي تطلع عليها فاتورة العميل.</p>
+</header>
+<main>
+  <section>
+    <label class="title" for="kitchen">طابعة المطبخ</label>
+    <p class="hint">عليها بون التحضير: الأصناف والكميات والملاحظات، من غير أسعار.</p>
+    <div class="row"><select id="kitchen"></select><button data-test="kitchen">تجربة</button></div>
+  </section>
+  <section>
+    <label class="title" for="customer">طابعة الكاشير</label>
+    <p class="hint">عليها فاتورة العميل بالأسعار. لو عندك طابعة واحدة، اختارها هنا وفوق.</p>
+    <div class="row"><select id="customer"></select><button data-test="customer">تجربة</button></div>
+  </section>
+  <section>
+    <label class="check"><input type="checkbox" id="autoKitchen"> <span>اطبع بون المطبخ لوحده أول ما الطلب يتقبل (من الموبايل أو من اللوحة)</span></label>
+    <label class="check"><input type="checkbox" id="autoCustomer"> <span>اطبع فاتورة العميل لوحدها لما الطلب يبقى جاهز</span></label>
+    <label class="check"><input type="checkbox" id="openAtLogin"> <span>افتح البرنامج لوحده مع تشغيل الكمبيوتر</span></label>
+  </section>
+  <button class="primary" id="save">حفظ</button>
+  <p id="status" role="status"></p>
+</main>
+<footer id="version"></footer>
+<script src="settings.js"></script>
+</body>
+</html>
