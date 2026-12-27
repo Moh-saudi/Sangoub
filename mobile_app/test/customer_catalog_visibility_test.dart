@@ -90,4 +90,16 @@ void main() {
       true,
     );
   });
+  test('a store kept archived for old app versions shows in this one', () {
+    const policy = CustomerCatalogVisibility(
+      archivedStoreIds: ['big', 'gone'],
+      newAppStoreIds: ['big'],
+    );
+    expect(policy.store(StoreModel(id: 'big', name: 'هايبر')), true);
+    expect(policy.store(StoreModel(id: 'gone', name: 'متجر')), false);
+    expect(
+      policy.store(StoreModel(id: 'big', name: 'هايبر', archived: true)),
+      false,
+    );
+  });
 }

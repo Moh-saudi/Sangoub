@@ -29,6 +29,10 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   List<String> get disabledCategories => List.unmodifiable(_disabledCategories);
   List<String> get disabledStoreTypes => List.unmodifiable(_disabledStoreTypes);
   List<String> get archivedStoreIds => List.unmodifiable(_archivedStoreIds);
+  final List<String> _newAppStoreIds = [];
+
+  /// Archived for older app versions only; see CustomerCatalogVisibility.
+  List<String> get newAppStoreIds => List.unmodifiable(_newAppStoreIds);
   Map<String, dynamic> _categoryOverrides = {};
   static const List<Map<String, String>> _categoryTemplates = [
     {
@@ -429,6 +433,13 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       ..clear()
       ..addAll(
         (content['archivedStoreIds'] as List? ?? const [])
+            .map((value) => value.toString().trim())
+            .where((value) => value.isNotEmpty),
+      );
+    _newAppStoreIds
+      ..clear()
+      ..addAll(
+        (content['newAppStoreIds'] as List? ?? const [])
             .map((value) => value.toString().trim())
             .where((value) => value.isNotEmpty),
       );

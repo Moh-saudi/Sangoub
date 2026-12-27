@@ -7,12 +7,20 @@ class CustomerCatalogVisibility {
     this.disabledCategories = const [],
     this.disabledStoreTypes = const [],
     this.archivedStoreIds = const [],
+    this.newAppStoreIds = const [],
   });
   final List<String> disabledCategories, disabledStoreTypes, archivedStoreIds;
+
+  /// Stores kept in [archivedStoreIds] only so that app versions released
+  /// before paged catalogs (which would show them empty) keep hiding them.
+  /// This version can show them.
+  final List<String> newAppStoreIds;
   String _normalize(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp('[أإآ]'), 'ا');
   bool store(StoreModel store) {
-    if (store.archived || archivedStoreIds.contains(store.id)) {
+    if (store.archived ||
+        (archivedStoreIds.contains(store.id) &&
+            !newAppStoreIds.contains(store.id))) {
       return false;
     }
     return !disabledStoreTypes.any(

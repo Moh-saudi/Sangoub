@@ -94,6 +94,7 @@ void main() async {
               categories: config.disabledCategories,
               storeTypes: config.disabledStoreTypes,
               archivedStoreIds: config.archivedStoreIds,
+              newAppStoreIds: config.newAppStoreIds,
             ),
         ),
         ChangeNotifierProxyProvider<AuthProvider, CartProvider>(

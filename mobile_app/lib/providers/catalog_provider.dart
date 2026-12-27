@@ -42,16 +42,19 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
     required List<String> categories,
     required List<String> storeTypes,
     List<String> archivedStoreIds = const [],
+    List<String> newAppStoreIds = const [],
   }) {
     if (listEquals(categories, _visibility.disabledCategories) &&
         listEquals(storeTypes, _visibility.disabledStoreTypes) &&
-        listEquals(archivedStoreIds, _visibility.archivedStoreIds)) {
+        listEquals(archivedStoreIds, _visibility.archivedStoreIds) &&
+        listEquals(newAppStoreIds, _visibility.newAppStoreIds)) {
       return;
     }
     _visibility = CustomerCatalogVisibility(
       disabledCategories: List.of(categories),
       disabledStoreTypes: List.of(storeTypes),
       archivedStoreIds: List.of(archivedStoreIds),
+      newAppStoreIds: List.of(newAppStoreIds),
     );
     _updateVisibleCatalog();
     notifyListeners();
