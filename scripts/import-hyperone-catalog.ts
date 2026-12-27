@@ -87,13 +87,26 @@ function zipEntries(file: string): Map<string, ImageSource> {
 
 function imageIndex(folder: string) {
   const index = new Map<string, ImageSource>();
-  for (const name of fs.readdirSync(folder)) {
+  const conflicts = new Set<string>();
+  const add = (name: string, source: ImageSource) => {
+    const earlier = index.get(name);
+    // The same picture name in two archives must be the same picture;
+    // otherwise there is no way to know which one belongs to the product.
+    if (earlier && earlier.size > 0 && source.size > 0 && !earlier.read().equals(source.read())) {
+      conflicts.add(name);
+    }
+    if (!earlier || earlier.size === 0) index.set(name, source);
+  };
+  for (const name of fs.readdirSync(folder).sort()) {
     const full = path.join(folder, name);
     if (name.toLowerCase().endsWith('.zip')) {
-      for (const [entry, source] of zipEntries(full)) index.set(entry, source);
+      for (const [entry, source] of zipEntries(full)) add(entry, source);
     } else if (/\.(webp|jpe?g|png)$/i.test(name)) {
-      index.set(name, { size: fs.statSync(full).size, read: () => fs.readFileSync(full) });
+      add(name, { size: fs.statSync(full).size, read: () => fs.readFileSync(full) });
     }
+  }
+  if (conflicts.size) {
+    throw new Error(`${conflicts.size} picture names appear in more than one archive with different pictures, for example: ${[...conflicts].slice(0, 5).join(', ')}`);
   }
   return index;
 }
