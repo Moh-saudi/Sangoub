@@ -19,6 +19,8 @@
       "/",
       "/stores",
       "/stores/*",
+      "/product/*",
+      "/products/*",
       "/offers",
       "/delivery",
       "/delivery/*",

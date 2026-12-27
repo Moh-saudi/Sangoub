@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -53,7 +54,8 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   StreamSubscription<void>? _pushes;
   Set<String>? _knownTasks;
   bool _requestOpen = false;
-  static final bool _underTest = Platform.environment.containsKey('FLUTTER_TEST');
+  static final bool _underTest =
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
   int _tab = 0;
 
   /// Tabs are built the first time they are opened, then kept.
@@ -1610,7 +1612,8 @@ class _Waiting extends StatefulWidget {
 /// road with a soft glow while the courier is available, and rests in grey
 /// when they are not. Tests and "remove animations" keep it still.
 class _WaitingState extends State<_Waiting> with SingleTickerProviderStateMixin {
-  static final bool _underTest = Platform.environment.containsKey('FLUTTER_TEST');
+  static final bool _underTest =
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
   late final AnimationController _motion = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2400),

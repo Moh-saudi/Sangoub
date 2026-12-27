@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -87,6 +89,7 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
   String? _error;
   String? _photoNotice;
   Timer? _recordLimit;
+  bool _webOpus = false;
   Timer? _slowTimer;
   bool _slow = false;
   int _readRequest = 0;
@@ -580,11 +583,15 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
         }
         return;
       }
-      final path =
-          '${Directory.systemTemp.path}/volt_list_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      // A browser records into memory: Chrome and Firefox only make Opus in
+      // WebM, Safari makes AAC in MP4. The server accepts both.
+      _webOpus = kIsWeb && await recorder.isEncoderSupported(AudioEncoder.opus);
+      final path = kIsWeb
+          ? ''
+          : '${Directory.systemTemp.path}/volt_list_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await recorder.start(
-        const RecordConfig(
-          encoder: AudioEncoder.aacLc,
+        RecordConfig(
+          encoder: _webOpus ? AudioEncoder.opus : AudioEncoder.aacLc,
           bitRate: 32000,
           sampleRate: 16000,
           numChannels: 1,
@@ -628,12 +635,19 @@ class _VoltShoppingScreenState extends State<VoltShoppingScreen> {
       if (path == null) {
         throw const ApiRequestException('لم يُسجَّل صوت. حاول مرة أخرى.');
       }
-      final audioFile = File(path);
-      final bytes = await audioFile.readAsBytes();
-      unawaited(audioFile.delete().then((_) {}, onError: (_) {}));
+      final Uint8List bytes;
+      if (kIsWeb) {
+        // On the web the recorder answers with a blob: address in memory.
+        bytes = (await http.get(Uri.parse(path))).bodyBytes;
+      } else {
+        final audioFile = File(path);
+        bytes = await audioFile.readAsBytes();
+        unawaited(audioFile.delete().then((_) {}, onError: (_) {}));
+      }
       final awaitingConfirmation = _latestSelected.isNotEmpty;
       final turn = await _reader.readVoiceTurn(
         bytes,
+        mimeType: _webOpus ? 'audio/webm' : 'audio/mp4',
         awaitingConfirmation: awaitingConfirmation,
       );
       if (!mounted || request != _readRequest) return;
@@ -1129,7 +1143,10 @@ class _ReplyBubble extends StatelessWidget {
                   onPressed: onReplay,
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
                   icon: Icon(
                     speaking ? Icons.graphic_eq_rounded : Icons.replay_rounded,
                     size: 19,

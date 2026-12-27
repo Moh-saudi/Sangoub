@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'customer_order_feed.dart';
@@ -161,7 +162,7 @@ class ApiService {
       _orderPaymentAction({
         'action': 'payment-session',
         'orderId': orderId,
-        'returnToApp': true,
+        'returnToApp': !kIsWeb,
       });
 
   Future<String> changeOrderPayment({
@@ -579,7 +580,7 @@ class ApiService {
       'items': items,
       'paymentMethod': paymentMethod,
       'tip': tip,
-      if (paymentMethod == 'geidea') 'returnToApp': true,
+      if (paymentMethod == 'geidea') 'returnToApp': !kIsWeb,
       if (couponCode != null && couponCode.trim().isNotEmpty)
         'couponCode': couponCode.trim(),
       if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),

@@ -59,15 +59,19 @@ void main() async {
   } catch (_) {
     // The current session can still use the cart when storage is unavailable.
   }
-  try {
-    // تهيئة نظام الإشعارات ودفع التنبيهات FCM. Notifications must never block
-    // the first frame; on a slow device the chain finishes in the background.
-    final notificationsReady = Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    ).then((_) => NotificationService.instance.initialize());
-    await notificationsReady.timeout(const Duration(seconds: 8));
-  } catch (e) {
-    debugPrint('Firebase/Notification initialization notice: $e');
+  // The site version has no phone notifications: Firebase messaging stays off
+  // in a browser and the app's in-page banners still show order updates.
+  if (!kIsWeb) {
+    try {
+      // تهيئة نظام الإشعارات ودفع التنبيهات FCM. Notifications must never block
+      // the first frame; on a slow device the chain finishes in the background.
+      final notificationsReady = Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      ).then((_) => NotificationService.instance.initialize());
+      await notificationsReady.timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('Firebase/Notification initialization notice: $e');
+    }
   }
 
   runApp(
@@ -143,9 +147,37 @@ class SangoubApp extends StatelessWidget {
             ),
           ),
         );
-        return AppTheme.compactTypography(context, content);
+        return _PhoneFrame(child: AppTheme.compactTypography(context, content));
       },
       home: const SplashScreen(),
+    );
+  }
+}
+
+/// On a wide browser window the site shows the app in a phone-width column,
+/// so every screen keeps the layout it has on a phone.
+class _PhoneFrame extends StatelessWidget {
+  const _PhoneFrame({required this.child});
+
+  static const maxWidth = 480.0;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    if (!kIsWeb || media.size.width <= maxWidth) return child;
+    return ColoredBox(
+      color: const Color(0xFFE9ECF2),
+      child: Center(
+        child: SizedBox(
+          width: maxWidth,
+          child: MediaQuery(
+            data: media.copyWith(size: Size(maxWidth, media.size.height)),
+            child: ClipRect(child: child),
+          ),
+        ),
+      ),
     );
   }
 }

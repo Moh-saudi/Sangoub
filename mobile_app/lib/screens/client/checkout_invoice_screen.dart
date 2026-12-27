@@ -1,6 +1,7 @@
 import '../profile/customer_legal_screen.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -746,6 +747,11 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       if (paymentMethod == 'geidea' &&
           !const {'paid', 'completed'}.contains(savedOrder['paymentStatus'])) {
         try {
+          // In a browser the payment page replaces the site, so the saved
+          // order must leave the basket before it opens.
+          if (kIsWeb && res['paymentError'] == null && checkoutUri != null) {
+            cart.clearCart();
+          }
           if (res['paymentError'] != null ||
               checkoutUri == null ||
               !await launchGeideaCheckout(checkoutUri)) {

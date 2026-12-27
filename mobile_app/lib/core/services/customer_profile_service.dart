@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/customer_profile_draft.dart';
 import 'supabase_service.dart';
@@ -65,7 +66,9 @@ class CustomerProfileService {
     if (writeIdentity != null) return writeIdentity!(metadata, email);
     final response = await SupabaseService().client.auth.updateUser(
       UserAttributes(data: metadata, email: email),
-      emailRedirectTo: 'com.el7lm.sangoub://auth/callback',
+      emailRedirectTo: kIsWeb
+          ? Uri.base.origin
+          : 'com.el7lm.sangoub://auth/callback',
     );
     final user = response.user;
     if (user == null) throw StateError('لم يُؤكد حفظ تفضيلات الحساب.');

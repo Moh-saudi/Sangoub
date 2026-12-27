@@ -17,6 +17,7 @@ import '../../core/services/auto_delivery_location.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/notification_tap_router.dart';
 import '../../core/services/payment_return_link.dart';
+import '../../core/services/site_link.dart';
 import '../../models/notification_tap.dart';
 import '../../widgets/volt_entry_card.dart';
 import '../../widgets/customer_page_frame.dart';
@@ -99,6 +100,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           onError: (Object error) {},
         );
         unawaited(_openInitialPaymentLink(links));
+        if (kIsWeb) unawaited(_openSiteLink(Uri.base));
         final cart = context.read<CartProvider>();
         final auth = context.read<AuthProvider>();
         unawaited(
@@ -119,6 +121,27 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       if (uri != null) await _openReturnedPayment(uri);
     } on Exception {
       // Ordinary launches continue to the store when no link is available.
+    }
+  }
+
+  /// As the website, the address the browser opened picks the first screen.
+  Future<void> _openSiteLink(Uri uri) async {
+    final link = siteLinkFor(uri);
+    if (link == null || !mounted) return;
+    final paid = link.paidOrderId;
+    if (paid != null) {
+      await _openReturnedPayment(
+        Uri(
+          scheme: 'com.el7lm.sangoub',
+          host: 'payment',
+          path: '/return',
+          queryParameters: {'orderId': paid},
+        ),
+      );
+    } else if (link.tab != null) {
+      _customerShell?.select(context, link.tab!);
+    } else if (link.tap != null) {
+      await _handleNotificationTap(link.tap!);
     }
   }
 

@@ -70,7 +70,10 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  static const authRedirectUrl = 'com.el7lm.sangoub://auth/callback';
+  /// Where Supabase sends the person back after an email link or a Google or
+  /// Apple sign-in: the app's own link on a phone, the site in a browser.
+  static String get authRedirectUrl =>
+      kIsWeb ? Uri.base.origin : 'com.el7lm.sangoub://auth/callback';
 
   final SupabaseService _supabase = SupabaseService();
   StreamSubscription<AuthState>? _authSubscription;
@@ -327,6 +330,11 @@ class AuthProvider with ChangeNotifier {
       } catch (error) {
         lastLaunchDiagnostic = '${name[0]}-URL-${error.runtimeType}';
         rethrow;
+      }
+      if (kIsWeb) {
+        // The provider page replaces the site and sends the browser back here.
+        if (await launchUrl(uri, webOnlyWindowName: '_self')) return;
+        throw const AuthException(_openFailed);
       }
       for (final (mode, tag) in const [
         (LaunchMode.externalApplication, 'EXT'),

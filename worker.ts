@@ -30,6 +30,7 @@ import {
 } from './server/seo.ts';
 import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
+import { isStoreAppPath, STORE_APP_HEADERS, STORE_APP_INDEX } from './server/storeAppPages.ts';
 import { authConfirmRedirect } from './server/authConfirmRedirect.ts';
 import { handleUnsubscribe, unsubscribeSecret } from './server/emailUnsubscribe.ts';
 import { supabaseAdminClient } from './server/supabaseAdmin.ts';
@@ -144,6 +145,28 @@ export default {
       return withSecurityHeaders(
         new Response(request.method === 'HEAD' ? null : txt, { status: 200, headers })
       );
+    }
+
+    if ((request.method === 'GET' || request.method === 'HEAD') && isStoreAppPath(pathname)) {
+      // The storefront is the customer app built for the browser. Without that
+      // build (it failed or was skipped) the React store below keeps serving.
+      const appPage = await env.ASSETS.fetch(new Request(new URL(STORE_APP_INDEX, origin), { method: 'GET' }));
+      if (appPage.ok && appPage.headers.get('content-type')?.includes('text/html')) {
+        const stores =
+          pathname === '/stores' || pathname.startsWith('/stores/')
+            ? await fetchActiveStoresForSeo(env)
+            : [];
+        const meta = resolveSeoMeta(pathname, origin, stores);
+        const headers = new Headers(appPage.headers);
+        headers.delete('content-length');
+        for (const [name, value] of Object.entries(STORE_APP_HEADERS)) headers.set(name, value);
+        if (meta.isNoIndex) headers.set('X-Robots-Tag', 'noindex, nofollow');
+        if (request.method === 'HEAD') {
+          return withSecurityHeaders(new Response(null, { status: 200, headers }));
+        }
+        const html = injectSeoIntoHtml(await appPage.text(), meta);
+        return withSecurityHeaders(new Response(html, { status: 200, headers }));
+      }
     }
 
     const assetResponse = await env.ASSETS.fetch(request);

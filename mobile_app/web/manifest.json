@@ -1,0 +1,20 @@
+{
+    "name": "سنجوب - توصيل",
+    "short_name": "سنجوب",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#F8F9FC",
+    "theme_color": "#FF5900",
+    "description": "اطلب من المطاعم والماركت والصيدليات القريبة منك، وتابع طلبك حتى يصل.",
+    "orientation": "portrait-primary",
+    "lang": "ar",
+    "dir": "rtl",
+    "prefer_related_applications": false,
+    "icons": [
+        {"src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "icons/Icon-512.png", "sizes": "512x512", "type": "image/png"},
+        {"src": "icons/Icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+        {"src": "icons/Icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    ]
+}

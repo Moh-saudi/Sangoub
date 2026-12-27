@@ -62,7 +62,8 @@ class NotificationService with WidgetsBindingObserver {
   bool _androidPermissionRequested = false;
   final _binding = NotificationDeviceBinding();
 
-  bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   bool get _isIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   /// The platform name the server accepts: android, ios or web, in lower
@@ -104,7 +105,7 @@ class NotificationService with WidgetsBindingObserver {
   }
 
   Future<void> initialize() {
-    if (_localReady) return Future.value();
+    if (kIsWeb || _localReady) return Future.value();
     return _initializing ??= _initialize().whenComplete(
       () => _initializing = null,
     );
@@ -207,6 +208,7 @@ class NotificationService with WidgetsBindingObserver {
   /// Asks for notification permission without an account and joins the
   /// general announcements topic.
   Future<void> subscribeGuest() async {
+    if (kIsWeb) return;
     try {
       if (SupabaseService().currentUser != null) return;
       final settings = await _ensureNotificationPermission();
@@ -379,7 +381,9 @@ class NotificationService with WidgetsBindingObserver {
     String uid, {
     bool forceAndroidPrompt = false,
   }) {
-    if (SupabaseService().currentUser?.id != uid) return Future.value(null);
+    if (kIsWeb || SupabaseService().currentUser?.id != uid) {
+      return Future.value(null);
+    }
     return _binding.sync(
       uid,
       (epoch) => _syncToken(uid, epoch, forceAndroidPrompt: forceAndroidPrompt),
@@ -390,9 +394,9 @@ class NotificationService with WidgetsBindingObserver {
   /// closed: allowed by the phone and registered with the server. Asks for
   /// the permission when the phone has not asked yet. Null when unknown.
   Future<bool?> pushReady(String uid) async {
+    if (kIsWeb) return null;
     try {
-      final status =
-          (await _fcm.getNotificationSettings()).authorizationStatus;
+      final status = (await _fcm.getNotificationSettings()).authorizationStatus;
       if (status == AuthorizationStatus.denied &&
           (!_isAndroid || _androidPermissionRequested)) {
         return false;
@@ -512,6 +516,7 @@ class NotificationService with WidgetsBindingObserver {
   }
 
   Future<String> permissionStatusName() async {
+    if (kIsWeb) return 'unsupported';
     try {
       final owner = SupabaseService().currentUser?.id;
       if (owner != null && !await _deviceEnabled(owner)) return 'disabled';
@@ -535,6 +540,7 @@ class NotificationService with WidgetsBindingObserver {
   Future<void> unregisterCurrentDeviceToken() async {
     final uid = SupabaseService().currentUser?.id;
     await clearAccountNotifications();
+    if (kIsWeb) return;
     await _tokenWork(() async {
       if (SupabaseService().currentUser?.id != uid) return;
       try {
@@ -580,6 +586,7 @@ class NotificationService with WidgetsBindingObserver {
       );
       return;
     }
+    if (kIsWeb) return;
     await _localNotifications.show(
       _notificationId(orderId),
       title,
