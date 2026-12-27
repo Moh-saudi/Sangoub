@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:sangoub_customer_app/models/catalog_category_tree.dart';
 import 'package:sangoub_customer_app/widgets/catalog_category_rows.dart';
 
+import 'bundled_fonts.dart';
+
 void main() {
+  setUpAll(loadBundledTestFonts);
+  setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
+
   final tree = CatalogCategoryTree([
     (['سناكس', 'شوكولاتة'], 5),
     (['سناكس', 'بسكويت'], 3),
