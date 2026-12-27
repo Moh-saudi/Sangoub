@@ -3,7 +3,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
-import { nearbyDispatch, nearbyDispatchActions } from '../nearbyDispatch.ts';
+import { nearbyDispatch, nearbyDispatchActions, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
 import { classifyPresence, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
@@ -81,6 +81,9 @@ export default async function handler(req: any, res: any) {
   }
   if (nearbyDispatchActions.includes(input.action)) {
    return res.status(200).json(await nearbyDispatch(input, context));
+  }
+  if (storeDispatchActions.includes(input.action)) {
+   return res.status(200).json(await storeDispatch(input, context));
   }
   if (handoverActions.includes(input.action)) {
    return res.status(200).json(await handover(input, context));

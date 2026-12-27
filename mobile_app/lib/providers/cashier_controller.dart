@@ -17,6 +17,7 @@ class CashierController extends ChangeNotifier {
 
   final String storeId;
   final CashierService _service;
+  CashierService get service => _service;
   final Duration refreshEvery;
   void Function(CashierOrder order)? onNewOrder;
 

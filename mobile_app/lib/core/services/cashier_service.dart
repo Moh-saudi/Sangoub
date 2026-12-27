@@ -156,6 +156,83 @@ class CashierOrder {
 }
 
 /// The cashier's calls to the Sangoub server, with the signed-in session.
+/// A courier the cashier can send the order to.
+class DispatchCourier {
+  const DispatchCourier({
+    required this.id,
+    required this.name,
+    required this.own,
+    this.distanceMeters,
+    this.latitude,
+    this.longitude,
+  });
+
+  factory DispatchCourier.fromMap(Map<String, dynamic> map) => DispatchCourier(
+    id: '${map['id'] ?? ''}',
+    name: '${map['name'] ?? ''}'.trim(),
+    own: map['own'] == true,
+    distanceMeters: (map['distanceMeters'] as num?)?.toInt(),
+    latitude: (map['latitude'] as num?)?.toDouble(),
+    longitude: (map['longitude'] as num?)?.toDouble(),
+  );
+
+  final String id;
+  final String name;
+
+  /// One of the store's own couriers, rather than a nearby Sangoub courier.
+  final bool own;
+  final int? distanceMeters;
+  final double? latitude;
+  final double? longitude;
+}
+
+/// Who can take the order now, and who is being asked.
+class DispatchState {
+  const DispatchState({
+    required this.ready,
+    required this.couriers,
+    this.storeLatitude,
+    this.storeLongitude,
+    this.pendingCourierId,
+    this.pendingName = '',
+    this.pendingExpiresAt,
+    this.assignedName = '',
+    this.assignedPhone = '',
+  });
+
+  factory DispatchState.fromMap(Map<String, dynamic> map) {
+    final store = map['store'] is Map ? map['store'] as Map : const {};
+    final pending = map['pending'] is Map ? map['pending'] as Map : null;
+    final assigned = map['assigned'] is Map ? map['assigned'] as Map : null;
+    return DispatchState(
+      ready: map['ready'] == true,
+      couriers: [
+        for (final row in (map['couriers'] as List?) ?? const [])
+          if (row is Map) DispatchCourier.fromMap(row.cast<String, dynamic>()),
+      ],
+      storeLatitude: (store['latitude'] as num?)?.toDouble(),
+      storeLongitude: (store['longitude'] as num?)?.toDouble(),
+      pendingCourierId: pending == null ? null : '${pending['courierId']}',
+      pendingName: '${pending?['name'] ?? ''}'.trim(),
+      pendingExpiresAt: DateTime.tryParse('${pending?['expiresAt'] ?? ''}'),
+      assignedName: '${assigned?['name'] ?? ''}'.trim(),
+      assignedPhone: '${assigned?['phone'] ?? ''}'.trim(),
+    );
+  }
+
+  final bool ready;
+  final List<DispatchCourier> couriers;
+  final double? storeLatitude;
+  final double? storeLongitude;
+  final String? pendingCourierId;
+  final String pendingName;
+  final DateTime? pendingExpiresAt;
+  final String assignedName;
+  final String assignedPhone;
+
+  bool get assigned => assignedName.isNotEmpty || assignedPhone.isNotEmpty;
+}
+
 class CashierService {
   CashierService({http.Client? client, Future<String?> Function()? token})
     : _client = client ?? http.Client(),
@@ -235,6 +312,27 @@ class CashierService {
         'storeId': storeId,
         'next': next == CashierStage.ready ? 'ready' : 'preparing',
       });
+
+  Future<DispatchState> dispatchState(String orderId, String storeId) async =>
+      DispatchState.fromMap(
+        await _operation({
+          'action': 'store-dispatch-state',
+          'orderId': orderId,
+          'storeId': storeId,
+        }),
+      );
+
+  /// Sends the order to one courier, who has 60 seconds to accept.
+  Future<void> requestCourier(
+    String orderId,
+    String storeId,
+    String courierId,
+  ) => _operation({
+    'action': 'store-request-courier',
+    'orderId': orderId,
+    'storeId': storeId,
+    'courierId': courierId,
+  });
 
   /// Records the pickup with the code shown in the courier's app.
   Future<void> handOver(String orderId, String storeId, String code) =>

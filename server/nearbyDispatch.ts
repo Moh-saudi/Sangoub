@@ -1,6 +1,6 @@
 import { AdminError } from './adminRequest.ts';
 import { advanceStoreTicket } from './storeTicket.ts';
-import { requireOperationalAccess, type OperationIdentity } from './operations.ts';
+import { requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
@@ -64,7 +64,13 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     }
   } else {
     if (role !== 'courier') throw new AdminError(403, 'هذه العملية متاحة لحساب المندوب.');
-    if (staff?.storeId || profile?.store_id || profile?.courier_status !== 'active') {
+    const storeCourier = Boolean(staff?.storeId || profile?.store_id);
+    if (storeCourier && profile?.courier_status === 'active'
+        && (action === 'courier-dispatch-inbox' || action === 'respond-to-dispatch')) {
+      // A store's own courier answers requests from that store's cashier.
+      return storeCourierRequests(client, action, actor.uid, input);
+    }
+    if (storeCourier || profile?.courier_status !== 'active') {
       if (action === 'courier-dispatch-inbox') return { enabled: false, requests: [] };
       throw new AdminError(403, 'الإسناد القريب متاح لمناديب سنجوب المعتمدين غير المرتبطين بمتجر.');
     }
@@ -106,6 +112,49 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     // request is seen with the screen locked or the app in the background.
     await notifyNearbyRequest(client, args.p_order_id as string, args.p_courier_id as string)
       .catch(error => console.warn('Nearby dispatch notification failed:', error));
+  }
+  return data;
+}
+
+async function storeCourierRequests(client: ReturnType<typeof supabaseAdminClient>, action: string, courierId: string, input: any) {
+  const args: Record<string, unknown> = { p_action: action === 'courier-dispatch-inbox' ? 'own-inbox' : 'own-respond', p_actor_id: courierId };
+  if (action === 'respond-to-dispatch') {
+    if (typeof input.accept !== 'boolean') throw new AdminError(400, 'حدد قبول الطلب أو رفضه.');
+    args.p_request_id = uuid(input.requestId);
+    args.p_accept = input.accept;
+  }
+  const { data, error } = await client.rpc('sangoub_store_dispatch', args);
+  if (error) throw new AdminError(503, 'تعذر الاتصال بخدمة الإسناد.');
+  if (data?.error) {
+    const [status, message] = errors[data.error] ?? [409, 'الإسناد غير متاح حاليًا.'];
+    throw new AdminError(status, message);
+  }
+  return data;
+}
+
+/** The cashier screen: the couriers to choose from, and the request waiting for an answer. */
+export const storeDispatchActions = ['store-dispatch-state', 'store-request-courier'];
+
+export async function storeDispatch(input: any, context: OperationIdentity) {
+  requireOperationalAccess(context);
+  if (context.role !== 'restaurant') throw new AdminError(403, 'هذه العملية متاحة لفريق المتجر.');
+  const storeId = uuid(resolveAuthorizedStoreId(context, input.storeId));
+  const orderId = uuid(input.orderId);
+  const client = supabaseAdminClient();
+  const args: Record<string, unknown> = {
+    p_action: input.action === 'store-request-courier' ? 'request' : 'state',
+    p_actor_id: context.actor.uid, p_store_id: storeId, p_order_id: orderId,
+  };
+  if (input.action === 'store-request-courier') args.p_courier_id = uuid(input.courierId);
+  const { data, error } = await client.rpc('sangoub_store_dispatch', args);
+  if (error) throw new AdminError(503, 'تعذر الاتصال بخدمة الإسناد.');
+  if (data?.error) {
+    const [status, message] = errors[data.error] ?? [409, 'الإسناد غير متاح حاليًا.'];
+    throw new AdminError(status, message);
+  }
+  if (input.action === 'store-request-courier' && data?.pending) {
+    await notifyNearbyRequest(client, orderId, args.p_courier_id as string)
+      .catch(error => console.warn('Store dispatch notification failed:', error));
   }
   return data;
 }

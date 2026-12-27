@@ -10,7 +10,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/cashier_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
+import '../../providers/courier_picker_controller.dart';
 import '../merchant/merchant_account_screen.dart';
+import 'courier_picker_screen.dart';
 
 const _ink = Color(0xFF111827);
 const _muted = Color(0xFF6B7280);
@@ -111,6 +113,22 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _pickCourier(CashierOrder order) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => CourierPickerScreen(
+          order: order,
+          controller: CourierPickerController(
+            orderId: order.id,
+            storeId: _controller.storeId,
+            service: _controller.service,
+          ),
+        ),
+      ),
+    );
+    if (mounted) unawaited(_controller.refresh());
   }
 
   Future<void> _handOver(CashierOrder order) async {
@@ -253,6 +271,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                     busy: _controller.isBusy,
                     onAdvance: _advance,
                     onHandOver: _handOver,
+                    onPickCourier: _pickCourier,
                     onRefresh: _controller.refresh,
                     error: _controller.error,
                   ),
@@ -272,6 +291,7 @@ class _OrderList extends StatelessWidget {
     required this.busy,
     required this.onAdvance,
     required this.onHandOver,
+    required this.onPickCourier,
     required this.onRefresh,
     this.error,
   });
@@ -281,6 +301,7 @@ class _OrderList extends StatelessWidget {
   final bool Function(String orderId) busy;
   final Future<void> Function(CashierOrder, CashierStage) onAdvance;
   final Future<void> Function(CashierOrder) onHandOver;
+  final Future<void> Function(CashierOrder) onPickCourier;
   final Future<void> Function() onRefresh;
   final String? error;
 
@@ -323,6 +344,7 @@ class _OrderList extends StatelessWidget {
                 busy: busy(order.id),
                 onAdvance: (next) => onAdvance(order, next),
                 onHandOver: () => onHandOver(order),
+                onPickCourier: () => onPickCourier(order),
               ),
             ),
         ],
@@ -338,6 +360,7 @@ class CashierOrderCard extends StatelessWidget {
     required this.order,
     required this.onAdvance,
     this.onHandOver,
+    this.onPickCourier,
     this.busy = false,
     this.now,
   });
@@ -348,6 +371,9 @@ class CashierOrderCard extends StatelessWidget {
 
   /// Asks for the courier's code; null hides the button.
   final VoidCallback? onHandOver;
+
+  /// Opens the courier choice; null hides the button.
+  final VoidCallback? onPickCourier;
 
   /// Tests fix the clock.
   final DateTime? now;
@@ -493,7 +519,15 @@ class CashierOrderCard extends StatelessWidget {
         );
       case CashierStage.ready:
         if (order.courierName.isEmpty) {
-          return _Note('جاهز، ومستني مندوب يقبل الطلب.');
+          if (onPickCourier == null || !order.paymentReady) {
+            return _Note('جاهز، ومستني مندوب يقبل الطلب.');
+          }
+          return _ActionButton(
+            label: 'اختيار مندوب',
+            busy: busy,
+            color: _orange,
+            onPressed: onPickCourier!,
+          );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
