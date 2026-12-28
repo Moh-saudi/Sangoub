@@ -1222,18 +1222,6 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                 </button>
               </div>
 
-              {/* Direct Image URL input (optional fallback) */}
-              <div className="pt-1">
-                <input
-                  type="text"
-                  inputMode="url"
-                  dir="ltr"
-                  value={currentImageUrl}
-                  onChange={(e) => setCurrentImageUrl(e.target.value)}
-                  placeholder="أو الصق رابط صورة مباشر أو مسار داخلي (/api/...)..."
-                  className="w-full p-2 text-[11px] bg-slate-50 border border-slate-200 rounded-xl font-medium outline-hidden focus:bg-white focus:border-orange-500 text-left"
-                />
-              </div>
             </div>
 
             {/* 2. CLICK DESTINATION MAP (خريطة توجيه النقرة) */}
