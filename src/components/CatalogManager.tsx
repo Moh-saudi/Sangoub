@@ -1,6 +1,7 @@
 import { adminApi } from '../lib/adminApi';
 import { appAlert } from '../lib/appDialog';
 import { CatalogProductTable, CatalogStoreTable } from "./CatalogTables";
+import { productHasNoImage } from "../utils/productImage";
 import { customerMessage } from "../utils/customerMessage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -193,7 +194,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
     const text = `${item.name} ${item.storeName || ''} ${item.description || ''} ${item.category || ''}`.toLocaleLowerCase("ar");
     const itemAvailable = item.inStock && isStoreOpen(item.storeId);
     const hasOffer = hasProductOffer(item);
-    const isMissingImage = !item.imageUrl || item.imageUrl.trim() === '';
+    const isMissingImage = productHasNoImage(item);
     const hasOptions = (item.optionGroups?.length || 0) > 0;
 
     const matchesSearch = !search.trim() || text.includes(search.trim().toLocaleLowerCase("ar"));
@@ -826,7 +827,7 @@ export function CatalogManager({ products, stores, orders, searchRequest, mode, 
               }`}
             >
               <ImageOff size={13} />
-              <span>أصناف بدون صورة ({scopedProducts.filter(p => !p.imageUrl || p.imageUrl.trim() === '').length})</span>
+              <span>أصناف بدون صورة ({scopedProducts.filter(productHasNoImage).length})</span>
             </button>
 
             {/* Quick Filter: Has Offer */}

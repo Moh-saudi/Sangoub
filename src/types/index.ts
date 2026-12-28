@@ -225,6 +225,8 @@ export interface Category {
 
 export interface Product {
   catalogProductId?: string;
+  /** True when the product has no picture of its own and shows a placeholder. */
+  imageMissing?: boolean;
   archived?: boolean;
   id: string;
   storeId: string;

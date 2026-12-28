@@ -528,6 +528,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
         return true;
       }).map((row: any) => {
         let imageUrl = row.image_url || row.banner || row.banner_url || '';
+        const imageMissing = !String(imageUrl).trim() || imageUrl.includes('548839140-29a749e1bc4e');
 
         // Authentic local & verified fallback for products with missing or broken image assets:
         if (!imageUrl || imageUrl.includes('548839140-29a749e1bc4e')) {
@@ -592,6 +593,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
           inStock: row.is_available !== undefined && row.is_available !== null ? Boolean(row.is_available) : true,
           archived: Boolean(row.archived || false),
           imageUrl,
+          imageMissing,
           imageType: row.image_type || 'croissant',
           badge: row.badge || undefined,
           isPopular: Boolean(row.badge),

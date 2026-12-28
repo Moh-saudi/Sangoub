@@ -19,6 +19,7 @@ import { saveRecord } from '../lib/firebase';
 import { uploadCatalogImage, validateCatalogImage } from '../lib/catalogImages';
 import { productCategories } from '../utils/catalogManagement';
 import { matchStoreId } from '../utils/storeAssets';
+import { productHasNoImage } from '../utils/productImage';
 import {OrderMap} from './OrderMap';
 import { EmptyState } from './ui/DataStates';
 import { MerchantModal } from './ui/MerchantModal';
@@ -773,7 +774,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     const inStock = active.filter((p) => p.inStock).length;
     const outOfStock = active.length - inStock;
     const discounted = active.filter((p) => Boolean(p.originalPrice && p.originalPrice > p.price)).length;
-    const noImage = active.filter((p) => !p.imageUrl || !p.imageUrl.trim()).length;
+    const noImage = active.filter(productHasNoImage).length;
     const withOptions = active.filter((p) => (p.optionGroups?.length || 0) > 0).length;
     const withoutOptions = active.length - withOptions;
     return { active: active.length, archived, inStock, outOfStock, discounted, noImage, withOptions, withoutOptions };
@@ -799,7 +800,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       if (menuStatusFilter === 'in_stock' && !p.inStock) return false;
       if (menuStatusFilter === 'out_of_stock' && p.inStock) return false;
       if (menuStatusFilter === 'discounted' && !(p.originalPrice && p.originalPrice > p.price)) return false;
-      if (menuStatusFilter === 'no_image' && p.imageUrl && p.imageUrl.trim()) return false;
+      if (menuStatusFilter === 'no_image' && !productHasNoImage(p)) return false;
       if (menuStatusFilter === 'with_options' && !(p.optionGroups?.length)) return false;
       if (menuStatusFilter === 'without_options' && (p.optionGroups?.length || 0) > 0) return false;
       if (!query) return true;
