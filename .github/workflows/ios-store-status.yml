@@ -1,0 +1,90 @@
+# Reads, without changing anything, where Sangoub's iPhone builds stand at
+# Apple: the latest builds in TestFlight and the App Store versions (in
+# review, approved, live or rejected). Uses the same App Store Connect key
+# as flutter-ios-release.yml. Start it from Actions > "iOS store status".
+name: iOS store status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read the status from App Store Connect
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/asc.p8"
+          printf '%s\n' "$KEY_P8" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$' > "$key"
+          python3 -m pip install --quiet --disable-pip-version-check 'pyjwt[crypto]' cryptography >/dev/null 2>&1 \
+            || python3 -m pip install --quiet --break-system-packages 'pyjwt[crypto]' cryptography >/dev/null
+          KEY_FILE="$key" python3 - <<'PY'
+          import json, os, sys, time, urllib.parse, urllib.request, urllib.error
+          import jwt
+          now = int(time.time())
+          token = jwt.encode({"iss": os.environ["ISSUER_ID"].strip(), "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
+                             open(os.environ["KEY_FILE"]).read(), algorithm="ES256",
+                             headers={"kid": os.environ["KEY_ID"].strip(), "typ": "JWT"})
+          base = "https://api.appstoreconnect.apple.com/v1"
+          def get(path, **query):
+              url = f"{base}/{path}" + ("?" + urllib.parse.urlencode(query) if query else "")
+              req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return json.load(r)
+              except urllib.error.HTTPError as e:
+                  print(f"::error::Apple answered HTTP {e.code} for {path}")
+                  sys.exit(1)
+
+          apps = get("apps", **{"filter[bundleId]": "com.el7lm.sangoub"})["data"]
+          if not apps:
+              print("::error::No app with bundle id com.el7lm.sangoub in this account")
+              sys.exit(1)
+          app = apps[0]["id"]
+          lines = ["## Sangoub on the App Store", ""]
+
+          versions = get(f"apps/{app}/appStoreVersions", limit="5", include="build",
+                         **{"fields[appStoreVersions]": "versionString,appStoreState,createdDate,build",
+                            "fields[builds]": "version"})
+          builds_by_id = {b["id"]: b["attributes"].get("version") for b in versions.get("included", [])}
+          lines += ["### App Store versions", "", "| Version | Build | State | Created |", "|---|---|---|---|"]
+          for v in versions["data"]:
+              a = v["attributes"]
+              build = (v.get("relationships", {}).get("build", {}).get("data") or {}).get("id")
+              lines.append(f"| {a.get('versionString')} | {builds_by_id.get(build, '-')} | **{a.get('appStoreState')}** | {(a.get('createdDate') or '')[:16]} |")
+          if not versions["data"]:
+              lines.append("| - | - | no App Store version yet | - |")
+
+          builds = get("builds", limit="6", sort="-uploadedDate", include="buildBetaDetail,preReleaseVersion",
+                       **{"filter[app]": app,
+                          "fields[builds]": "version,uploadedDate,processingState,expired,buildBetaDetail,preReleaseVersion",
+                          "fields[buildBetaDetails]": "internalBuildState,externalBuildState",
+                          "fields[preReleaseVersions]": "version"})
+          included = {(i["type"], i["id"]): i["attributes"] for i in builds.get("included", [])}
+          lines += ["", "### Latest builds (TestFlight)", "",
+                    "| Version | Build | Processing | Internal testers | External testers | Uploaded |", "|---|---|---|---|---|---|"]
+          for b in builds["data"]:
+              a = b["attributes"]
+              rel = b.get("relationships", {})
+              beta = included.get(("buildBetaDetails", (rel.get("buildBetaDetail", {}).get("data") or {}).get("id")), {})
+              pre = included.get(("preReleaseVersions", (rel.get("preReleaseVersion", {}).get("data") or {}).get("id")), {})
+              lines.append(f"| {pre.get('version', '-')} | {a.get('version')} | {a.get('processingState')}{' (expired)' if a.get('expired') else ''} | "
+                           f"{beta.get('internalBuildState', '-')} | {beta.get('externalBuildState', '-')} | {(a.get('uploadedDate') or '')[:16]} |")
+
+          lines += ["", "READY_FOR_SALE = live on the App Store. WAITING_FOR_REVIEW / IN_REVIEW = with Apple. "
+                    "PENDING_DEVELOPER_RELEASE = approved, waiting for you to release. REJECTED = see Resolution Center.",
+                    "", "Times are UTC."]
+          text = "\n".join(lines)
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(text + "\n")
+          PY
+          rm -f "$key"
