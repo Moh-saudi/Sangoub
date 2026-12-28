@@ -77,6 +77,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
   const [targetType, setTargetType] = useState<'product' | 'store' | 'category' | 'offers' | 'none' | 'url'>('product');
   const [targetId, setTargetId] = useState('');
   const [productSearch, setProductSearch] = useState('');
+  const [storeSearch, setStoreSearch] = useState('');
   const [currentImageUrl, setCurrentImageUrl] = useState('');
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   const [slidePriority, setSlidePriority] = useState(10);
@@ -179,6 +180,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
       setSlidePriority(camp?.priority ?? (campaigns.length + 1) * 10);
       setSlideEnabled(camp?.enabled ?? true);
       setProductSearch('');
+      setStoreSearch('');
       setShowAdvancedSettings(Boolean(camp?.title || camp?.subtitle));
       dialog.current?.showModal();
     } else {
@@ -224,6 +226,24 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
     if (targetType !== 'store' || !targetId) return null;
     return stores.find(s => s.id === targetId) || null;
   }, [targetType, targetId, stores]);
+
+  const filteredModalStores = useMemo(() => {
+    if (!storeSearch.trim()) return stores;
+    const q = storeSearch.toLowerCase().trim();
+    return stores.filter(s =>
+      s.name.toLowerCase().includes(q) ||
+      (s.type && s.type.toLowerCase().includes(q)) ||
+      (s.category && s.category.toLowerCase().includes(q))
+    );
+  }, [stores, storeSearch]);
+
+  const destinationSummary = useMemo(() => {
+    if (targetType === 'product') return selectedProductObj ? `منتج: ${selectedProductObj.name}` : 'منتج محدد';
+    if (targetType === 'store') return selectedStoreObj ? `متجر: ${selectedStoreObj.name}` : 'متجر محدد';
+    if (targetType === 'category') return targetId ? `قسم: ${targetId}` : 'قسم / تصنيف';
+    if (targetType === 'offers') return 'صفحة العروض والتخفيضات';
+    return 'عرض فقط بدون توجيه';
+  }, [targetType, targetId, selectedProductObj, selectedStoreObj]);
 
   // Core API Mutation
   async function perform(body: object, success: string, close = false) {
@@ -1139,334 +1159,496 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
         </>
       )}
 
-      {/* ── Modal: Streamlined Slider Slide Editor (With Click Destination Map) ── */}
+      {/* ── Modal: Redesigned 2-Column Slider Slide Editor ── */}
       <dialog
         ref={dialog}
-        className="fixed inset-0 m-auto z-50 rounded-3xl p-0 border border-slate-200 shadow-2xl max-w-xl w-full max-h-[92vh] backdrop:bg-black/60 overflow-y-auto font-['Cairo',sans-serif]"
+        className="fixed inset-0 m-auto z-50 rounded-3xl p-0 border border-slate-200 shadow-2xl max-w-4xl w-[95vw] max-h-[90vh] backdrop:bg-black/60 overflow-hidden font-['Cairo',sans-serif]"
         dir="rtl"
         aria-label="محرر شريحة السلايدر"
         onCancel={event => { if (busy) event.preventDefault(); else setEditor(null); }}
         onClose={() => { if (!busy) setEditor(null); }}
       >
-        <div className="p-4 bg-slate-900 text-white flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
-            <h2 className="font-black text-base">
-              {editor?.campaign ? 'تعديل شريحة السلايدر' : 'إضافة شريحة سلايدر جديدة'}
-            </h2>
-          </div>
-          <button
-            disabled={busy}
-            aria-label="إغلاق"
-            onClick={() => setEditor(null)}
-            className="p-1 hover:bg-white/20 rounded-full transition cursor-pointer"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
         {editor && (
-          <form className="p-5 space-y-4" onSubmit={handleSaveSlide}>
-            
-            {/* 1. Slide Banner Image Picker & Live Preview */}
-            <div className="space-y-2">
-              <label className="block text-xs font-black text-slate-800">
-                صورة شريحة السلايدر (تصميم البانر النظيف)
-              </label>
-
-              {currentImageUrl ? (
-                <div className="relative aspect-[16/7] w-full rounded-2xl overflow-hidden border-2 border-orange-500 bg-slate-900 shadow-sm">
-                  <img src={currentImageUrl} alt="معاينة الشريحة" className="w-full h-full object-cover object-center" />
-                  <span className="absolute bottom-2 right-2 bg-black/80 backdrop-blur-md text-white text-[10px] px-2.5 py-1 rounded-full font-bold">
-                    معاينة صورة البانر الحالية
-                  </span>
+          <form onSubmit={handleSaveSlide} noValidate className="flex flex-col max-h-[90vh] bg-white">
+            {/* Sticky Header */}
+            <header className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shrink-0" />
+                  <h2 className="font-black text-base truncate">
+                    {editor.campaign ? 'تعديل شريحة السلايدر' : 'إضافة شريحة سلايدر جديدة'}
+                  </h2>
                 </div>
-              ) : (
-                <div className="aspect-[16/7] w-full rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center text-slate-400 p-4">
-                  <ImageIcon size={32} className="mb-2 text-slate-300" />
-                  <p className="text-xs font-bold text-slate-600">اختر صورة أو ارفعها من جهازك لعرضها كبانر في السلايدر</p>
-                  <p className="text-[10px] text-slate-400 mt-1">يُفضل المقاس العريض (مثل 800 × 350 بكسل)</p>
+                <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                  ارفع تصميم البانر وحدد وجهة النقرة ليظهر فوراً في التطبيق والويب
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="إغلاق"
+                onClick={() => setEditor(null)}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            {/* Scrollable 2-Column Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold flex items-center justify-between gap-2"
+                >
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={() => setError('')}
+                    className="text-red-600 hover:text-red-900 p-0.5 cursor-pointer shrink-0"
+                    aria-label="إغلاق التنبيه"
+                  >
+                    <X size={14} />
+                  </button>
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleFileUpload(file, true);
-                    e.target.value = '';
-                  }}
-                />
-
-                <button
-                  type="button"
-                  disabled={uploadingImage}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex-1 py-2.5 px-3 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-50"
-                >
-                  <Upload size={14} />
-                  <span>{uploadingImage ? 'جارٍ رفع الصورة…' : 'رفع صورة من جهازك 📤'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsGalleryModalOpen(true)}
-                  className="py-2.5 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <ImageIcon size={14} className="text-orange-600" />
-                  <span>اختيار من المعرض 🖼️</span>
-                </button>
-              </div>
-
-            </div>
-
-            {/* 2. CLICK DESTINATION MAP (خريطة توجيه النقرة) */}
-            <div className="space-y-2.5 pt-2 border-t border-slate-100">
-              <div>
-                <label className="block text-xs font-black text-slate-900 mb-0.5">
-                  🎯 خريطة توجيه النقرة (أين يتوجه العميل عند لمس الشريحة؟)
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  حدد الهدف بدقة. عند نقر العميل على الشريحة، سيتم توجيهه فوراً إلى وجهتك المختارة بدون أزرار وسيطة.
-                </p>
-              </div>
-
-              {/* 5 Primary Target Type Buttons */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetType('product');
-                    if (!targetId && products.length > 0) setTargetId(products[0].id);
-                  }}
-                  className={`p-2.5 rounded-2xl border text-center transition cursor-pointer flex flex-col items-center justify-center ${
-                    targetType === 'product'
-                      ? 'bg-orange-50 border-orange-500 text-orange-950 font-black ring-2 ring-orange-500/20 shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-lg mb-0.5">🍔</span>
-                  <span className="text-xs">منتج محدد</span>
-                  <span className="text-[9px] text-orange-700 font-bold mt-0.5">للطلب الفوري</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetType('store');
-                    if (stores.length > 0) setTargetId(stores[0].id);
-                  }}
-                  className={`p-2.5 rounded-2xl border text-center transition cursor-pointer flex flex-col items-center justify-center ${
-                    targetType === 'store'
-                      ? 'bg-orange-50 border-orange-500 text-orange-950 font-black ring-2 ring-orange-500/20 shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-lg mb-0.5">🏪</span>
-                  <span className="text-xs">متجر محدد</span>
-                  <span className="text-[9px] text-slate-500 font-medium mt-0.5">صفحة المتجر</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetType('category');
-                    if (availableCategories.length > 0) setTargetId(availableCategories[0]);
-                  }}
-                  className={`p-2.5 rounded-2xl border text-center transition cursor-pointer flex flex-col items-center justify-center ${
-                    targetType === 'category'
-                      ? 'bg-orange-50 border-orange-500 text-orange-950 font-black ring-2 ring-orange-500/20 shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-lg mb-0.5">📁</span>
-                  <span className="text-xs">قسم / تصنيف</span>
-                  <span className="text-[9px] text-slate-500 font-medium mt-0.5">تصفية المنتجات</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetType('offers');
-                    setTargetId('');
-                  }}
-                  className={`p-2.5 rounded-2xl border text-center transition cursor-pointer flex flex-col items-center justify-center ${
-                    targetType === 'offers'
-                      ? 'bg-orange-50 border-orange-500 text-orange-950 font-black ring-2 ring-orange-500/20 shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-lg mb-0.5">🏷️</span>
-                  <span className="text-xs">صفحة العروض</span>
-                  <span className="text-[9px] text-slate-500 font-medium mt-0.5">كل التخفيضات</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetType('none');
-                    setTargetId('');
-                  }}
-                  className={`p-2.5 rounded-2xl border text-center transition cursor-pointer flex flex-col items-center justify-center ${
-                    targetType === 'none'
-                      ? 'bg-orange-50 border-orange-500 text-orange-950 font-black ring-2 ring-orange-500/20 shadow-xs'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-lg mb-0.5">🖼️</span>
-                  <span className="text-xs">للعرض فقط</span>
-                  <span className="text-[9px] text-slate-500 font-medium mt-0.5">بدون توجيه</span>
-                </button>
-              </div>
-
-              {/* Sub-selector for Product: Instant Search & Filter */}
-              {targetType === 'product' && (
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-black text-slate-800">
-                      اختر المنتج المستهدف للطلب المباشر:
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Right Column: Banner Preview, Upload/Gallery & Publishing Controls */}
+                <div className="lg:col-span-6 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-black text-slate-900">
+                      تصميم البانر والمعاينة الحية
                     </label>
-                    {selectedProductObj && (
-                      <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                        تم اختيار: {selectedProductObj.name}
-                      </span>
-                    )}
+                    <span className="text-[10px] font-bold text-slate-400">
+                      النسبة المثالية 16:7 (1200×525)
+                    </span>
                   </div>
 
-                  {/* Search Input for Products */}
-                  <div className="relative">
-                    <Search size={14} className="absolute right-3 top-3 text-slate-400" />
-                    <input
-                      type="text"
-                      value={productSearch}
-                      onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder="ابحث عن المنتج بالاسم أو الباركود..."
-                      className="w-full pr-9 pl-3 py-2 text-xs bg-white border border-slate-300 rounded-xl font-bold focus:border-orange-500 focus:outline-hidden"
-                    />
-                  </div>
-
-                  {/* Fast Products Grid Selection */}
-                  <div className="max-h-48 overflow-y-auto space-y-1 divide-y divide-slate-100 bg-white rounded-xl border border-slate-200 p-1">
-                    {filteredProducts.map(p => {
-                      const isSelected = targetId === p.id;
-                      return (
-                        <div
-                          key={p.id}
-                          onClick={() => setTargetId(p.id)}
-                          className={`p-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition ${
-                            isSelected ? 'bg-orange-50 text-orange-950 font-black' : 'hover:bg-slate-50 text-slate-700 font-bold'
+                  {currentImageUrl ? (
+                    <div className="relative aspect-[16/7] w-full rounded-2xl overflow-hidden border-2 border-orange-500 bg-slate-900 shadow-sm">
+                      <img
+                        src={currentImageUrl}
+                        alt="معاينة الشريحة"
+                        className="w-full h-full object-cover object-center"
+                      />
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-black backdrop-blur-md ${
+                            slideEnabled ? 'bg-emerald-600/90 text-white' : 'bg-slate-800/85 text-slate-200'
                           }`}
                         >
-                          <div className="flex items-center gap-2 overflow-hidden">
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
-                              <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" />
-                            </div>
-                            <div className="leading-tight">
-                              <p className="text-xs truncate">{p.name}</p>
-                              <p className="text-[10px] text-slate-400 font-normal">{p.storeName || 'متجر سنجوب'}</p>
-                            </div>
-                          </div>
+                          {slideEnabled ? 'مفعلة' : 'مخفية'}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-black bg-black/75 text-white backdrop-blur-md">
+                          ترتيب #{Number(slidePriority) || 1}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentImageUrl('')}
+                        className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/75 hover:bg-red-600 text-white text-[10px] font-bold backdrop-blur-md transition cursor-pointer flex items-center gap-1"
+                        title="مسح الصورة المختارة"
+                      >
+                        <Trash2 size={11} />
+                        <span>مسح</span>
+                      </button>
+                      <span className="absolute bottom-2.5 right-2.5 max-w-[90%] truncate bg-black/75 backdrop-blur-md text-white text-[10px] px-2.5 py-1 rounded-full font-bold">
+                        {destinationSummary}
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={uploadingImage}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="aspect-[16/7] w-full rounded-2xl border-2 border-dashed border-slate-300 hover:border-orange-500 bg-slate-50 hover:bg-orange-50/40 flex flex-col items-center justify-center text-slate-500 p-4 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="w-11 h-11 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mb-2">
+                        <Upload size={20} />
+                      </div>
+                      <p className="text-xs font-black text-slate-800">
+                        {uploadingImage ? 'جارٍ رفع الصورة…' : 'اضغط لرفع صورة البانر من جهازك'}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        JPG أو PNG أو WebP — المقاس المقترح 1200 × 525 بكسل
+                      </p>
+                    </button>
+                  )}
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs font-black text-orange-600">{formatEGP(p.price)}</span>
-                            {isSelected && (
-                              <span className="w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center">
-                                <Check size={12} strokeWidth={3} />
-                              </span>
-                            )}
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleFileUpload(file, true);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={uploadingImage}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="py-2.5 px-3 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload size={14} />
+                      <span>{uploadingImage ? 'جارٍ رفع الصورة…' : 'رفع صورة من جهازك'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsGalleryModalOpen(true)}
+                      className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <ImageIcon size={14} className="text-orange-600" />
+                      <span>اختيار من المعرض ({gallery.length})</span>
+                    </button>
+                  </div>
+
+                  {/* Compact Publishing Settings */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-black text-slate-700 mb-1.5">
+                        أولوية الترتيب
+                      </label>
+                      <div className="flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setSlidePriority(prev => Math.max(1, (Number(prev) || 1) - 1))}
+                          className="w-9 h-9 text-slate-600 hover:bg-slate-100 font-black text-sm cursor-pointer transition"
+                          aria-label="تقليل الترتيب"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          value={slidePriority}
+                          onChange={(e) => setSlidePriority(Number(e.target.value))}
+                          className="flex-1 w-full text-center text-xs font-black text-slate-900 focus:outline-hidden tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setSlidePriority(prev => Math.min(1000, (Number(prev) || 1) + 1))}
+                          className="w-9 h-9 text-slate-600 hover:bg-slate-100 font-black text-sm cursor-pointer transition"
+                          aria-label="زيادة الترتيب"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col justify-end">
+                      <label
+                        className={`h-9 px-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-black cursor-pointer transition ${
+                          slideEnabled
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          {slideEnabled ? <Eye size={14} className="text-emerald-600 shrink-0" /> : <EyeOff size={14} className="text-slate-400 shrink-0" />}
+                          <span className="truncate">تفعيل الشريحة في المتجر</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={slideEnabled}
+                          onChange={(e) => setSlideEnabled(e.target.checked)}
+                          className="rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Left Column: Click Destination & Target Picker */}
+                <div className="lg:col-span-6 space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-black text-slate-900">
+                      وجهة النقرة عند لمس الشريحة
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      اختر المكان الذي سينتقل إليه العميل مباشرةً عند الضغط على البانر
+                    </p>
+                  </div>
+
+                  {/* 5 Clean Destination Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {[
+                      { id: 'product', label: 'منتج محدد', hint: 'طلب مباشر', icon: ShoppingBag },
+                      { id: 'store', label: 'متجر محدد', hint: 'صفحة المتجر', icon: StoreIcon },
+                      { id: 'category', label: 'قسم / تصنيف', hint: 'تصفية المنتجات', icon: Layers },
+                      { id: 'offers', label: 'صفحة العروض', hint: 'كل التخفيضات', icon: Tag },
+                      { id: 'none', label: 'للعرض فقط', hint: 'بدون توجيه', icon: ImageIcon },
+                    ].map(opt => {
+                      const Icon = opt.icon;
+                      const active = targetType === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setTargetType(opt.id as any);
+                            if (opt.id === 'product') {
+                              if (!products.some(p => p.id === targetId) && products[0]) setTargetId(products[0].id);
+                            } else if (opt.id === 'store') {
+                              if (!stores.some(s => s.id === targetId) && stores[0]) setTargetId(stores[0].id);
+                            } else if (opt.id === 'category') {
+                              if (!availableCategories.includes(targetId) && availableCategories[0]) setTargetId(availableCategories[0]);
+                            } else {
+                              setTargetId('');
+                            }
+                          }}
+                          className={`p-2.5 rounded-2xl border text-right transition cursor-pointer flex items-center gap-2.5 ${
+                            active
+                              ? 'bg-orange-50 border-orange-500 text-orange-950 ring-2 ring-orange-500/15 shadow-2xs'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div
+                            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                              active ? 'bg-orange-600 text-white' : 'bg-white text-slate-500 border border-slate-200'
+                            }`}
+                          >
+                            <Icon size={15} />
                           </div>
-                        </div>
+                          <div className="min-w-0 leading-tight">
+                            <span className="block text-xs font-black truncate">{opt.label}</span>
+                            <span className="block text-[10px] text-slate-500 font-bold truncate mt-0.5">{opt.hint}</span>
+                          </div>
+                        </button>
                       );
                     })}
                   </div>
-                </div>
-              )}
 
-              {/* Sub-selector for Store */}
-              {targetType === 'store' && (
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5">
-                  <label className="block text-xs font-black text-slate-800">
-                    اختر المتجر أو المطعم:
-                  </label>
-                  <select
-                    value={targetId}
-                    onChange={(e) => setTargetId(e.target.value)}
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold focus:border-orange-500 focus:outline-hidden"
-                  >
-                    {stores.map(s => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.category || 'متجر'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                  {/* Contextual Target Picker Panel */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+                    {targetType === 'product' && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-black text-slate-800">اختر المنتج المستهدف</label>
+                          {selectedProductObj && (
+                            <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full truncate max-w-[180px]">
+                              {selectedProductObj.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={productSearch}
+                            onChange={(e) => setProductSearch(e.target.value)}
+                            placeholder="ابحث بالاسم أو الباركود أو اسم المتجر..."
+                            className="w-full pr-9 pl-3 py-2 text-xs bg-white border border-slate-200 rounded-xl font-bold focus:border-orange-500 focus:outline-hidden"
+                          />
+                        </div>
+                        <div className="max-h-60 overflow-y-auto space-y-1 bg-white rounded-xl border border-slate-200 p-1.5">
+                          {filteredProducts.map(p => {
+                            const isSelected = targetId === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setTargetId(p.id)}
+                                className={`w-full text-right p-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition ${
+                                  isSelected ? 'bg-orange-50 text-orange-950 font-black' : 'hover:bg-slate-50 text-slate-700 font-bold'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
+                                    {p.imageUrl ? (
+                                      <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <div className="w-full h-full flex items-center justify-center text-slate-300">
+                                        <ShoppingBag size={14} />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 leading-tight">
+                                    <p className="text-xs truncate">{p.name}</p>
+                                    <p className="text-[10px] text-slate-400 font-bold truncate mt-0.5">{p.storeName || 'متجر سنجوب'}</p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-xs font-black text-orange-600 tabular-nums">{formatEGP(p.price)}</span>
+                                  {isSelected && (
+                                    <span className="w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center">
+                                      <Check size={12} strokeWidth={3} />
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                          {filteredProducts.length === 0 && (
+                            <p className="py-6 text-center text-xs text-slate-400 font-bold">
+                              لا توجد منتجات مطابقة لبحثك
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
 
-              {/* Sub-selector for Category */}
-              {targetType === 'category' && (
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5">
-                  <label className="block text-xs font-black text-slate-800">
-                    اختر القسم أو التصنيف:
-                  </label>
-                  <select
-                    value={targetId}
-                    onChange={(e) => setTargetId(e.target.value)}
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold focus:border-orange-500 focus:outline-hidden"
-                  >
-                    {availableCategories.map(cat => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                    {targetType === 'store' && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-black text-slate-800">اختر المتجر أو المطعم</label>
+                          {selectedStoreObj && (
+                            <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full truncate max-w-[180px]">
+                              {selectedStoreObj.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={storeSearch}
+                            onChange={(e) => setStoreSearch(e.target.value)}
+                            placeholder="ابحث باسم المتجر أو نوعه..."
+                            className="w-full pr-9 pl-3 py-2 text-xs bg-white border border-slate-200 rounded-xl font-bold focus:border-orange-500 focus:outline-hidden"
+                          />
+                        </div>
+                        <div className="max-h-60 overflow-y-auto space-y-1 bg-white rounded-xl border border-slate-200 p-1.5">
+                          {filteredModalStores.map(s => {
+                            const isSelected = targetId === s.id;
+                            const statusLabel = s.status === 'open' ? 'مفتوح' : s.status === 'busy' ? 'مشغول' : 'مغلق';
+                            const statusColor = s.status === 'open' ? 'bg-emerald-500' : s.status === 'busy' ? 'bg-amber-500' : 'bg-rose-500';
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => setTargetId(s.id)}
+                                className={`w-full text-right p-2.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition ${
+                                  isSelected ? 'bg-orange-50 text-orange-950 font-black' : 'hover:bg-slate-50 text-slate-700 font-bold'
+                                }`}
+                              >
+                                <div className="min-w-0 leading-tight">
+                                  <p className="text-xs truncate">{s.name}</p>
+                                  <p className="text-[10px] text-slate-400 font-bold truncate mt-0.5">{s.type || s.category || 'متجر'}</p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
+                                    <span className={`w-2 h-2 rounded-full ${statusColor}`} />
+                                    {statusLabel}
+                                  </span>
+                                  {isSelected && (
+                                    <span className="w-5 h-5 rounded-full bg-orange-600 text-white flex items-center justify-center">
+                                      <Check size={12} strokeWidth={3} />
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                          {filteredModalStores.length === 0 && (
+                            <p className="py-6 text-center text-xs text-slate-400 font-bold">
+                              لا توجد متاجر مطابقة لبحثك
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {targetType === 'category' && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-black text-slate-800">اختر القسم أو التصنيف</label>
+                          {targetId && (
+                            <span className="text-[10px] font-black text-orange-800 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-full truncate max-w-[180px]">
+                              {targetId}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 max-h-60 overflow-y-auto bg-white rounded-xl border border-slate-200 p-2.5">
+                          {availableCategories.map(cat => {
+                            const active = targetId === cat;
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setTargetId(cat)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                                  active
+                                    ? 'bg-orange-600 text-white border-orange-600 shadow-2xs'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-orange-400'
+                                }`}
+                              >
+                                {cat}
+                              </button>
+                            );
+                          })}
+                          {availableCategories.length === 0 && (
+                            <p className="w-full py-4 text-center text-xs text-slate-400 font-bold">
+                              لا توجد تصنيفات متاحة حالياً
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {targetType === 'offers' && (
+                      <div className="py-6 px-3 text-center space-y-1.5 bg-white rounded-xl border border-slate-200">
+                        <div className="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 mx-auto flex items-center justify-center">
+                          <Tag size={18} />
+                        </div>
+                        <p className="text-xs font-black text-slate-900">التوجيه إلى صفحة العروض والتخفيضات</p>
+                        <p className="text-[11px] text-slate-500">
+                          عند لمس العميل لهذه الشريحة سيتم فتح صفحة <span className="font-mono font-bold text-slate-700">/offers</span> مباشرةً لعرض جميع الخصومات النشطة.
+                        </p>
+                      </div>
+                    )}
+
+                    {targetType === 'none' && (
+                      <div className="py-6 px-3 text-center space-y-1.5 bg-white rounded-xl border border-slate-200">
+                        <div className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-500 mx-auto flex items-center justify-center">
+                          <ImageIcon size={18} />
+                        </div>
+                        <p className="text-xs font-black text-slate-900">شريحة للعرض فقط بدون توجيه</p>
+                        <p className="text-[11px] text-slate-500">
+                          تظهر الصورة داخل السلايدر كرسالة ترحيبية أو إعلانية دون فتح أي صفحة عند النقر عليها.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
 
-            {/* 3. Priority & Status */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-              <div>
-                <label className="block text-xs font-black text-slate-800 mb-1">
-                  أولوية الترتيب في السلايدر
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="1000"
-                  value={slidePriority}
-                  onChange={(e) => setSlidePriority(Number(e.target.value))}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black focus:border-orange-500 focus:outline-hidden"
-                />
+            {/* Sticky Footer */}
+            <footer className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <span className={`w-2 h-2 rounded-full ${currentImageUrl ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span className={currentImageUrl ? 'text-emerald-800' : 'text-amber-800'}>
+                  {currentImageUrl ? 'جاهز للحفظ والنشر' : 'ارفع أو اختر صورة أولاً'}
+                </span>
               </div>
 
-              <div className="flex items-end">
-                <label className="w-full flex items-center gap-2 text-xs font-black text-slate-800 bg-slate-50 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={slideEnabled}
-                    onChange={(e) => setSlideEnabled(e.target.checked)}
-                    className="rounded text-orange-600"
-                  />
-                  <span>تفعيل الشريحة في المتجر</span>
-                </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEditor(null)}
+                  className="h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy || uploadingImage}
+                  className="h-10 px-5 bg-orange-600 hover:bg-orange-700 active:scale-98 text-white rounded-xl text-xs font-black transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Check size={15} strokeWidth={3} />
+                  <span>{busy ? 'جارٍ الحفظ…' : 'حفظ وعرض الشريحة'}</span>
+                </button>
               </div>
-            </div>
-
-            {/* 4. Action Buttons */}
-            <div className="pt-3">
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-3 bg-orange-600 hover:bg-orange-700 active:scale-98 text-white rounded-xl text-xs font-black transition shadow-xs cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <Check size={16} strokeWidth={3} />
-                <span>{busy ? 'جارٍ الحفظ وتحديث السلايدر…' : 'حفظ الشريحة وعرضها في السلايدر فوراً 🚀'}</span>
-              </button>
-            </div>
+            </footer>
           </form>
         )}
       </dialog>
