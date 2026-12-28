@@ -163,12 +163,6 @@ export const KNOWN_STORE_ASSETS: Record<string, { logoUrl: string; bannerUrl: st
     bannerUrl: '/brand/sangoub-market-logo.jpg',
     logo: '/brand/sangoub-market-logo.jpg'
   },
-  'b1111111-2222-3333-4444-555555555501': {
-    name: 'صيدلية العاصمة المركزية - 24/7',
-    logoUrl: 'https://images.unsplash.com/photo-1471864190281-a93a3070b6de?auto=format&fit=crop&w=200&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1586015555751-63bb77f4322a?auto=format&fit=crop&w=800&q=80',
-    logo: 'PHARM'
-  },
   '27d12743-8106-4ef0-ba3c-84abefdb75d6': {
     name: 'فول وفلافل العاصمة',
     logoUrl: 'https://images.unsplash.com/photo-1593560708920-61dd98c46a4e?auto=format&fit=crop&w=200&q=80',
@@ -209,7 +203,7 @@ export async function getSupabaseStores(): Promise<Store[]> {
     const logoCandidates = [row.logo, row.logo_url, known?.logoUrl, known?.logo];
     let resolvedLogoUrl = '';
     for (const c of logoCandidates) {
-      if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:'))) {
+      if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:') || c.startsWith('/api/catalog-images'))) {
         resolvedLogoUrl = c;
         break;
       }
@@ -230,7 +224,7 @@ export async function getSupabaseStores(): Promise<Store[]> {
     const bannerCandidates = [row.banner, row.banner_url, row.image_url, known?.bannerUrl];
     let resolvedBannerUrl = '';
     for (const c of bannerCandidates) {
-      if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:'))) {
+      if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:') || c.startsWith('/api/catalog-images'))) {
         resolvedBannerUrl = c;
         break;
       }
@@ -344,7 +338,7 @@ export async function getSupabaseStore(storeId: string): Promise<Store | null> {
       const logoCandidates = [data.logo, data.logo_url, known?.logoUrl];
       let resolvedLogoUrl = '';
       for (const c of logoCandidates) {
-        if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:'))) {
+        if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:') || c.startsWith('/api/catalog-images'))) {
           resolvedLogoUrl = c;
           break;
         }
@@ -362,7 +356,7 @@ export async function getSupabaseStore(storeId: string): Promise<Store | null> {
       const bannerCandidates = [data.banner, data.banner_url, data.image_url, known?.bannerUrl];
       let resolvedBannerUrl = '';
       for (const c of bannerCandidates) {
-        if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:'))) {
+        if (typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:') || c.startsWith('/api/catalog-images'))) {
           resolvedBannerUrl = c;
           break;
         }

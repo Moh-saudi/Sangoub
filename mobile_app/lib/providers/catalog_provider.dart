@@ -67,9 +67,7 @@ class CatalogProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _updateVisibleCatalog() {
     final enabled = _stores.where(_visibility.store).toList();
     final first = enabled.indexWhere(
-      (store) =>
-          store.id == 'a0000000-0000-0000-0000-000000000001' ||
-          store.name.contains('سنجوب'),
+      (store) => store.id == 'a0000000-0000-0000-0000-000000000001',
     );
     if (first > 0) enabled.insert(0, enabled.removeAt(first));
     final storeById = <String, StoreModel>{};

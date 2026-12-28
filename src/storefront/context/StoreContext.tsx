@@ -696,7 +696,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
 
           const enrichedStores: Store[] = sbStores.map((store) => {
-            const isSangoub = store.id === sangoubDefault.id || store.name?.includes('سنجوب');
+            const isSangoub = store.id === sangoubDefault.id;
             const known =
               KNOWN_STORE_ASSETS[store.id] ||
               Object.values(KNOWN_STORE_ASSETS).find(
@@ -709,7 +709,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const logoCandidates = [store.logoUrl, store.logo, known?.logoUrl, isSangoub ? sangoubDefault.logoUrl : undefined];
             let resolvedLogo = '';
             for (const c of logoCandidates) {
-              if (c && typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:'))) {
+              if (c && typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:') || c.startsWith('/api/catalog-images'))) {
                 resolvedLogo = c;
                 break;
               }
@@ -730,7 +730,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const bannerCandidates = [store.bannerUrl, store.banner, store.imageUrl, known?.bannerUrl, isSangoub ? sangoubDefault.bannerUrl : undefined];
             let resolvedBanner = '';
             for (const c of bannerCandidates) {
-              if (c && typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:'))) {
+              if (c && typeof c === 'string' && (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('data:') || c.startsWith('/api/catalog-images'))) {
                 resolvedBanner = c;
                 break;
               }
@@ -759,15 +759,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           });
 
           // Order stores: Central Sangoub store first, followed by all other authentic stores
-          const sangoubIdx = enrichedStores.findIndex(
-            (s) => s.id === sangoubDefault.id || s.name?.includes('سنجوب')
-          );
-          let orderedStores: Store[] = [];
+          // Only the real store with this id leads; no placeholder store is added,
+          // and other stores whose names contain "سنجوب" keep their place.
+          const sangoubIdx = enrichedStores.findIndex((s) => s.id === sangoubDefault.id);
+          let orderedStores: Store[] = [...enrichedStores];
           if (sangoubIdx >= 0) {
-            const [sangoubStore] = enrichedStores.splice(sangoubIdx, 1);
-            orderedStores = [sangoubStore, ...enrichedStores];
-          } else {
-            orderedStores = [sangoubDefault, ...enrichedStores];
+            const [sangoubStore] = orderedStores.splice(sangoubIdx, 1);
+            orderedStores = [sangoubStore, ...orderedStores];
           }
 
           setRawStores(orderedStores);
