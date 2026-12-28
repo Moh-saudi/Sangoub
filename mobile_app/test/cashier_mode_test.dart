@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:sangoub_customer_app/core/services/cashier_alerts.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/providers/cashier_controller.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_home_screen.dart';
@@ -47,6 +48,20 @@ http.Response _json(Object body, [int status = 200]) => http.Response.bytes(
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
+
+class _Alerts extends CashierAlerts {
+  _Alerts({this.sound = true, this.vibrateOn = true});
+  final bool sound;
+  final bool vibrateOn;
+  int vibrations = 0;
+
+  @override
+  Future<({bool sound, bool vibrate})> load() async =>
+      (sound: sound, vibrate: vibrateOn);
+
+  @override
+  Future<void> vibrate() async => vibrations++;
+}
 
 class _Server {
   _Server(this.rows);
@@ -211,6 +226,7 @@ void main() {
           ),
           controller: controller,
           ring: () async {},
+          alerts: _Alerts(),
         ),
       ),
     );
@@ -304,4 +320,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(result, '1234');
   });
+
+  for (final (vibrateOn, soundOn) in [
+    (true, true),
+    (false, true),
+    (true, false),
+  ]) {
+    testWidgets('a new order vibrates: $vibrateOn, rings: $soundOn', (
+      tester,
+    ) async {
+      final server = _Server([_order('a', 'received')]);
+      final alerts = _Alerts(sound: soundOn, vibrateOn: vibrateOn);
+      var rings = 0;
+      final controller = CashierController(
+        storeId: _store,
+        service: server.service(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CashierHomeScreen(
+            profile: const CashierProfile(
+              duty: 'cashier',
+              storeId: _store,
+              storeName: 'الشبراوي',
+            ),
+            controller: controller,
+            ring: () async => rings++,
+            alerts: alerts,
+          ),
+        ),
+      );
+      await tester.runAsync(() => controller.refresh());
+      server.rows = [_order('a', 'received'), _order('b', 'received')];
+      await tester.runAsync(() => controller.refresh());
+      await tester.pump();
+      expect(alerts.vibrations, vibrateOn ? 1 : 0);
+      expect(rings, soundOn ? 1 : 0);
+      controller.stop();
+    });
+  }
 }

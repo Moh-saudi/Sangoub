@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../core/services/cashier_alerts.dart';
 import '../../core/services/sangoub_support.dart';
 import '../courier/courier_profile_tab.dart' show CourierNotificationSettings;
 
@@ -61,6 +62,7 @@ class CashierAccountScreen extends StatefulWidget {
     this.avatarUrl,
     this.notifications = const CourierNotificationSettings(),
     this.location = const CashierLocationAccess(),
+    this.alerts = const CashierAlerts(),
     this.version,
   });
 
@@ -74,6 +76,7 @@ class CashierAccountScreen extends StatefulWidget {
   final Future<void> Function() onOpenDashboard;
   final CourierNotificationSettings notifications;
   final CashierLocationAccess location;
+  final CashierAlerts alerts;
 
   /// The app version shown at the bottom; read from the phone when null.
   final String? version;
@@ -87,6 +90,8 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
   bool? _push;
   bool _silent = false;
   bool? _location;
+  bool _orderSound = true;
+  bool _orderVibrate = true;
   bool _busy = false;
   bool _signingOut = false;
   String _version = '';
@@ -125,8 +130,11 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
     try {
       final push = await widget.notifications.load(widget.userId);
       final location = await widget.location.granted();
+      final alerts = await widget.alerts.load();
       if (!mounted) return;
       setState(() {
+        _orderSound = alerts.sound;
+        _orderVibrate = alerts.vibrate;
         _push = push.enabled;
         _silent = push.muted;
         _location = location;
@@ -158,6 +166,18 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
     setState(() => _silent = muted);
     final saved = await widget.notifications.setMuted(widget.userId, muted);
     if (!saved && mounted) setState(() => _silent = !muted);
+  }
+
+  Future<void> _setOrderSound(bool on) async {
+    setState(() => _orderSound = on);
+    await widget.alerts.setSound(on);
+  }
+
+  Future<void> _setOrderVibrate(bool on) async {
+    setState(() => _orderVibrate = on);
+    await widget.alerts.setVibrate(on);
+    // Let the cashier feel it right away.
+    if (on) await widget.alerts.vibrate();
   }
 
   Future<void> _askLocation() async {
@@ -263,6 +283,31 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   icon: Icons.settings_rounded,
                   title: 'إعدادات الإشعارات في الموبايل',
                   onTap: widget.notifications.openPhoneSettings,
+                ),
+              ],
+            ),
+            _Group(
+              title: 'تنبيه الطلب الجديد والتطبيق مفتوح',
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('cashier-order-sound'),
+                  value: _orderSound,
+                  activeThumbColor: _orange,
+                  onChanged: _setOrderSound,
+                  secondary: const Icon(Icons.campaign_rounded, color: _muted),
+                  title: Text('صوت التنبيه', style: _text(14)),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('cashier-order-vibrate'),
+                  value: _orderVibrate,
+                  activeThumbColor: _orange,
+                  onChanged: _setOrderVibrate,
+                  secondary: const Icon(Icons.vibration_rounded, color: _muted),
+                  title: Text('الاهتزاز', style: _text(14)),
+                  subtitle: Text(
+                    'الموبايل يهتز ٣ مرات مع كل طلب جديد.',
+                    style: _text(12, color: _muted, weight: FontWeight.w600),
+                  ),
                 ),
               ],
             ),

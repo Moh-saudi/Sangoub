@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sangoub_customer_app/core/services/cashier_alerts.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_account_screen.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_profile_tab.dart'
     show CourierNotificationSettings;
@@ -30,6 +31,25 @@ class _Notifications extends CourierNotificationSettings {
   Future<void> openPhoneSettings() async => openedSettings = true;
 }
 
+class _Alerts extends CashierAlerts {
+  bool sound = true;
+  bool vibrateOn = true;
+  int vibrations = 0;
+
+  @override
+  Future<({bool sound, bool vibrate})> load() async =>
+      (sound: sound, vibrate: vibrateOn);
+
+  @override
+  Future<void> setSound(bool on) async => sound = on;
+
+  @override
+  Future<void> setVibrate(bool on) async => vibrateOn = on;
+
+  @override
+  Future<void> vibrate() async => vibrations++;
+}
+
 class _Location extends CashierLocationAccess {
   _Location();
   bool allowed = false;
@@ -45,6 +65,7 @@ Widget _screen(
   _Notifications notifications,
   _Location location, {
   Future<void> Function()? onSignOut,
+  _Alerts? alerts,
 }) => MaterialApp(
   key: UniqueKey(),
   home: CashierAccountScreen(
@@ -55,6 +76,7 @@ Widget _screen(
     version: '1.0.13 (40)',
     notifications: notifications,
     location: location,
+    alerts: alerts ?? _Alerts(),
     onSignOut: onSignOut ?? () async {},
     onOpenDashboard: () async {},
   ),
@@ -142,5 +164,24 @@ void main() {
     await tester.tap(find.text('خروج'));
     await tester.pumpAndSettle();
     expect(signedOut, isTrue);
+  });
+
+  testWidgets('vibration can be turned off and on, and is felt when on', (
+    tester,
+  ) async {
+    _phone(tester);
+    final alerts = _Alerts();
+    await tester.pumpWidget(
+      _screen(_Notifications(), _Location(), alerts: alerts),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cashier-order-vibrate')));
+    await tester.pumpAndSettle();
+    expect(alerts.vibrateOn, isFalse);
+    expect(alerts.vibrations, 0);
+    await tester.tap(find.byKey(const ValueKey('cashier-order-vibrate')));
+    await tester.pumpAndSettle();
+    expect(alerts.vibrateOn, isTrue);
+    expect(alerts.vibrations, 1);
   });
 }

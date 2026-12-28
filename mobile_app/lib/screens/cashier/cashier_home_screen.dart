@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/services/cashier_alerts.dart';
 import '../../core/services/cashier_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
@@ -39,6 +40,7 @@ class CashierHomeScreen extends StatefulWidget {
     required this.profile,
     this.controller,
     this.ring,
+    this.alerts = const CashierAlerts(),
   });
 
   final CashierProfile profile;
@@ -46,6 +48,9 @@ class CashierHomeScreen extends StatefulWidget {
   /// Tests pass their own controller and ring.
   final CashierController? controller;
   final Future<void> Function()? ring;
+
+  /// Whether a new order rings and vibrates.
+  final CashierAlerts alerts;
 
   @override
   State<CashierHomeScreen> createState() => _CashierHomeScreenState();
@@ -83,7 +88,11 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   }
 
   Future<void> _ring() async {
-    unawaited(HapticFeedback.heavyImpact());
+    final alerts = await widget.alerts.load().catchError(
+      (_) => (sound: true, vibrate: true),
+    );
+    if (alerts.vibrate) unawaited(widget.alerts.vibrate());
+    if (!alerts.sound) return;
     try {
       if (widget.ring != null) {
         await widget.ring!();
@@ -175,6 +184,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
           storeName: widget.profile.storeName,
           onSignOut: _signOut,
           onOpenDashboard: _openDashboard,
+          alerts: widget.alerts,
         ),
       ),
     );
