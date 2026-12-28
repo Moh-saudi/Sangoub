@@ -12,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
 import '../merchant/merchant_account_screen.dart';
+import 'cashier_account_screen.dart';
 import 'courier_picker_screen.dart';
 
 const _ink = Color(0xFF111827);
@@ -54,7 +55,6 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     with WidgetsBindingObserver {
   late final CashierController _controller;
   AudioPlayer? _player;
-  bool _signingOut = false;
 
   static const _tabs = [
     (CashierStage.received, 'جديدة'),
@@ -161,14 +161,28 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     } catch (_) {}
   }
 
+  Future<void> _openAccount() async {
+    final auth = context.read<AuthProvider>();
+    final user = auth.currentUser;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CashierAccountScreen(
+          userId: auth.authenticatedUserId ?? user?.id ?? '',
+          name: user?.name ?? '',
+          email: user?.email ?? '',
+          phone: user?.phone ?? '',
+          avatarUrl: user?.avatarUrl,
+          storeName: widget.profile.storeName,
+          onSignOut: _signOut,
+          onOpenDashboard: _openDashboard,
+        ),
+      ),
+    );
+  }
+
   Future<void> _signOut() async {
-    setState(() => _signingOut = true);
-    try {
-      _controller.stop();
-      await context.read<AuthProvider>().signOut();
-    } finally {
-      if (mounted) setState(() => _signingOut = false);
-    }
+    _controller.stop();
+    await context.read<AuthProvider>().signOut();
   }
 
   @override
@@ -207,22 +221,11 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
               onPressed: _controller.refresh,
               icon: const Icon(Icons.refresh_rounded),
             ),
-            PopupMenuButton<String>(
-              tooltip: 'المزيد',
-              onSelected: (value) {
-                if (value == 'dashboard') unawaited(_openDashboard());
-                if (value == 'signout' && !_signingOut) unawaited(_signOut());
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'dashboard',
-                  child: Text('فتح لوحة المتجر', style: _text(14)),
-                ),
-                PopupMenuItem(
-                  value: 'signout',
-                  child: Text('تسجيل الخروج', style: _text(14)),
-                ),
-              ],
+            IconButton(
+              key: const ValueKey('cashier-account'),
+              tooltip: 'حسابي',
+              onPressed: _openAccount,
+              icon: const Icon(Icons.account_circle_rounded),
             ),
           ],
           bottom: PreferredSize(

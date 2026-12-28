@@ -265,33 +265,36 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-            child: Text(
-              '$title (${couriers.length})',
-              style: _text(14, color: color, weight: FontWeight.w800),
-            ),
-          ),
-          if (couriers.isEmpty)
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: _line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
               child: Text(
-                empty,
-                style: _text(13, color: _muted, weight: FontWeight.w600),
+                '$title (${couriers.length})',
+                style: _text(14, color: color, weight: FontWeight.w800),
               ),
             ),
-          for (final courier in couriers) _tile(courier),
-        ],
+            if (couriers.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Text(
+                  empty,
+                  style: _text(13, color: _muted, weight: FontWeight.w600),
+                ),
+              ),
+            for (final courier in couriers) _tile(courier),
+          ],
+        ),
       ),
     );
   }
