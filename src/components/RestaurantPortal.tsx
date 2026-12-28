@@ -694,6 +694,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const [savingStockId, setSavingStockId] = useState<string | null>(null);
   const [savedStockId, setSavedStockId] = useState<string | null>(null);
 
+  // Large catalogs render a page at a time.
+  const [menuShown, setMenuShown] = useState(60);
+  const [inventoryShown, setInventoryShown] = useState(100);
   const inventoryProducts = useMemo(() => {
     return storeProducts.filter((p) => {
       if (p.archived) return false;
@@ -1890,7 +1893,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               {/* 1. Grid View (Operate Cards) */}
               {productViewMode === 'grid' && filteredProducts.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                  {filteredProducts.map((prod) => {
+                  {filteredProducts.slice(0, menuShown).map((prod) => {
                     const hasDiscount = Boolean(prod.originalPrice && prod.originalPrice > prod.price);
                     const discountPct = hasDiscount
                       ? Math.round((1 - prod.price / prod.originalPrice!) * 100)
@@ -2184,7 +2187,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {filteredProducts.map((prod) => {
+                        {filteredProducts.slice(0, menuShown).map((prod) => {
                           const hasDiscount = Boolean(prod.originalPrice && prod.originalPrice > prod.price);
                           const discountPct = hasDiscount
                             ? Math.round((1 - prod.price / prod.originalPrice!) * 100)
@@ -2426,6 +2429,13 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   </div>
                 </div>
               )}
+              {filteredProducts.length > menuShown && (
+                <div className="text-center">
+                  <button type="button" onClick={() => setMenuShown(n => n + 60)} className="h-10 px-5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    عرض المزيد ({menuShown} من {filteredProducts.length})
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -2580,7 +2590,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    inventoryProducts.map((p) => {
+                    inventoryProducts.slice(0, inventoryShown).map((p) => {
                       const pendingQty = stockChanges[p.id]?.stockQuantity ?? p.stockQuantity ?? 50;
                       const pendingMin = stockChanges[p.id]?.minStockAlert ?? p.minStockAlert ?? 5;
                       const pendingMax = stockChanges[p.id]?.maxPerOrder ?? p.maxPerOrder ?? 6;
@@ -2787,6 +2797,15 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                         </tr>
                       );
                     })
+                  )}
+                  {inventoryProducts.length > inventoryShown && (
+                    <tr>
+                      <td colSpan={8} className="py-3 text-center">
+                        <button type="button" onClick={() => setInventoryShown(n => n + 100)} className="h-9 px-4 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                          عرض المزيد ({inventoryShown} من {inventoryProducts.length})
+                        </button>
+                      </td>
+                    </tr>
                   )}
                 </tbody>
               </table>

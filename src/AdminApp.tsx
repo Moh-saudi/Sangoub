@@ -190,7 +190,7 @@ export default function AdminApp() {
   const loadAdminCatalog = useCallback(() => {
     Promise.all([
       getSupabaseStores().catch(() => [] as Store[]),
-      getSupabaseProducts().catch(() => [] as Product[])
+      getSupabaseProducts(undefined, undefined, { all: true }).catch(() => [] as Product[])
     ]).then(([spStores, spProducts]) => {
       const storeMap = new Map<string, Store>();
       spStores.forEach(s => storeMap.set(s.id, s));

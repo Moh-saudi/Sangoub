@@ -378,7 +378,7 @@ export default function MerchantApp() {
             console.warn('Failed to fetch stores from Supabase:', err);
             return [] as Store[];
           }),
-          getSupabaseProducts(targetStoreUuid).catch(err => {
+          getSupabaseProducts(targetStoreUuid, undefined, { all: true }).catch(err => {
             console.warn('Failed to fetch products from Supabase:', err);
             return [] as Product[];
           }),

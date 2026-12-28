@@ -432,14 +432,16 @@ export async function getSupabaseStore(storeId: string): Promise<Store | null> {
   return null;
 }
 
-export async function getSupabaseProducts(storeId?: string, searchTerms?: string[]): Promise<Product[]> {
+export async function getSupabaseProducts(storeId?: string, searchTerms?: string[], options: { all?: boolean } = {}): Promise<Product[]> {
   let dbProducts: Product[] = [];
   try {
     const PRODUCT_SELECT_FIELDS =
       'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
 
-    const buildQuery = () => {
-      let q = supabase.from('products').select(PRODUCT_SELECT_FIELDS);
+    const buildQuery = (countOnly = false) => {
+      let q = countOnly
+        ? supabase.from('products').select('id', { count: 'exact', head: true })
+        : supabase.from('products').select(PRODUCT_SELECT_FIELDS);
       if (storeId) {
         const cleanId = String(storeId).trim().toLowerCase();
         const INVALID_STORE_IDS = ['offers', 'cart', 'checkout', 'undefined', 'null', 'dashboard', 'orders', 'products', 'inventory', 'settings'];
@@ -465,7 +467,23 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
     // High-performance single-pass catalog fetch with graceful chunked fallback
     const maxItems = storeId ? 300 : 800;
     let allRows: any[] = [];
-    try {
+    if (options.all) {
+      // Dashboards that manage the catalog need every product: count them,
+      // then read pages of 1000 (the most one request returns), four at a time.
+      const { count, error: countErr } = await buildQuery(true);
+      if (countErr) throw countErr;
+      const PAGE = 1000;
+      const starts = Array.from({ length: Math.ceil((count || 0) / PAGE) }, (_, i) => i * PAGE);
+      for (let i = 0; i < starts.length; i += 4) {
+        const pages = await Promise.all(starts.slice(i, i + 4).map(async (from) => {
+          const { data, error: pageErr } = await buildQuery().order('id', { ascending: true }).range(from, from + PAGE - 1);
+          if (pageErr) throw pageErr;
+          return data || [];
+        }));
+        allRows.push(...pages.flat());
+      }
+    }
+    if (!options.all) try {
       const { data, error: qErr } = await buildQuery()
         .order('is_popular', { ascending: false })
         .order('created_at', { ascending: false })
@@ -477,7 +495,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
       // fallback to chunked range if single pass encounters network issues
     }
 
-    if (allRows.length === 0 && !searchTerms?.length) {
+    if (allRows.length === 0 && !searchTerms?.length && !options.all) {
       const CHUNK_SIZE = 100;
       const ranges: [number, number][] = [];
       for (let f = 0; f < maxItems; f += CHUNK_SIZE) {
