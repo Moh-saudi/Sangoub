@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/providers/courier_picker_controller.dart';
 import 'package:sangoub_customer_app/screens/cashier/courier_picker_screen.dart';
+
+import 'bundled_fonts.dart';
 
 const _shots = bool.fromEnvironment('VOLT_SHOTS');
 const _store = '22222222-2222-2222-2222-222222222222';
@@ -49,6 +52,9 @@ class _FakeService extends CashierService {
 }
 
 void main() {
+  setUpAll(loadBundledTestFonts);
+  setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
+
   test('the next courier is asked when one does not answer', () async {
     var now = DateTime(2026, 12, 28, 12);
     final service = _FakeService();

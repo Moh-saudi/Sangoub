@@ -30,8 +30,9 @@ class CashierAlerts {
     for (var pulse = 0; pulse < 3; pulse++) {
       await HapticFeedback.vibrate();
       await HapticFeedback.heavyImpact();
-      if (pulse < 2)
+      if (pulse < 2) {
         await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
     }
   }
 }

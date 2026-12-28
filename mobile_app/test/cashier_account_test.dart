@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:sangoub_customer_app/core/services/cashier_alerts.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_account_screen.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_profile_tab.dart'
     show CourierNotificationSettings;
+
+import 'bundled_fonts.dart';
 
 const _shots = bool.fromEnvironment('VOLT_SHOTS');
 
@@ -89,6 +92,9 @@ void _phone(WidgetTester tester) {
 }
 
 void main() {
+  setUpAll(loadBundledTestFonts);
+  setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
+
   testWidgets('shows who is signed in and for which store', (tester) async {
     _phone(tester);
     await tester.pumpWidget(_screen(_Notifications(), _Location()));
