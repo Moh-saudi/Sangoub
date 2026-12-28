@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/constants/colors.dart';
@@ -8,8 +6,19 @@ import 'app_image.dart';
 class CustomerCampaignTile extends StatelessWidget {
   const CustomerCampaignTile({super.key, required this.campaign});
   final Map<String, dynamic> campaign;
+  static const double bannerAspectRatio = 2.0;
+
   static double heightFor(TextScaler scaler) =>
       120 + (scaler.scale(12) - 12).clamp(0, 24) * 6;
+
+  /// Fixed 2:1 slider height for the rendered slot width, with a floor for
+  /// large accessibility text scales so overlay text never overflows.
+  static double sliderHeightFor(double availableWidth, TextScaler scaler) {
+    final cardWidth = (availableWidth * .92 - 8).clamp(200.0, 520.0);
+    final proportional = (cardWidth / bannerAspectRatio).clamp(120.0, 260.0);
+    final minHeight = heightFor(scaler);
+    return proportional < minHeight ? minHeight : proportional;
+  }
   @override
   Widget build(BuildContext context) {
     final image = '${campaign['imageUrl'] ?? campaign['image'] ?? ''}';
@@ -52,19 +61,11 @@ class CustomerCampaignTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // A blurred, tiny copy fills any gap so the full design is shown
-            // with BoxFit.contain, whatever shape the banner was uploaded in.
-            if (image.isNotEmpty)
-              ImageFiltered(
-                key: const Key('campaign-backdrop'),
-                imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: AppImage(urlOrPath: image, width: 48, fit: BoxFit.cover),
-              ),
             if (image.isNotEmpty)
               AppImage(
                 key: const Key('campaign-image'),
                 urlOrPath: image,
-                fit: BoxFit.contain,
+                fit: BoxFit.cover,
               ),
             if (overlay)
               Align(

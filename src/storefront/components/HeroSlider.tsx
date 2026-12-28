@@ -88,8 +88,8 @@ export const HeroSlider: React.FC<HeroSliderProps> = ({
       onTouchEnd={handleTouchEnd}
       aria-label="سلايدر العروض والحملات"
     >
-      {/* ── Slide Frame (Compact 135px on Mobile, 175px on Tablet, 215px on Desktop) ── */}
-      <div className="relative w-full h-[135px] sm:h-[175px] md:h-[215px]">
+      {/* ── Slide Frame (Fixed 2:1 ratio with desktop max-height cap) ── */}
+      <div className="relative w-full aspect-[2/1] max-h-[320px]">
         {activeSlides.map((slide, index) => {
           const isActive = currentSlide === index;
           const hasImage = Boolean(slide.imageUrl || (slide.image && (slide.image.startsWith('http') || slide.image.startsWith('/'))));

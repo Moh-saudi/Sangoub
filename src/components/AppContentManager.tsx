@@ -11,6 +11,13 @@ import { cairoDateInput, cairoInputToIso } from '../utils/cairoTime';
 import { uploadCatalogImage } from '../lib/catalogImages';
 import { DEFAULT_SANGOUB_BANNERS } from '../storefront/types/banner';
 import { formatEGP } from '../utils/orderCalculations';
+import {
+  SLIDER_BANNER_SPEC,
+  readImageFileDimensions,
+  readImageUrlDimensions,
+  validateBannerDimensions,
+  validateBannerFileMetadata,
+} from '../utils/bannerDimensions';
 import { LaunchPopupManager, type LaunchPopup } from './LaunchPopupManager';
 
 interface GalleryItem {
@@ -288,6 +295,26 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
     directReplaceInputRef.current?.click();
   }
 
+  async function validateSliderImageFile(file: File) {
+    const meta = validateBannerFileMetadata(file);
+    if (!meta.valid) {
+      throw new Error(meta.error || 'صيغة أو حجم الصورة غير مناسب للبانر.');
+    }
+    const { width, height } = await readImageFileDimensions(file);
+    const dims = validateBannerDimensions(width, height);
+    if (!dims.valid) {
+      throw new Error(dims.error || 'أبعاد الصورة لا تطابق مقاس البانر المطلوب (2:1).');
+    }
+  }
+
+  async function validateSliderImageUrl(url: string) {
+    const { width, height } = await readImageUrlDimensions(url);
+    const dims = validateBannerDimensions(width, height);
+    if (!dims.valid) {
+      throw new Error(dims.error || 'أبعاد الصورة لا تطابق مقاس البانر المطلوب (2:1).');
+    }
+  }
+
   // Upload and Apply Image Directly to a Slide
   async function handleDirectReplaceFile(file: File) {
     if (!targetCampaignForReplacement) return;
@@ -295,6 +322,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
     setError('');
     setNotice('');
     try {
+      await validateSliderImageFile(file);
       const res = await uploadCatalogImage('banners', 'slider', file);
       await applyImageToCampaign(targetCampaignForReplacement, res.url);
     } catch (err: any) {
@@ -339,6 +367,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
     setError('');
     setNotice('');
     try {
+      await validateSliderImageFile(file);
       const res = await uploadCatalogImage('banners', 'slider', file);
       const newItem: GalleryItem = {
         id: `gal-${Date.now()}`,
@@ -621,6 +650,13 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                 <p className="text-xs text-slate-500 mt-0.5">
                   تظهر هذه الشرائح كبنرات مصممة نقية بدون أي نصوص أو أزرار إضافية فوق الصورة، وتوجه العميل فوراً عند النقر للوجهة المحددة.
                 </p>
+                <div className="mt-2 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-orange-200 bg-orange-50 px-3 py-1.5 text-[11px] font-bold text-orange-950">
+                  <span className="font-black text-orange-700">مواصفات مقاس البانر المعتمدة:</span>
+                  <span>المقاس المثالي {SLIDER_BANNER_SPEC.recommendedWidth} × {SLIDER_BANNER_SPEC.recommendedHeight} أو {SLIDER_BANNER_SPEC.altRecommendedWidth} × {SLIDER_BANNER_SPEC.altRecommendedHeight} بكسل</span>
+                  <span>• النسبة الثابتة 2:1</span>
+                  <span>• الحد الأدنى {SLIDER_BANNER_SPEC.minWidth} × {SLIDER_BANNER_SPEC.minHeight} بكسل</span>
+                  <span>• WebP / PNG / JPG (حتى 5 ميجا)</span>
+                </div>
               </div>
 
               {/* View Switcher: Cards vs Table */}
@@ -661,7 +697,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                       }`}
                     >
                       {/* Slide Banner Image Preview */}
-                      <div className="relative aspect-[16/7] w-full bg-slate-900 overflow-hidden">
+                      <div className="relative aspect-[2/1] w-full bg-slate-900 overflow-hidden">
                         <img
                           src={campaign.imageUrl}
                           alt={campaign.title || 'شريحة سلايدر'}
@@ -1039,11 +1075,11 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
               {gallery.map((item) => (
                 <div key={item.id} className="group relative bg-slate-50 rounded-xl border border-slate-200 overflow-hidden flex flex-col justify-between hover:shadow-md transition">
-                  <div className="relative aspect-video w-full bg-slate-100 overflow-hidden">
+                  <div className="relative aspect-[2/1] w-full bg-slate-100 overflow-hidden">
                     <img
                       src={item.url}
                       alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform"
                       loading="lazy"
                     />
                   </div>
@@ -1052,9 +1088,15 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          setCurrentImageUrl(item.url);
-                          openEditor();
+                        onClick={async () => {
+                          setError('');
+                          try {
+                            await validateSliderImageUrl(item.url);
+                            openEditor();
+                            setCurrentImageUrl(item.url);
+                          } catch (err: any) {
+                            setError(err.message || 'أبعاد الصورة لا تطابق مقاس البانر المطلوب (2:1).');
+                          }
                         }}
                         className="px-2 py-1 bg-orange-500 hover:bg-orange-600 text-white rounded-md text-[10px] font-bold transition shadow-2xs cursor-pointer"
                         title="إنشاء شريحة جديدة بهذه الصورة"
@@ -1220,9 +1262,19 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                     <label className="text-xs font-black text-slate-900">
                       تصميم البانر والمعاينة الحية
                     </label>
-                    <span className="text-[10px] font-bold text-slate-400">
-                      النسبة المثالية 2:1 (1600×800)
+                    <span className="text-[10px] font-bold text-orange-700">
+                      النسبة الثابتة 2:1 ({SLIDER_BANNER_SPEC.recommendedWidth}×{SLIDER_BANNER_SPEC.recommendedHeight})
                     </span>
+                  </div>
+
+                  <div className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-[11px] leading-relaxed text-orange-950">
+                    <p className="font-black text-orange-800">مواصفات مقاس البانر المعتمدة</p>
+                    <p className="font-bold mt-0.5">
+                      المقاس المثالي: {SLIDER_BANNER_SPEC.recommendedWidth} × {SLIDER_BANNER_SPEC.recommendedHeight} أو {SLIDER_BANNER_SPEC.altRecommendedWidth} × {SLIDER_BANNER_SPEC.altRecommendedHeight} بكسل
+                    </p>
+                    <p className="text-orange-900/90">
+                      النسبة الثابتة: 2:1 (عرض ضعف الارتفاع) • الحد الأدنى: {SLIDER_BANNER_SPEC.minWidth} × {SLIDER_BANNER_SPEC.minHeight} بكسل • الصيغ: WebP / PNG / JPG (حتى 5 ميجا)
+                    </p>
                   </div>
 
                   {currentImageUrl ? (
@@ -1677,11 +1729,28 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
         </div>
 
         <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto">
+          {error && (
+            <div
+              role="alert"
+              className="p-3 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold flex items-center justify-between gap-2"
+            >
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => setError('')}
+                className="text-red-600 hover:text-red-900 p-0.5 cursor-pointer shrink-0"
+                aria-label="إغلاق التنبيه"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 bg-orange-50 p-3 rounded-2xl border border-orange-200">
             <p className="text-xs text-orange-900 font-bold">
               {targetCampaignForReplacement
-                ? 'اضغط على أي صورة لاستبدال صورة هذه الشريحة بها فوراً وتحديث المتجر.'
-                : 'اضغط على أي صورة لاختيارها فوراً لشريحة السلايدر.'}
+                ? 'اضغط على أي صورة مطابقة لنسبة 2:1 لاستبدال صورة هذه الشريحة بها فوراً وتحديث المتجر.'
+                : 'اضغط على أي صورة مطابقة لنسبة 2:1 (مثلاً 1600×800 أو 1200×600) لاختيارها لشريحة السلايدر.'}
             </p>
             <button
               type="button"
@@ -1690,7 +1759,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
               className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black flex items-center gap-1 shrink-0 transition cursor-pointer disabled:opacity-50"
             >
               <Upload size={13} />
-              <span>{uploadingImage ? 'جارٍ الرفع…' : 'رفع صورة جديدة 📤'}</span>
+              <span>{uploadingImage ? 'جارٍ الرفع…' : 'رفع صورة جديدة'}</span>
             </button>
           </div>
 
@@ -1699,19 +1768,25 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
               <div
                 key={item.id}
                 onClick={async () => {
-                  if (targetCampaignForReplacement) {
-                    await applyImageToCampaign(targetCampaignForReplacement, item.url);
-                  } else {
-                    setCurrentImageUrl(item.url);
-                    setIsGalleryModalOpen(false);
+                  setError('');
+                  try {
+                    await validateSliderImageUrl(item.url);
+                    if (targetCampaignForReplacement) {
+                      await applyImageToCampaign(targetCampaignForReplacement, item.url);
+                    } else {
+                      setCurrentImageUrl(item.url);
+                      setIsGalleryModalOpen(false);
+                    }
+                  } catch (err: any) {
+                    setError(err.message || 'أبعاد الصورة لا تطابق مقاس البانر المطلوب (2:1). يمكنك استبدالها أو حذفها.');
                   }
                 }}
                 className={`group relative rounded-2xl overflow-hidden border-2 cursor-pointer transition flex flex-col justify-between ${
                   currentImageUrl === item.url ? 'border-orange-600 ring-2 ring-orange-600/30 shadow-md' : 'border-slate-200 hover:border-orange-400'
                 }`}
               >
-                <div className="aspect-video w-full bg-slate-100 overflow-hidden relative">
-                  <img src={item.url} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                <div className="aspect-[2/1] w-full bg-slate-100 overflow-hidden relative">
+                  <img src={item.url} alt={item.title} className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform" />
                   {currentImageUrl === item.url && (
                     <span className="absolute top-2 right-2 bg-orange-600 text-white rounded-full p-1 shadow-md">
                       <Check size={14} strokeWidth={3} />
