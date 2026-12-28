@@ -6,7 +6,7 @@ import './merchant-login.css';
 
 const PORTAL_SECTIONS = new Set([
   'dashboard', 'orders', 'products', 'offers', 'inventory', 
-  'customers', 'reports', 'payments', 'settings', 'support', 
+  'customers', 'reports', 'payments', 'staff', 'settings', 'support', 
   'tracking', 'couriers', 'kitchen', 'menu'
 ]);
 

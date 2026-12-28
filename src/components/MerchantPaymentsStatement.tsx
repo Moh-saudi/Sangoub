@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { Order, Store } from '../types';
 import { operationsApi } from '../lib/operationsApi';
+import { authenticatedApi } from '../lib/authenticatedApi';
 import { adminApi } from '../lib/adminApi';
 import { formatEGP } from '../utils/orderCalculations';
 import { matchStoreId } from '../utils/storeAssets';
@@ -147,6 +148,26 @@ export function MerchantPaymentsStatement({
     return set;
   }, [pendingRequests]);
 
+  // Who prepared and handed over each order, from the store's work log.
+  const [staffByOrder, setStaffByOrder] = useState<Record<string, any>>({});
+  const staffOrderKey = storeDeliveredOrders.slice(0, 500).map((o) => o.id).join(',');
+  useEffect(() => {
+    if (!staffOrderKey) return;
+    let active = true;
+    authenticatedApi('/api/operations', { action: 'staff-orders', storeId: store.id, orderIds: staffOrderKey.split(',') })
+      .then((r: any) => { if (active) setStaffByOrder(r?.orders || {}); })
+      .catch(() => { /* the statement stays usable without the staff column */ });
+    return () => { active = false; };
+  }, [store.id, staffOrderKey]);
+  const staffText = (orderId: string) => {
+    const row = staffByOrder[orderId];
+    if (!row) return '';
+    return [
+      row.readyBy ? `جهّزه ${row.readyBy.name}` : row.acceptedBy ? `استلمه ${row.acceptedBy.name}` : '',
+      row.handedOverBy ? `سلّمه ${row.handedOverBy.name}` : '',
+    ].filter(Boolean).join(' - ');
+  };
+
   const filteredLedger = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return storeDeliveredOrders.filter((o) => {
@@ -226,7 +247,7 @@ export function MerchantPaymentsStatement({
   };
 
   const handleExportCsv = () => {
-    const header = ['رقم الطلب', 'التاريخ', 'العميل', 'وسيلة الدفع', 'الإجمالي', 'عمولة المنصة', 'الصافي للمتجر'];
+    const header = ['رقم الطلب', 'التاريخ', 'العميل', 'الموظف', 'وسيلة الدفع', 'الإجمالي', 'عمولة المنصة', 'الصافي للمتجر'];
     const rows = filteredLedger.map((o) => {
       const amt = Number(o.subtotal || o.total || 0);
       const comm = Math.round(amt * rate * 100) / 100;
@@ -236,6 +257,7 @@ export function MerchantPaymentsStatement({
         `#${o.orderNumber || o.id}`,
         dateStr,
         cleanCustomerName(o.profileName, o.phone),
+        staffText(o.id),
         paymentLabel(o.paymentMethod).text,
         amt.toFixed(2),
         comm.toFixed(2),
@@ -639,6 +661,7 @@ export function MerchantPaymentsStatement({
                     <th className="py-2.5 px-3">رقم الطلب</th>
                     <th className="py-2.5 px-3">التاريخ</th>
                     <th className="py-2.5 px-3">العميل</th>
+                    <th className="py-2.5 px-3">الموظف</th>
                     <th className="py-2.5 px-3">الدفع</th>
                     <th className="py-2.5 px-3">الإجمالي</th>
                     <th className="py-2.5 px-3">العمولة</th>
@@ -680,6 +703,9 @@ export function MerchantPaymentsStatement({
                         <td className="py-2.5 px-3 font-bold text-slate-800 truncate max-w-[160px]">
                           {cleanCustomerName(o.profileName, o.phone)}
                         </td>
+                        <td className="py-2.5 px-3 text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                          {staffText(o.id) || '-'}
+                        </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${pm.cls}`}>
                             {pm.text}
@@ -716,7 +742,7 @@ export function MerchantPaymentsStatement({
                 <tfoot className="bg-slate-50 border-t border-slate-200 font-black text-xs">
                   <tr>
                     <td className="print:hidden" />
-                    <td colSpan={4} className="py-2.5 px-3 text-slate-700">
+                    <td colSpan={5} className="py-2.5 px-3 text-slate-700">
                       الإجمالي ({filteredLedger.length} طلب مكتمل)
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-900 tabular-nums">{formatEGP(financials.gross)}</td>

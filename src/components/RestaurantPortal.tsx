@@ -4,6 +4,7 @@ import { UserManagement } from "./UserManagement";
 import {MerchantProductImage} from './MerchantProductImage';
 import {MerchantRecords} from './MerchantRecords';
 import {MerchantPaymentsStatement} from './MerchantPaymentsStatement';
+import { MerchantStaffReport } from './MerchantStaffReport';
 import { MerchantSettings } from './MerchantSettings';
 import {BRAND} from '../brand';
 import { MerchantCatalogPicker, type CreateMerchantProductInput } from './MerchantCatalogPicker';
@@ -536,8 +537,8 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const [radarViewMode, setRadarViewMode] = useState<'cards' | 'map'>('cards');
   const [radarFilter, setRadarFilter] = useState<'all' | 'in_transit' | 'ready' | 'delivered'>('all');
   const [radarSearch, setRadarSearch] = useState('');
-  const sections=[['dashboard','الرئيسية'],['kitchen','استقبال وإدارة الطلبات'],['orderHistory','سجل الطلبات'],['menu','المنتجات والأسعار'],['offers','العروض والتخفيضات'],['inventory','المخزون'],['customers','العملاء'],['accounting','التقارير'],['payments','المدفوعات'],['reviews','تقييمات العملاء'],['settings','الإعدادات'],['support','الدعم والمساعدة']] as const;
-  const slugs:Record<string,string>={dashboard:'dashboard',kitchen:'orders',orderHistory:'history',menu:'products',offers:'offers',inventory:'inventory',customers:'customers',accounting:'reports',payments:'payments',reviews:'reviews',settings:'settings',support:'support',radar:'tracking',storeCouriers:'couriers'};
+  const sections=[['dashboard','الرئيسية'],['kitchen','استقبال وإدارة الطلبات'],['orderHistory','سجل الطلبات'],['menu','المنتجات والأسعار'],['offers','العروض والتخفيضات'],['inventory','المخزون'],['customers','العملاء'],['accounting','التقارير'],['payments','المدفوعات'],['staff','أداء الموظفين'],['reviews','تقييمات العملاء'],['settings','الإعدادات'],['support','الدعم والمساعدة']] as const;
+  const slugs:Record<string,string>={dashboard:'dashboard',kitchen:'orders',orderHistory:'history',menu:'products',offers:'offers',inventory:'inventory',customers:'customers',accounting:'reports',payments:'payments',staff:'staff',reviews:'reviews',settings:'settings',support:'support',radar:'tracking',storeCouriers:'couriers'};
   const sectionFromPath=()=>Object.keys(slugs).find(key=>slugs[key]===location.pathname.split('/')[2])||'dashboard';
   const [activeTab,setActiveTab]=useState(sectionFromPath);
   // New orders ring the school bell on every page of the dashboard, every
@@ -581,6 +582,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const [menuError, setMenuError] = useState('');
   const [inventoryView, setInventoryView] = useState('active');
   const canManage = currentProfile.role === 'admin' || (currentProfile.duty || 'manager') === 'manager';
+  const canSeeStaff = canManage || currentProfile.duty === 'accountant';
   // Product filter and search
   const [productSearch, setProductSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -642,6 +644,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     { key: 'customers', label: 'العملاء', icon: Users },
     { key: 'accounting', label: 'التقارير والأداء', icon: TrendingUp },
     { key: 'payments', label: 'المدفوعات', icon: Wallet },
+    { key: 'staff', label: 'أداء الموظفين', icon: Users },
     { key: 'reviews', label: 'تقييمات العملاء', icon: Star },
     { key: 'settings', label: 'الإعدادات', icon: Settings },
     { key: 'support', label: 'الدعم والمساعدة', icon: HelpCircle },
@@ -671,6 +674,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
       items: [
         { key: "accounting", label: "التقارير والمبيعات", icon: TrendingUp },
         { key: "payments", label: "كشف الحساب والتسويات", icon: Wallet },
+        ...(canSeeStaff ? [{ key: "staff", label: "أداء الموظفين", icon: Users }] : []),
         { key: "reviews", label: "تقييمات العملاء", icon: Star },
       ],
     },
@@ -1421,6 +1425,14 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               />
             ) : (
               <p role="alert" className="p-4 bg-rose-50 text-rose-800 rounded-2xl text-xs font-bold">هذه الصفحة لمدير المتجر فقط.</p>
+            )
+          )}
+
+          {activeTab === 'staff' && (
+            canSeeStaff ? (
+              <MerchantStaffReport key={'staff' + userStore.id} storeId={userStore.id} storeName={userStore.name} />
+            ) : (
+              <p role="alert" className="p-4 bg-rose-50 text-rose-800 rounded-2xl text-xs font-bold">هذه الصفحة لمدير المتجر والمحاسب فقط.</p>
             )
           )}
 

@@ -4,6 +4,7 @@ import { sharedCatalogPage, linkCatalogProduct, catalogDefinition } from './shar
 import { AdminError, validId } from './adminRequest.ts';
 import { canPrepareOrder, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
+import { recordStaffEvent } from './staffLog.ts';
 
 export const merchantActions = [
   'store-dashboard', 'store-products', 'shared-catalog', 'store-customers', 'store-payments',
@@ -121,6 +122,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
     const { data: updated, error: updateError } = await conditionalUpdate.select('id').maybeSingle();
     if (updateError) throw new AdminError(503, 'تعذر تحديث تحضير الطلب.');
     if (!updated) throw new AdminError(409, 'تغيرت حالة الطلب. حدّث القائمة وحاول مجددًا.');
+    await recordStaffEvent({ storeId, orderId: input.id, actorId: actor.uid, action: input.next === 'ready' ? 'ready' : 'accepted' });
     return { ok: true, orderStatus: nextStatus } as const;
   }
 

@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
+import { recordStaffEvent } from './staffLog.ts';
 import { requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 
 /**
@@ -65,5 +66,6 @@ export async function handover(input: any, context: OperationIdentity) {
     throw new AdminError(Number(data?.status) || 409, data?.error === 'STORE_NOT_READY'
       ? 'اضغط «الطلب جاهز» قبل التسليم.' : 'تعذر تسجيل تسليم الطلب للمندوب.');
   }
+  await recordStaffEvent({ storeId, orderId: order.id, actorId: context.actor.uid, action: 'handed_over', courierId: order.courier_id });
   return { ok: true };
 }

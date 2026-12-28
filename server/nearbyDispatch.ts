@@ -1,5 +1,6 @@
 import { AdminError } from './adminRequest.ts';
 import { advanceStoreTicket } from './storeTicket.ts';
+import { recordStaffEvent } from './staffLog.ts';
 import { requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
@@ -108,6 +109,10 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     });
   }
   if (action === 'request-nearby-courier' && data?.pending) {
+    await recordStaffEvent({
+      storeId: args.p_store_id as string, orderId: args.p_order_id as string, actorId: actor.uid,
+      action: 'courier_requested', courierId: args.p_courier_id as string,
+    });
     // The courier has a minute to answer: tell their phone too, so the
     // request is seen with the screen locked or the app in the background.
     await notifyNearbyRequest(client, args.p_order_id as string, args.p_courier_id as string)
@@ -153,6 +158,7 @@ export async function storeDispatch(input: any, context: OperationIdentity) {
     throw new AdminError(status, message);
   }
   if (input.action === 'store-request-courier' && data?.pending) {
+    await recordStaffEvent({ storeId, orderId, actorId: context.actor.uid, action: 'courier_requested', courierId: args.p_courier_id as string });
     await notifyNearbyRequest(client, orderId, args.p_courier_id as string)
       .catch(error => console.warn('Store dispatch notification failed:', error));
   }

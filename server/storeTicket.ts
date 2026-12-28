@@ -1,5 +1,6 @@
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { AdminError } from './adminRequest.ts';
+import { recordStaffEvent } from './staffLog.ts';
 
 type Stage = 'preparing' | 'ready';
 
@@ -14,6 +15,7 @@ async function prepare(orderId: string, storeId: string, actorId: string, next: 
     if (error.code === '40001') throw new AdminError(409, 'تغيرت حالة الطلب أو لم يعد متاحًا للتجهيز.');
     throw new AdminError(503, 'تعذر تحديث تجهيز الطلب.');
   }
+  await recordStaffEvent({ storeId, orderId, actorId, action: next === 'ready' ? 'ready' : 'accepted' });
   return data as { orderStatus?: string } | null;
 }
 

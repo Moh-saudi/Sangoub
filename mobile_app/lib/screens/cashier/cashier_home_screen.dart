@@ -14,6 +14,7 @@ import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
 import '../merchant/merchant_account_screen.dart';
 import 'cashier_account_screen.dart';
+import 'cashier_work_screen.dart';
 import 'courier_picker_screen.dart';
 
 const _ink = Color(0xFF111827);
@@ -170,6 +171,19 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     } catch (_) {}
   }
 
+  Future<void> _openWork() async {
+    final service = _controller.service;
+    final storeId = widget.profile.storeId;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CashierWorkScreen(
+          storeName: widget.profile.storeName,
+          load: (from, to) => service.workReport(storeId, from: from, to: to),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openAccount() async {
     final auth = context.read<AuthProvider>();
     final user = auth.currentUser;
@@ -230,6 +244,12 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
               tooltip: 'تحديث',
               onPressed: _controller.refresh,
               icon: const Icon(Icons.refresh_rounded),
+            ),
+            IconButton(
+              key: const ValueKey('cashier-work'),
+              tooltip: 'شغلي',
+              onPressed: _openWork,
+              icon: const Icon(Icons.assignment_turned_in_rounded),
             ),
             IconButton(
               key: const ValueKey('cashier-account'),

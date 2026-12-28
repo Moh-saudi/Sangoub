@@ -3,6 +3,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
+import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { nearbyDispatch, nearbyDispatchActions, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
 import { classifyPresence, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
@@ -84,6 +85,10 @@ export default async function handler(req: any, res: any) {
   }
   if (storeDispatchActions.includes(input.action)) {
    return res.status(200).json(await storeDispatch(input, context));
+  }
+  if (staffLogActions.includes(input.action)) {
+   requireOperationalAccess(context);
+   return res.status(200).json(await staffLog(input, context));
   }
   if (handoverActions.includes(input.action)) {
    return res.status(200).json(await handover(input, context));
@@ -396,6 +401,7 @@ export default async function handler(req: any, res: any) {
    }
 
    if (input.action === 'prepare') {
+    await recordStaffEvent({ storeId: input.storeId, orderId: input.orderId, actorId: actor.uid, action: input.next === 'ready' ? 'ready' : 'accepted' });
     const notice = sendCustomerOrderStage(input.orderId, input.next)
       .catch(error => console.warn('Fulfillment transition push failed:', error));
     if (req.waitUntil) req.waitUntil(notice);

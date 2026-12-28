@@ -155,7 +155,6 @@ class CashierOrder {
   int get pieces => items.fold(0, (sum, item) => sum + item.quantity);
 }
 
-/// The cashier's calls to the Sangoub server, with the signed-in session.
 /// A courier the cashier can send the order to.
 class DispatchCourier {
   const DispatchCourier({
@@ -233,6 +232,106 @@ class DispatchState {
   bool get assigned => assignedName.isNotEmpty || assignedPhone.isNotEmpty;
 }
 
+/// One step of the work log: who did it and when.
+class WorkStep {
+  const WorkStep({required this.name, required this.at});
+
+  static WorkStep? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final at = DateTime.tryParse('${raw['at'] ?? ''}')?.toLocal();
+    if (at == null) return null;
+    return WorkStep(name: '${raw['name'] ?? 'موظف'}', at: at);
+  }
+
+  final String name;
+  final DateTime at;
+}
+
+class WorkOrder {
+  const WorkOrder({
+    required this.orderId,
+    required this.orderNumber,
+    required this.createdAt,
+    required this.status,
+    required this.amount,
+    this.acceptedBy,
+    this.readyBy,
+    this.handedOverBy,
+    this.courierName = '',
+    this.prepMinutes,
+  });
+
+  factory WorkOrder.fromMap(Map<String, dynamic> map) => WorkOrder(
+    orderId: '${map['orderId'] ?? ''}',
+    orderNumber: '${map['orderNumber'] ?? ''}',
+    createdAt:
+        DateTime.tryParse('${map['createdAt'] ?? ''}')?.toLocal() ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    status: '${map['status'] ?? ''}',
+    amount: (map['amount'] as num?)?.toDouble() ?? 0,
+    acceptedBy: WorkStep.fromMap(map['acceptedBy']),
+    readyBy: WorkStep.fromMap(map['readyBy']),
+    handedOverBy: WorkStep.fromMap(map['handedOverBy']),
+    courierName: '${map['courierName'] ?? ''}',
+    prepMinutes: (map['prepMinutes'] as num?)?.toDouble(),
+  );
+
+  final String orderId;
+  final String orderNumber;
+  final DateTime createdAt;
+  final String status;
+  final double amount;
+  final WorkStep? acceptedBy;
+  final WorkStep? readyBy;
+  final WorkStep? handedOverBy;
+  final String courierName;
+  final double? prepMinutes;
+}
+
+/// What the signed-in staff member did in a period.
+class WorkReport {
+  const WorkReport({
+    required this.orders,
+    required this.accepted,
+    required this.ready,
+    required this.handedOver,
+    required this.courierRequests,
+    required this.amount,
+    this.avgPrepMinutes,
+  });
+
+  factory WorkReport.fromMap(Map<String, dynamic> map) {
+    final staff = map['staff'] is List && (map['staff'] as List).isNotEmpty
+        ? Map<String, dynamic>.from((map['staff'] as List).first as Map)
+        : const <String, dynamic>{};
+    final orders = map['orders'] is List
+        ? (map['orders'] as List)
+              .whereType<Map>()
+              .map((row) => WorkOrder.fromMap(Map<String, dynamic>.from(row)))
+              .toList()
+        : <WorkOrder>[];
+    int count(String key) => (staff[key] as num?)?.toInt() ?? 0;
+    return WorkReport(
+      orders: orders,
+      accepted: count('accepted'),
+      ready: count('ready'),
+      handedOver: count('handedOver'),
+      courierRequests: count('courierRequests'),
+      amount: (staff['amount'] as num?)?.toDouble() ?? 0,
+      avgPrepMinutes: (staff['avgPrepMinutes'] as num?)?.toDouble(),
+    );
+  }
+
+  final List<WorkOrder> orders;
+  final int accepted;
+  final int ready;
+  final int handedOver;
+  final int courierRequests;
+  final double amount;
+  final double? avgPrepMinutes;
+}
+
+/// The cashier's calls to the Sangoub server, with the signed-in session.
 class CashierService {
   CashierService({http.Client? client, Future<String?> Function()? token})
     : _client = client ?? http.Client(),
@@ -278,6 +377,21 @@ class CashierService {
 
   Future<CashierProfile> profile() async =>
       CashierProfile.fromMap(await _operation({'action': 'profile'}));
+
+  /// The signed-in staff member's own work between [from] and [to].
+  Future<WorkReport> workReport(
+    String storeId, {
+    required DateTime from,
+    required DateTime to,
+  }) async => WorkReport.fromMap(
+    await _operation({
+      'action': 'staff-report',
+      'storeId': storeId,
+      'from': from.toUtc().toIso8601String(),
+      'to': to.toUtc().toIso8601String(),
+      'mine': true,
+    }),
+  );
 
   Future<List<CashierOrder>> activeOrders(String storeId) async {
     final data = await _operation({
