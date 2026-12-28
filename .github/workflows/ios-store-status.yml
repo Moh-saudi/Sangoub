@@ -28,7 +28,16 @@ jobs:
             || python3 -m pip install --quiet --break-system-packages 'pyjwt[crypto]' cryptography >/dev/null
           KEY_FILE="$key" python3 - <<'PY'
           import json, os, sys, time, urllib.parse, urllib.request, urllib.error
+          from datetime import datetime, timezone
           import jwt
+          def utc(value):
+              # Apple sends local times with an offset, such as 2026-12-28T03:13:00-08:00.
+              if not value:
+                  return "-"
+              try:
+                  return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+              except ValueError:
+                  return value[:16]
           now = int(time.time())
           token = jwt.encode({"iss": os.environ["ISSUER_ID"].strip(), "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
                              open(os.environ["KEY_FILE"]).read(), algorithm="ES256",
@@ -59,7 +68,7 @@ jobs:
           for v in versions["data"]:
               a = v["attributes"]
               build = (v.get("relationships", {}).get("build", {}).get("data") or {}).get("id")
-              lines.append(f"| {a.get('versionString')} | {builds_by_id.get(build, '-')} | **{a.get('appStoreState')}** | {(a.get('createdDate') or '')[:16]} |")
+              lines.append(f"| {a.get('versionString')} | {builds_by_id.get(build, '-')} | **{a.get('appStoreState')}** | {utc(a.get('createdDate'))} |")
           if not versions["data"]:
               lines.append("| - | - | no App Store version yet | - |")
 
@@ -77,7 +86,7 @@ jobs:
               beta = included.get(("buildBetaDetails", (rel.get("buildBetaDetail", {}).get("data") or {}).get("id")), {})
               pre = included.get(("preReleaseVersions", (rel.get("preReleaseVersion", {}).get("data") or {}).get("id")), {})
               lines.append(f"| {pre.get('version', '-')} | {a.get('version')} | {a.get('processingState')}{' (expired)' if a.get('expired') else ''} | "
-                           f"{beta.get('internalBuildState', '-')} | {beta.get('externalBuildState', '-')} | {(a.get('uploadedDate') or '')[:16]} |")
+                           f"{beta.get('internalBuildState', '-')} | {beta.get('externalBuildState', '-')} | {utc(a.get('uploadedDate'))} |")
 
           lines += ["", "READY_FOR_SALE = live on the App Store. WAITING_FOR_REVIEW / IN_REVIEW = with Apple. "
                     "PENDING_DEVELOPER_RELEASE = approved, waiting for you to release. REJECTED = see Resolution Center.",
