@@ -234,6 +234,7 @@ export function CatalogProductTable({
 export function CatalogStoreTable({
   stores,
   products,
+  productCounts,
   busy,
   onEdit,
   onStatus,
@@ -242,6 +243,8 @@ export function CatalogStoreTable({
 }: {
   stores: Store[];
   products: Product[];
+  /** Each store's products counted in the database; the loaded list is partial. */
+  productCounts?: Record<string, number>;
   busy: boolean;
   onEdit: (id: string) => void;
   onStatus: (store: Store) => void;
@@ -300,7 +303,7 @@ export function CatalogStoreTable({
                 )}
               </td>
               <td>
-                {products.filter(product => !product.archived && matchStoreId(product.storeId, store.id)).length}
+                {productCounts?.[store.id] ?? products.filter(product => !product.archived && matchStoreId(product.storeId, store.id)).length}
               </td>
               <td>{formatEGP(store.minOrder)}</td>
               <td>{formatEGP(store.deliveryFee)}</td>

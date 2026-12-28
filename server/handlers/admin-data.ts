@@ -416,6 +416,21 @@ export default async function handler(req:any,res:any){
       const {actor}=await requireAdmin(req);
       return res.status(200).json(await supabaseCatalogMutation(input,actor));
     }
+    if (input.action === 'store-product-counts') {
+      // The admin's product list is loaded in part; count each store's
+      // products in the database instead.
+      await requireAdmin(req);
+      const client = supabaseAdminClient();
+      const { data: storeRows, error: storesError } = await client.from('stores').select('id');
+      if (storesError) throw new AdminError(503, 'تعذر قراءة المتاجر.');
+      const counts: Record<string, number> = {};
+      await Promise.all((storeRows || []).map(async (row: any) => {
+        const { count, error } = await client.from('products').select('id', { count: 'exact', head: true })
+          .eq('store_id', row.id).or('archived.is.null,archived.eq.false');
+        if (!error && typeof count === 'number') counts[String(row.id)] = count;
+      }));
+      return res.status(200).json({ counts });
+    }
     if (input.action === 'archived-stores') {
       await requireAdmin(req);
       const client = supabaseAdminClient();
