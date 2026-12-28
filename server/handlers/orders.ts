@@ -328,7 +328,9 @@ export default async function handler(req: any, res: any) {
 
     const candidateIds = [...new Set<string>(input.items.flatMap((item: any) => productCandidateIds(item.product.id)))].filter(id => UUID.test(id));
     if (!candidateIds.length) return res.status(400).json({ error: 'لا توجد أصناف صالحة في الطلب.' });
-    const { data: productRows, error: productsError } = await userSupabase.from('products').select('*').in('id', candidateIds);
+    // Read with the server's access: stores whose catalog loads page by page
+    // (catalog_on_demand) keep their products out of the customer's direct reads.
+    const { data: productRows, error: productsError } = await supabaseAdminClient().from('products').select('*').in('id', candidateIds);
     if (productsError) return res.status(503).json({ error: 'تعذر قراءة الكتالوج.' });
     const products = new Map<string, any>((productRows || []).map((row: any) => [row.id, {
       id: row.id, storeId: row.store_id, name: row.name, nameEn: row.name_en || '', description: row.description || '',
