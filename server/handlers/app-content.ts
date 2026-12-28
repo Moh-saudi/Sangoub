@@ -10,6 +10,16 @@ import { instapayPaymentLink, walletPaymentNumber } from '../transferPayments.ts
 
 const contentFilePath = path.resolve(process.cwd(), 'data/app_content.json');
 
+function toAbsoluteCatalogUrl(url: unknown): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/api/catalog-images')) {
+    const origin = (process.env.APP_URL || 'https://sangoub.el7lm.com').replace(/\/$/, '');
+    return `${origin}${trimmed}`;
+  }
+  return trimmed;
+}
+
 function readLocalAppContent() {
   try {
     if (fs.existsSync(contentFilePath)) {
@@ -94,7 +104,7 @@ export default async function handler(req: any, res: any) {
           id: c.id,
           title: c.title,
           subtitle: c.subtitle,
-          imageUrl: c.imageUrl,
+          imageUrl: toAbsoluteCatalogUrl(c.imageUrl),
           targetType: c.targetType || 'offers',
           targetId: c.targetId || '',
           hideOverlay: isCleanGraphic,
@@ -226,6 +236,7 @@ export default async function handler(req: any, res: any) {
     if (input.action === 'save-campaign') {
       validId(input.id);
       const campaign = validatePromotion(input.campaign);
+      campaign.imageUrl = toAbsoluteCatalogUrl(campaign.imageUrl);
       const existingIdx = (local.campaigns || []).findIndex((c: any) => c.id === input.id);
       if (existingIdx >= 0) {
         local.campaigns[existingIdx] = { ...campaign, id: input.id };
@@ -267,7 +278,7 @@ export default async function handler(req: any, res: any) {
       local.gallery.unshift({
         id: input.item.id || `gal-${Date.now()}`,
         title: input.item.title || 'صورة سلايدر',
-        url: input.item.url,
+        url: toAbsoluteCatalogUrl(input.item.url),
         addedAt: new Date().toISOString()
       });
       await saveAppContent(local);

@@ -1221,12 +1221,12 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                       تصميم البانر والمعاينة الحية
                     </label>
                     <span className="text-[10px] font-bold text-slate-400">
-                      النسبة المثالية 16:7 (1200×525)
+                      النسبة المثالية 2:1 (1600×800)
                     </span>
                   </div>
 
                   {currentImageUrl ? (
-                    <div className="relative aspect-[16/7] w-full rounded-2xl overflow-hidden border-2 border-orange-500 bg-slate-900 shadow-sm">
+                    <div className="relative aspect-[2/1] w-full rounded-2xl overflow-hidden border-2 border-orange-500 bg-slate-900 shadow-sm">
                       <img
                         src={currentImageUrl}
                         alt="معاينة الشريحة"
@@ -1262,7 +1262,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                       type="button"
                       disabled={uploadingImage}
                       onClick={() => fileInputRef.current?.click()}
-                      className="aspect-[16/7] w-full rounded-2xl border-2 border-dashed border-slate-300 hover:border-orange-500 bg-slate-50 hover:bg-orange-50/40 flex flex-col items-center justify-center text-slate-500 p-4 transition cursor-pointer disabled:opacity-50"
+                      className="aspect-[2/1] w-full rounded-2xl border-2 border-dashed border-slate-300 hover:border-orange-500 bg-slate-50 hover:bg-orange-50/40 flex flex-col items-center justify-center text-slate-500 p-4 transition cursor-pointer disabled:opacity-50"
                     >
                       <div className="w-11 h-11 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mb-2">
                         <Upload size={20} />
@@ -1271,7 +1271,7 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
                         {uploadingImage ? 'جارٍ رفع الصورة…' : 'اضغط لرفع صورة البانر من جهازك'}
                       </p>
                       <p className="text-[10px] text-slate-400 mt-1">
-                        JPG أو PNG أو WebP — المقاس المقترح 1200 × 525 بكسل
+                        JPG أو PNG أو WebP — المقاس المقترح 1600 × 800 بكسل (2:1)
                       </p>
                     </button>
                   )}
