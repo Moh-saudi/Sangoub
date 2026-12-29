@@ -966,6 +966,16 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
 
   // 3. Direct Supabase Fallback for app-content
   if (endpoint === 'app-content') {
+    const PUBLIC_SITE_ORIGIN = 'https://sangoub.el7lm.com';
+    const toAbsoluteCatalogUrl = (url: unknown): string => {
+      if (typeof url !== 'string') return '';
+      const trimmed = url.trim();
+      if (trimmed.startsWith('/api/catalog-images')) {
+        return `${PUBLIC_SITE_ORIGIN}${trimmed}`;
+      }
+      return trimmed;
+    };
+
     const persistContent = async (content: any) => {
       // 1. Try RPC first (SECURITY DEFINER, completely immune to RLS/permission issues)
       try {
@@ -1093,7 +1103,12 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
 
     if (body.action === 'save-campaign') {
       const content = await getStoredContent();
-      const campaign = body.campaign;
+      const rawCampaign = body.campaign || {};
+      const campaign = {
+        ...rawCampaign,
+        ...(rawCampaign.imageUrl !== undefined ? { imageUrl: toAbsoluteCatalogUrl(rawCampaign.imageUrl) } : {}),
+        ...(rawCampaign.image !== undefined ? { image: toAbsoluteCatalogUrl(rawCampaign.image) } : {}),
+      };
       const targetId = body.id || campaign.id;
       const existingIdx = content.campaigns.findIndex((c: any) => c.id === targetId || c.id === campaign.id);
       if (existingIdx !== -1) {
@@ -1138,7 +1153,10 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
     if (body.action === 'add-to-gallery') {
       const content = await getStoredContent();
       if (!Array.isArray(content.gallery)) content.gallery = [];
-      content.gallery = [body.item, ...content.gallery.filter((g: any) => g.url !== body.item.url)];
+      const item = body.item && typeof body.item === 'object'
+        ? { ...body.item, url: toAbsoluteCatalogUrl(body.item.url) }
+        : body.item;
+      content.gallery = [item, ...content.gallery.filter((g: any) => g.url !== item?.url)];
       await persistContent(content);
       return { ok: true, gallery: content.gallery };
     }
