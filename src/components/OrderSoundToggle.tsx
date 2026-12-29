@@ -1,17 +1,14 @@
 import { Volume2, VolumeX } from 'lucide-react';
-import { ringOrderBell, setOrderBellEnabled, useOrderBellState } from '../utils/orderBell';
+import { setOrderBellEnabled, useOrderBellState } from '../utils/orderBell';
 
-/** Header switch for the new-order sound; turning it on plays one ring so the browser lets it sound. */
-export function OrderSoundToggle({ kind }: { kind: 'merchant' | 'courier' }) {
+/** Header switch for the new-order sound; turning it on unlocks browser audio silently. */
+export function OrderSoundToggle(_props: { kind: 'merchant' | 'courier' }) {
   const { enabled } = useOrderBellState();
   const label = enabled ? 'كتم صوت الطلبات' : 'تشغيل صوت الطلبات';
   return (
     <button
       type="button"
-      onClick={() => {
-        setOrderBellEnabled(!enabled);
-        if (!enabled) window.setTimeout(() => ringOrderBell(kind), 150);
-      }}
+      onClick={() => setOrderBellEnabled(!enabled)}
       aria-pressed={enabled}
       aria-label={label}
       title={label}

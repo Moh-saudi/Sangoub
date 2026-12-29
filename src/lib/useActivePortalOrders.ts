@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { operationsApi } from './operationsApi';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
-import { playAirportChime } from '../utils/audioAlerts';
 import { matchStoreId } from '../utils/storeAssets';
 
 function mapSupabaseOrder(row: any) {
@@ -181,7 +180,6 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
         if (!active) return;
         liveConnected = true;
         setLive(true);
-        void playAirportChime();
         clearTimeout(queued);
         queued = setTimeout(() => void load(), 100);
       })

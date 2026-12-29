@@ -1343,6 +1343,7 @@ export default function MerchantApp() {
               feedOnline={feed.online}
               feedLive={feed.live}
               feedUpdatedAt={feed.updatedAt}
+              ordersReady={!feed.loading && !feed.error}
               historyBusy={historyBusy}
               historyLoaded={historyLoaded}
               historyCursor={Boolean(historyCursor)}
