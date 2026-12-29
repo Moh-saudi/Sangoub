@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { useStore } from '../context/StoreContext';
 import { LAUNCH_CONFIG } from '../../config/launchConfig';
-import { supabase } from '../../lib/supabase';
+import { supabase, signInWithSupabaseGoogle } from '../../lib/supabase';
 import { supabaseAuthRedirectUrl } from '../../lib/nativeAuth';
 import { checkEmailStatus, EmailStatusLimitError } from '../../lib/authEmailStatus';
 import { portalForRole } from '../../lib/portalForRole';
@@ -307,23 +307,25 @@ export const SangoubAuthModal: React.FC<SangoubAuthModalProps> = ({
     }
   };
 
-  // 3. Google Sign In via Supabase OAuth
+  // 3. Google Sign In (branded sangoub.el7lm.com flow on web, Supabase OAuth fallback / native)
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setError(null);
     try {
-      const { data, error: oAuthError } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: supabaseAuthRedirectUrl(),
-          ...(Capacitor.isNativePlatform() ? { skipBrowserRedirect: true } : {}),
-        },
-      });
-      if (oAuthError) throw oAuthError;
       if (Capacitor.isNativePlatform()) {
+        const { data, error: oAuthError } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: supabaseAuthRedirectUrl(),
+            skipBrowserRedirect: true,
+          },
+        });
+        if (oAuthError) throw oAuthError;
         if (!data.url) throw new Error('لم يصل رابط تسجيل الدخول. أعد المحاولة.');
         await Browser.open({ url: data.url });
+        return;
       }
+      await signInWithSupabaseGoogle(window.location.origin);
     } catch (err: any) {
       setError('تعذر تسجيل الدخول عبر Google.');
       setBusy(false);

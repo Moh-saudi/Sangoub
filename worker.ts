@@ -32,6 +32,11 @@ import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
 import { isStoreAppPath, STORE_APP_HEADERS, STORE_APP_INDEX } from './server/storeAppPages.ts';
 import { authConfirmRedirect } from './server/authConfirmRedirect.ts';
+import {
+  handleGoogleOAuthCallback,
+  handleGoogleOAuthStart,
+  handleGoogleOAuthStatus,
+} from './server/handlers/google-oauth.ts';
 import { handleUnsubscribe, unsubscribeSecret } from './server/emailUnsubscribe.ts';
 import { supabaseAdminClient } from './server/supabaseAdmin.ts';
 
@@ -46,6 +51,8 @@ type Env = {
   RESEND_FROM_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 };
 
 type Execution = { waitUntil(task: Promise<unknown>): void };
@@ -104,6 +111,17 @@ export default {
     if (pathname === '/auth/confirm' && (request.method === 'GET' || request.method === 'HEAD')) {
       const supabaseUrl = env.SUPABASE_URL || 'https://tvnsqatkaqyubeznhnmu.supabase.co';
       return authConfirmRedirect(url, supabaseUrl, origin);
+    }
+    if (pathname === '/api/auth/google/status' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return withSecurityHeaders(handleGoogleOAuthStatus(env));
+    }
+    if (pathname === '/api/auth/google/start' && request.method === 'GET') {
+      const response = await handleGoogleOAuthStart(request, env, origin);
+      return withSecurityHeaders(response);
+    }
+    if (pathname === '/api/auth/google/callback' && request.method === 'GET') {
+      const response = await handleGoogleOAuthCallback(request, env, origin);
+      return withSecurityHeaders(response);
     }
     if (pathname === '/api/osm/search' || pathname === '/api/osm/route') {
       const { ASSETS, CATALOG_IMAGES, ...osmEnv } = env;

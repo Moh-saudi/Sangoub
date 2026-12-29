@@ -312,6 +312,23 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  Future<Uri?> _brandedGoogleAuthUri() async {
+    try {
+      final origin = kIsWeb ? Uri.base.origin : ApiService.baseUrl;
+      final response = await http
+          .get(Uri.parse('$origin/api/auth/google/status'))
+          .timeout(const Duration(seconds: 4));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['configured'] != true) return null;
+      return Uri.parse('$origin/api/auth/google/start').replace(
+        queryParameters: {'redirect_to': authRedirectUrl},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Opens the provider's page. Supabase's own helper forces an external
   /// browser for Google on Android, which fails on devices with no default
   /// browser (some emulators), so the URL is launched here with a fallback to
@@ -322,11 +339,18 @@ class AuthProvider with ChangeNotifier {
     await _runAuth<void>(() async {
       final Uri uri;
       try {
-        final response = await _supabase.client.auth.getOAuthSignInUrl(
-          provider: provider,
-          redirectTo: authRedirectUrl,
-        );
-        uri = Uri.parse(response.url);
+        final brandedUri = provider == OAuthProvider.google
+            ? await _brandedGoogleAuthUri()
+            : null;
+        if (brandedUri != null) {
+          uri = brandedUri;
+        } else {
+          final response = await _supabase.client.auth.getOAuthSignInUrl(
+            provider: provider,
+            redirectTo: authRedirectUrl,
+          );
+          uri = Uri.parse(response.url);
+        }
       } catch (error) {
         lastLaunchDiagnostic = '${name[0]}-URL-${error.runtimeType}';
         rethrow;
