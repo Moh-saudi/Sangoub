@@ -81,7 +81,7 @@ const DEFAULT_CURATED_PRODUCTS: GalleryItem[] = [
   { id: 'cur-7', title: 'زيت عباد الشمس 1 لتر', category: 'grocery', url: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=600&q=80' },
   { id: 'cur-8', title: 'أرز مصري أبيض فاخر 1 كجم', category: 'grocery', url: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=600&q=80' },
   { id: 'cur-9', title: 'سكر أبيض نقي 1 كجم', category: 'grocery', url: 'https://images.unsplash.com/photo-1581441363689-1f3c3c414635?auto=format&fit=crop&w=600&q=80' },
-  { id: 'cur-10', title: 'مكرونة فرن إيطالية 400 جم', category: 'grocery', url: 'https://images.unsplash.com/photo-1621996346565-e3d5d6281692?auto=format&fit=crop&w=600&q=80' },
+  { id: 'cur-10', title: 'مكرونة فرن إيطالية 400 جم', category: 'grocery', url: '/api/catalog-images?key=catalog%2Fproducts%2F2d4db0e6-7934-412e-8910-ba9b43ee155f%2Fe6352f92-7508-4b82-b02a-29fedfc7da07.png' },
   { id: 'cur-11', title: 'صلصة طماطم معجون برطمان', category: 'grocery', url: 'https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=600&q=80' },
   { id: 'cur-12', title: 'علبة تونة قطع في الزيت', category: 'grocery', url: 'https://images.unsplash.com/photo-1534483509719-3feaee7c30da?auto=format&fit=crop&w=600&q=80' },
   { id: 'cur-13', title: 'فول مدمس درجة أولى', category: 'grocery', url: 'https://images.unsplash.com/photo-1585476962176-963d76e73c8d?auto=format&fit=crop&w=600&q=80' },
