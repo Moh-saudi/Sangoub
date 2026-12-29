@@ -3529,6 +3529,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               stores={stores}
               fixedStoreId={userStore.id}
               mode="merchant"
+              allowManagerDuty={currentProfile.role === 'admin'}
               orders={orders}
             />
           ) : (
