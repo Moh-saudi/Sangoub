@@ -24,12 +24,14 @@ class CourierController extends ChangeNotifier {
     CourierService? service,
     this.onNewRequest,
     Stream<Position> Function()? positions,
+    Stream<Position> Function()? tripPositions,
     Future<void> Function()? ensurePermission,
     Future<List<VoltRequest>> Function()? voltTrips,
     CourierProfileStore? profiles,
     VoltService? volt,
   }) : _service = service ?? CourierService(),
        _positions = positions ?? _foregroundPositions,
+       _tripPositions = tripPositions ?? positions ?? _tripForegroundPositions,
        _permission = ensurePermission ?? _ensurePermission,
        _volt = volt,
        _voltTrips = voltTrips,
@@ -40,6 +42,7 @@ class CourierController extends ChangeNotifier {
   final Future<List<VoltRequest>> Function()? _voltTrips;
   final CourierProfileStore? _profiles;
   final Stream<Position> Function() _positions;
+  final Stream<Position> Function() _tripPositions;
   final Future<void> Function() _permission;
 
   /// Called once for each request that was not seen before.
@@ -49,6 +52,9 @@ class CourierController extends ChangeNotifier {
   static const _inboxEvery = Duration(seconds: 6);
   static const _tasksEvery = Duration(seconds: 20);
   static const _presenceEvery = Duration(minutes: 2);
+
+  /// How often the position is sent while carrying an order.
+  static const tripShareEvery = Duration(seconds: 10);
 
   /// The server refuses positions less precise than this.
   static const maxAccuracyMeters = 150.0;
@@ -66,6 +72,10 @@ class CourierController extends ChangeNotifier {
   DateTime? _lastShared;
 
   StreamSubscription<Position>? _positionSubscription;
+  StreamSubscription<Position>? _tripSubscription;
+  String? _tripOrderId;
+  DateTime? _tripSentAt;
+  bool _tripSending = false;
   Timer? _renewTimer;
   Timer? _inboxTimer;
   Timer? _tasksTimer;
@@ -269,6 +279,8 @@ class CourierController extends ChangeNotifier {
         // A courier carrying an order takes no new nearby requests.
         await setAvailable(false);
       }
+      // After the nearby sharing stops, so one location service runs.
+      if (!_disposed) _syncTripSharing();
     } catch (error) {
       if (_disposed) return;
       _tasksError = '$error';
@@ -454,6 +466,98 @@ class CourierController extends ChangeNotifier {
     return Geolocator.getPositionStream(locationSettings: settings);
   }
 
+  /// The order whose trip is shared now, if any.
+  @visibleForTesting
+  String? get tripOrderId => _tripOrderId;
+
+  /// While the courier carries an order, their position is sent every
+  /// [tripShareEvery] so the store and the customer can follow them.
+  void _syncTripSharing() {
+    final orderId = _tasks.isEmpty ? null : _tasks.first.id;
+    if (orderId == _tripOrderId) return;
+    _stopTrip();
+    if (orderId == null) return;
+    _tripOrderId = orderId;
+    unawaited(_startTrip(orderId));
+  }
+
+  Future<void> _startTrip(String orderId) async {
+    try {
+      await _permission();
+    } catch (_) {
+      // Without the location the trip is simply not shown on a map.
+      return;
+    }
+    if (_disposed || _tripOrderId != orderId) return;
+    _tripSubscription = _tripPositions().listen(
+      (position) => unawaited(_sendTrip(orderId, position)),
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _sendTrip(String orderId, Position position) async {
+    _lastPosition = position;
+    if (_tripSending || _tripOrderId != orderId) return;
+    if (position.accuracy > maxAccuracyMeters) return;
+    final last = _tripSentAt;
+    if (last != null && DateTime.now().difference(last) < tripShareEvery) {
+      return;
+    }
+    _tripSending = true;
+    try {
+      await _service.shareTripLocation(
+        orderId,
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+      _tripSentAt = DateTime.now();
+    } catch (_) {
+      // The next position tries again.
+    } finally {
+      _tripSending = false;
+    }
+  }
+
+  void _stopTrip() {
+    _tripSubscription?.cancel();
+    _tripSubscription = null;
+    _tripOrderId = null;
+    _tripSentAt = null;
+  }
+
+  /// Positions while carrying an order, from the same kind of foreground
+  /// service, with a notification that says so.
+  static Stream<Position> _tripForegroundPositions() {
+    final settings = defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 10),
+            foregroundNotificationConfig: const ForegroundNotificationConfig(
+              notificationTitle: 'معك طلب من سنجوب',
+              notificationText:
+                  'نشارك موقعك مع المحل والعميل لحد ما تسلّم الطلب.',
+              notificationIcon: AndroidResource(
+                name: 'ic_stat_sangoub_notification',
+              ),
+              color: Color(0xFFFF5900),
+              enableWakeLock: true,
+              setOngoing: true,
+            ),
+          )
+        : defaultTargetPlatform == TargetPlatform.iOS
+        ? AppleSettings(
+            accuracy: LocationAccuracy.high,
+            activityType: ActivityType.otherNavigation,
+            distanceFilter: 0,
+            pauseLocationUpdatesAutomatically: false,
+            showBackgroundLocationIndicator: true,
+            allowBackgroundLocationUpdates: true,
+          )
+        : const LocationSettings(accuracy: LocationAccuracy.high);
+    return Geolocator.getPositionStream(locationSettings: settings);
+  }
+
   Future<void> pickUp(CourierTask task, String storeId) =>
       _service.pickUp(task.id, storeId);
 
@@ -481,6 +585,7 @@ class CourierController extends ChangeNotifier {
   /// Stops sharing before the courier signs out.
   Future<void> stop() async {
     _stopFollowing();
+    _stopTrip();
     _presenceTimer?.cancel();
     _presenceTimer = null;
     if (_available) {
@@ -495,6 +600,7 @@ class CourierController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopFollowing();
+    _stopTrip();
     _inboxTimer?.cancel();
     _tasksTimer?.cancel();
     _presenceTimer?.cancel();

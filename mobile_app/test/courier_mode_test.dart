@@ -246,6 +246,44 @@ void main() {
     expect(controller.available, isFalse);
   });
 
+  test('a courier carrying an order shares the trip, then stops', () async {
+    final server = _Server();
+    final trip = StreamController<Position>.broadcast();
+    addTearDown(trip.close);
+    final controller = CourierController(
+      service: server.service(),
+      tripPositions: () => trip.stream,
+      ensurePermission: () async {},
+    );
+    addTearDown(controller.dispose);
+    server.tasks = [
+      {'id': 'o1', 'orderNumber': 'SNG-1', 'orderStatus': 'ready'},
+    ];
+    await controller.refreshTasks();
+    await pumpEventQueue();
+    expect(controller.tripOrderId, 'o1');
+
+    trip.add(_position(accuracy: 400));
+    trip.add(_position());
+    await pumpEventQueue();
+    // A second position within ten seconds is not sent again.
+    trip.add(_position());
+    await pumpEventQueue();
+    expect(server.actions('courier-location').toList(), [
+      {
+        'action': 'courier-location',
+        'orderId': 'o1',
+        'active': true,
+        'coordinates': {'latitude': 30.01, 'longitude': 31.73},
+      },
+    ]);
+
+    server.tasks = [];
+    await controller.refreshTasks();
+    expect(controller.tripOrderId, isNull);
+    expect(trip.hasListener, isFalse);
+  });
+
   test('delivery sends the code and the cash to collect', () async {
     final server = _Server();
     final controller = CourierController(service: server.service());

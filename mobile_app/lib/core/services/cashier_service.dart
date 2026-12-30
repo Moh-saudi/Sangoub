@@ -197,6 +197,12 @@ class DispatchState {
     this.pendingExpiresAt,
     this.assignedName = '',
     this.assignedPhone = '',
+    this.assignedVehicle = '',
+    this.assignedOrderStatus = '',
+    this.assignedLatitude,
+    this.assignedLongitude,
+    this.assignedDistanceMeters,
+    this.assignedLocationAt,
   });
 
   factory DispatchState.fromMap(Map<String, dynamic> map) {
@@ -216,6 +222,14 @@ class DispatchState {
       pendingExpiresAt: DateTime.tryParse('${pending?['expiresAt'] ?? ''}'),
       assignedName: '${assigned?['name'] ?? ''}'.trim(),
       assignedPhone: '${assigned?['phone'] ?? ''}'.trim(),
+      assignedVehicle: '${assigned?['vehicle'] ?? ''}'.trim(),
+      assignedOrderStatus: '${assigned?['orderStatus'] ?? ''}'.trim(),
+      assignedLatitude: (assigned?['latitude'] as num?)?.toDouble(),
+      assignedLongitude: (assigned?['longitude'] as num?)?.toDouble(),
+      assignedDistanceMeters: (assigned?['distanceMeters'] as num?)?.round(),
+      assignedLocationAt: DateTime.tryParse(
+        '${assigned?['locationAt'] ?? ''}',
+      )?.toLocal(),
     );
   }
 
@@ -229,7 +243,55 @@ class DispatchState {
   final String assignedName;
   final String assignedPhone;
 
+  /// The assigned courier's vehicle, such as motorcycle or car.
+  final String assignedVehicle;
+
+  /// The order's status as the courier's trip sees it.
+  final String assignedOrderStatus;
+
+  /// Where the assigned courier was last seen, in the last 15 minutes.
+  final double? assignedLatitude;
+  final double? assignedLongitude;
+
+  /// Straight-line distance from the assigned courier to the store.
+  final int? assignedDistanceMeters;
+  final DateTime? assignedLocationAt;
+
   bool get assigned => assignedName.isNotEmpty || assignedPhone.isNotEmpty;
+
+  /// The courier has collected the order, so the trip to the store is over.
+  bool get collected => const {
+    'picked_up',
+    'with_courier',
+    'out_for_delivery',
+    'delivered',
+    'cancelled',
+  }.contains(assignedOrderStatus);
+
+  /// Close enough to the store to be there.
+  bool get courierAtStore =>
+      assignedDistanceMeters != null && assignedDistanceMeters! <= 80;
+
+  /// Minutes until the courier reaches the store, or null without a position.
+  int? get etaMinutes =>
+      courierEtaMinutes(assignedDistanceMeters, vehicle: assignedVehicle);
+}
+
+/// Rough minutes to cover [distanceMeters] (straight line) by road: streets
+/// add about a third, and each vehicle has a usual city speed.
+int? courierEtaMinutes(int? distanceMeters, {String vehicle = ''}) {
+  if (distanceMeters == null || distanceMeters < 0) return null;
+  if (distanceMeters <= 80) return 0;
+  final kmPerHour = switch (vehicle) {
+    'motorcycle' || 'scooter' => 25.0,
+    'car' => 22.0,
+    'bicycle' => 12.0,
+    'walking' || 'foot' => 5.0,
+    _ => 20.0,
+  };
+  final roadKm = distanceMeters * 1.35 / 1000;
+  final minutes = (roadKm / kmPerHour * 60).ceil();
+  return minutes < 1 ? 1 : minutes;
 }
 
 /// One step of the work log: who did it and when.

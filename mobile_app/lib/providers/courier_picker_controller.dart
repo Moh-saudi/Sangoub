@@ -7,7 +7,8 @@ import '../core/services/cashier_service.dart';
 /// Sending a ready order to a courier from the cashier screen: one courier
 /// at a time, each with 60 seconds to accept. When one declines or lets the
 /// time run out, the next nearest courier is asked, unless the cashier
-/// turned that off.
+/// turned that off. Once a courier accepts, his position keeps refreshing
+/// until he collects the order.
 class CourierPickerController extends ChangeNotifier {
   CourierPickerController({
     required this.orderId,
@@ -84,8 +85,10 @@ class CourierPickerController extends ChangeNotifier {
       _state = next;
       _error = null;
       if (next.assigned) {
+        // Kept refreshing to follow the courier to the store, until the
+        // order is collected.
         _asking = null;
-        stop();
+        if (next.collected) stop();
       } else if (next.pendingCourierId != null) {
         if (_asking != next.pendingCourierId) {
           // A request sent before this screen was opened.

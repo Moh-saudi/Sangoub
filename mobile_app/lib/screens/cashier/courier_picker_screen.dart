@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_service.dart';
 import '../../providers/courier_picker_controller.dart';
@@ -24,7 +25,8 @@ TextStyle _text(
 /// The cashier chooses who delivers a ready order: the store's own couriers
 /// or the nearby Sangoub couriers, on a map and in a list. The courier asked
 /// has 60 seconds to accept; the screen counts them down and moves on to the
-/// next courier when one does not answer.
+/// next courier when one does not answer. After a courier accepts, the
+/// screen follows him to the store on the map, with the time he needs.
 class CourierPickerScreen extends StatefulWidget {
   const CourierPickerScreen({
     super.key,
@@ -74,7 +76,6 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
           ),
         ),
       );
-      Navigator.of(context).maybePop(true);
     }
   }
 
@@ -100,11 +101,34 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
           backgroundColor: Colors.white,
           surfaceTintColor: Colors.white,
           title: Text(
-            'اختيار مندوب للطلب #${widget.order.orderNumber}',
+            state != null && state.assigned
+                ? 'متابعة مندوب الطلب #${widget.order.orderNumber}'
+                : 'اختيار مندوب للطلب #${widget.order.orderNumber}',
             style: _text(16, weight: FontWeight.w800),
           ),
         ),
-        body: state == null
+        body: state != null && state.assigned
+            ? ListView(
+                padding: const EdgeInsets.only(bottom: 24),
+                children: [
+                  if (widget.showMap && state.storeLatitude != null)
+                    _TrackingMap(state: state),
+                  _Tracking(state: state),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                    child: OutlinedButton(
+                      key: const ValueKey('picker-tracking-done'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        side: const BorderSide(color: _line),
+                      ),
+                      onPressed: () => Navigator.of(context).maybePop(true),
+                      child: Text('رجوع للطلبات', style: _text(14)),
+                    ),
+                  ),
+                ],
+              )
+            : state == null
             ? Center(
                 child: _controller.error == null
                     ? const CircularProgressIndicator(color: _orange)
@@ -398,6 +422,188 @@ class _CourierMap extends StatelessWidget {
                         : courier.own
                         ? _own
                         : _sangoub,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The accepted courier on his way to the store: how far, how long, and
+/// whether he arrived or collected the order.
+class _Tracking extends StatelessWidget {
+  const _Tracking({required this.state});
+
+  final DispatchState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = state.assignedName.isEmpty ? 'المندوب' : state.assignedName;
+    final distance = state.assignedDistanceMeters;
+    final eta = state.etaMinutes;
+    final String headline;
+    final String detail;
+    final Color color;
+    if (state.collected) {
+      headline = 'استلم الطلب';
+      detail = '$name استلم الطلب ومشي للعميل.';
+      color = _own;
+    } else if (state.courierAtStore) {
+      headline = 'وصل المحل';
+      detail = '$name عند المحل دلوقتي. سلّمه الطلب بالكود.';
+      color = _own;
+    } else if (distance == null || eta == null) {
+      headline = 'في الطريق للمحل';
+      detail = 'مستنيين موقع $name. هيظهر على الخريطة أول ما تطبيقه يبعته.';
+      color = _orange;
+    } else {
+      headline = 'يوصل خلال $eta ${eta <= 10 ? 'دقايق' : 'دقيقة'} تقريبًا';
+      detail = '$name على بعد ${_distanceText(distance)} من المحل.';
+      color = _orange;
+    }
+    final seen = state.assignedLocationAt;
+    final age = seen == null ? null : DateTime.now().difference(seen);
+    return Container(
+      key: const ValueKey('picker-tracking'),
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: color.withValues(alpha: 0.12),
+                child: Icon(Icons.delivery_dining_rounded, color: color),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      headline,
+                      key: const ValueKey('picker-tracking-headline'),
+                      style: _text(16, color: color, weight: FontWeight.w800),
+                    ),
+                    Text(
+                      detail,
+                      style: _text(13, color: _muted, weight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (age != null && !state.collected) ...[
+            const SizedBox(height: 8),
+            Text(
+              age.inSeconds < 60
+                  ? 'آخر تحديث للموقع من ${age.inSeconds} ثانية'
+                  : 'آخر تحديث للموقع من ${age.inMinutes} دقيقة',
+              style: _text(12, color: _muted, weight: FontWeight.w600),
+            ),
+          ],
+          if (state.assignedPhone.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const ValueKey('picker-tracking-call'),
+              style: FilledButton.styleFrom(
+                backgroundColor: _ink,
+                minimumSize: const Size.fromHeight(44),
+              ),
+              onPressed: () =>
+                  launchUrl(Uri(scheme: 'tel', path: state.assignedPhone)),
+              icon: const Icon(Icons.call_rounded, color: Colors.white),
+              label: Text(
+                'اتصل بـ $name',
+                style: _text(14, color: Colors.white),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _distanceText(int meters) =>
+    meters < 1000 ? '$meters م' : '${(meters / 1000).toStringAsFixed(1)} كم';
+
+class _TrackingMap extends StatelessWidget {
+  const _TrackingMap({required this.state});
+
+  final DispatchState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = LatLng(state.storeLatitude!, state.storeLongitude!);
+    final courier =
+        state.assignedLatitude == null || state.assignedLongitude == null
+        ? null
+        : LatLng(state.assignedLatitude!, state.assignedLongitude!);
+    return SizedBox(
+      height: 260,
+      child: FlutterMap(
+        // A new camera when the courier first appears on the map.
+        key: ValueKey(courier == null),
+        options: MapOptions(
+          initialCameraFit: courier == null
+              ? null
+              : CameraFit.coordinates(
+                  coordinates: [store, courier],
+                  padding: const EdgeInsets.all(48),
+                  maxZoom: 17,
+                ),
+          initialCenter: store,
+          initialZoom: 15,
+        ),
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'com.el7lm.sangoub',
+          ),
+          if (courier != null)
+            PolylineLayer(
+              polylines: [
+                Polyline(
+                  points: [courier, store],
+                  strokeWidth: 3,
+                  color: _orange.withValues(alpha: 0.6),
+                  pattern: StrokePattern.dashed(segments: const [10, 8]),
+                ),
+              ],
+            ),
+          MarkerLayer(
+            markers: [
+              Marker(
+                point: store,
+                width: 40,
+                height: 40,
+                child: const Icon(
+                  Icons.storefront_rounded,
+                  color: _ink,
+                  size: 34,
+                ),
+              ),
+              if (courier != null)
+                Marker(
+                  point: courier,
+                  width: 40,
+                  height: 40,
+                  child: const Icon(
+                    Icons.delivery_dining_rounded,
+                    color: _orange,
+                    size: 36,
                   ),
                 ),
             ],

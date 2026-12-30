@@ -306,7 +306,7 @@ export default async function handler(req: any, res: any) {
    if (orderError) throw new AdminError(503,'تعذر التحقق من إسناد الطلب.');
    if (!order) throw new AdminError(404,'الطلب غير موجود.');
    if (order.courier_id!==actor.uid) throw new AdminError(403,'هذا الطلب غير مسند إلى حسابك.');
-   if (input.active && !['assigned','picked_up','with_courier'].includes(order.status)) throw new AdminError(409,'لا يمكن تتبع هذا الطلب في حالته الحالية.');
+   if (input.active && !['accepted','preparing','ready','assigned','picked_up','with_courier'].includes(order.status)) throw new AdminError(409,'لا يمكن تتبع هذا الطلب في حالته الحالية.');
    const {error} = await client.from('courier_locations').upsert({courier_id:actor.uid,latitude:point.latitude,longitude:point.longitude,is_online:input.active,updated_at:new Date().toISOString()},{onConflict:'courier_id'});
    if (error) throw new AdminError(503,'تعذر حفظ موقع المندوب.');
    await recordCourierPresence(client, actor.uid, { point: readPresencePoint(point) });

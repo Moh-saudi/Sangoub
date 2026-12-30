@@ -18,6 +18,7 @@ class _FakeService extends CashierService {
   final asked = <String>[];
   String? pending;
   bool accepted = false;
+  Map<String, dynamic> trip = const {};
 
   static const couriers = [
     {'id': 'own-1', 'name': 'سامح', 'own': true, 'distanceMeters': 120},
@@ -37,7 +38,16 @@ class _FakeService extends CashierService {
                 'name': 'x',
                 'expiresAt': '2030-01-01T00:00:00Z',
               },
-        'assigned': accepted ? {'name': 'كريم', 'phone': '010'} : null,
+        'assigned': accepted
+            ? {
+                'courierId': 'near-1',
+                'name': 'كريم',
+                'phone': '010',
+                'vehicle': 'motorcycle',
+                'orderStatus': 'ready',
+                ...trip,
+              }
+            : null,
       });
 
   @override
@@ -102,6 +112,80 @@ void main() {
     expect(controller.askingId, isNull);
     expect(controller.notice, 'سامح لم يقبل الطلب.');
     controller.dispose();
+  });
+
+  test('the arrival time follows the distance and the vehicle', () {
+    expect(courierEtaMinutes(null), isNull);
+    expect(courierEtaMinutes(50, vehicle: 'motorcycle'), 0);
+    expect(courierEtaMinutes(300, vehicle: 'motorcycle'), 1);
+    // 1.5 km straight is about 2 km by road: 5 minutes at 25 km/h.
+    expect(courierEtaMinutes(1500, vehicle: 'motorcycle'), 5);
+    expect(courierEtaMinutes(5000, vehicle: 'motorcycle'), 17);
+    expect(courierEtaMinutes(1500), 7);
+  });
+
+  test('after acceptance the courier is followed until he collects', () async {
+    final service = _FakeService()..accepted = true;
+    final controller = CourierPickerController(
+      orderId: 'o',
+      storeId: _store,
+      service: service,
+      refreshEvery: const Duration(hours: 1),
+    );
+    controller.start();
+    await pumpEventQueue();
+    expect(controller.assigned, isTrue);
+    expect(controller.state?.etaMinutes, isNull);
+
+    service.trip = {
+      'latitude': 30.01,
+      'longitude': 31.0,
+      'distanceMeters': 1500,
+    };
+    await controller.refresh();
+    expect(controller.state?.etaMinutes, 5);
+    expect(controller.state?.assignedLatitude, 30.01);
+
+    service.trip = {'orderStatus': 'picked_up', 'distanceMeters': 10};
+    await controller.refresh();
+    expect(controller.state?.collected, isTrue);
+    controller.dispose();
+  });
+
+  testWidgets('the screen stays open and shows the courier coming', (
+    tester,
+  ) async {
+    final service = _FakeService()
+      ..accepted = true
+      ..trip = {'latitude': 30.01, 'longitude': 31.0, 'distanceMeters': 1500};
+    final order = CashierOrder.fromMap({
+      'id': 'o',
+      'orderNumber': '77',
+      'orderStatus': 'ready',
+      'createdAt': '2026-12-28T10:00:00Z',
+      'items': const [],
+      'paymentReady': true,
+    }, _store);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CourierPickerScreen(
+          order: order,
+          showMap: false,
+          controller: CourierPickerController(
+            orderId: 'o',
+            storeId: _store,
+            service: service,
+            refreshEvery: const Duration(hours: 1),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('متابعة مندوب الطلب #77'), findsOneWidget);
+    expect(find.text('يوصل خلال 5 دقايق تقريبًا'), findsOneWidget);
+    expect(find.text('كريم على بعد 1.5 كم من المحل.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('picker-tracking-call')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('the screen lists both kinds of couriers and counts down', (

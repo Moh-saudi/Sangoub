@@ -562,6 +562,19 @@ class CourierService {
   Future<void> depart(String orderId) =>
       _operation({'action': 'depart', 'orderId': orderId});
 
+  /// The courier's position while carrying [orderId], for the store's
+  /// cashier and the customer to follow on a map.
+  Future<void> shareTripLocation(
+    String orderId, {
+    required double latitude,
+    required double longitude,
+  }) => _operation({
+    'action': 'courier-location',
+    'orderId': orderId,
+    'active': true,
+    'coordinates': {'latitude': latitude, 'longitude': longitude},
+  });
+
   Future<void> deliver(
     String orderId, {
     required String code,
