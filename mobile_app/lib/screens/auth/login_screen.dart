@@ -2,8 +2,8 @@ import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
+import '../../core/errors/app_error_messages.dart';
 import '../../core/services/auth_email_status_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
@@ -277,9 +277,8 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  static String _plain(Object error) => error is AuthException
-      ? error.message
-      : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+  static String _plain(Object error) =>
+      AppErrorMessages.auth(error, fallback: AppErrorMessages.unexpected);
 
   void _showNotice(String text, {_NoticeKind kind = _NoticeKind.success}) {
     if (!mounted) return;

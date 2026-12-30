@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/errors/app_error_messages.dart';
 import '../../core/services/customer_order_feed.dart';
 import '../../core/services/supabase_service.dart';
 import '../../models/order_model.dart';
@@ -139,7 +140,12 @@ class _CustomerOrdersTabState extends State<CustomerOrdersTab>
       if (mounted && owner == SupabaseService().currentUser?.id) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
+            content: Text(
+              AppErrorMessages.friendly(
+                error,
+                fallback: 'تعذر تنفيذ الطلب حالياً.',
+              ),
+            ),
           ),
         );
       }

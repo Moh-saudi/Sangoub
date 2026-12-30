@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/errors/app_error_messages.dart';
 import '../core/services/api_service.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
@@ -430,7 +431,10 @@ class CartProvider with ChangeNotifier {
       return true;
     } catch (error) {
       if (request != _couponRequest) return false;
-      _couponError = error.toString().replaceFirst('Exception: ', '');
+      _couponError = AppErrorMessages.friendly(
+        error,
+        fallback: 'تعذر التحقق من كود الخصم الآن.',
+      );
       notifyListeners();
       return false;
     }

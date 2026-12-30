@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' show Color;
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../core/errors/app_error_messages.dart';
 import '../core/services/api_service.dart';
 import '../core/services/courier_profile.dart';
 import '../core/services/courier_service.dart';
@@ -347,7 +348,11 @@ class CourierController extends ChangeNotifier {
     } catch (error) {
       _stopFollowing();
       _available = false;
-      _error = error is ApiRequestException ? error.message : '$error';
+      _error =
+          error is ApiRequestException &&
+              AppErrorMessages.isSafeArabicUserMessage(error.message)
+          ? error.message
+          : AppErrorMessages.friendly(error);
     } finally {
       _switching = false;
       if (!_disposed) notifyListeners();
