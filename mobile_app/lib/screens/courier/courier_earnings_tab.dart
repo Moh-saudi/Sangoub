@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/courier_service.dart';
 import '../../providers/courier_controller.dart';
+import 'courier_account_card.dart';
 import 'courier_ui.dart';
 
 enum _Period { today, yesterday, week, month }
@@ -34,6 +35,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
             children: [
               Text('أرباحي', style: courierText(17, weight: FontWeight.w800)),
               const SizedBox(height: 12),
+              CourierAccountCard(service: controller.service, refreshKey: data),
               SegmentedButton<_Period>(
                 showSelectedIcon: false,
                 style: SegmentedButton.styleFrom(

@@ -481,6 +481,10 @@ class CourierService {
   Future<CourierEarnings> earnings() async =>
       CourierEarnings.fromMap(await _operation({'action': 'courier-earnings'}));
 
+  /// The courier's account with Sangoub: balance, cash limit and movements.
+  Future<Map<String, dynamic>> sangoubAccount() =>
+      _operation({'action': 'courier-account'});
+
   /// Whether nearby requests are on for this account, and the open ones.
   Future<({bool enabled, List<CourierDispatchRequest> requests})>
   dispatchInbox() async {
