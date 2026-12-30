@@ -322,42 +322,41 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
 
   return (
     <div
-      className="min-h-screen bg-[#F8FAFC] text-[#0F172A] font-['Tajawal'] pb-24 sm:pb-14"
+      className="bg-[#F8FAFC] text-[#0F172A] font-['Tajawal'] pb-20 sm:pb-8"
       dir="rtl"
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 space-y-6">
-        {/* Top Navigation Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 sm:pt-5 space-y-3 sm:space-y-4">
+        {/* Compact Top Navigation Row */}
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBackToHome}
-            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#FF5900] hover:text-[#FF5900] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92]"
+            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#FF5900] hover:text-[#FF5900] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92]"
           >
-            <ArrowRight size={15} />
+            <ArrowRight size={14} />
             <span>العودة للمتجر</span>
           </button>
 
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-full bg-emerald-50 text-[#08766b] border border-emerald-200">
-            <ShieldCheck size={14} className="text-[#08766b]" />
+          <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-[#08766b] border border-emerald-200">
+            <ShieldCheck size={13} className="text-[#08766b] shrink-0" />
             <span>حفظ فوري بالإدارة والواتساب</span>
           </span>
         </div>
 
-        {/* Centered Light Editorial Hero */}
-        <header className="text-center max-w-3xl mx-auto space-y-2.5 pt-1">
-          <h1 className="text-3xl sm:text-5xl font-black text-[#0F172A] font-['Cairo'] tracking-tight leading-[1.18] m-0">
-            ابنِ مستقبلك المهني مع سنجوب
+        {/* Compact Right-Sized Header */}
+        <header className="text-right sm:text-center max-w-2xl sm:mx-auto space-y-1">
+          <h1 className="text-lg sm:text-2xl font-extrabold text-[#0F172A] font-['Cairo'] tracking-tight leading-snug m-0">
+            انضم إلى أسرة سنجوب لتكنولوجيا التوصيل الذكي
           </h1>
-          <p className="text-sm sm:text-base text-[#64748B] leading-relaxed m-0">
-            انضم في ثلاث خطوات واضحة إلى فريقنا في العاصمة الإدارية الجديدة والحي الحكومي
-            وزهرة العاصمة وبدر وحدائق العاصمة.
+          <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed m-0">
+            فرص عمل متكافئة في العاصمة الإدارية والحي الحكومي وزهرة العاصمة وبدر وحدائق العاصمة.
           </p>
         </header>
 
-        {/* Interactive 3-Step Progress Stepper */}
+        {/* Compact Horizontal 3-Step Progress Bar (even on mobile) */}
         <nav
           aria-label="خطوات التقديم"
-          className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-2xl p-2 grid grid-cols-1 sm:grid-cols-3 gap-2"
+          className="max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl p-1.5 grid grid-cols-3 gap-1.5 sm:gap-2"
         >
           {HIRING_STEPS.map((step) => {
             const isCurrent = displayStep === step.number;
@@ -375,7 +374,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     goToStep(step.number);
                   }
                 }}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl text-right transition-colors ${
+                className={`flex items-center gap-1.5 sm:gap-2.5 px-2 py-2 sm:px-3 sm:py-2.5 rounded-lg text-right transition-colors min-w-0 ${
                   isCurrent
                     ? 'bg-[#fff0e7] border border-orange-200'
                     : isCompleted
@@ -384,7 +383,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 } ${canClick ? 'cursor-pointer' : 'cursor-default'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92]`}
               >
                 <span
-                  className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 font-['Cairo'] text-sm font-black tabular-nums ${
+                  className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 font-['Cairo'] text-xs font-black tabular-nums ${
                     isCurrent
                       ? 'bg-[#FF5900] text-white'
                       : isCompleted
@@ -392,13 +391,13 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                         : 'bg-slate-100 text-[#64748B]'
                   }`}
                 >
-                  {isCompleted ? <Check size={15} /> : step.number}
+                  {isCompleted ? <Check size={12} /> : step.number}
                 </span>
                 <span className="min-w-0">
-                  <strong className="block font-['Cairo'] text-sm font-extrabold text-[#0F172A] leading-tight">
+                  <strong className="block font-['Cairo'] text-xs font-extrabold text-[#0F172A] leading-tight truncate">
                     {step.title}
                   </strong>
-                  <span className="block text-xs text-[#64748B] mt-0.5 truncate">
+                  <span className="hidden sm:block text-xs text-[#64748B] mt-0.5 truncate">
                     {step.subtitle}
                   </span>
                 </span>
@@ -411,27 +410,27 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         {submittedRecord ? (
           <section
             aria-live="polite"
-            className="max-w-2xl mx-auto bg-white rounded-3xl border border-emerald-200 p-6 sm:p-10 text-center space-y-5"
+            className="max-w-xl mx-auto bg-white rounded-2xl border border-emerald-200 p-5 sm:p-7 text-center space-y-4"
           >
-            <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#08766b] flex items-center justify-center mx-auto border border-emerald-200">
-              <CheckCircle2 size={32} />
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-[#08766b] flex items-center justify-center mx-auto border border-emerald-200">
+              <CheckCircle2 size={26} />
             </div>
 
-            <div className="space-y-2">
-              <h2 className="text-xl sm:text-2xl font-black text-[#0F172A] font-['Cairo'] m-0">
+            <div className="space-y-1.5">
+              <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A] font-['Cairo'] m-0">
                 تم إرسال طلبك إلى لوحة الإدارة بنجاح
               </h2>
-              <p className="text-sm text-[#64748B] m-0">
+              <p className="text-xs sm:text-sm text-[#64748B] m-0">
                 الوظيفة: <strong className="text-[#0F172A]">{submittedRecord.jobTitle}</strong>
                 {' · '}
                 <span>{submittedRecord.department}</span>
               </p>
-              <p className="text-xs sm:text-sm text-[#64748B] m-0">
+              <p className="text-xs text-[#64748B] m-0">
                 مناطق العمل: <strong className="text-[#0F172A]">{submittedRecord.areasLabel}</strong>
               </p>
             </div>
 
-            <div className="inline-flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-2 text-xs">
+            <div className="inline-flex items-center gap-2 rounded-lg bg-[#F8FAFC] border border-slate-200 px-3 py-1.5 text-xs">
               <span className="text-[#64748B] font-bold">رقم الطلب:</span>
               <span dir="ltr" className="font-mono font-bold text-[#0F172A] tabular-nums">
                 {submittedRecord.id}
@@ -439,52 +438,52 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
               <button
                 type="button"
                 onClick={() => void handleCopyJobId()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[#0F172A] font-bold cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:bg-slate-100 text-[#0F172A] font-bold cursor-pointer transition-colors"
               >
                 {copiedId ? <Check size={12} className="text-[#08766b]" /> : <Copy size={12} />}
                 <span>{copiedId ? 'تم النسخ' : 'نسخ'}</span>
               </button>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
               <a
                 href={submittedRecord.whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full sm:w-auto h-12 px-6 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2.5 transition-colors"
+                className="w-full sm:w-auto h-10 px-5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <WhatsAppBrandIcon size={20} />
+                <WhatsAppBrandIcon size={18} />
                 <span>إرسال نسخة الطلب على واتساب الآن</span>
               </a>
 
               <button
                 type="button"
                 onClick={handleReset}
-                className="w-full sm:w-auto h-12 px-5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-[#0F172A] text-sm font-bold cursor-pointer transition-colors"
+                className="w-full sm:w-auto h-10 px-4 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-[#0F172A] text-xs sm:text-sm font-bold cursor-pointer transition-colors"
               >
                 تقديم طلب جديد
               </button>
             </div>
           </section>
         ) : activeStep === 1 ? (
-          /* STEP 1: Equal-Weight 7-Role Selection */
+          /* STEP 1: Compact Equal-Weight 7-Role Selection */
           <section
             aria-labelledby="step-1-heading"
-            className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 space-y-6"
+            className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 space-y-3.5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="step-1-heading"
-                className="text-lg sm:text-xl font-black text-[#0F172A] font-['Cairo'] m-0"
+                className="text-sm sm:text-base font-extrabold text-[#0F172A] font-['Cairo'] m-0"
               >
                 الخطوة 1: اختر الوظيفة المناسبة لك
               </h2>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#08766b] bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
-                <span>التقديم متاح الآن عبر الإدارة والواتساب</span>
+              <span className="hidden sm:inline-flex items-center text-xs font-bold text-[#08766b] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                التقديم متاح الآن عبر الإدارة والواتساب
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-2.5">
               {JOB_ROLES.map((role) => {
                 const Icon = ROLE_ICONS[role.id];
                 const isSelected = selectedRoleId === role.id;
@@ -494,177 +493,167 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedRoleId(role.id)}
-                    className={`rounded-2xl border p-4 text-right transition-colors cursor-pointer flex flex-col justify-between gap-3 min-h-[156px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92] ${
+                    className={`rounded-xl border p-2.5 sm:p-3 text-right transition-colors cursor-pointer flex flex-col gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92] ${
                       isSelected
                         ? 'bg-[#fff0e7] border-[#FF5900]'
                         : 'bg-[#F8FAFC] border-slate-200 hover:border-slate-300 hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1.5">
                       <span
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
                           isSelected
                             ? 'bg-[#FF5900] border-[#FF5900] text-white'
                             : 'bg-white border-slate-200 text-[#0F172A]'
                         }`}
                       >
-                        <Icon size={18} />
+                        <Icon size={16} />
                       </span>
 
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[#64748B]">
+                      {isSelected ? (
+                        <span
+                          className="w-5 h-5 rounded-full bg-[#FF5900] text-white flex items-center justify-center shrink-0"
+                          aria-hidden="true"
+                        >
+                          <Check size={12} />
+                        </span>
+                      ) : (
+                        <span className="hidden sm:inline-block text-xs font-bold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[#64748B] truncate max-w-[100px]">
                           {role.workType}
                         </span>
-                        {isSelected && (
-                          <span
-                            className="w-5 h-5 rounded-full bg-[#FF5900] text-white flex items-center justify-center"
-                            aria-hidden="true"
-                          >
-                            <Check size={12} />
-                          </span>
-                        )}
-                      </span>
+                      )}
                     </div>
 
-                    <div className="space-y-1">
-                      <h3 className="text-base font-extrabold text-[#0F172A] font-['Cairo'] m-0 leading-snug">
+                    <div className="min-w-0 space-y-0.5">
+                      <h3 className="text-xs sm:text-sm font-extrabold text-[#0F172A] font-['Cairo'] m-0 leading-snug truncate">
                         {role.title}
                       </h3>
-                      <p className="text-xs font-bold text-[#64748B] m-0">{role.department}</p>
-                      <p className="text-xs text-[#475569] m-0 leading-relaxed pt-0.5">
+                      <p className="text-xs text-[#64748B] m-0 truncate">{role.department}</p>
+                      <p className="hidden sm:block text-xs text-[#475569] m-0 leading-normal line-clamp-2 pt-0.5">
                         {role.summary}
                       </p>
                     </div>
                   </button>
                 );
               })}
-
-              {/* Live Summary Tile (8th slot balancing the 4x2 grid) */}
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-4 flex flex-col justify-between gap-3 min-h-[156px]">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-lg bg-slate-100 text-[#0F172A] flex items-center justify-center shrink-0">
-                      <ActiveRoleIcon size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <strong className="block text-sm font-black text-[#0F172A] font-['Cairo'] truncate">
-                        اختيارك: {activeRole.title}
-                      </strong>
-                      <span className="block text-xs text-[#64748B] truncate">
-                        {activeRole.department}
-                      </span>
-                    </div>
-                  </div>
-                  <ul className="space-y-1.5 text-xs text-[#475569] leading-relaxed m-0 pr-0 list-none">
-                    {activeRole.responsibilities.map((item) => (
-                      <li key={item} className="flex items-start gap-1.5">
-                        <Check size={13} className="text-[#08766b] shrink-0 mt-1" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <p className="text-xs font-bold text-[#08766b] m-0 pt-2 border-t border-slate-100">
-                  تستغرق الاستمارة أقل من دقيقة
-                </p>
-              </div>
             </div>
 
-            <div className="hidden sm:flex items-center justify-between gap-4 pt-5 border-t border-slate-100">
-              <p className="text-sm text-[#64748B] m-0">
-                الخطوة التالية:{' '}
+            {/* Compact Inline Selected-Role Brief */}
+            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-lg bg-white border border-slate-200 text-[#FF5900] flex items-center justify-center shrink-0">
+                    <ActiveRoleIcon size={15} />
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <strong className="text-xs sm:text-sm font-extrabold text-[#0F172A] font-['Cairo']">
+                      اختيارك: {activeRole.title}
+                    </strong>
+                    <span className="text-xs text-[#64748B]">· {activeRole.workType}</span>
+                  </div>
+                </div>
+                <span className="text-xs font-bold text-[#08766b]">
+                  أقل من دقيقة للتقديم
+                </span>
+              </div>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-3 text-xs text-[#475569] leading-relaxed m-0 pr-0 list-none">
+                {activeRole.responsibilities.map((item) => (
+                  <li key={item} className="flex items-start gap-1.5">
+                    <Check size={13} className="text-[#08766b] shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="hidden sm:flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+              <p className="text-xs text-[#64748B] m-0">
+                التالي:{' '}
                 <strong className="text-[#0F172A]">
-                  اختيار مناطق العمل (من أصل 9 مناطق) وإدخال بياناتك
+                  مناطق العمل (9 مناطق) وإدخال بياناتك
                 </strong>
               </p>
 
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <a
                   href={directWhatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-11 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-[#08766b] inline-flex items-center gap-2 transition-colors"
+                  className="h-10 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-[#08766b] inline-flex items-center gap-1.5 transition-colors"
                 >
-                  <WhatsAppBrandIcon size={18} />
+                  <WhatsAppBrandIcon size={16} />
                   <span>تواصل واتساب</span>
                 </a>
                 <button
                   type="button"
                   onClick={() => goToStep(2)}
-                  className="h-11 px-6 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  className="h-10 px-5 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <span>المتابعة للبيانات</span>
-                  <ArrowLeft size={16} />
+                  <ArrowLeft size={15} />
                 </button>
               </div>
             </div>
           </section>
         ) : (
-          /* STEP 2: Service Areas + Applicant Details + Submission */
+          /* STEP 2: Compact Service Areas + Applicant Details + Submission */
           <form
             ref={formRef}
             onSubmit={(e) => void handleSubmit(e)}
-            className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 space-y-6"
+            className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 space-y-4"
             noValidate
           >
-            {/* Selected Role Summary Strip */}
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-5 border-b border-slate-100">
-              <div className="flex items-start gap-3">
-                <span className="w-11 h-11 rounded-xl bg-[#fff0e7] border border-orange-200 text-[#FF5900] flex items-center justify-center shrink-0">
-                  <ActiveRoleIcon size={20} />
+            {/* Compact Selected Role Summary Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-lg bg-[#fff0e7] border border-orange-200 text-[#FF5900] flex items-center justify-center shrink-0">
+                  <ActiveRoleIcon size={18} />
                 </span>
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg sm:text-xl font-black text-[#0F172A] font-['Cairo'] m-0">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] font-['Cairo'] m-0">
                       التقديم على: {activeRole.title}
                     </h2>
-                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-[#475569]">
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-[#475569]">
                       {activeRole.department}
                     </span>
-                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#fff0e7] text-[#b83f00]">
-                      {activeRole.workType}
-                    </span>
                   </div>
-                  <p className="text-xs sm:text-sm text-[#64748B] m-0">{activeRole.summary}</p>
+                  <p className="hidden sm:block text-xs text-[#64748B] m-0 truncate">
+                    {activeRole.summary}
+                  </p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => goToStep(1)}
-                className="h-9 px-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-xs font-bold text-[#0F172A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="h-8 px-3 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-xs font-bold text-[#0F172A] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
               >
-                <ArrowRight size={14} />
-                <span>تغيير الوظيفة</span>
+                <ArrowRight size={13} />
+                <span>تغيير</span>
               </button>
             </div>
 
             {error && (
               <div
                 role="alert"
-                className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center gap-2.5"
+                className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2"
               >
-                <AlertTriangle size={17} className="shrink-0 text-rose-600" />
+                <AlertTriangle size={15} className="shrink-0 text-rose-600" />
                 <span>{error}</span>
               </div>
             )}
 
             {/* Multi-Select Service Areas */}
-            <div ref={areasRef} className="space-y-3">
+            <div ref={areasRef} className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm sm:text-base font-extrabold text-[#0F172A] font-['Cairo'] m-0">
-                    مناطق العمل المناسبة لك (اختيار متعدد)
-                  </h3>
-                  <p className="text-xs text-[#64748B] m-0 mt-0.5">
-                    اختر منطقة واحدة أو أكثر من مناطق التغطية الحالية.
-                  </p>
-                </div>
+                <h3 className="text-xs sm:text-sm font-extrabold text-[#0F172A] font-['Cairo'] m-0">
+                  مناطق العمل المناسبة (اختيار متعدد)
+                </h3>
 
                 <div className="flex items-center gap-2 text-xs font-bold">
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-[#0F172A] tabular-nums">
-                    تم اختيار {preferredAreas.length} من {SERVICE_AREAS.length}
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[#0F172A] tabular-nums">
+                    {preferredAreas.length} من {SERVICE_AREAS.length}
                   </span>
                   <button
                     type="button"
@@ -680,14 +669,14 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     className="text-[#b83f00] hover:underline cursor-pointer"
                   >
                     {preferredAreas.length === SERVICE_AREAS.length
-                      ? 'إلغاء تحديد الكل'
+                      ? 'إلغاء الكل'
                       : 'تحديد الكل'}
                   </button>
                 </div>
               </div>
 
               <div
-                className={`flex flex-wrap gap-2 rounded-2xl p-1 -m-1 ${
+                className={`flex flex-wrap gap-1.5 rounded-xl p-1 -m-1 ${
                   errorField === 'preferredAreas' ? 'ring-2 ring-rose-300 bg-rose-50/40' : ''
                 }`}
               >
@@ -699,16 +688,16 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                       type="button"
                       onClick={() => toggleArea(area)}
                       aria-pressed={selected}
-                      className={`h-10 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                      className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1 ${
                         selected
                           ? 'bg-[#0F172A] text-white border-[#0F172A]'
                           : 'bg-[#F8FAFC] text-[#334155] border-slate-200 hover:border-slate-300 hover:bg-white'
                       }`}
                     >
                       {selected ? (
-                        <Check size={13} className="text-[#FF5900]" />
+                        <Check size={12} className="text-[#FF5900]" />
                       ) : (
-                        <MapPin size={13} className="text-slate-400" />
+                        <MapPin size={12} className="text-slate-400" />
                       )}
                       <span>{area}</span>
                     </button>
@@ -719,12 +708,12 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
 
             {/* Courier-only inline options */}
             {activeRole.isCourier && (
-              <div className="p-4 sm:p-5 rounded-2xl bg-[#fff0e7]/70 border border-orange-200 grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
+              <div className="p-3 sm:p-3.5 rounded-xl bg-[#fff0e7]/70 border border-orange-200 grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
                   <span className="block text-xs font-bold text-[#0F172A]">
-                    وسيلة التوصيل المتوفرة لديك
+                    وسيلة التوصيل المتوفرة
                   </span>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-1.5">
                     {VEHICLE_OPTIONS.map((v) => {
                       const active = vehicleType === v.value;
                       return (
@@ -733,13 +722,13 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                           type="button"
                           aria-pressed={active}
                           onClick={() => setVehicleType(v.value)}
-                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          className={`h-9 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#FF5900] text-white border-[#FF5900]'
                               : 'bg-white text-[#334155] border-slate-200 hover:bg-slate-50'
                           }`}
                         >
-                          {v.value === 'car' ? <Car size={14} /> : <Bike size={14} />}
+                          {v.value === 'car' ? <Car size={13} /> : <Bike size={13} />}
                           <span>{v.label}</span>
                         </button>
                       );
@@ -747,29 +736,29 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <span className="block text-xs font-bold text-[#0F172A]">
                     هل يتوفر معك صندوق توصيل؟
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       aria-pressed={hasThermalBox}
                       onClick={() => setHasThermalBox(true)}
-                      className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`h-9 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                         hasThermalBox
                           ? 'bg-[#08766b] text-white border-[#08766b]'
                           : 'bg-white text-[#334155] border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      <ClipboardCheck size={14} />
+                      <ClipboardCheck size={13} />
                       <span>نعم، معي صندوق</span>
                     </button>
                     <button
                       type="button"
                       aria-pressed={!hasThermalBox}
                       onClick={() => setHasThermalBox(false)}
-                      className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`h-9 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                         !hasThermalBox
                           ? 'bg-[#0F172A] text-white border-[#0F172A]'
                           : 'bg-white text-[#334155] border-slate-200 hover:bg-slate-50'
@@ -783,16 +772,16 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
             )}
 
             {/* Applicant Form Fields */}
-            <div className="space-y-3 pt-1">
-              <h3 className="text-sm sm:text-base font-extrabold text-[#0F172A] font-['Cairo'] m-0">
+            <div className="space-y-2.5">
+              <h3 className="text-xs sm:text-sm font-extrabold text-[#0F172A] font-['Cairo'] m-0">
                 بيانات المتقدم
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-xs sm:text-sm">
                 <div>
                   <label
                     htmlFor="careers-name"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
                     الاسم بالكامل *
                   </label>
@@ -810,7 +799,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                       }
                     }}
                     placeholder="مثال: أحمد محمد محمود"
-                    className={`w-full h-11 px-3.5 bg-[#F8FAFC] border rounded-xl font-medium text-[#0F172A] focus:outline-none focus:bg-white transition-colors ${
+                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-medium text-[#0F172A] focus:outline-none focus:bg-white transition-colors ${
                       errorField === 'applicantName'
                         ? 'border-rose-400 focus:border-rose-500'
                         : 'border-slate-200 focus:border-[#FF5900]'
@@ -821,7 +810,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 <div>
                   <label
                     htmlFor="careers-phone"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
                     رقم الموبايل (واتساب — 11 رقمًا) *
                   </label>
@@ -842,7 +831,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                       }
                     }}
                     placeholder="01012345678"
-                    className={`w-full h-11 px-3.5 bg-[#F8FAFC] border rounded-xl font-bold tabular-nums text-[#0F172A] text-left focus:outline-none focus:bg-white transition-colors ${
+                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-bold tabular-nums text-[#0F172A] text-left focus:outline-none focus:bg-white transition-colors ${
                       errorField === 'phone'
                         ? 'border-rose-400 focus:border-rose-500'
                         : 'border-slate-200 focus:border-[#FF5900]'
@@ -853,7 +842,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 <div>
                   <label
                     htmlFor="careers-experience"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
                     سنوات الخبرة
                   </label>
@@ -861,7 +850,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     id="careers-experience"
                     value={experienceYears}
                     onChange={(e) => setExperienceYears(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white cursor-pointer"
+                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white cursor-pointer"
                   >
                     {EXPERIENCE_OPTIONS.map((exp) => (
                       <option key={exp} value={exp}>
@@ -874,7 +863,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 <div>
                   <label
                     htmlFor="careers-residence"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
                     عنوان السكن الحالي
                   </label>
@@ -884,14 +873,14 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     value={residenceArea}
                     onChange={(e) => setResidenceArea(e.target.value)}
                     placeholder="مثال: مدينة بدر - الحي الأول"
-                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white"
+                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="careers-email"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
                     البريد الإلكتروني (اختياري)
                   </label>
@@ -902,29 +891,29 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@example.com"
-                    className="w-full h-11 px-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] text-left focus:outline-none focus:border-[#FF5900] focus:bg-white"
+                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] text-left focus:outline-none focus:border-[#FF5900] focus:bg-white"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="careers-cv"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
                     السيرة الذاتية CV (اختياري)
                   </label>
                   <div className="flex items-center gap-2">
                     <label
                       htmlFor="careers-cv"
-                      className="flex-1 h-11 px-3.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] hover:border-[#FF5900] text-[#334155] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      className="flex-1 h-10 px-3 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] hover:border-[#FF5900] text-[#334155] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
                     >
-                      <span className="flex items-center gap-2 truncate">
-                        <Upload size={15} className="text-[#FF5900] shrink-0" />
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Upload size={14} className="text-[#FF5900] shrink-0" />
                         <span className="truncate">
-                          {cvFileName ? cvFileName : 'رفع السيرة الذاتية (PDF أو صورة حتى 1.5 MB)'}
+                          {cvFileName ? cvFileName : 'رفع PDF أو صورة (حتى 1.5 MB)'}
                         </span>
                       </span>
-                      <Paperclip size={14} className="text-slate-400 shrink-0" />
+                      <Paperclip size={13} className="text-slate-400 shrink-0" />
                       <input
                         id="careers-cv"
                         type="file"
@@ -941,9 +930,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                           setCvUrl('');
                         }}
                         aria-label="إزالة الملف"
-                        className="h-11 w-11 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
+                        className="h-10 w-10 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                       >
-                        <X size={15} />
+                        <X size={14} />
                       </button>
                     )}
                   </div>
@@ -952,7 +941,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                   )}
                   {cvFileName && !cvError && (
                     <p className="text-xs text-[#08766b] font-bold mt-1 m-0 flex items-center gap-1">
-                      <FileText size={13} />
+                      <FileText size={12} />
                       <span>تم إرفاق: {cvFileName}</span>
                     </p>
                   )}
@@ -961,55 +950,55 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="careers-summary"
-                    className="block text-xs font-bold text-[#334155] mb-1.5"
+                    className="block text-xs font-bold text-[#334155] mb-1"
                   >
-                    ملاحظات أو نبذة إضافية (اختياري)
+                    ملاحظات إضافية (اختياري)
                   </label>
                   <textarea
                     id="careers-summary"
-                    rows={3}
+                    rows={2}
                     value={summary}
                     onChange={(e) => setSummary(e.target.value)}
                     placeholder="اكتب أي تفاصيل عن خبرتك السابقة أو المواعيد المناسبة لك..."
-                    className="w-full p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white resize-none"
+                    className="w-full p-2.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white resize-none"
                   />
                 </div>
               </div>
             </div>
 
             {/* Desktop Submit Row */}
-            <div className="hidden sm:flex pt-5 border-t border-slate-100 items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
+            <div className="hidden sm:flex pt-3.5 border-t border-slate-100 items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => goToStep(1)}
-                  className="h-11 px-4 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-xs font-bold text-[#0F172A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="h-10 px-4 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-xs font-bold text-[#0F172A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <ArrowRight size={14} />
                   <span>السابق</span>
                 </button>
                 <p className="text-xs text-[#64748B] m-0">
-                  يصل الطلب مباشرةً إلى لوحة الإدارة مع رقم مرجعي وإمكانية الإرسال عبر واتساب.
+                  يصل الطلب مباشرةً إلى لوحة الإدارة مع رقم مرجعي.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleSubmit(undefined, { openWhatsapp: true })}
-                  className="h-11 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 inline-flex items-center gap-2 text-xs font-bold text-[#08766b] cursor-pointer transition-colors disabled:opacity-60"
+                  className="h-10 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 inline-flex items-center gap-1.5 text-xs font-bold text-[#08766b] cursor-pointer transition-colors disabled:opacity-60"
                   title="إرسال البيانات إلى مسؤول التوظيف على واتساب (01029613338)"
                 >
-                  <WhatsAppBrandIcon size={18} />
+                  <WhatsAppBrandIcon size={16} />
                   <span>إرسال واتساب</span>
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="h-11 px-7 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+                  className="h-10 px-6 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
                 >
-                  {submitting ? <RefreshCw size={15} className="animate-spin" /> : null}
+                  {submitting ? <RefreshCw size={14} className="animate-spin" /> : null}
                   <span>{submitting ? 'جارٍ الإرسال…' : 'التقديم الآن'}</span>
                 </button>
               </div>
@@ -1020,7 +1009,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
 
       {/* Sticky Mobile CTA Bar */}
       {!submittedRecord && (
-        <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 px-4 py-2.5 flex items-center gap-2.5">
+        <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 px-3 py-2 flex items-center gap-2">
           {activeStep === 1 ? (
             <>
               <a
@@ -1029,16 +1018,16 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 rel="noopener noreferrer"
                 className="h-11 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-bold text-[#08766b] inline-flex items-center justify-center gap-1.5 shrink-0"
               >
-                <WhatsAppBrandIcon size={18} />
+                <WhatsAppBrandIcon size={17} />
                 <span>واتساب</span>
               </a>
               <button
                 type="button"
                 onClick={() => goToStep(2)}
-                className="flex-1 h-11 rounded-xl bg-[#FF5900] active:bg-[#b83f00] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 h-11 rounded-xl bg-[#FF5900] active:bg-[#b83f00] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>المتابعة للبيانات</span>
-                <ArrowLeft size={16} />
+                <ArrowLeft size={15} />
               </button>
             </>
           ) : (
@@ -1049,16 +1038,16 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 onClick={() => void handleSubmit(undefined, { openWhatsapp: true })}
                 className="h-11 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 active:bg-emerald-100 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#08766b] shrink-0 cursor-pointer disabled:opacity-60"
               >
-                <WhatsAppBrandIcon size={18} />
+                <WhatsAppBrandIcon size={17} />
                 <span>واتساب</span>
               </button>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSubmit()}
-                className="flex-1 h-11 rounded-xl bg-[#FF5900] active:bg-[#b83f00] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="flex-1 h-11 rounded-xl bg-[#FF5900] active:bg-[#b83f00] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
-                {submitting ? <RefreshCw size={15} className="animate-spin" /> : null}
+                {submitting ? <RefreshCw size={14} className="animate-spin" /> : null}
                 <span>{submitting ? 'جارٍ الإرسال…' : 'التقديم الآن'}</span>
               </button>
             </>
