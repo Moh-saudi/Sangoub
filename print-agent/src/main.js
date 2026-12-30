@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, dialog } = require('electron');
 const {
-  DASHBOARD_URL, BLANK_URL, normalizeSettings, pickPrinter, isSangoubUrl, pageHeightMicrons,
+  DASHBOARD_URL, BLANK_URL, normalizeSettings, pickPrinter, isSangoubUrl, pageHeightMicrons, ticketStyle,
 } = require('./core');
 
 /*
@@ -77,6 +77,10 @@ async function printNow(html, role) {
       document.open();
       document.write(${JSON.stringify(html)});
       document.close();
+      // The paper as set in the program, over the ticket's own sizes.
+      const fit = document.createElement('style');
+      fit.textContent = ${JSON.stringify(ticketStyle(settings))};
+      document.head.appendChild(fit);
       const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'));
       await Promise.race([
         Promise.all(links.map((link) => link.sheet ? null : new Promise((done) => {
@@ -86,7 +90,10 @@ async function printNow(html, role) {
         new Promise((done) => setTimeout(done, 4000)),
       ]);
       await document.fonts.ready;
-      return Math.ceil(document.body.getBoundingClientRect().height);
+      // Whichever way the zoom is counted, the paper is not cut short.
+      const zoom = ${settings.scale / 100};
+      const box = document.body.getBoundingClientRect().height;
+      return Math.ceil(Math.max(box, document.body.offsetHeight * zoom));
     })()`);
     await new Promise((resolve, reject) => {
       sheet.webContents.print({
@@ -94,7 +101,7 @@ async function printNow(html, role) {
         printBackground: true,
         deviceName: target.name,
         margins: { marginType: 'none' },
-        pageSize: { width: 80000, height: pageHeightMicrons(heightPx) },
+        pageSize: { width: settings.paperWidth * 1000, height: pageHeightMicrons(heightPx) },
       }, (success, reason) => (success ? resolve() : reject(new Error(reason || 'failed'))));
     });
     return { ok: true, printer: target.name };
@@ -105,14 +112,36 @@ async function printNow(html, role) {
   }
 }
 
+/**
+ * A sheet to set the paper: a frame on the whole printable width with a
+ * ruler in millimetres. Both sides of the frame must show, with nothing
+ * printed again on the other side.
+ */
 function testTicket(role) {
   const now = new Date().toLocaleString('ar-EG');
   const title = role === 'kitchen' ? 'تجربة طابعة المطبخ' : 'تجربة طابعة الكاشير';
+  const { paperWidth, scale, sideMargin } = settings;
+  const ticks = [];
+  for (let mm = 0; mm <= 80; mm += 5) {
+    ticks.push(`<i style="right:${mm}mm;height:${mm % 10 ? 2 : 4}mm"></i>${mm % 10 || !mm ? '' : `<b style="right:${mm}mm">${mm}</b>`}`);
+  }
   return `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>
-    @page { margin: 0; } body { width: 80mm; margin: 0; padding: 2mm 5mm 6mm; box-sizing: border-box;
-    font-family: Tahoma, Arial, sans-serif; color: #000; text-align: center; }
-    h1 { font-size: 20px; margin: 4px 0; } p { font-size: 14px; margin: 4px 0; } hr { border: 0; border-top: 2px dashed #000; }
-  </style></head><body><h1>سنجوب</h1><p>${title}</p><hr><p>لو الورقة دي طلعت مظبوطة، الطابعة جاهزة.</p><p>${now}</p></body></html>`;
+    body { font-family: Tahoma, Arial, sans-serif; color: #000; text-align: center; padding-top: 2mm !important; padding-bottom: 6mm !important; }
+    h1 { font-size: 20px; margin: 4px 0; } p { font-size: 14px; margin: 4px 0; }
+    .frame { border: 2px solid #000; padding: 3mm 1.5mm; margin: 3mm 0; display: flex; justify-content: space-between; font-weight: 700; font-size: 15px; }
+    .ruler { position: relative; height: 9mm; border-top: 2px solid #000; margin-top: 2mm; overflow: hidden; }
+    .ruler i { position: absolute; top: 0; width: 0; border-right: 1px solid #000; }
+    .ruler b { position: absolute; top: 4.5mm; transform: translateX(50%); font-size: 10px; }
+    .big { font-size: 16px; font-weight: 700; }
+  </style></head><body>
+    <h1>سنجوب</h1><p>${title}</p>
+    <div class="frame"><span>يمين</span><span>نص</span><span>شمال</span></div>
+    <div class="ruler">${ticks.join('')}</div>
+    <p class="big">لازم الإطار يبان كامل من الناحيتين</p>
+    <p>ولو كلمة «يمين» أو «شمال» اتطبعت ناحية تانية، صغّر التكبير.</p>
+    <p>عرض الورق ${paperWidth} مم · التكبير ${scale}% · الهامش ${sideMargin} مم</p>
+    <p>${now}</p>
+  </body></html>`;
 }
 
 function trustedSender(event) {
@@ -164,7 +193,7 @@ function openSettings() {
   }
   settingsWindow = new BrowserWindow({
     width: 520,
-    height: 640,
+    height: 820,
     title: 'إعدادات طابع سنجوب',
     autoHideMenuBar: true,
     resizable: false,

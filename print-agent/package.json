@@ -1,7 +1,7 @@
 {
   "name": "sangoub-print-agent",
   "productName": "Sangoub Printer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Prints Sangoub kitchen tickets and invoices on the store's printers.",
   "main": "src/main.js",
   "private": true,

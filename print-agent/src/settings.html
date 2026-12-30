@@ -17,6 +17,8 @@
   select { flex: 1; font: inherit; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }
   button { font: inherit; font-weight: 700; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid #d1d5db; background: #fff; }
   button.primary { background: #ff5900; border-color: #ff5900; color: #fff; width: 100%; padding: 11px; font-size: 15px; }
+  .grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; font-size: 14px; }
+  input[type=number] { flex: 1; font: inherit; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; text-align: center; min-width: 0; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 6px 0; }
   #status { min-height: 20px; font-size: 13px; font-weight: 700; margin: 10px 0 0; }
   .ok { color: #047857; } .bad { color: #b91c1c; }
@@ -38,6 +40,18 @@
     <label class="title" for="customer">طابعة الكاشير</label>
     <p class="hint">عليها فاتورة العميل بالأسعار. لو عندك طابعة واحدة، اختارها هنا وفوق.</p>
     <div class="row"><select id="customer"></select><button data-test="customer">تجربة</button></div>
+  </section>
+  <section>
+    <label class="title">مقاس الورق</label>
+    <p class="hint">لو الفاتورة طالعة مقطوعة أو كلام بيتطبع على الناحية التانية: اضغط «تجربة»، ولو الإطار مش باين كامل صغّر التكبير شوية وجرّب تاني.</p>
+    <div class="grid">
+      <label for="paperWidth">عرض الورق</label>
+      <select id="paperWidth"><option value="80">80 مم</option><option value="72">72 مم</option><option value="58">58 مم</option></select>
+      <label for="scale">التكبير %</label>
+      <div class="row"><button data-step="scale:-5">-</button><input id="scale" type="number" min="50" max="150" step="1"><button data-step="scale:5">+</button></div>
+      <label for="sideMargin">الهامش من كل ناحية (مم)</label>
+      <div class="row"><button data-step="sideMargin:-1">-</button><input id="sideMargin" type="number" min="0" max="15" step="1"><button data-step="sideMargin:1">+</button></div>
+    </div>
   </section>
   <section>
     <label class="check"><input type="checkbox" id="autoKitchen"> <span>اطبع بون المطبخ لوحده أول ما الطلب يتقبل (من الموبايل أو من اللوحة)</span></label>

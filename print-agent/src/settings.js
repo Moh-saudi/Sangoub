@@ -34,7 +34,19 @@ function current() {
     autoKitchen: $('autoKitchen').checked,
     autoCustomer: $('autoCustomer').checked,
     openAtLogin: $('openAtLogin').checked,
+    paperWidth: Number($('paperWidth').value),
+    scale: Number($('scale').value),
+    sideMargin: Number($('sideMargin').value),
   };
+}
+
+for (const button of document.querySelectorAll('[data-step]')) {
+  button.addEventListener('click', () => {
+    const [id, step] = button.dataset.step.split(':');
+    const input = $(id);
+    const next = Number(input.value) + Number(step);
+    input.value = String(Math.min(Number(input.max), Math.max(Number(input.min), next)));
+  });
 }
 
 async function start() {
@@ -44,6 +56,9 @@ async function start() {
   $('autoKitchen').checked = settings.autoKitchen;
   $('autoCustomer').checked = settings.autoCustomer;
   $('openAtLogin').checked = settings.openAtLogin;
+  $('paperWidth').value = String(settings.paperWidth);
+  $('scale').value = String(settings.scale);
+  $('sideMargin').value = String(settings.sideMargin);
   $('version').textContent = `الإصدار ${version}`;
   if (!printers.length) status('مفيش طابعات متعرّفة على الكمبيوتر. وصّل الطابعة وسطّب التعريف بتاعها.', false);
 }
