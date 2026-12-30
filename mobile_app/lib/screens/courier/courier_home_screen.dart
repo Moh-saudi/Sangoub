@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/services/api_service.dart';
@@ -1570,7 +1571,7 @@ class _AvailabilityCard extends StatelessWidget {
             FilledButton.icon(
               key: const ValueKey('courier-available'),
               style: courierPrimaryButton(const Color(0xFF059669)),
-              onPressed: switching ? null : () => controller.setAvailable(true),
+              onPressed: switching ? null : () => startReceiving(context, controller),
               icon: switching
                   ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.power_settings_new_rounded),
@@ -1907,3 +1908,46 @@ class _NearbyRequestDialogState extends State<_NearbyRequestDialog> {
   }
 }
 
+const _batteryTipKey = 'courier_battery_tip_shown_v1';
+
+/// Starts nearby requests. The first time on Android, tells the courier to
+/// let Sangoub run without battery limits: otherwise the phone may stop the
+/// app once it is closed, and the stores stop seeing the courier.
+Future<void> startReceiving(BuildContext context, CourierController controller) async {
+  if (!kIsWeb && Platform.isAndroid) {
+    var shown = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      shown = prefs.getBool(_batteryTipKey) ?? false;
+      if (!shown) await prefs.setBool(_batteryTipKey, true);
+    } catch (_) {}
+    if (!shown && context.mounted) {
+      final open = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          key: const ValueKey('courier-battery-tip'),
+          title: Text('خليك متاح والتطبيق مقفول', style: courierText(17, weight: FontWeight.w900)),
+          content: Text(
+            'هتفضل متاح للمحلات القريبة حتى لو قفلت التطبيق، طول ما إشعار «أنت متاح» ظاهر. '
+            'عشان الموبايل مايوقفوش لوحده: من الإعدادات افتح «البطارية» واختار «بدون قيود». '
+            'ولما تخلص شغلك اضغط «غير متاح».',
+            style: courierText(14, height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('بعدين'),
+            ),
+            FilledButton(
+              key: const ValueKey('courier-battery-settings'),
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('افتح الإعدادات'),
+            ),
+          ],
+        ),
+      );
+      if (open == true) unawaited(openAppSettings());
+    }
+  }
+  await controller.setAvailable(true);
+}

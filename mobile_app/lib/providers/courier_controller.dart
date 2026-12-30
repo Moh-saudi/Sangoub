@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Color;
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/errors/app_error_messages.dart';
 import '../core/services/api_service.dart';
@@ -29,7 +30,11 @@ class CourierController extends ChangeNotifier {
     Future<List<VoltRequest>> Function()? voltTrips,
     CourierProfileStore? profiles,
     VoltService? volt,
+    Future<bool> Function()? wantedAvailable,
+    Future<void> Function(bool value)? rememberAvailable,
   }) : _service = service ?? CourierService(),
+       _wantedAvailable = wantedAvailable ?? _readWantedAvailable,
+       _rememberAvailable = rememberAvailable ?? _writeWantedAvailable,
        _positions = positions ?? _foregroundPositions,
        _tripPositions = tripPositions ?? positions ?? _tripForegroundPositions,
        _permission = ensurePermission ?? _ensurePermission,
@@ -44,6 +49,31 @@ class CourierController extends ChangeNotifier {
   final Stream<Position> Function() _positions;
   final Stream<Position> Function() _tripPositions;
   final Future<void> Function() _permission;
+  final Future<bool> Function() _wantedAvailable;
+  final Future<void> Function(bool value) _rememberAvailable;
+
+  /// The courier's own choice to take nearby requests, kept on the phone so
+  /// it outlives the app being closed or carrying an order.
+  bool _wantsAvailable = false;
+  bool _renewing = false;
+
+  static const _wantedKey = 'courier_wants_available_v1';
+
+  static Future<bool> _readWantedAvailable() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_wantedKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _writeWantedAvailable(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_wantedKey, value);
+    } catch (_) {}
+  }
 
   /// Called once for each request that was not seen before.
   void Function(CourierDispatchRequest request)? onNewRequest;
@@ -130,7 +160,7 @@ class CourierController extends ChangeNotifier {
   VoltService? get volt => _volt;
 
   void start() {
-    unawaited(refreshTasks());
+    unawaited(_resumeWanted());
     unawaited(_checkInbox());
     unawaited(refreshEarnings());
     unawaited(refreshProfile());
@@ -218,7 +248,7 @@ class CourierController extends ChangeNotifier {
     try {
       await _service.setWorking(working);
       _offDuty = !working;
-      if (!working && _available) await setAvailable(false);
+      if (!working) await setAvailable(false);
       return true;
     } on ApiRequestException catch (error) {
       _error = error.message;
@@ -276,8 +306,11 @@ class CourierController extends ChangeNotifier {
       if (finished) unawaited(refreshEarnings());
       _tasksError = null;
       if (_available && tasks.isNotEmpty) {
-        // A courier carrying an order takes no new nearby requests.
-        await setAvailable(false);
+        // A courier carrying an order takes no new nearby requests; they
+        // come back on their own once it is delivered.
+        await setAvailable(false, remember: false);
+      } else if (tasks.isEmpty && _wantsAvailable && !_available) {
+        unawaited(_comeBack());
       }
       // After the nearby sharing stops, so one location service runs.
       if (!_disposed) _syncTripSharing();
@@ -327,7 +360,31 @@ class CourierController extends ChangeNotifier {
     }
   }
 
-  Future<void> setAvailable(bool value) async {
+  /// Reads the courier's last choice, then the orders they carry: a courier
+  /// who left the app available is available again when it opens.
+  Future<void> _resumeWanted() async {
+    _wantsAvailable = await _wantedAvailable();
+    await refreshTasks();
+  }
+
+  /// Turns availability back on without the courier asking, quietly: a
+  /// missing location only waits for the next try.
+  Future<void> _comeBack() async {
+    if (_disposed || _switching || _available || _offDuty) return;
+    await setAvailable(true, remember: false, quiet: true);
+  }
+
+  /// Turns nearby requests on or off. [remember] keeps the choice on the
+  /// phone (the courier's own taps); [quiet] hides a failure to start.
+  Future<void> setAvailable(
+    bool value, {
+    bool remember = true,
+    bool quiet = false,
+  }) async {
+    if (remember && value != _wantsAvailable) {
+      _wantsAvailable = value;
+      unawaited(_rememberAvailable(value));
+    }
     if (_switching || value == _available) return;
     if (value && _offDuty && !await setWorking(true)) return;
     _switching = true;
@@ -360,11 +417,13 @@ class CourierController extends ChangeNotifier {
     } catch (error) {
       _stopFollowing();
       _available = false;
-      _error =
-          error is ApiRequestException &&
-              AppErrorMessages.isSafeArabicUserMessage(error.message)
-          ? error.message
-          : AppErrorMessages.friendly(error);
+      if (!quiet) {
+        _error =
+            error is ApiRequestException &&
+                AppErrorMessages.isSafeArabicUserMessage(error.message)
+            ? error.message
+            : AppErrorMessages.friendly(error);
+      }
     } finally {
       _switching = false;
       if (!_disposed) notifyListeners();
@@ -394,6 +453,12 @@ class CourierController extends ChangeNotifier {
     _positionSubscription = _positions().listen((position) {
       _lastPosition = position;
       onPosition?.call(position);
+      // The location service keeps sending positions with the screen off,
+      // where the renewal timer can be held back: renew from them too.
+      final shared = _lastShared;
+      if (shared != null && DateTime.now().difference(shared) >= _renewEvery) {
+        unawaited(_renewShare());
+      }
     }, onError: (_) {});
     _renewTimer?.cancel();
     _renewTimer = Timer.periodic(_renewEvery, (_) => _renewShare());
@@ -408,13 +473,16 @@ class CourierController extends ChangeNotifier {
 
   Future<void> _renewShare() async {
     final position = _lastPosition;
-    if (!_available || position == null) return;
+    if (!_available || position == null || _renewing) return;
     if (position.accuracy > maxAccuracyMeters) return;
+    _renewing = true;
     try {
       await _share(position);
       if (!_disposed) notifyListeners();
     } catch (_) {
       // Kept available; the next renewal tries again.
+    } finally {
+      _renewing = false;
     }
   }
 
@@ -586,6 +654,9 @@ class CourierController extends ChangeNotifier {
   Future<void> stop() async {
     _stopFollowing();
     _stopTrip();
+    // Signing out forgets the choice, so the next account starts off.
+    _wantsAvailable = false;
+    unawaited(_rememberAvailable(false));
     _presenceTimer?.cancel();
     _presenceTimer = null;
     if (_available) {

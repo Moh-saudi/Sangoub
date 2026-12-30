@@ -284,6 +284,52 @@ void main() {
     expect(trip.hasListener, isFalse);
   });
 
+  test('a courier who left the app available is available when it opens, '
+      'and again after delivering', () async {
+    final server = _Server();
+    final positions = StreamController<Position>.broadcast();
+    addTearDown(positions.close);
+    final remembered = <bool>[];
+    final controller = CourierController(
+      service: server.service(),
+      positions: () => positions.stream,
+      tripPositions: () => const Stream<Position>.empty(),
+      ensurePermission: () async {},
+      wantedAvailable: () async => true,
+      rememberAvailable: (value) async => remembered.add(value),
+    );
+    addTearDown(controller.dispose);
+    controller.start();
+    for (var i = 0; i < 5 && !controller.switching; i++) {
+      await pumpEventQueue();
+    }
+    positions.add(_position());
+    await pumpEventQueue();
+    expect(controller.available, isTrue);
+
+    server.tasks = [
+      {'id': 'o1', 'orderNumber': 'SNG-1', 'orderStatus': 'ready'},
+    ];
+    await controller.refreshTasks();
+    expect(controller.available, isFalse);
+
+    server.tasks = [];
+    await controller.refreshTasks();
+    await pumpEventQueue();
+    positions.add(_position());
+    await pumpEventQueue();
+    expect(controller.available, isTrue);
+    // Only the courier's own taps change the kept choice.
+    expect(remembered, isEmpty);
+
+    await controller.setAvailable(false);
+    expect(remembered, [false]);
+    server.tasks = [];
+    await controller.refreshTasks();
+    await pumpEventQueue();
+    expect(controller.available, isFalse);
+  });
+
   test('delivery sends the code and the cash to collect', () async {
     final server = _Server();
     final controller = CourierController(service: server.service());
