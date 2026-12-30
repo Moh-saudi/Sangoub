@@ -39,8 +39,8 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     if (role !== 'admin') throw new AdminError(403, 'إعدادات الإسناد للإدارة فقط.');
     const settings = client.from('nearby_dispatch_settings');
     if (action === 'save-nearby-dispatch-settings') {
-      if (!Number.isInteger(input.radiusMeters) || input.radiusMeters < 200 || input.radiusMeters > 500 || typeof input.enabled !== 'boolean') {
-        throw new AdminError(400, 'أدخل نطاقًا بين 200 و500 متر.');
+      if (!Number.isInteger(input.radiusMeters) || input.radiusMeters < 200 || input.radiusMeters > 5000 || typeof input.enabled !== 'boolean') {
+        throw new AdminError(400, 'أدخل نطاقًا بين 200 و5000 متر.');
       }
       const { error } = await settings.update({ radius_meters: input.radiusMeters, enabled: input.enabled }).eq('id', true);
       if (error) throw new AdminError(503, 'تعذر حفظ إعدادات الإسناد.');

@@ -466,7 +466,7 @@ export function AdminNearbyDispatchSettings() {
           <input type="checkbox" checked={settings.enabled} onChange={event => { setSettings({ ...settings, enabled: event.target.checked }); setSaved(false); }} /> تفعيل الإسناد القريب
         </label>
         <label className="grid gap-1 text-sm">نطاق البحث بالمتر
-          <input type="number" className="min-h-11 w-32 rounded-xl border border-slate-300 px-3" min={200} max={500} required value={settings.radiusMeters || ''} onChange={event => { setSettings({ ...settings, radiusMeters: Number(event.target.value) }); setSaved(false); }} />
+          <input type="number" className="min-h-11 w-32 rounded-xl border border-slate-300 px-3" min={200} max={5000} required value={settings.radiusMeters || ''} onChange={event => { setSettings({ ...settings, radiusMeters: Number(event.target.value) }); setSaved(false); }} />
         </label>
         <button className={actionButton} type="submit">{busy ? 'جارٍ الحفظ…' : 'حفظ الإعدادات'}</button>
       </fieldset> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}
