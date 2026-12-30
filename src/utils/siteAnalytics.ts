@@ -38,7 +38,8 @@ export type DetailedChannel =
   | 'mobile_app'
   | 'tiktok'
   | 'telegram'
-  | 'youtube';
+  | 'youtube'
+  | 'qr';
 
 export function classifyDetailedChannel(
   href: string,
@@ -57,6 +58,7 @@ export function classifyDetailedChannel(
   if (['tiktok', 'tt'].includes(tagged)) return 'tiktok';
   if (['telegram', 'tg'].includes(tagged)) return 'telegram';
   if (['youtube', 'yt'].includes(tagged)) return 'youtube';
+  if (['qr', 'flyer', 'print', 'event'].includes(tagged)) return 'qr';
   const base = classifyVisitorSource(href, referrer);
   if (base === 'other' && referrer) {
     try {
@@ -165,7 +167,10 @@ export async function recordSiteAnalytics(event?: VisitorEvent) {
       isNative
     );
     const apiSource =
-      detailedChannel === 'tiktok' || detailedChannel === 'telegram' || detailedChannel === 'youtube'
+      detailedChannel === 'tiktok' ||
+      detailedChannel === 'telegram' ||
+      detailedChannel === 'youtube' ||
+      detailedChannel === 'qr'
         ? detailedChannel
         : currentSource;
     const platform: 'web' | 'android' | 'ios' = isNative

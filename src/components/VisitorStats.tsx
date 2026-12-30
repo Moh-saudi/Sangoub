@@ -28,6 +28,7 @@ type RangeDays = 7 | 14 | 30;
 const RANGE_OPTIONS: RangeDays[] = [7, 14, 30];
 
 const UTM_CHANNELS = [
+  { key: 'qr', label: 'مطبوعات وQR' },
   { key: 'facebook', label: 'فيسبوك' },
   { key: 'whatsapp', label: 'واتساب' },
   { key: 'instagram', label: 'إنستغرام' },
@@ -271,6 +272,7 @@ export function VisitorStats() {
       tiktok: 0,
       telegram: 0,
       youtube: 0,
+      qr: 0,
       search: 0,
       direct: 0,
       other: 0,
@@ -281,6 +283,7 @@ export function VisitorStats() {
         counts[key] = Number(platform.extendedSources[key]) || 0;
       }
     } else {
+      let granularTotal = 0;
       for (const dayRow of days) {
         for (const key of visitorSources) {
           counts[key] += Number(dayRow.sources[key]) || 0;
@@ -289,11 +292,14 @@ export function VisitorStats() {
         const t = Number(ev.source_tiktok) || 0;
         const tg = Number(ev.source_telegram) || 0;
         const yt = Number(ev.source_youtube) || 0;
+        const qr = Number(ev.source_qr) || 0;
         counts.tiktok += t;
         counts.telegram += tg;
         counts.youtube += yt;
-        counts.other = Math.max(0, counts.other - (t + tg + yt));
+        counts.qr += qr;
+        granularTotal += t + tg + yt + qr;
       }
+      counts.other = Math.max(0, counts.other - granularTotal);
     }
 
     return extendedCampaignSources
@@ -328,6 +334,7 @@ export function VisitorStats() {
 
   const utmUrl = useMemo(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://sangoub.el7lm.com';
+    if (selectedUtm === 'qr') return new URL('/qr', origin).href;
     const url = new URL('/', origin);
     url.searchParams.set('utm_source', selectedUtm);
     return url.href;
@@ -524,6 +531,11 @@ export function VisitorStats() {
                 <span>{copied ? 'تم النسخ' : 'نسخ الرابط'}</span>
               </button>
             </div>
+            {selectedUtm === 'qr' && (
+              <p className="text-[11px] text-slate-500">
+                رابط قصير مثالي للطباعة كـ QR Code — يحوّل تلقائياً للصفحة الرئيسية ويُحسب في سطر «مطبوعات وQR».
+              </p>
+            )}
           </div>
         </section>
       )}

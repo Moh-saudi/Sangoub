@@ -11,7 +11,7 @@ import {
 import { requireAdmin, adminError, AdminError } from '../adminRequest.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 
-const GRANULAR_SOURCES = new Set<string>(['tiktok', 'telegram', 'youtube']);
+const GRANULAR_SOURCES = new Set<string>(['tiktok', 'telegram', 'youtube', 'qr']);
 const ALLOWED_RANGE_DAYS = new Set([7, 14, 30]);
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const BOT_UA_RE = /bot\b|crawler|spider|facebookexternalhit|WhatsApp|HeadlessChrome/i;
@@ -227,7 +227,7 @@ export default async function handler(req: any, res: any) {
 
       const visitsByPlatform = { web: 0, android: 0, ios: 0 };
       const coreSources: Record<string, number> = {};
-      const granularCounts: Record<string, number> = { tiktok: 0, telegram: 0, youtube: 0 };
+      const granularCounts: Record<string, number> = { tiktok: 0, telegram: 0, youtube: 0, qr: 0 };
 
       for (const dayRow of days) {
         const events = (dayRow.events || {}) as Record<string, any>;
@@ -237,13 +237,15 @@ export default async function handler(req: any, res: any) {
         granularCounts.tiktok += Number(events.source_tiktok) || 0;
         granularCounts.telegram += Number(events.source_telegram) || 0;
         granularCounts.youtube += Number(events.source_youtube) || 0;
+        granularCounts.qr += Number(events.source_qr) || 0;
 
         for (const src of visitorSources) {
           coreSources[src] = (coreSources[src] || 0) + (Number((dayRow.sources as any)?.[src]) || 0);
         }
       }
 
-      const granularTotal = granularCounts.tiktok + granularCounts.telegram + granularCounts.youtube;
+      const granularTotal =
+        granularCounts.tiktok + granularCounts.telegram + granularCounts.youtube + granularCounts.qr;
       const extendedSources: Partial<Record<ExtendedCampaignSource, number>> = {
         facebook: coreSources.facebook || 0,
         whatsapp: coreSources.whatsapp || 0,
@@ -251,6 +253,7 @@ export default async function handler(req: any, res: any) {
         tiktok: granularCounts.tiktok || 0,
         telegram: granularCounts.telegram || 0,
         youtube: granularCounts.youtube || 0,
+        qr: granularCounts.qr || 0,
         search: coreSources.search || 0,
         direct: coreSources.direct || 0,
         other: Math.max(0, (coreSources.other || 0) - granularTotal),

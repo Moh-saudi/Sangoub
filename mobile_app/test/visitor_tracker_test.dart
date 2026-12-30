@@ -19,6 +19,9 @@ void main() {
       'https://sangoub.el7lm.com/?utm_source=tiktok': 'tiktok',
       'https://sangoub.el7lm.com/?utm_source=telegram': 'telegram',
       'https://sangoub.el7lm.com/?utm_source=youtube': 'youtube',
+      'https://sangoub.el7lm.com/?utm_source=qr': 'qr',
+      'https://sangoub.el7lm.com/?utm_source=event': 'qr',
+      'https://sangoub.el7lm.com/?utm_source=flyer': 'qr',
       'https://sangoub.el7lm.com/?utm_source=google': 'search',
       'https://sangoub.el7lm.com/?utm_source=partner_xyz': 'other',
     };

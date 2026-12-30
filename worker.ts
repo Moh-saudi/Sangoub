@@ -114,6 +114,27 @@ export default {
       const supabaseUrl = env.SUPABASE_URL || 'https://tvnsqatkaqyubeznhnmu.supabase.co';
       return authConfirmRedirect(url, supabaseUrl, origin);
     }
+    if (
+      (pathname === '/qr' || pathname === '/event' || pathname.startsWith('/qr/')) &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      const target = new URL('/', origin);
+      target.searchParams.set('utm_source', 'qr');
+      if (pathname.startsWith('/qr/')) {
+        const slug = pathname.slice(4).trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+        if (slug) target.searchParams.set('utm_campaign', slug);
+      } else if (pathname === '/event') {
+        target.searchParams.set('utm_campaign', 'event');
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: target.href,
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+    }
     if (pathname === '/api/auth/google/status' && (request.method === 'GET' || request.method === 'HEAD')) {
       return withSecurityHeaders(handleGoogleOAuthStatus(env));
     }

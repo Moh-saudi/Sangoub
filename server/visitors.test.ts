@@ -72,8 +72,8 @@ test('GET /api/visitors requires admin auth and returns 14-day platform summary'
         {
           day: today,
           visitors: 10,
-          sources: { facebook: 4, direct: 3, other: 3 },
-          events: { platform_ios: 3, platform_android: 4, platform_web: 3, source_tiktok: 2 },
+          sources: { facebook: 4, direct: 3, other: 4 },
+          events: { platform_ios: 3, platform_android: 4, platform_web: 3, source_tiktok: 2, source_qr: 1 },
         },
         {
           day: yesterday,
@@ -168,6 +168,7 @@ test('GET /api/visitors requires admin auth and returns 14-day platform summary'
   assert.equal(body.platform.topStores[0].storeName, 'الشبراوي');
   assert.equal(body.platform.topStores[0].orders, 2);
   assert.equal(body.platform.extendedSources.tiktok, 2);
+  assert.equal(body.platform.extendedSources.qr, 1);
   assert.equal(body.platform.extendedSources.other, 1);
 });
 
@@ -275,4 +276,40 @@ test('POST /api/visitors validates origin / native header and tracks platform & 
   );
   assert.equal(repeat.getStatus(), 200);
   assert.deepEqual(dayEventsState, { platform_ios: 1, source_tiktok: 1 });
+
+  // QR/print source maps to 'other' for RPC and increments source_qr once per visitor/day
+  const qrFirst = createRes();
+  await visitorsHandler(
+    {
+      method: 'POST',
+      headers: {
+        host: 'sangoub.el7lm.com',
+        'content-type': 'application/json',
+        'x-sangoub-app': 'ios',
+        'user-agent': 'Dart/3.12 (dart:io)',
+      },
+      body: { visitorId: id, source: 'qr', platform: 'ios' },
+    },
+    qrFirst.res,
+  );
+  assert.equal(qrFirst.getStatus(), 200);
+  assert.equal(rpcCalls[rpcCalls.length - 1].p_source, 'other');
+  assert.deepEqual(dayEventsState, { platform_ios: 1, source_tiktok: 1, source_qr: 1 });
+
+  const qrRepeat = createRes();
+  await visitorsHandler(
+    {
+      method: 'POST',
+      headers: {
+        host: 'sangoub.el7lm.com',
+        'content-type': 'application/json',
+        'x-sangoub-app': 'ios',
+        'user-agent': 'Dart/3.12 (dart:io)',
+      },
+      body: { visitorId: id, source: 'qr', platform: 'ios' },
+    },
+    qrRepeat.res,
+  );
+  assert.equal(qrRepeat.getStatus(), 200);
+  assert.deepEqual(dayEventsState, { platform_ios: 1, source_tiktok: 1, source_qr: 1 });
 });

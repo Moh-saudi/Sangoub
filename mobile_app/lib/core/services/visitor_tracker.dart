@@ -54,6 +54,9 @@ class VisitorTracker {
     if (raw == 'tiktok' || raw == 'tt') return 'tiktok';
     if (raw == 'telegram' || raw == 'tg') return 'telegram';
     if (raw == 'youtube' || raw == 'yt') return 'youtube';
+    if (raw == 'qr' || raw == 'flyer' || raw == 'print' || raw == 'event') {
+      return 'qr';
+    }
     if (raw == 'google' || raw == 'bing' || raw == 'search') return 'search';
     return 'other';
   }
