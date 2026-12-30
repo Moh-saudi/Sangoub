@@ -317,6 +317,7 @@ export interface Order {
   /** On a store's view of an order, whose own totals are the store's items only. */
   customerBill?: CustomerBill;
   /** Present when delivery was priced by the customer's zone. */
+  deliveryZone?: { id: string; name: string; extraStops: number; extraStopFee: number };
   taxTotal?: number;
   includedTax?: number;
   additionalTax?: number;

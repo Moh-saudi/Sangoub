@@ -28,6 +28,7 @@ import {
   readServiceZonesConfig,
   DEFAULT_DELIVERY_PRICING,
   type ServiceZone,
+  type ZoneDeliveryFee,
   type ServiceZonesConfig,
   type ZoneMatchResult,
 } from '../utils/serviceZones';
@@ -285,7 +286,7 @@ export const AdminServiceZonesManager: React.FC = () => {
   const handleSave = async () => {
     if (!updatedAt || isSaving) return;
     if (priceError) {
-      setStatusMessage({ type: 'err', text: `راجع أجرة المندوب في «${priceError.name}»: الحد الأقصى يجب أن يكون أكبر من أو يساوي الحد الأدنى.` });
+      setStatusMessage({ type: 'err', text: `راجع سعر التوصيل في «${priceError.name}»: الحد الأقصى يجب أن يكون أكبر من أو يساوي الحد الأدنى.` });
       return;
     }
     if (pricingError) {
@@ -433,7 +434,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                 {testResult.result.allowed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
                 <span>
                   {testResult.result.allowed
-                    ? `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) مسموحة — ضمن: ${testResult.result.matchedZone?.name || 'النطاق العام'}${testResult.result.matchedZone?.deliveryFee ? ` · أجرة المندوب ${testResult.result.matchedZone.deliveryFee.min}–${testResult.result.matchedZone.deliveryFee.max} ج` : ''}`
+                    ? `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) مسموحة — ضمن: ${testResult.result.matchedZone?.name || 'النطاق العام'}${testResult.result.matchedZone?.deliveryFee ? ` · التوصيل ${testResult.result.matchedZone.deliveryFee.min}–${testResult.result.matchedZone.deliveryFee.max} ج` : ''}`
                     : `النقطة (${testResult.lat.toFixed(4)}, ${testResult.lng.toFixed(4)}) محظورة (خارج النطاق) — أقرب منطقة: ${testResult.result.nearestZone?.name || '-'} (${(testResult.result.distanceToNearestMeters / 1000).toFixed(1)} كم)`}
                 </span>
               </div>
@@ -454,9 +455,9 @@ export const AdminServiceZonesManager: React.FC = () => {
           {/* Delivery pricing by distance */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <div>
-              <h4 className="text-xs font-black text-slate-900">أجرة المندوب الاسترشادية بالمسافة</h4>
+              <h4 className="text-xs font-black text-slate-900">تسعير التوصيل بالمسافة</h4>
               <p className="text-[11px] text-slate-500 mt-0.5 leading-5">
-                دليل للإدارة والتاجر والمندوب، ولا يدفعه العميل عند الشراء. المشوار القصير على الحد الأدنى، وتزيد الأجرة مع المسافة حتى الحد الأقصى. المتجر بدون موقع محفوظ يأخذ منتصف المدى.
+                كل منطقة لها حد أدنى وأقصى. المشوار القصير يدفع الحد الأدنى، ويزيد السعر مع المسافة حتى الحد الأقصى. المتجر بدون موقع محفوظ يدفع منتصف المدى.
               </p>
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -621,43 +622,8 @@ export const AdminServiceZonesManager: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 space-y-2">
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs font-black text-slate-900">أجرة المندوب الاسترشادية في هذه المنطقة</span>
-                  <input
-                    type="checkbox"
-                    checked={!!selectedZone.deliveryFee}
-                    onChange={(e) => updateSelectedZone({ deliveryFee: e.target.checked ? { min: 15, max: 20 } : undefined })}
-                    className="w-4 h-4 accent-[#FF5900]"
-                  />
-                </label>
-                {selectedZone.deliveryFee ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block">
-                      <span className="block text-[11px] font-bold text-slate-500 mb-1">من (جنيه)</span>
-                      <input
-                        type="number" min={0} step={1} dir="ltr"
-                        value={selectedZone.deliveryFee.min}
-                        onChange={(e) => updateSelectedZone({ deliveryFee: { ...selectedZone.deliveryFee!, min: Number(e.target.value) } })}
-                        className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="block text-[11px] font-bold text-slate-500 mb-1">إلى (جنيه)</span>
-                      <input
-                        type="number" min={0} step={1} dir="ltr"
-                        value={selectedZone.deliveryFee.max}
-                        onChange={(e) => updateSelectedZone({ deliveryFee: { ...selectedZone.deliveryFee!, max: Number(e.target.value) } })}
-                        className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
-                      />
-                    </label>
-                    {selectedZone.deliveryFee.max < selectedZone.deliveryFee.min && (
-                      <p className="col-span-2 text-[11px] font-bold text-red-600">الحد الأقصى أقل من الحد الأدنى.</p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-slate-500">بدون أجرة استرشادية لهذه المنطقة. العميل يدفع دائمًا رسم التوصيل المسجل في المتجر.</p>
-                )}
+              <div className="pt-2 border-t border-slate-100">
+                <ZonePriceEditor zone={selectedZone} onChange={(deliveryFee) => updateSelectedZone({ deliveryFee })} />
               </div>
             </div>
           )}
@@ -699,7 +665,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                       </div>
                       <p className="text-[10px] text-slate-500 mt-0.5">
                         {z.city} · {z.type === 'polygon' ? `مضلّع (${z.polygon?.length || 0} نقطة)` : `نطاق ${(z.radiusMeters / 1000).toFixed(1)} كم`}
-                        {z.deliveryFee && <span className="font-black text-[#08766b]"> · أجرة المندوب {z.deliveryFee.min}–{z.deliveryFee.max} ج</span>}
+                        {z.deliveryFee && <span className="font-black text-[#08766b]"> · توصيل {formatZonePrice(z.deliveryFee)}</span>}
                       </p>
                     </div>
 
@@ -736,6 +702,184 @@ export const AdminServiceZonesManager: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <ZonePriceTable
+        zones={config.zones}
+        selectedZoneId={selectedZoneId}
+        onSelect={focusZone}
+        onChange={(id, patch) =>
+          setConfig((prev) => ({ ...prev, zones: prev.zones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }))
+        }
+      />
     </div>
+  );
+};
+
+/** "25 ج", or "25–40 ج" when the price rises with distance. */
+function formatZonePrice(fee: ZoneDeliveryFee): string {
+  return fee.max > fee.min ? `${fee.min}–${fee.max} ج` : `${fee.min} ج`;
+}
+
+const priceInput =
+  'w-20 border border-slate-200 rounded-xl px-2.5 py-1.5 text-sm font-bold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-[#007d92] focus:border-transparent';
+
+/** The selected zone's price: one figure, or a range that rises with distance. */
+const ZonePriceEditor: React.FC<{
+  zone: ServiceZone;
+  onChange: (fee: ZoneDeliveryFee | undefined) => void;
+}> = ({ zone, onChange }) => {
+  const fee = zone.deliveryFee;
+  const rises = !!fee && fee.max > fee.min;
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-black text-slate-900">سعر التوصيل للعميل</span>
+        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={!!fee}
+            onChange={(e) => onChange(e.target.checked ? { min: 25, max: 25 } : undefined)}
+            className="w-4 h-4 accent-[#FF5900]"
+          />
+          <span>مسعّرة</span>
+        </label>
+      </div>
+      {fee ? (
+        <>
+          <label className="flex items-center gap-2">
+            <input
+              type="number" min={0} max={1000} step={1} dir="ltr"
+              value={fee.min}
+              onChange={(e) => {
+                const min = Number(e.target.value);
+                onChange({ min, max: rises ? Math.max(fee.max, min) : min });
+              }}
+              className={priceInput}
+              aria-label={`سعر التوصيل في ${zone.name}`}
+            />
+            <span className="text-xs font-bold text-slate-600">جنيه للمشوار</span>
+          </label>
+          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rises}
+              onChange={(e) => onChange({ min: fee.min, max: e.target.checked ? fee.min + 10 : fee.min })}
+              className="w-4 h-4 accent-[#FF5900]"
+            />
+            <span>يزيد مع المسافة للمشاوير البعيدة</span>
+          </label>
+          {rises && (
+            <label className="flex items-center gap-2 ps-6">
+              <span className="text-xs font-bold text-slate-500">حتى</span>
+              <input
+                type="number" min={fee.min} max={1000} step={1} dir="ltr"
+                value={fee.max}
+                onChange={(e) => onChange({ min: fee.min, max: Number(e.target.value) })}
+                className={priceInput}
+                aria-label={`أقصى سعر في ${zone.name}`}
+              />
+              <span className="text-xs font-bold text-slate-500">جنيه</span>
+            </label>
+          )}
+          {fee.max < fee.min && <p className="text-xs font-bold text-red-600">أقصى سعر أقل من السعر الأساسي.</p>}
+          <p className="text-xs text-slate-500 leading-relaxed">
+            يدفعه العميل عند الطلب لعنوان داخل المنطقة، مهما كان المتجر. كل متجر زيادة في نفس الطلب يضيف جزءًا من السعر.
+          </p>
+        </>
+      ) : (
+        <p className="text-xs text-slate-500">غير مسعّرة: يدفع العميل سعر التوصيل المسجل في بيانات كل متجر.</p>
+      )}
+    </div>
+  );
+};
+
+/** Every zone's price on one sheet, for changing prices without opening each zone. */
+const ZonePriceTable: React.FC<{
+  zones: ServiceZone[];
+  selectedZoneId: string;
+  onSelect: (zone: ServiceZone) => void;
+  onChange: (id: string, patch: Partial<ServiceZone>) => void;
+}> = ({ zones, selectedZoneId, onSelect, onChange }) => {
+  const priced = zones.filter((z) => z.active && z.deliveryFee).length;
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl" aria-labelledby="zone-prices-title">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 pb-3 border-b border-slate-100">
+        <h3 id="zone-prices-title" className="text-sm font-black text-slate-900">أسعار التوصيل حسب المنطقة</h3>
+        <p className="text-xs text-slate-500">
+          {priced} من {zones.length} منطقة مسعّرة ونشطة. التعديلات تُعتمد بزر «حفظ» أعلى الصفحة.
+        </p>
+      </header>
+      {zones.length === 0 ? (
+        <p className="px-4 py-6 text-xs text-slate-500">لا توجد مناطق بعد. أضف منطقة من القائمة ثم حدّد سعرها هنا.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-xs text-slate-500 text-start">
+                <th scope="col" className="px-4 py-2 text-start font-bold">المنطقة</th>
+                <th scope="col" className="px-2 py-2 text-start font-bold">الحالة</th>
+                <th scope="col" className="px-2 py-2 text-start font-bold">السعر (جنيه)</th>
+                <th scope="col" className="px-2 py-2 text-start font-bold">حتى، للمشاوير البعيدة</th>
+              </tr>
+            </thead>
+            <tbody>
+              {zones.map((z) => {
+                const fee = z.deliveryFee;
+                const selected = z.id === selectedZoneId;
+                return (
+                  <tr key={z.id} className={`border-t border-slate-100 ${selected ? 'bg-[#fff0e7]' : ''} ${z.active ? '' : 'text-slate-400'}`}>
+                    <td className="px-4 py-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelect(z)}
+                        className="flex items-center gap-2 font-black text-slate-900 hover:text-[#b83f00] text-start cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-[#007d92]"
+                      >
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: z.active ? z.color || '#FF5900' : '#64748B' }} />
+                        <span className={z.active ? '' : 'text-slate-400'}>{z.name}</span>
+                      </button>
+                    </td>
+                    <td className="px-2 py-2">
+                      <button
+                        type="button"
+                        onClick={() => onChange(z.id, { active: !z.active })}
+                        className={`px-2 py-1 rounded-lg text-xs font-black cursor-pointer ${z.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}
+                        aria-pressed={z.active}
+                      >
+                        {z.active ? 'نشطة' : 'موقوفة'}
+                      </button>
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="number" min={0} max={1000} step={1} dir="ltr"
+                        placeholder="سعر المتجر"
+                        value={fee ? fee.min : ''}
+                        onChange={(e) => {
+                          if (e.target.value === '') return onChange(z.id, { deliveryFee: undefined });
+                          const min = Number(e.target.value);
+                          onChange(z.id, { deliveryFee: { min, max: fee && fee.max > fee.min ? Math.max(fee.max, min) : min } });
+                        }}
+                        className={`${priceInput} w-24 placeholder:text-xs placeholder:font-normal`}
+                        aria-label={`سعر التوصيل في ${z.name}`}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="number" min={fee?.min ?? 0} max={1000} step={1} dir="ltr"
+                        disabled={!fee}
+                        placeholder="—"
+                        value={fee && fee.max > fee.min ? fee.max : ''}
+                        onChange={(e) => fee && onChange(z.id, { deliveryFee: { min: fee.min, max: e.target.value === '' ? fee.min : Number(e.target.value) } })}
+                        className={`${priceInput} w-24 disabled:bg-slate-50 disabled:text-slate-300`}
+                        aria-label={`أقصى سعر في ${z.name}`}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 };

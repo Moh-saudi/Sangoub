@@ -147,7 +147,7 @@ void main() {
     await _shot(tester, 'fare_offer_high');
   });
 
-  testWidgets('the store page shows the store fee, not the courier zone fare', (
+  testWidgets('the store page shows the zone price for the saved address', (
     tester,
   ) async {
     phone(tester, const Size(390, 760));
@@ -171,7 +171,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('10 ج.م توصيل'), findsOneWidget);
-    expect(find.text('15 ج.م توصيل'), findsNothing);
+    expect(find.text('15 ج.م توصيل'), findsOneWidget);
+    await _shot(tester, 'store_zone_price');
+
+    cart.setDeliveryLocation(address: '');
+    await tester.pumpAndSettle();
+    expect(find.text('التوصيل حسب منطقتك'), findsOneWidget);
   });
 }

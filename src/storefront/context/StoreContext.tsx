@@ -12,7 +12,7 @@ import { observeAppForeground } from '../../lib/appForeground';
 import { nextOfferBoundary, offerIsActive } from '../../utils/productOffers';
 import { getStoreSlug, matchStoreId } from '../../utils/storeAssets';
 import { loadDeliveryCoverage } from '../../lib/deliveryCoverage';
-import { storeDeliveryFee } from '../../utils/deliveryPricing';
+import { storeDeliveryEstimate } from '../../utils/deliveryPricing';
 import { calculateOptionsExtraPrice } from '../../utils/productOptions';
 
 import { StoreBanner, DEFAULT_SANGOUB_BANNERS } from '../types/banner';
@@ -1060,12 +1060,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [cartItems, stores]);
 
   const subtotal = useMemo(() => calculateCartSubtotal(cartItems), [cartItems]);
-  // The customer pays the store's delivery fee; checkout still confirms the
-  // server's quote before saving the order.
+  // Estimate with the zone price the server will charge for this address;
+  // checkout still confirms the server's quote before saving the order.
   const deliveryFee = useMemo(() => {
     if (cartItems.length === 0 || !cartStore) return 0;
-    return storeDeliveryFee(cartStore) ?? 0;
-  }, [cartItems.length, cartStore]);
+    const estimate = storeDeliveryEstimate(serviceZonesConfig, cartStore, serviceArea);
+    if (estimate && estimate.kind !== 'needs-area') return estimate.fee;
+    return typeof cartStore.deliveryFee === 'number' ? cartStore.deliveryFee : 0;
+  }, [cartItems.length, cartStore, serviceZonesConfig, serviceArea]);
 
   const serviceFee = useMemo(() => calculateServiceFee(subtotal), [subtotal]);
   const couponResult = useMemo(() => applyCouponDiscount(subtotal, appliedCoupon), [subtotal, appliedCoupon]);
