@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -11,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/supabase_service.dart';
+import 'core/services/visitor_tracker.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/app_config_provider.dart';
@@ -59,6 +62,7 @@ void main() async {
   } catch (_) {
     // The current session can still use the cart when storage is unavailable.
   }
+  unawaited(VisitorTracker.recordDailyVisit(preferences: cartPreferences));
   // The site version has no phone notifications: Firebase messaging stays off
   // in a browser and the app's in-page banners still show order updates.
   if (!kIsWeb) {

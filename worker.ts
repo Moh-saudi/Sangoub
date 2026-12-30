@@ -20,6 +20,7 @@ import { onRequest as authEmailStatus } from './functions/api/auth-email-status.
 import { onRequest as customerEmails } from './functions/api/customer-emails.ts';
 import { onRequest as jobApplication } from './functions/api/job-application.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
+import { onRequest as visitors } from './functions/api/visitors.ts';
 import {
   buildRobotsTxt,
   buildSitemapXml,
@@ -82,6 +83,7 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/customer-emails', customerEmails],
   ['/api/job-application', jobApplication],
   ['/api/user-avatar', userAvatar],
+  ['/api/visitors', visitors],
 ]);
 
 function withNoIndexHeader(response: Response): Response {
