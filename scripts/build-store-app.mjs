@@ -62,6 +62,9 @@ try {
     // The rendering engine is served from the site, which its security rules allow.
     '--no-web-resources-cdn',
     '--no-wasm-dry-run',
+    // Disable Flutter's deprecated service worker; the page is served at /
+    // from /store-app/, where the /store-app/ SW scope stalls load for 4s.
+    '--pwa-strategy=none',
     // No code generated at run time, as the page's security rules require.
     '--csp',
   ], { cwd: appRoot, env });

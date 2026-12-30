@@ -868,10 +868,38 @@ export async function lookupProductByBarcode(barcode: string) {
 
 // -- Google OAuth Helper ----------------------------------------------------
 export async function signInWithSupabaseGoogle(redirectTo?: string) {
+  const target = redirectTo || (typeof window !== 'undefined' ? window.location.href : undefined);
+
+  if (typeof window !== 'undefined') {
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      controller = new AbortController();
+      timer = setTimeout(() => controller?.abort(), 3000);
+      const res = await fetch('/api/auth/google/status', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const body = (await res.json().catch(() => null)) as { configured?: boolean } | null;
+        if (body?.configured === true) {
+          const startUrl =
+            '/api/auth/google/start?redirect_to=' + encodeURIComponent(target || window.location.href);
+          window.location.assign(startUrl);
+          return { provider: 'google', url: startUrl };
+        }
+      }
+    } catch {
+      // Fall back to Supabase OAuth when branded endpoint is unavailable or unconfigured.
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: redirectTo || (typeof window !== 'undefined' ? window.location.href : undefined),
+      redirectTo: target,
       queryParams: {
         access_type: 'offline',
         prompt: 'select_account',

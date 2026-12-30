@@ -394,7 +394,7 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      const updateUserRoleRow = async (rowId: string, fields: { role_id?: number; store_id: string | null }) => {
+      const updateUserRoleRow = async (rowId: string, fields: { role_id?: string | number; store_id: string | null }) => {
         let result = await client.from('user_roles').update({ ...fields, assigned_by: actor.uid }).eq('id', rowId);
         if (result.error && isMissingColumnError(result.error, 'assigned_by')) {
           result = await client.from('user_roles').update(fields).eq('id', rowId);

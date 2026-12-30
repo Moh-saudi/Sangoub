@@ -20,6 +20,7 @@ import { onRequest as authEmailStatus } from './functions/api/auth-email-status.
 import { onRequest as customerEmails } from './functions/api/customer-emails.ts';
 import { onRequest as jobApplication } from './functions/api/job-application.ts';
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
+import { onRequest as visitors } from './functions/api/visitors.ts';
 import {
   buildRobotsTxt,
   buildSitemapXml,
@@ -32,6 +33,11 @@ import type { TransferReceiptBucket } from './server/transferPayments.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
 import { isStoreAppPath, STORE_APP_HEADERS, STORE_APP_INDEX } from './server/storeAppPages.ts';
 import { authConfirmRedirect } from './server/authConfirmRedirect.ts';
+import {
+  handleGoogleOAuthCallback,
+  handleGoogleOAuthStart,
+  handleGoogleOAuthStatus,
+} from './server/handlers/google-oauth.ts';
 import { handleUnsubscribe, unsubscribeSecret } from './server/emailUnsubscribe.ts';
 import { supabaseAdminClient } from './server/supabaseAdmin.ts';
 
@@ -46,6 +52,8 @@ type Env = {
   RESEND_FROM_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 };
 
 type Execution = { waitUntil(task: Promise<unknown>): void };
@@ -75,6 +83,7 @@ const apiRoutes = new Map<string, Handler>([
   ['/api/customer-emails', customerEmails],
   ['/api/job-application', jobApplication],
   ['/api/user-avatar', userAvatar],
+  ['/api/visitors', visitors],
 ]);
 
 function withNoIndexHeader(response: Response): Response {
@@ -104,6 +113,38 @@ export default {
     if (pathname === '/auth/confirm' && (request.method === 'GET' || request.method === 'HEAD')) {
       const supabaseUrl = env.SUPABASE_URL || 'https://tvnsqatkaqyubeznhnmu.supabase.co';
       return authConfirmRedirect(url, supabaseUrl, origin);
+    }
+    if (
+      (pathname === '/qr' || pathname === '/event' || pathname.startsWith('/qr/')) &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      const target = new URL('/', origin);
+      target.searchParams.set('utm_source', 'qr');
+      if (pathname.startsWith('/qr/')) {
+        const slug = pathname.slice(4).trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+        if (slug) target.searchParams.set('utm_campaign', slug);
+      } else if (pathname === '/event') {
+        target.searchParams.set('utm_campaign', 'event');
+      }
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: target.href,
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+    }
+    if (pathname === '/api/auth/google/status' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return withSecurityHeaders(handleGoogleOAuthStatus(env));
+    }
+    if (pathname === '/api/auth/google/start' && request.method === 'GET') {
+      const response = await handleGoogleOAuthStart(request, env, origin);
+      return withSecurityHeaders(response);
+    }
+    if (pathname === '/api/auth/google/callback' && request.method === 'GET') {
+      const response = await handleGoogleOAuthCallback(request, env, origin);
+      return withSecurityHeaders(response);
     }
     if (pathname === '/api/osm/search' || pathname === '/api/osm/route') {
       const { ASSETS, CATALOG_IMAGES, ...osmEnv } = env;

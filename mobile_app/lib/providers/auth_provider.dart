@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/errors/app_error_messages.dart';
 import '../core/services/api_service.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/supabase_service.dart';
@@ -268,10 +269,8 @@ class AuthProvider with ChangeNotifier {
     }, fallbackMessage: 'تعذر إنشاء الحساب.');
   }
 
-  static const _openFailed =
-      'لم نتمكن من فتح صفحة الدخول الآن. حاول مرة أخرى أو سجّل الدخول بالبريد الإلكتروني.';
-  static const expiredProviderAttempt =
-      'انتهت محاولة الدخول السابقة. اضغط زر Google مرة واحدة وأكمل الدخول في الصفحة التي تفتح.';
+  static const _openFailed = AppErrorMessages.providerOpenFailed;
+  static const expiredProviderAttempt = AppErrorMessages.expiredProviderAttempt;
   static const appleUnavailable =
       'الدخول بحساب Apple سيتوفر قريبًا. يمكنك الآن الدخول بحساب Google أو بالبريد الإلكتروني.';
 
@@ -312,6 +311,23 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  Future<Uri?> _brandedGoogleAuthUri() async {
+    try {
+      final origin = kIsWeb ? Uri.base.origin : ApiService.baseUrl;
+      final response = await http
+          .get(Uri.parse('$origin/api/auth/google/status'))
+          .timeout(const Duration(seconds: 4));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['configured'] != true) return null;
+      return Uri.parse('$origin/api/auth/google/start').replace(
+        queryParameters: {'redirect_to': authRedirectUrl},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Opens the provider's page. Supabase's own helper forces an external
   /// browser for Google on Android, which fails on devices with no default
   /// browser (some emulators), so the URL is launched here with a fallback to
@@ -322,11 +338,18 @@ class AuthProvider with ChangeNotifier {
     await _runAuth<void>(() async {
       final Uri uri;
       try {
-        final response = await _supabase.client.auth.getOAuthSignInUrl(
-          provider: provider,
-          redirectTo: authRedirectUrl,
-        );
-        uri = Uri.parse(response.url);
+        final brandedUri = provider == OAuthProvider.google
+            ? await _brandedGoogleAuthUri()
+            : null;
+        if (brandedUri != null) {
+          uri = brandedUri;
+        } else {
+          final response = await _supabase.client.auth.getOAuthSignInUrl(
+            provider: provider,
+            redirectTo: authRedirectUrl,
+          );
+          uri = Uri.parse(response.url);
+        }
       } catch (error) {
         lastLaunchDiagnostic = '${name[0]}-URL-${error.runtimeType}';
         rethrow;
@@ -477,40 +500,8 @@ class AuthProvider with ChangeNotifier {
 
   String _friendlyAuthError(
     Object error, {
-    String fallbackMessage = 'فشلت عملية المصادقة.',
-  }) {
-    final message = error.toString().toLowerCase();
-    if (message.contains('invalid login credentials') ||
-        message.contains('invalid_credentials')) {
-      return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
-    }
-    if (message.contains('user already registered') ||
-        message.contains('email_exists')) {
-      return 'هذا البريد الإلكتروني مسجل بالفعل.';
-    }
-    if (message.contains('password should be at least') ||
-        message.contains('weak_password')) {
-      return 'كلمة المرور ضعيفة. أدخل 6 خانات على الأقل.';
-    }
-    if (message.contains('email not confirmed')) {
-      return 'أكد بريدك الإلكتروني من الرسالة التي أرسلناها ثم حاول الدخول.';
-    }
-    // A Google or Apple return that belongs to an older attempt, e.g. a
-    // second tap on the button or an old browser tab finished later.
-    if (message.contains('code challenge') ||
-        message.contains('code verifier') ||
-        message.contains('bad_code_verifier') ||
-        message.contains('flow_state') ||
-        message.contains('flow state')) {
-      return expiredProviderAttempt;
-    }
-    if (message.contains('redirect') ||
-        message.contains('provider is not enabled')) {
-      return _openFailed;
-    }
-    if (error is AuthException) return error.message;
-    return fallbackMessage;
-  }
+    String fallbackMessage = AppErrorMessages.authFallback,
+  }) => AppErrorMessages.auth(error, fallback: fallbackMessage);
 
   @override
   void dispose() {

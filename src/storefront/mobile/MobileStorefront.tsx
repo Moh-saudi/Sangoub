@@ -496,7 +496,7 @@ export const MobileStorefront: React.FC<MobileStorefrontProps> = ({
         onTouchEnd={handleTouchEnd}
         aria-label="سلايدر العروض الترويجية"
       >
-        <div className="relative w-full h-[120px]">
+        <div className="relative w-full aspect-[2/1]">
           {activeSlides.map((slide, index) => {
             const isActive = currentSlide === index;
             const hasImage = Boolean(slide.imageUrl || (slide.image && (slide.image.startsWith('http') || slide.image.startsWith('/'))));

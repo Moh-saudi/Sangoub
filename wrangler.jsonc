@@ -53,7 +53,10 @@
       "/login",
       "/register",
       "/checkout/*",
-      "/auth/confirm"
+      "/auth/confirm",
+      "/qr",
+      "/qr/*",
+      "/event"
     ]
   },
   "vars": {

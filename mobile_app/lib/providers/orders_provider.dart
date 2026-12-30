@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../core/errors/app_error_messages.dart';
 import '../core/services/api_service.dart';
 import '../core/services/supabase_service.dart';
 import '../models/order_model.dart';
@@ -100,7 +101,10 @@ class OrdersProvider with ChangeNotifier {
         }
       } catch (error) {
         if (_current(owner, epoch)) {
-          _errorMessage = error.toString().replaceFirst('Exception: ', '');
+          _errorMessage = AppErrorMessages.friendly(
+            error,
+            fallback: 'تعذر تحميل الطلبات حالياً.',
+          );
           debugPrint('Customer orders request failed: $error');
         }
       } finally {

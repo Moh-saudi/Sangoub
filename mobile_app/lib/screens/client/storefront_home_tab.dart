@@ -3,7 +3,6 @@ import '../../widgets/merchant_logo_card.dart';
 import '../../widgets/storefront_rail.dart';
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:google_fonts/google_fonts.dart';
@@ -85,41 +84,6 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
   final PageController _offersPageController = PageController(
     viewportFraction: .92,
   );
-
-  /// Width / height of each banner image. The slider is sized to the tallest
-  /// banner so every design, text and all, is shown whole instead of cropped.
-  final Map<String, double> _bannerAspects = {};
-
-  void _measureBanner(String url) {
-    if (_bannerAspects.containsKey(url) || !url.startsWith('http')) return;
-    if (url.toLowerCase().endsWith('.avif')) return;
-    _bannerAspects[url] = double.nan;
-    final stream = CachedNetworkImageProvider(
-      url,
-    ).resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener((info, _) {
-      stream.removeListener(listener);
-      final ratio = info.image.width / info.image.height;
-      if (mounted && ratio.isFinite && ratio > 0) {
-        setState(() => _bannerAspects[url] = ratio);
-      }
-    }, onError: (_, _) => stream.removeListener(listener));
-    stream.addListener(listener);
-  }
-
-  /// The narrowest (tallest) measured banner shape, kept to usual shapes.
-  double? _sliderAspect(List<Map<String, dynamic>> banners) {
-    double? tallest;
-    for (final banner in banners) {
-      final url = '${banner['imageUrl'] ?? banner['image'] ?? ''}';
-      _measureBanner(url);
-      final ratio = _bannerAspects[url];
-      if (ratio == null || ratio.isNaN) continue;
-      if (tallest == null || ratio < tallest) tallest = ratio;
-    }
-    return tallest?.clamp(1.5, 3.2);
-  }
 
   int _currentOfferIndex = 0;
   Timer? _offersTimer;
@@ -885,22 +849,20 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
           // ─── 1. سلايدر العروض الترويجية (Offers Slider) ─────────────
           if (banners.isNotEmpty && appConfig.isSectionEnabled('slider')) ...[
             const SizedBox(height: 10),
-            Builder(
-              builder: (context) {
-                final width = MediaQuery.sizeOf(context).width;
-                final aspect = _sliderAspect(banners);
-                final height = aspect == null
-                    ? CustomerCampaignTile.heightFor(
-                        MediaQuery.textScalerOf(context),
-                      )
-                    : (width * .92 - 8) / aspect;
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final availableWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                final height = CustomerCampaignTile.sliderHeightFor(
+                  availableWidth,
+                  MediaQuery.textScalerOf(context),
+                );
                 return SizedBox(
-                  height: height.clamp(110.0, 300.0),
+                  height: height,
                   child: PageView.builder(
                     controller: _offersPageController,
                     itemCount: banners.length,
-                    // Centre every banner so both edges show the same
-                    // margin, instead of the first one hugging the screen.
                     padEnds: true,
                     onPageChanged: (index) =>
                         setState(() => _currentOfferIndex = index),
@@ -933,6 +895,30 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
                 ),
               ),
             ],
+            const SizedBox(height: 12),
+          ] else if (appConfig.isFetching &&
+              appConfig.isSectionEnabled('slider')) ...[
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final availableWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                final height = CustomerCampaignTile.sliderHeightFor(
+                  availableWidth,
+                  MediaQuery.textScalerOf(context),
+                );
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: SkeletonShape(
+                    key: const Key('slider-skeleton'),
+                    width: double.infinity,
+                    height: height,
+                    radius: 16,
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 12),
           ],
         ],

@@ -64,6 +64,7 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
             email: p.email,
             phone: p.phone,
             role: p.role,
+            duty: p.staff_duty || '',
             avatarUrl: resolvedAvatar || null,
             storeId: sId,
             courierStatus: p.courier_status || 'active',
@@ -143,6 +144,7 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
         phone: body.phone || '',
         role: body.role || 'employee',
         courier_status: body.role === 'courier' ? (body.courierStatus || 'active') : null,
+        ...(body.duty ? { staff_duty: body.duty } : {}),
         vehicle_type: body.vehicleType || null,
         vehicle_plate: body.vehiclePlate || null,
         vehicle_make: body.vehicleMake || null,
@@ -190,6 +192,7 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
         has_thermal_box: Boolean(body.hasThermalBox),
         has_thermal_backpack: Boolean(body.hasThermalBackpack),
         courier_status: body.role === 'courier' ? (body.courierStatus || 'active') : null,
+        ...(body.duty !== undefined ? { staff_duty: body.duty || null } : {}),
         updated_at: new Date().toISOString()
       };
 

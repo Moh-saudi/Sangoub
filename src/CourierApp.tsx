@@ -260,6 +260,7 @@ export default function CourierApp() {
   const courierBell = useOrderBell(
     (feed.items || []).filter(order => order.orderStatus !== 'with_courier' && order.orderStatus !== 'delivered').map(order => order.id),
     'courier',
+    { ready: !feed.loading && !feed.error, scopeKey: uid || 'courier' },
   );
 
   // Dynamic product image cache directly resolved from Supabase products table

@@ -123,6 +123,7 @@ export interface UserManagementProps {
   stores: Store[];
   fixedStoreId?: string;
   mode?: "admin" | "merchant";
+  allowManagerDuty?: boolean;
   orders?: any[];
 }
 
@@ -228,7 +229,8 @@ function UserTableAvatar({
   );
 }
 
-export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = [] }: UserManagementProps) {
+export function UserManagement({ stores, fixedStoreId, mode = "admin", allowManagerDuty = false, orders = [] }: UserManagementProps) {
+  const canAssignManager = mode !== 'merchant' || Boolean(allowManagerDuty);
   const [users, setUsers] = useState<AccountRecord[]>([]);
   const [tab, setTab] = useState<AccountTab>('couriers');
   const [statusFilter, setStatusFilter] = useState('');
@@ -479,7 +481,14 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
     setEditingUser(user);
     setFormRole(user.role);
     const normalizedDuty = user.duty === 'kitchen' ? 'preparer' : user.duty;
-    setFormDuty((normalizedDuty as any) || (user.role === 'courier' ? 'preparer' : 'manager'));
+    const validRestaurantDuties = ['manager', 'cashier', 'accountant', 'preparer'];
+    const nextDuty =
+      user.role === 'restaurant'
+        ? normalizedDuty && validRestaurantDuties.includes(normalizedDuty)
+          ? (!canAssignManager && normalizedDuty === 'manager' ? 'cashier' : normalizedDuty)
+          : (canAssignManager ? 'manager' : 'cashier')
+        : 'preparer';
+    setFormDuty(nextDuty as 'manager' | 'cashier' | 'accountant' | 'preparer');
     setFormAdminDuty(
       user.role === 'admin' && (user.duty === 'call_center' || user.duty === 'accountant' || user.duty === 'super_admin')
         ? (user.duty as 'super_admin' | 'call_center' | 'accountant')
@@ -1836,7 +1845,29 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
 
                   {/* Interactive Role Cards (Tailored for Merchant Team or Global Admin) */}
                   {mode === 'merchant' ? (
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className={`grid grid-cols-2 ${canAssignManager ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-2.5`}>
+                      {canAssignManager && (
+                        <button
+                          type="button"
+                          onClick={() => { setFormRole('restaurant'); setFormDuty('manager'); }}
+                          className={`h-11 px-2.5 rounded-lg border text-right transition-all cursor-pointer flex items-center gap-2 ${
+                            formRole === 'restaurant' && formDuty === 'manager'
+                              ? 'border-teal-700 bg-teal-50/90 text-teal-950 ring-2 ring-teal-700/20 shadow-xs'
+                              : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center shrink-0">
+                            <span className="w-7 h-7 rounded-md bg-teal-100 text-teal-700 flex items-center justify-center">
+                              <ShieldCheck size={16} />
+                            </span>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold text-xs text-slate-900 truncate">مدير المتجر</p>
+                            <p className="sr-only">صلاحية كاملة على المتجر والطاقم</p>
+                          </div>
+                        </button>
+                      )}
+
                       {/* Merchant Role 1: Courier */}
                       <button
                         type="button"
@@ -1949,6 +1980,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         type="button"
                         onClick={() => {
                           setFormRole('restaurant');
+                          setFormDuty((prev) => ['manager', 'cashier', 'accountant', 'preparer'].includes(prev) ? prev : 'manager');
                           const targetId = selectedStoreId || fixedStoreId || stores[0]?.id || '';
                           if (targetId) handleStoreChange(targetId);
                         }}
@@ -2443,6 +2475,75 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                         <input type="hidden" name="storeId" value={primaryStoreId} />
                       )}
 
+                      {/* Always-visible Operational Duty Selector */}
+                      <div className="bg-white rounded-lg p-2.5 border border-emerald-200 shadow-2xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-bold text-emerald-950">
+                            المهمة التشغيلية بالمتجر *
+                          </label>
+                          <span className="text-[9px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-bold">
+                            يمكن تغييرها في أي وقت
+                          </span>
+                        </div>
+                        <input type="hidden" name="duty" value={formDuty} />
+                        <div className={`grid grid-cols-2 ${canAssignManager ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2`}>
+                          {canAssignManager && (
+                            <button
+                              type="button"
+                              onClick={() => setFormDuty('manager')}
+                              className={`px-2.5 py-2 rounded-lg border text-right transition-all cursor-pointer ${
+                                formDuty === 'manager'
+                                  ? 'border-teal-700 bg-teal-50 text-teal-950 ring-2 ring-teal-700/15 shadow-xs'
+                                  : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              <p className="font-bold text-[11px] text-slate-900">
+                                {isMultiBranch ? 'مدير الفروع' : 'مدير المتجر'}
+                              </p>
+                              <p className="text-[9px] text-slate-500 mt-0.5">
+                                {isMultiBranch ? 'صلاحية كاملة على الفروع' : 'صلاحية كاملة للمتجر'}
+                              </p>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setFormDuty('cashier')}
+                            className={`px-2.5 py-2 rounded-lg border text-right transition-all cursor-pointer ${
+                              formDuty === 'cashier'
+                                ? 'border-emerald-600 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-600/15 shadow-xs'
+                                : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            <p className="font-bold text-[11px] text-slate-900">كاشير</p>
+                            <p className="text-[9px] text-slate-500 mt-0.5">استقبال الطلبات فقط</p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormDuty('accountant')}
+                            className={`px-2.5 py-2 rounded-lg border text-right transition-all cursor-pointer ${
+                              formDuty === 'accountant'
+                                ? 'border-blue-600 bg-blue-50 text-blue-950 ring-2 ring-blue-600/15 shadow-xs'
+                                : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            <p className="font-bold text-[11px] text-slate-900">محاسب</p>
+                            <p className="text-[9px] text-slate-500 mt-0.5">التقارير والورديات فقط</p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormDuty('preparer')}
+                            className={`px-2.5 py-2 rounded-lg border text-right transition-all cursor-pointer ${
+                              formDuty === 'preparer'
+                                ? 'border-orange-600 bg-orange-50 text-orange-950 ring-2 ring-orange-600/15 shadow-xs'
+                                : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            <p className="font-bold text-[11px] text-slate-900">تحضير الطلبات</p>
+                            <p className="text-[9px] text-slate-500 mt-0.5">شاشة المطبخ فقط</p>
+                          </button>
+                        </div>
+                      </div>
+
                       {/* Store Details & Auto Address Display Card */}
                       {activeMerchantStore && (
                         <div className="bg-white rounded-lg p-2.5 border border-emerald-300 shadow-2xs space-y-2">
@@ -2512,27 +2613,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", orders = 
                             )}
                           </div>
 
-                          {/* Operational Duties & Delivery Settings */}
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
-                            <div>
-                              <label className="block text-slate-600 font-bold mb-0.5 text-[10px]">المهمة التشغيلية بالمتجر</label>
-                              <select
-                                name="duty"
-                                value={formDuty}
-                                onChange={(e) => setFormDuty(e.target.value as 'manager' | 'cashier' | 'accountant' | 'preparer')}
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] bg-white font-medium focus:border-emerald-600 focus:outline-none"
-                              >
-                                {mode !== 'merchant' && (
-                                  <option value="manager">
-                                    {isMultiBranch ? 'مدير الفروع (صلاحية كاملة على كل الفروع)' : 'مدير المتجر (صلاحية كاملة)'}
-                                  </option>
-                                )}
-                                <option value="cashier">كاشير ونقاط البيع (استقبال الطلبات فقط)</option>
-                                <option value="accountant">محاسب الفرع (التقارير والورديات فقط)</option>
-                                <option value="preparer">مسؤول جمع وتجهيز الطلبات (شاشة المطبخ فقط)</option>
-                              </select>
-                            </div>
-
+                          {/* Delivery Settings */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
                             <div>
                               <label className="block text-slate-600 font-bold mb-0.5 text-[10px]">نصف قطر التغطية (كم)</label>
                               <input

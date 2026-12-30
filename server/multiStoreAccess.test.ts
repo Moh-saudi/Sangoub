@@ -438,3 +438,144 @@ test('multi-store manager can create cashier in own branch (mapped away from man
   const listedCashier = (listRes.getBody().users || []).find((u: any) => u.uid === CASHIER_UID);
   assert.equal(listedCashier.duty, 'cashier');
 });
+
+test('admin-users updates preparer (kitchen_staff) to manager (store_owner) and to cashier cleanly', async (t) => {
+  const priorSecret = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = 'local-service-key';
+  t.after(() => {
+    if (priorSecret === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = priorSecret;
+  });
+
+  const TARGET_UID = '00000000-0000-4000-8000-000000000060';
+  let currentAssignments: Array<{ id: string; role_id: string; store_id: string | null }> = [
+    { id: 'ur-existing', role_id: 'kitchen_staff', store_id: STORE_A },
+  ];
+  let savedProfile: any = null;
+  const insertedRoleRows: Array<any> = [];
+  const deletedUrls: string[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const reqUrl = new URL(input instanceof Request ? input.url : input.toString());
+    const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const rawBody = init?.body ? String(init.body) : '';
+    const parsedBody = rawBody ? JSON.parse(rawBody) : null;
+
+    if (reqUrl.pathname === '/auth/v1/user') {
+      return json({
+        id: ADMIN_UID,
+        email: 'admin@sangoub.test',
+        email_confirmed_at: '2026-12-01T10:00:00Z',
+        user_metadata: { full_name: 'Admin' },
+      });
+    }
+    if (reqUrl.pathname === `/auth/v1/admin/users/${TARGET_UID}` && method === 'PUT') {
+      return json({ id: TARGET_UID, email: parsedBody.email });
+    }
+    if (reqUrl.pathname === '/rest/v1/profiles') {
+      if (method === 'POST' || method === 'PATCH') {
+        savedProfile = parsedBody;
+        return json([savedProfile]);
+      }
+      return json([{ id: ADMIN_UID, role: 'admin', full_name: 'Admin' }]);
+    }
+    if (reqUrl.pathname === '/rest/v1/roles') {
+      return json([
+        { id: 'super_admin', name_en: 'Super Admin', name_ar: 'مدير المنظومة' },
+        { id: 'store_owner', name_en: 'Store Owner', name_ar: 'مالك المتجر' },
+        { id: 'store_manager', name_en: 'Store Manager', name_ar: 'مدير المتجر' },
+        { id: 'kitchen_staff', name_en: 'Kitchen & Prep Staff', name_ar: 'طاقم المطبخ والتحضير' },
+      ]);
+    }
+    if (reqUrl.pathname === '/rest/v1/user_roles') {
+      if (method === 'GET' && reqUrl.searchParams.get('user_id') === `eq.${ADMIN_UID}`) {
+        return json([{ store_id: null, roles: { name_en: 'Super Admin', name_ar: 'مدير المنظومة' } }]);
+      }
+      if (method === 'GET' && reqUrl.searchParams.get('user_id') === `eq.${TARGET_UID}`) {
+        return json(currentAssignments);
+      }
+      if (method === 'POST') {
+        const row = { id: `ur-new-${insertedRoleRows.length + 1}`, ...parsedBody };
+        insertedRoleRows.push(row);
+        currentAssignments = [...currentAssignments, row];
+        return json(row);
+      }
+      if (method === 'DELETE') {
+        deletedUrls.push(reqUrl.search);
+        const idFilter = reqUrl.searchParams.get('id') || '';
+        const match = idFilter.match(/^in\.\((.+)\)$/);
+        if (match) {
+          const toDelete = match[1].split(',').map((s) => s.trim());
+          currentAssignments = currentAssignments.filter((r) => !toDelete.includes(r.id));
+        }
+        return json([]);
+      }
+    }
+    if (reqUrl.pathname === '/rest/v1/courier_verification' && method === 'DELETE') {
+      return json([]);
+    }
+    throw new Error(`Unexpected request: ${method} ${reqUrl.pathname}${reqUrl.search}`);
+  });
+
+  // 1) preparer (kitchen_staff) -> manager (store_owner)
+  const toManager = createRes();
+  await adminUsersHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer header.eyJpYXQiOjF9.sig' },
+      body: {
+        action: 'update',
+        uid: TARGET_UID,
+        role: 'restaurant',
+        duty: 'manager',
+        fullName: 'مستر عمر',
+        email: 'amr@san.com',
+        phone: '01011112222',
+        storeId: STORE_A,
+        storeIds: [STORE_A],
+      },
+    },
+    toManager.res,
+  );
+
+  assert.equal(toManager.getStatus(), 200);
+  assert.equal(savedProfile.staff_duty, 'manager');
+  assert.equal(insertedRoleRows.length, 1);
+  assert.equal(insertedRoleRows[0].role_id, 'store_owner');
+  assert.equal(insertedRoleRows[0].store_id, STORE_A);
+  assert.ok(deletedUrls.some((s) => s.includes('ur-existing')));
+  assert.deepEqual(
+    currentAssignments.map((r) => ({ role_id: r.role_id, store_id: r.store_id })),
+    [{ role_id: 'store_owner', store_id: STORE_A }],
+  );
+
+  // 2) Reset to preparer (kitchen_staff) -> cashier (keeps kitchen_staff, updates staff_duty='cashier')
+  currentAssignments = [{ id: 'ur-prep', role_id: 'kitchen_staff', store_id: STORE_A }];
+  insertedRoleRows.length = 0;
+  deletedUrls.length = 0;
+
+  const toCashier = createRes();
+  await adminUsersHandler(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer header.eyJpYXQiOjF9.sig' },
+      body: {
+        action: 'update',
+        uid: TARGET_UID,
+        role: 'restaurant',
+        duty: 'cashier',
+        fullName: 'مستر عمر',
+        email: 'amr@san.com',
+        phone: '01011112222',
+        storeId: STORE_A,
+        storeIds: [STORE_A],
+      },
+    },
+    toCashier.res,
+  );
+
+  assert.equal(toCashier.getStatus(), 200);
+  assert.equal(savedProfile.staff_duty, 'cashier');
+  assert.equal(insertedRoleRows.length, 0);
+  assert.equal(deletedUrls.length, 0);
+});

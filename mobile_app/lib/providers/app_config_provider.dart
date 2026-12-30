@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/services/supabase_service.dart';
 
@@ -322,9 +323,86 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
     return section.first['enabled'] != false;
   }
 
-  AppConfigProvider({this.loadContent, this.loadPopups, this.sendPopupEvent}) {
+  AppConfigProvider({
+    this.loadContent,
+    this.loadPopups,
+    this.sendPopupEvent,
+    SharedPreferences? preferences,
+  }) : _preferences = preferences {
+    if (preferences != null) {
+      _restoreFromPreferences(preferences);
+    } else if (loadContent == null) {
+      unawaited(_restoreSavedContent());
+    }
     WidgetsBinding.instance.addObserver(this);
     unawaited(refresh());
+  }
+
+  static const _savedContentKey = 'sangoub_app_content_v1';
+  static const _cachedKeys = <String>{
+    'config',
+    'campaigns',
+    'martBanner',
+    'disabledCategories',
+    'disabledStoreTypes',
+    'archivedStoreIds',
+    'newAppStoreIds',
+    'categoryOverrides',
+    'launchPopup',
+    'launchPopups',
+  };
+
+  final SharedPreferences? _preferences;
+  bool _loadedFromServer = false;
+  bool _isFetching = false;
+  int _retryCount = 0;
+  Timer? _retryTimer;
+
+  bool get isFetching => _isFetching;
+
+  bool get _shouldPersist => loadContent == null || _preferences != null;
+
+  void _restoreFromPreferences(SharedPreferences prefs) {
+    try {
+      final saved = prefs.getString(_savedContentKey);
+      if (saved == null || _disposed || _loadedFromServer) return;
+      final decoded = jsonDecode(saved);
+      if (decoded is! Map) return;
+      applyContent(Map<String, dynamic>.from(decoded));
+      _isLoading = false;
+    } catch (error) {
+      debugPrint('Saved app content could not be read: $error');
+    }
+  }
+
+  Future<void> _restoreSavedContent() async {
+    try {
+      final prefs = _preferences ?? await SharedPreferences.getInstance();
+      if (_disposed || _loadedFromServer) return;
+      _restoreFromPreferences(prefs);
+      if (!_disposed &&
+          (_offersBanners.isNotEmpty || _homeSections.isNotEmpty)) {
+        notifyListeners();
+      }
+    } catch (error) {
+      debugPrint('Saved app content could not be loaded: $error');
+    }
+  }
+
+  Future<void> _saveContent(Map<String, dynamic> content) async {
+    if (!_shouldPersist) return;
+    try {
+      final trimmed = <String, dynamic>{};
+      for (final key in _cachedKeys) {
+        if (content.containsKey(key)) {
+          trimmed[key] = content[key];
+        }
+      }
+      final prefs = _preferences ?? await SharedPreferences.getInstance();
+      await prefs.setString(_savedContentKey, jsonEncode(trimmed));
+    } catch (error) {
+      debugPrint('App content could not be saved on the device: $error');
+    }
   }
 
   /// Reads the raw app_content value; tests pass their own.
@@ -353,7 +431,7 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       schema: 'public',
       table: 'app_content',
       callback: (_) {
-        if (!_disposed && !_isLoading) unawaited(refresh());
+        if (!_disposed && !_isFetching) unawaited(refresh());
       },
     );
     return channel.subscribe();
@@ -363,7 +441,7 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   /// returns to the app, not only one who restarts it.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || _disposed || _isLoading) return;
+    if (state != AppLifecycleState.resumed || _disposed || _isFetching) return;
     final last = _lastRefresh;
     if (last != null && DateTime.now().difference(last) < _resumeRefreshGap) {
       return;
@@ -374,6 +452,7 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _retryTimer?.cancel();
     final channel = _contentChannel;
     if (channel != null) {
       unawaited(_supabase.client.removeChannel(channel));
@@ -383,8 +462,12 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   }
 
   Future<void> refresh() async {
+    _retryTimer?.cancel();
     _lastRefresh = DateTime.now();
-    _isLoading = true;
+    _isFetching = true;
+    if (_offersBanners.isEmpty && !_loadedFromServer) {
+      _isLoading = true;
+    }
     _errorMessage = null;
     notifyListeners();
     try {
@@ -395,14 +478,28 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
           ? Map<String, dynamic>.from(rawContent)
           : <String, dynamic>{};
 
+      _loadedFromServer = true;
+      _retryCount = 0;
       applyContent(content);
+      unawaited(_saveContent(content));
       if (loadContent == null && _contentChannel == null && !_disposed) {
         _contentChannel = _subscribeToAppContent();
       }
     } catch (error) {
       _errorMessage = 'تعذر تحميل إعدادات الصفحة الرئيسية من Supabase.';
       debugPrint('Supabase app content error: $error');
+      if (!_disposed &&
+          !_loadedFromServer &&
+          loadContent == null &&
+          _retryCount < 2) {
+        _retryCount++;
+        final delay = Duration(seconds: _retryCount * 3);
+        _retryTimer = Timer(delay, () {
+          if (!_disposed && !_loadedFromServer) unawaited(refresh());
+        });
+      }
     } finally {
+      _isFetching = false;
       _isLoading = false;
       if (!_disposed) notifyListeners();
     }

@@ -140,7 +140,7 @@ const CURATED_IMAGE_PATTERNS: Array<{
   },
   {
     keywords: ['مكرونة', 'مكرونه', 'سباغيتي', 'pasta', 'spaghetti', 'الملكة', 'ريجينا', 'إيطاليانو'],
-    url: 'https://images.unsplash.com/photo-1621996346565-e3d5d6281292?auto=format&fit=crop&w=600&q=80',
+    url: '/api/catalog-images?key=catalog%2Fproducts%2F36b8c23a-c310-41e9-87a8-e9c4ebc21b14%2Fd9820933-d66d-43e4-a9ea-333e5b20b072.webp',
     label: 'مكرونة إيطالية فاخرة',
   },
   {

@@ -105,7 +105,7 @@ import {
   generateMerchantJournalEntries,
   calculateTopSellingProducts,
 } from "../utils/orderCalculations.ts";
-import { ringOrderBell, unlockOrderBell, useOrderBell } from "../utils/orderBell.ts";
+import { useOrderBell } from "../utils/orderBell.ts";
 import { OrderAlertsSwitch } from "./OrderAlertsSwitch.tsx";
 
 interface RestaurantPortalProps {
@@ -143,6 +143,7 @@ interface RestaurantPortalProps {
   feedOnline?: boolean;
   feedLive?: boolean;
   feedUpdatedAt?: string;
+  ordersReady?: boolean;
   historyBusy?: boolean;
   historyLoaded?: boolean;
   historyCursor?: boolean;
@@ -170,6 +171,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   feedOnline,
   feedLive,
   feedUpdatedAt,
+  ordersReady = true,
   historyBusy,
   historyLoaded,
   historyCursor,
@@ -543,12 +545,29 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   const sectionFromPath=()=>Object.keys(slugs).find(key=>slugs[key]===location.pathname.split('/')[2])||'dashboard';
   const [activeTab,setActiveTab]=useState(sectionFromPath);
   // New orders ring the school bell on every page of the dashboard, every
-  // 20 seconds, until the store starts preparing them.
-  const waitingOrderIds = useMemo(
-    () => orders.filter(order => order.orderStatus === 'received' || order.orderStatus === 'pending').map(order => order.id),
-    [orders],
-  );
-  const bell = useOrderBell(waitingOrderIds, 'merchant', 20000);
+  // 20 seconds, only for newly arrived orders belonging to this store until
+  // the store starts preparing them.
+  const waitingOrderIds = useMemo(() => {
+    const activeStoreId = userStore?.id || '';
+    if (!activeStoreId) return [];
+    return orders
+      .filter((order) => {
+        const belongsToStore =
+          (order.storeId && matchStoreId(order.storeId, activeStoreId)) ||
+          (Array.isArray(order.storeIds) &&
+            order.storeIds.some((sid) => matchStoreId(sid, activeStoreId)));
+        if (!belongsToStore) return false;
+        const ticketStatus = order.kitchenStatus?.[activeStoreId];
+        const effectiveStatus = ticketStatus || order.orderStatus;
+        return effectiveStatus === 'received' || effectiveStatus === 'pending';
+      })
+      .map((order) => order.id);
+  }, [orders, userStore?.id]);
+  useOrderBell(waitingOrderIds, 'merchant', {
+    repeatEveryMs: 20000,
+    ready: ordersReady,
+    scopeKey: userStore?.id || '',
+  });
   function navigateSection(key:string){setActiveTab(key);window.history.pushState({},'', '/merchant/'+slugs[key]+location.search);}
   useEffect(()=>{const changed=()=>setActiveTab(sectionFromPath());window.addEventListener('popstate',changed);return()=>window.removeEventListener('popstate',changed);},[]);
 
@@ -3510,6 +3529,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               stores={stores}
               fixedStoreId={userStore.id}
               mode="merchant"
+              allowManagerDuty={currentProfile.role === 'admin'}
               orders={orders}
             />
           ) : (

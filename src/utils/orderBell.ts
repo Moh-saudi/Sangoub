@@ -9,6 +9,101 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export type BellKind = 'merchant' | 'courier';
 
+export interface OrderBellState {
+  scopeKey: string;
+  initialized: boolean;
+  seenIds: Set<string>;
+  arrivedIds: Set<string>;
+}
+
+export interface OrderBellReconcileResult {
+  state: OrderBellState;
+  shouldRingNow: boolean;
+  shouldRepeat: boolean;
+}
+
+export interface UseOrderBellOptions {
+  repeatEveryMs?: number;
+  ready?: boolean;
+  scopeKey?: string;
+}
+
+export function createOrderBellState(scopeKey = ''): OrderBellState {
+  return {
+    scopeKey,
+    initialized: false,
+    seenIds: new Set<string>(),
+    arrivedIds: new Set<string>(),
+  };
+}
+
+/**
+ * Pure transition helper for new-order bell detection:
+ * - Resets when `scopeKey` changes (e.g. switching stores or accounts).
+ * - Waits until `ready` is true so initial empty loading state never causes
+ *   pre-existing orders to look newly arrived.
+ * - Treats the first ready snapshot for a scope as the baseline (no ring, no repeat).
+ * - Tracks `seenIds` monotonically within a scope so transient reloads never re-ring old ids.
+ * - Only repeats while at least one id that genuinely arrived after init remains active.
+ */
+export function reconcileOrderBellState(
+  state: OrderBellState,
+  currentIds: string[],
+  ready: boolean,
+  scopeKey: string,
+): OrderBellReconcileResult {
+  const base = state.scopeKey !== scopeKey ? createOrderBellState(scopeKey) : state;
+
+  if (!ready) {
+    return {
+      state: {
+        scopeKey,
+        initialized: false,
+        seenIds: new Set<string>(),
+        arrivedIds: new Set<string>(),
+      },
+      shouldRingNow: false,
+      shouldRepeat: false,
+    };
+  }
+
+  const currentSet = new Set(currentIds);
+
+  if (!base.initialized) {
+    return {
+      state: {
+        scopeKey,
+        initialized: true,
+        seenIds: currentSet,
+        arrivedIds: new Set<string>(),
+      },
+      shouldRingNow: false,
+      shouldRepeat: false,
+    };
+  }
+
+  const newlyArrived = currentIds.filter(id => !base.seenIds.has(id));
+  const nextSeen = new Set(base.seenIds);
+  for (const id of currentSet) nextSeen.add(id);
+
+  const nextArrived = new Set<string>();
+  for (const id of base.arrivedIds) {
+    if (currentSet.has(id)) nextArrived.add(id);
+  }
+  for (const id of newlyArrived) nextArrived.add(id);
+
+  return {
+    state: {
+      scopeKey,
+      initialized: true,
+      seenIds: nextSeen,
+      arrivedIds: nextArrived,
+    },
+    shouldRingNow: newlyArrived.length > 0,
+    shouldRepeat: nextArrived.size > 0,
+  };
+}
+
 const SETTING_KEY = 'sangoub_order_bell_enabled';
 let context: AudioContext | null = null;
 const listeners = new Set<() => void>();
@@ -119,34 +214,41 @@ export function ringOrderBell(kind: BellKind): boolean {
 }
 
 /**
- * Rings when a new id appears in `ids` (not for those already there when the
- * screen opened). With `repeatEveryMs`, keeps ringing while any id remains,
- * like a store tablet that rings until the order is taken.
+ * Rings when a genuinely new id appears in `ids` after the feed is ready
+ * (never for ids already present on initial load). With `repeatEveryMs`, keeps
+ * ringing only while a newly arrived id remains active.
  */
-export function useOrderBell(ids: string[], kind: BellKind, repeatEveryMs?: number) {
+export function useOrderBell(
+  ids: string[],
+  kind: BellKind,
+  options?: number | UseOrderBellOptions,
+) {
+  const normalized = typeof options === 'number'
+    ? { repeatEveryMs: options, ready: true, scopeKey: '' }
+    : {
+        repeatEveryMs: options?.repeatEveryMs,
+        ready: options?.ready ?? true,
+        scopeKey: options?.scopeKey ?? '',
+      };
+  const { repeatEveryMs, ready, scopeKey } = normalized;
   const { enabled: on, unlocked } = useOrderBellState();
-  const previous = useRef<Set<string> | null>(null);
-  const [waiting, setWaiting] = useState(false);
+  const stateRef = useRef<OrderBellState>(createOrderBellState(scopeKey));
+  const [repeating, setRepeating] = useState(false);
   const key = [...ids].sort().join('|');
 
   useEffect(() => {
-    const current = new Set(key ? key.split('|') : []);
-    const known = previous.current;
-    previous.current = current;
-    if (!known) {
-      setWaiting(current.size > 0);
-      return;
-    }
-    const arrived = [...current].some(id => !known.has(id));
-    if (arrived) ringOrderBell(kind);
-    setWaiting(current.size > 0);
-  }, [key, kind]);
+    const currentIds = key ? key.split('|') : [];
+    const result = reconcileOrderBellState(stateRef.current, currentIds, ready, scopeKey);
+    stateRef.current = result.state;
+    if (result.shouldRingNow) ringOrderBell(kind);
+    setRepeating(result.shouldRepeat);
+  }, [key, kind, ready, scopeKey]);
 
   useEffect(() => {
-    if (!repeatEveryMs || !waiting || !on) return;
+    if (!repeatEveryMs || !repeating || !on) return;
     const timer = setInterval(() => ringOrderBell(kind), repeatEveryMs);
     return () => clearInterval(timer);
-  }, [repeatEveryMs, waiting, on, kind]);
+  }, [repeatEveryMs, repeating, on, kind]);
 
   return { enabled: on, unlocked };
 }

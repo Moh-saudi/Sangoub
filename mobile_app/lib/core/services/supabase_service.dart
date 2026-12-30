@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/user_model.dart';
@@ -31,6 +32,17 @@ class SupabaseService {
         pkceAsyncStorage: ResilientPkceStorage(),
       ),
     );
+    if (kIsWeb &&
+        Supabase.instance.client.auth.currentSession == null &&
+        Uri.base.fragment.contains('refresh_token=')) {
+      final params = Uri.splitQueryString(Uri.base.fragment);
+      final refreshToken = params['refresh_token'];
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        try {
+          await Supabase.instance.client.auth.setSession(refreshToken);
+        } catch (_) {}
+      }
+    }
   }
 
   User? get currentUser => client.auth.currentUser;

@@ -42,7 +42,7 @@ const sections = [
   { id: "product-gallery", label: "معرض صور الأصناف", hint: "مكتبة صور المنتجات المشتركة لجميع التجار", icon: ImageIcon },
   { id: "notifications", group: "التسويق", label: "مركز الإشعارات الموحد", hint: "إرسال وتتبع إشعارات الموبايل والويب", icon: Bell },
   { id: "offers", label: "عروض المنتجات", hint: "المنتجات المخفّضة على الموقع", icon: Tag },
-  { id: "visitors", label: "عدد الزوار", hint: "إجمالي زوار الموقع وزوار اليوم", icon: LayoutDashboard },
+  { id: "visitors", label: "الزوار والتحليلات", hint: "الزيارات، المنصات، التحويل ومصادر الحملات", icon: LayoutDashboard },
   { id: "content", label: "واجهة التطبيق والحملات", hint: "الأقسام والسلايدر والتشغيل", icon: PanelsTopLeft },
   { id: "service-zones", label: "مناطق التغطية والخريطة", hint: "تقييد نطاق التوصيل على الخريطة", icon: MapPin },
   { id: "coupons", label: "أكواد الخصم", hint: "قسائم خصم الطلبات", icon: TicketPercent },
