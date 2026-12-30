@@ -2,6 +2,8 @@
 // whether they are receiving orders, moving or standing, and whether the
 // app is still reporting. One row per courier in public.courier_presence.
 
+export type CourierLocationStatus = 'ok' | 'gps_off' | 'permission_denied' | 'unknown';
+
 export type PresenceRow = {
   courier_id: string;
   receiving: boolean | null;
@@ -17,6 +19,7 @@ export type PresenceRow = {
   last_moved_at: string | null;
   last_seen_at: string;
   app_version: string | null;
+  location_status?: CourierLocationStatus | null;
 };
 
 export type PresencePoint = {
@@ -31,9 +34,24 @@ export type PresenceUpdate = {
   receiving?: boolean;
   point?: PresencePoint | null;
   appVersion?: string | null;
+  locationStatus?: CourierLocationStatus | null;
 };
 
-export type PresenceState = 'moving' | 'stopped' | 'off' | 'lost' | 'offline';
+export type PresenceState = 'moving' | 'stopped' | 'gps_off' | 'off' | 'lost' | 'offline';
+
+const LOCATION_STATUS_VALUES = new Set<CourierLocationStatus>([
+  'ok',
+  'gps_off',
+  'permission_denied',
+  'unknown',
+]);
+
+/** Validates the phone location status reported by the courier app. */
+export function readLocationStatus(value: unknown): CourierLocationStatus | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase() as CourierLocationStatus;
+  return LOCATION_STATUS_VALUES.has(normalized) ? normalized : null;
+}
 
 /** A courier is moving when they left a 40 m circle or report driving speed. */
 const MOVE_METERS = 40;
@@ -87,9 +105,15 @@ export function nextPresenceRow(courierId: string, prev: PresenceRow | null, upd
     last_moved_at: null,
     last_seen_at: nowIso,
     app_version: null,
+    location_status: null,
   };
   row.last_seen_at = nowIso;
   if (update.appVersion) row.app_version = String(update.appVersion).slice(0, 32);
+  if (update.locationStatus !== undefined) {
+    row.location_status = update.locationStatus;
+  } else if (update.point) {
+    row.location_status = 'ok';
+  }
   if (typeof update.receiving === 'boolean' && update.receiving !== row.receiving) {
     row.receiving = update.receiving;
     row.receiving_changed_at = nowIso;
@@ -123,13 +147,17 @@ export function classifyPresence(row: PresenceRow | null | undefined, nowMs: num
 } {
   if (!row) return { state: 'offline', stoppedSince: null };
   const silentFor = nowMs - new Date(row.last_seen_at).getTime();
+  const isGpsBlocked = row.location_status === 'gps_off' || row.location_status === 'permission_denied';
   if (row.receiving) {
     if (silentFor > RECEIVING_SILENCE_MS) return { state: 'lost', stoppedSince: null };
+    if (isGpsBlocked) return { state: 'gps_off', stoppedSince: null };
     const movedAt = row.last_moved_at ? new Date(row.last_moved_at).getTime() : 0;
     if (movedAt && nowMs - movedAt <= MOVING_WINDOW_MS) return { state: 'moving', stoppedSince: null };
     return { state: 'stopped', stoppedSince: row.last_moved_at };
   }
-  return { state: silentFor > IDLE_SILENCE_MS ? 'offline' : 'off', stoppedSince: null };
+  if (silentFor > IDLE_SILENCE_MS) return { state: 'offline', stoppedSince: null };
+  if (isGpsBlocked) return { state: 'gps_off', stoppedSince: null };
+  return { state: 'off', stoppedSince: null };
 }
 
 type PresenceClient = {
@@ -144,7 +172,17 @@ export async function recordCourierPresence(client: PresenceClient, courierId: s
     if (readError) throw readError;
     const row = nextPresenceRow(courierId, (prev as PresenceRow | null) ?? null, update, new Date().toISOString());
     const { error } = await client.from('courier_presence').upsert(row, { onConflict: 'courier_id' });
-    if (error) throw error;
+    if (error) {
+      const msg = String((error as any)?.message || '');
+      const code = String((error as any)?.code || '');
+      if (code === '42703' || msg.includes('location_status')) {
+        const { location_status: _dropped, ...legacyRow } = row;
+        const retry = await client.from('courier_presence').upsert(legacyRow, { onConflict: 'courier_id' });
+        if (retry.error) throw retry.error;
+        return;
+      }
+      throw error;
+    }
   } catch (error) {
     console.warn('Courier presence update failed:', error);
   }

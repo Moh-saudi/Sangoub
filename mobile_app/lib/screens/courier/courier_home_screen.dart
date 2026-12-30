@@ -52,6 +52,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   late final CourierController _controller;
   AudioPlayer? _ring;
   AudioPlayer? _call;
+  Timer? _ringWatchdog;
   StreamSubscription<void>? _pushes;
   Set<String>? _knownTasks;
   bool _requestOpen = false;
@@ -129,6 +130,8 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_watchTasks);
     unawaited(_pushes?.cancel());
+    _ringWatchdog?.cancel();
+    _ringWatchdog = null;
     unawaited(_ring?.dispose());
     unawaited(_call?.dispose());
     if (widget.controller == null) _controller.dispose();
@@ -161,17 +164,49 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
 
   Future<void> _startRinging() async {
     unawaited(HapticFeedback.heavyImpact());
+    if (_underTest) return;
     try {
       if (await _muted() || !_requestOpen) return;
       final player = _ring ??= AudioPlayer();
+      await player.setAudioContext(
+        AudioContext(
+          android: const AudioContextAndroid(
+            isSpeakerphoneOn: false,
+            stayAwake: true,
+            contentType: AndroidContentType.sonification,
+            usageType: AndroidUsageType.notificationRingtone,
+            audioFocus: AndroidAudioFocus.gain,
+          ),
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playback,
+            options: const {AVAudioSessionOptions.mixWithOthers},
+          ),
+        ),
+      );
       await player.setReleaseMode(ReleaseMode.loop);
       await player.play(AssetSource('sounds/sangoub_courier_call.wav'));
+      _ringWatchdog?.cancel();
+      _ringWatchdog = Timer.periodic(const Duration(seconds: 2), (_) async {
+        if (!_requestOpen || !mounted) {
+          _ringWatchdog?.cancel();
+          _ringWatchdog = null;
+          return;
+        }
+        unawaited(HapticFeedback.heavyImpact());
+        try {
+          if (player.state != PlayerState.playing) {
+            await player.play(AssetSource('sounds/sangoub_courier_call.wav'));
+          }
+        } catch (_) {}
+      });
     } catch (_) {
       // The vibration above still tells the courier.
     }
   }
 
   Future<void> _stopRinging() async {
+    _ringWatchdog?.cancel();
+    _ringWatchdog = null;
     try {
       await _ring?.stop();
     } catch (_) {}

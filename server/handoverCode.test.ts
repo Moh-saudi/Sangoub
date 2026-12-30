@@ -30,4 +30,7 @@ test('only the exact four digits are accepted', () => {
   assert.equal(handoverCodeMatches(code, code === '0000' ? '0001' : '0000'), false);
   assert.equal(handoverCodeMatches(code, '12345'), false);
   assert.equal(handoverCodeMatches(code, 1234), false);
+  assert.equal(handoverCodeMatches(code, ''), false);
+  assert.equal(handoverCodeMatches(code, undefined), false);
+  assert.equal(handoverCodeMatches(code, null), false);
 });

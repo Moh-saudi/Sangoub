@@ -33,10 +33,12 @@ class CourierController extends ChangeNotifier {
     Future<Position?> Function()? quickPosition,
     Future<bool> Function()? wantedAvailable,
     Future<void> Function(bool value)? rememberAvailable,
+    Future<String> Function()? locationStatusCheck,
   }) : _service = service ?? CourierService(),
        _quickPosition = quickPosition ?? _phoneQuickPosition,
        _wantedAvailable = wantedAvailable ?? _readWantedAvailable,
        _rememberAvailable = rememberAvailable ?? _writeWantedAvailable,
+       _locationStatusCheck = locationStatusCheck ?? _detectLocationStatus,
        _positions = positions ?? _foregroundPositions,
        _tripPositions = tripPositions ?? positions ?? _tripForegroundPositions,
        _permission = ensurePermission ?? _ensurePermission,
@@ -80,6 +82,22 @@ class CourierController extends ChangeNotifier {
   }
 
   final Future<void> Function(bool value) _rememberAvailable;
+  final Future<String> Function() _locationStatusCheck;
+
+  static Future<String> _detectLocationStatus() async {
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return 'gps_off';
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return 'permission_denied';
+      }
+      return 'ok';
+    } catch (_) {
+      return 'unknown';
+    }
+  }
 
   /// The courier's own choice to take nearby requests, kept on the phone so
   /// it outlives the app being closed or carrying an order.
@@ -201,11 +219,15 @@ class CourierController extends ChangeNotifier {
   }
 
   /// While not receiving, a light signal so the fleet map shows the app is
-  /// running. While receiving, the location renewals already say so.
+  /// running and whether GPS or location permission is blocked.
   Future<void> _reportPresence() async {
     if (_available || _disposed) return;
     try {
-      await _service.presence(appVersion: await _appVersion());
+      final status = await _locationStatusCheck();
+      await _service.presence(
+        appVersion: await _appVersion(),
+        locationStatus: status,
+      );
     } catch (_) {
       // The next signal tries again.
     }
@@ -450,6 +472,10 @@ class CourierController extends ChangeNotifier {
     } catch (error) {
       _stopFollowing();
       _available = false;
+      final msg = error is ApiRequestException ? error.message : '';
+      if (msg.contains('خدمة الموقع') || msg.contains('بالوصول إلى موقعك')) {
+        unawaited(_reportPresence());
+      }
       if (!quiet) {
         _error =
             error is ApiRequestException &&

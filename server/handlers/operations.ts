@@ -6,7 +6,7 @@ import { advanceStoreTicket } from '../storeTicket.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { nearbyDispatch, nearbyDispatchActions, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
-import { classifyPresence, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
+import { classifyPresence, readLocationStatus, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
@@ -150,12 +150,13 @@ export default async function handler(req: any, res: any) {
    const client = supabaseAdminClient();
    const nowMs = Date.now();
    const nowIso = new Date(nowMs).toISOString();
-   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes] = await Promise.all([
+   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes] = await Promise.all([
     client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate'),
     client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
     client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
     client.from('courier_presence').select('*'),
+    client.from('nearby_dispatch_settings').select('radius_meters,enabled').eq('id', true).maybeSingle(),
    ]);
    // Missing before the presence table exists; the map then works as before.
    const presenceById = new Map<string, PresenceRow>(
@@ -273,10 +274,15 @@ export default async function handler(req: any, res: any) {
      speedKmh: presence?.speed != null && presenceState.state === 'moving' ? Math.round(Number(presence.speed) * 3.6) : null,
      accuracyMeters: presence?.accuracy != null ? Math.round(Number(presence.accuracy)) : null,
      appVersion: presence?.app_version ?? null,
+     locationStatus: presence?.location_status ?? null,
     };
    });
 
-   return res.status(200).json({ couriers, updatedAt: nowIso });
+   const dispatchRadiusMeters = !dispatchSettingsRes.error && Number(dispatchSettingsRes.data?.radius_meters) > 0
+    ? Number(dispatchSettingsRes.data.radius_meters)
+    : 5000;
+
+   return res.status(200).json({ couriers, updatedAt: nowIso, dispatchRadiusMeters });
   }
   if (input.action === 'courier-account' || input.action === 'courier-duty') {
    return res.status(200).json(await courierAccount(input, context));
@@ -292,6 +298,7 @@ export default async function handler(req: any, res: any) {
     receiving: receiving ? undefined : false,
     point: receiving ? readPresencePoint(input.coordinates) : null,
     appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
+    locationStatus: readLocationStatus(input.locationStatus),
    });
    return res.status(200).json({ok:true});
   }

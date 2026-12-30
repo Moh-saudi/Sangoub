@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -39,12 +40,27 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
   String? _receipt;
   Uint8List? _receiptPreview;
   bool _typeReference = false;
-  bool _itemsChecked = false;
   bool _collected = false;
   bool _working = false;
+  Timer? _handoverPoll;
+
+  @override
+  void initState() {
+    super.initState();
+    _handoverPoll = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (!mounted) return;
+      final task = _task;
+      if (task == null || task.onTheWay || task.received) return;
+      final waitingForCode = task.pickupPoints.any((p) => p.ready && !p.pickedUp);
+      if (waitingForCode) {
+        unawaited(widget.controller.refreshTasks());
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _handoverPoll?.cancel();
     _code.dispose();
     _reference.dispose();
     super.dispose();
@@ -230,30 +246,28 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
             load: () => widget.controller.handoverCode(task, point.storeId),
           ),
         ),
-      _CheckLine(
-        key: const ValueKey('courier-items-checked'),
-        value: _itemsChecked,
-        color: CourierColors.orange,
-        text: 'راجعت وطابقت الأصناف والكميات عند الاستلام من المتجر',
-        onChanged: (value) => setState(() => _itemsChecked = value),
+      CourierPanel(
+        color: CourierColors.blueSoft,
+        borderColor: const Color(0xFFBFDBFE),
+        child: Text(
+          'أعطِ الكود الرباعي أعلاه للكاشير أو التاجر لتأكيد تسليم الطلب لك. بمجرد إدخاله سينتقل الطلب تلقائيًا لمرحلة التوصيل.',
+          style: courierText(13, weight: FontWeight.w700, color: CourierColors.blue),
+        ),
       ),
       const SizedBox(height: 10),
-      for (final point in ready)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: FilledButton.icon(
-            key: ValueKey('courier-pickup-${point.storeId}'),
-            style: courierPrimaryButton(),
-            icon: const Icon(Icons.inventory_2_rounded),
-            label: Text('تأكيد الاستلام من ${point.name}'),
-            onPressed: _itemsChecked
-                ? () => _run(
-                    () => widget.controller.pickUp(task, point.storeId),
-                    'تم تأكيد الاستلام من ${point.name}.',
-                  )
-                : null,
-          ),
+      OutlinedButton.icon(
+        key: const ValueKey('courier-handover-refresh'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: CourierColors.ink,
+          side: const BorderSide(color: CourierColors.line),
+          minimumSize: const Size.fromHeight(50),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: courierText(14, weight: FontWeight.w800),
         ),
+        icon: const Icon(Icons.refresh_rounded, size: 20),
+        label: const Text('تحديث حالة الاستلام'),
+        onPressed: () => unawaited(widget.controller.refreshTasks()),
+      ),
     ];
   }
 

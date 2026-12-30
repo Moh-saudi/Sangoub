@@ -4,6 +4,7 @@ import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { canPrepareOrder, requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { isTransferPayment } from './transferPayments.ts';
+import { handoverCode, handoverCodeMatches } from './handoverCode.ts';
 
 export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart','courier-earnings','courier-account'];
 const terminalStatuses = ['delivered','cancelled'];
@@ -223,6 +224,10 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     if (input.confirmed !== true) throw new AdminError(400, 'أكد مراجعة الأصناف والكميات.');
     validId(input.storeId);
     if (!/^[0-9a-f-]{36}$/i.test(input.storeId)) throw new AdminError(400, 'معرّف المتجر غير صالح.');
+    const providedCode = input.handoverCode ?? input.code;
+    if (!handoverCodeMatches(handoverCode(input.orderId, input.storeId, actor.uid), providedCode)) {
+      throw new AdminError(400, 'يجب تأكيد التسليم بالكود الرباعي من التاجر أو الكاشير أولًا قبل الانتقال للتوصيل.');
+    }
     const { data, error } = await client.rpc('pickup_sangoub_order_store', { p_order_id: input.orderId, p_store_id: input.storeId, p_courier_id: actor.uid });
     if (error) throw new AdminError(503, 'تعذر تأكيد الاستلام.');
     if (data?.status !== 200) throw new AdminError(Number(data?.status) || 409, data?.error === 'STORE_NOT_READY' ? 'المتجر لم يؤكد جاهزية الأصناف.' : 'تعذر تأكيد استلام نقطة التوصيل.');
