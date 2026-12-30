@@ -896,6 +896,30 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
               ),
             ],
             const SizedBox(height: 12),
+          ] else if (appConfig.isFetching &&
+              appConfig.isSectionEnabled('slider')) ...[
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final availableWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                final height = CustomerCampaignTile.sliderHeightFor(
+                  availableWidth,
+                  MediaQuery.textScalerOf(context),
+                );
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: SkeletonShape(
+                    key: const Key('slider-skeleton'),
+                    width: double.infinity,
+                    height: height,
+                    radius: 16,
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
           ],
         ],
       ),

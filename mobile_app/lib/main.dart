@@ -86,7 +86,9 @@ void main() async {
           update: (_, auth, inbox) =>
               inbox!..setAccount(auth.authenticatedUserId),
         ),
-        ChangeNotifierProvider(create: (_) => AppConfigProvider()),
+        ChangeNotifierProvider(
+          create: (_) => AppConfigProvider(preferences: cartPreferences),
+        ),
         ChangeNotifierProxyProvider<AppConfigProvider, CatalogProvider>(
           create: (_) => CatalogProvider(),
           update: (_, config, catalog) => catalog!
