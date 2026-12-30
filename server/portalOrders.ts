@@ -31,6 +31,34 @@ function itemView(item: any, productImgMap?: Map<string, string>) {
 }
 
 const pick = (value: any, keys: string[]) => Object.fromEntries(keys.filter(key => value?.[key] !== undefined).map(key => [key, value[key]]));
+/**
+ * What the customer pays, for the receipt the store prints: the whole order
+ * when it is from this store alone, otherwise this store's saved share. The
+ * store's own figures (total, subtotal) stay its items only.
+ */
+export function customerBill(row: any, storeId: string) {
+  const money = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
+  const storeIds: string[] = Array.isArray(row?.store_ids) && row.store_ids.length ? row.store_ids : [row?.store_id].filter(Boolean);
+  const snapshots: any[] = Array.isArray(row?.store_snapshots) ? row.store_snapshots : [];
+  const share = snapshots.find(snap => snap?.id === storeId);
+  const couponCode = typeof row?.coupon_code === 'string' && row.coupon_code.trim() ? row.coupon_code.trim() : undefined;
+  if (storeIds.length > 1) {
+    if (!share) return undefined;
+    return {
+      deliveryFee: money(share.deliveryFee), serviceFee: money(share.serviceFee), discount: money(share.discount),
+      tip: 0, total: money(share.total), couponCode,
+    };
+  }
+  const total = money(row?.total_amount);
+  const deliveryFee = money(row?.delivery_fee);
+  const discount = money(row?.discount);
+  const tip = money(row?.tip);
+  const serviceFee = share && share.serviceFee !== undefined
+    ? money(share.serviceFee)
+    : Math.max(0, money(total - (money(row?.subtotal) - discount + deliveryFee + tip + money(row?.additional_tax))));
+  return { deliveryFee, serviceFee, discount, tip, total, couponCode };
+}
+
 export function merchantOrderView(id: string, order: any, storeId: string) {
   const items = (order.items || []).filter((item: any) => item.product?.storeId === storeId).map((item: any) => ({
     ...pick(item, ['id','quantity','selectedOptions','extraPrice','notes']),
@@ -132,6 +160,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
             courierId: order.courier_id || undefined,
             courierName: order.courier_name || '',
             courierPhone: order.courier_phone || '',
+            customerBill: customerBill(order, storeId!),
           }];
         }
         return [{
@@ -147,6 +176,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
           notes: order.notes || '',
           courierId: order.courier_id || undefined,
           issueOpen: ticket.issue_open === true,
+          customerBill: customerBill(order, storeId!),
         }];
       }
       const storeIds: string[] = order.store_ids || [order.store_id];

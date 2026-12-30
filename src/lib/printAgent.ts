@@ -64,8 +64,9 @@ ${pageStyles()}
 <style>
   @page { size: 80mm auto; margin: 0; }
   html, body { background: #fff; margin: 0; }
-  /* 80 mm printers print only the middle 72 mm: keep 5 mm clear on each side. */
-  body { width: 80mm; box-sizing: border-box; margin: 0; padding: 0 5mm; }
+  /* Many 80 mm printers print only 72 mm, from the left edge: keep the
+     ticket in that width, against the left, with a clear edge on each side. */
+  body { width: 72mm; box-sizing: border-box; margin: 0 auto 0 0; padding: 0 4mm 0 5mm; }
   body, body * { color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-sheet { padding: 2mm 0 6mm; }
   body * { visibility: visible !important; }

@@ -95,7 +95,8 @@ void main() {
       fail = true;
       await provider.refreshOrders();
       expect(provider.orders.single.id, 'one');
-      expect(provider.errorMessage, 'offline');
+      // A raw error is shown to the customer as a plain message.
+      expect(provider.errorMessage, 'تعذر تحميل الطلبات حالياً.');
       expect(provider.isLoading, isFalse);
       fail = false;
       await provider.refreshOrders();

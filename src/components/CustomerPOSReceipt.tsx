@@ -21,13 +21,20 @@ export const CUSTOMER_PAPER_ID = 'sangoub-pos-thermal-paper';
 export const KITCHEN_PAPER_ID = 'sangoub-pos-kitchen-ticket';
 
 export function CustomerPOSReceipt({
-  order,
+  order: givenOrder,
   stores = [],
   selectedStoreId: initialStoreId,
   onClose,
   showTabs = true,
   kitchenTicket = false,
 }: CustomerPOSReceiptProps) {
+  // A store's view of an order carries the customer's bill apart from the
+  // store's own figures: the receipt shows what the customer pays.
+  const bill = givenOrder.customerBill;
+  const order: Order = bill
+    ? { ...givenOrder, deliveryFee: bill.deliveryFee, serviceFee: bill.serviceFee, discount: bill.discount,
+        tip: bill.tip, total: bill.total, couponCode: bill.couponCode ?? givenOrder.couponCode }
+    : givenOrder;
   const [view, setView] = useState<'customer' | 'kitchen'>('customer');
   // Extract distinct store IDs from order items
   const storeIdsInOrder = Array.from(
