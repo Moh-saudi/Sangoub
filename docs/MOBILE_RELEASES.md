@@ -1,0 +1,90 @@
+# Mobile Releases Registry (Android / iOS Parity)
+
+This file is the single source of truth for mobile release versions, locally built Android artifacts, changelogs, and iOS parity handoff notes so Claude Code can align every new iOS/TestFlight release with the latest Android build.
+
+> Binary artifacts (`.aab`, `.apk`, `.ipa`, debug symbols) are **never** committed to git. Store them locally under `mobile_app/build/releases/<version>/` (gitignored via `mobile_app/.gitignore`).
+
+## Release Status Table
+
+| Version | Build | Base Commit | Android Status | iOS Status | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `1.0.14+33` | `33` | `d04cb4d` | Built locally & signed (`AAB` + `APK`), ready for Google Play upload | **Pending** (align with Android `1.0.14+33`) | `public/app/android-version.json` stays at `32` until build `33` is live on Play |
+| `1.0.13+32` | `32` | `ec34890` | Live on Google Play (`latestBuild: 32`) | Previous baseline | Last Play-published build recorded in `public/app/android-version.json` |
+
+---
+
+## Android `1.0.14+33` (2026-12-31)
+
+- **Version in `mobile_app/pubspec.yaml`:** `1.0.14+33` (bumped from `1.0.13+32`)
+- **Base source commit:** `d04cb4d` (`d04cb4d3f9509c72a362109896d9446731b58374`)
+- **Build environment:** Flutter `3.44.6`, Dart `3.12.2`, Android SDK `36.0.0`, OpenJDK `17.0.21+9`
+- **Build flags:** `--release --no-pub --obfuscate --split-debug-info=build/symbols`
+- **Local output directory (Windows, gitignored):** `D:\Sangoub\mobile_app\build\releases\1.0.14+33\`
+- **Debug symbols:** `D:\Sangoub\mobile_app\build\releases\1.0.14+33\symbols\` (3 files)
+- **Checksums file:** `D:\Sangoub\mobile_app\build\releases\1.0.14+33\SHA256SUMS.txt`
+
+### Artifacts
+
+| File | Size | SHA-256 |
+| --- | --- | --- |
+| `sangoub-1.0.14+33-release.aab` | `91587629` bytes (`87.34 MB`) | `70395c14fa5087689d7a33a218f12d0738874ed792873736bd917a458c8a12ff` |
+| `sangoub-1.0.14+33-release.apk` | `97916579` bytes (`93.38 MB`) | `06221bed856e47252afa6c94163607c4c81e8e8425b1dadb184d1885696189c7` |
+
+### Changelog Since `1.0.13+32` (`ec34890..d04cb4d`, `mobile_app/`)
+
+#### Courier Mode
+- `d04cb4d` — Added GPS-off / permission-denied presence telemetry (`_detectLocationStatus()`), hardened the incoming-order ringing loop with explicit `AudioContext` (`notificationRingtone` + `stayAwake: true` on Android, `AVAudioSessionCategory.playback` + `mixWithOthers` on iOS) and a 2-second `_ringWatchdog`, removed the pickup handover-code bypass button in `courier_order_screen.dart`, and added refresh + 8-second auto-poll for the handover code.
+- `1a54eef` — Start receiving nearby requests without waiting a minute for GPS (instant quick GPS, 250 m accuracy, 40 s timeout).
+- `963643e` — Persist courier availability across app restarts, renew availability from the location stream (works with screen off), and show a first-time Android battery-limit tip.
+- `ba8a5be` / `f2f7843` / `cf7ba72` — Courier settings and full record, iPhone announcements and sounds, touch-effect fix and UTF-8 test fix.
+
+#### Cashier Mode
+- `5323dc9` — Cashier follows the accepted courier to the store with an ETA.
+- `6635194` — Store receipts show the customer's whole bill and fit 72 mm printers.
+- `448a8c6` — Store staff work log with reports and staff lines in the statement.
+- `8d20e42` — Vibrate the cashier's phone on a new order.
+- `1b02432` — Dedicated account screen for the cashier.
+- `ea5c63b` — Let the cashier choose a courier with a 60-second answer window.
+- `b25e95c` — Hand orders to couriers with a 4-digit handover code.
+- `8a22ba5` — Added cashier mode for store orders.
+
+#### Customer, Storefront & Infrastructure
+- `9847557` — Track `/qr`, `/event`, and flyer visits under the dedicated `qr` analytics source.
+- `f6561b9` — Centralized Arabic error messages (`app_error_messages.dart`) blocking raw network/SDK error leaks.
+- `2864a21` — Flutter web/iOS/Android visitor tracking wired to Worker `/api/visitors`.
+- `242caf2` — Cache `app_content` locally for instant hero slider startup with a 2:1 skeleton slot.
+- `3876e08` — Branded Google OAuth routed through `https://sangoub.el7lm.com` with graceful fallback.
+- `9687b75` — Lock hero slider container to a fixed 2:1 cover layout and enforce 2:1 upload dimensions.
+- `ab0ba92` / `bf1b004` / `48f3d63` / `541765b` — Paged large store catalogs, subcategories, weight/size price labels, uploaded store pictures, and archive visibility compatibility.
+- `28f6a83` — Serve the customer app as the site's storefront.
+- `7e58c33` / `a6f3c5c` / `c343a41` / `2e349b4` / `ce8db7e` / `8f07e27` — iOS APNs token request at launch, iPhone notification registration, notification tap routing (including couriers), squirrel call notification sound (`sangoub_courier_call.wav`), and address saving fixes.
+- `1f272a7` / `c769553` — First App Store release scoped to iPhone only and explicit AI consent wording for voice/photo lists.
+- `13ddc8d` / `4f4add9` — Payment dialog refresh, free unpaid card orders, and transfer details passthrough.
+- `37a3d98` / `ead643d` — Full-size rounded product photos, centered home banners, and tighter bulk-order product cards.
+- `00512e9` — iOS TestFlight upload workflow and locked-iPhone courier background location.
+
+### Build Notes / Warnings Observed
+- `package_info_plus` warns that it applies the Kotlin Gradle Plugin (KGP); harmless for Flutter `3.44.6`, track for future Flutter upgrades.
+- ELF DWARF debug info warning (`--strip`) is expected with `--obfuscate --split-debug-info=build/symbols`; symbols are saved under `symbols/`.
+
+---
+
+## iOS Parity & Release Handoff Notes for Claude
+
+When preparing the next iOS / TestFlight release:
+
+1. **Version alignment:** `mobile_app/pubspec.yaml` is now at `1.0.14+33`. Use `1.0.14+33` for iOS so both stores match. If build number `33` already exists in App Store Connect, increment the build number (e.g., `1.0.14+34`) and update this table.
+2. **Verify continuous courier ringing on iOS (`courier_home_screen.dart`):**
+   - Check `AudioContextIOS(category: AVAudioSessionCategory.playback, options: const {AVAudioSessionOptions.mixWithOthers})` plays `assets/sounds/sangoub_courier_call.wav` continuously (including with the mute switch / background transition) until the courier accepts or rejects.
+   - Confirm `mobile_app/ios/Runner/sangoub_courier_call.wav` is bundled in the Xcode target and matches the APNs notification sound name (`sangoub_courier_call`).
+   - Verify the 2-second `_ringWatchdog` stops cleanly on accept, reject, timeout, or screen dispose.
+3. **Verify iOS location status & background tracking:**
+   - Check `_detectLocationStatus()` in `mobile_app/lib/providers/courier_controller.dart` reports `ok`, `gps_off`, `permission_denied`, or `unknown` accurately on iOS (both When-In-Use and Always permissions).
+   - Confirm `UIBackgroundModes` includes `remote-notification` and `location` (present in `mobile_app/ios/Runner/Info.plist`) and locked-iPhone location updates keep renewing availability.
+4. **Verify handover code enforcement:**
+   - Confirm the courier pickup screen (`courier_order_screen.dart`) no longer shows a bypass button and polls/refreshes cleanly until the store submits the 4-digit handover code.
+5. **Do NOT bump `public/app/android-version.json` prematurely:**
+   - Leave `latestBuild` at `32` in `public/app/android-version.json` until Android build `33` is actually published and live on Google Play.
+6. **Pending Supabase SQL migrations (verify status before release):**
+   - `supabase/migrations/20261230180000_nearby_availability_15min.sql` — Extends nearby courier listing expiry from `90 seconds` to `15 minutes`.
+   - `supabase/migrations/20261231000100_courier_presence_location_status.sql` — Optional `location_status` column on `public.courier_presence` (server falls back gracefully if not yet applied).

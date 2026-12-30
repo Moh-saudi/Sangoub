@@ -1,3 +1,9 @@
+## Mobile Releases (Android / iOS Parity)
+
+Current mobile release target: **`1.0.14+33`** (Android AAB + APK built locally and signed on `2026-12-31` from `d04cb4d`; iOS pending).
+
+Before building a new iOS / TestFlight release or bumping `mobile_app/pubspec.yaml`, read [docs/MOBILE_RELEASES.md](docs/MOBILE_RELEASES.md) for the release table, SHA-256 checksums, changelog since `1.0.13+32`, iOS parity checklist, and pending SQL migrations. Keep `public/app/android-version.json` at `latestBuild: 32` until build `33` is live on Google Play.
+
 <!-- claude-skills-manager:installed-skills -->
 ## Installed Claude Skills
 
