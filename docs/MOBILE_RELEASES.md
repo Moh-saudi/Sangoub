@@ -8,12 +8,34 @@ This file is the single source of truth for mobile release versions, locally bui
 
 | Version | Build | Base Commit | Android Status | iOS Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `1.0.14+33` | `33` | `d04cb4d` | Built locally & signed (`AAB` + `APK`), ready for Google Play upload | **Pending** (align with Android `1.0.14+33`) | `public/app/android-version.json` stays at `32` until build `33` is live on Play |
-| `1.0.13+32` | `32` | `ec34890` | Live on Google Play (`latestBuild: 32`) | Previous baseline | Last Play-published build recorded in `public/app/android-version.json` |
+| `1.0.14+45` | `45` | `e50629e` | Built locally & signed (`AAB` + `APK`), ready for Google Play upload | **Pending** (align with Android `1.0.14+45`) | Supersedes Play Production `versionCode 44`; keep `public/app/android-version.json` at `32` until build `45` is live on Play |
+| `1.0.14+33` | `33` | `d04cb4d` | **Superseded (not uploaded)** | Superseded | Play Production already had `versionCode 44`, so `33 < 44` could not upgrade existing users |
+| `1.0.13+32` | `32` | `ec34890` | Live baseline recorded in repo (`latestBuild: 32`) | Previous baseline | Last Play build tracked in `public/app/android-version.json` |
 
 ---
 
-## Android `1.0.14+33` (2026-12-31)
+## Android `1.0.14+45` (2026-12-31)
+
+- **Version in `mobile_app/pubspec.yaml`:** `1.0.14+45` (bumped from `1.0.14+33` to supersede Play Production `versionCode 44`)
+- **Base source commit:** `e50629e` (`e50629ee2209b733aaa422157228e1adfb17f462` — same `mobile_app/` source as `d04cb4d`, plus web-only fleet-intelligence redesign)
+- **Build environment:** Flutter `3.44.6`, Dart `3.12.2`, Android SDK `36.0.0`, OpenJDK `17.0.21+9`
+- **Build flags:** `--release --no-pub --obfuscate --split-debug-info=build/symbols`
+- **Local output directory (Windows, gitignored):** `D:\Sangoub\mobile_app\build\releases\1.0.14+45\`
+- **Debug symbols:** `D:\Sangoub\mobile_app\build\releases\1.0.14+45\symbols\` (3 files)
+- **Checksums file:** `D:\Sangoub\mobile_app\build\releases\1.0.14+45\SHA256SUMS.txt`
+
+### Artifacts
+
+| File | Size | SHA-256 |
+| --- | --- | --- |
+| `sangoub-1.0.14+45-release.aab` | `91588023` bytes (`87.35 MB`) | `cb8f731deb73f943a30e669f4bc55c85361030a621af0d465a2b986791d015a9` |
+| `sangoub-1.0.14+45-release.apk` | `97916579` bytes (`93.38 MB`) | `86f7d04d692ae9a580ebc1cfcf01c69ee8d0364d536d9f4466640ef226a55625` |
+
+> Play Console note: Existing Production had `versionCode 44`. Build `45` preserves identical device compatibility (`12,728` phones / `7,007` tablets) and allows all existing users on `44` to upgrade cleanly.
+
+---
+
+## Android `1.0.14+33` (2026-12-31 — Superseded, not uploaded)
 
 - **Version in `mobile_app/pubspec.yaml`:** `1.0.14+33` (bumped from `1.0.13+32`)
 - **Base source commit:** `d04cb4d` (`d04cb4d3f9509c72a362109896d9446731b58374`)
@@ -73,7 +95,7 @@ This file is the single source of truth for mobile release versions, locally bui
 
 When preparing the next iOS / TestFlight release:
 
-1. **Version alignment:** `mobile_app/pubspec.yaml` is now at `1.0.14+33`. Use `1.0.14+33` for iOS so both stores match. If build number `33` already exists in App Store Connect, increment the build number (e.g., `1.0.14+34`) and update this table.
+1. **Version alignment:** `mobile_app/pubspec.yaml` is now at `1.0.14+45`. Use `1.0.14+45` for iOS so both stores match. If build number `45` already exists in App Store Connect, increment the build number (e.g., `1.0.14+46`) and update this table.
 2. **Verify continuous courier ringing on iOS (`courier_home_screen.dart`):**
    - Check `AudioContextIOS(category: AVAudioSessionCategory.playback, options: const {AVAudioSessionOptions.mixWithOthers})` plays `assets/sounds/sangoub_courier_call.wav` continuously (including with the mute switch / background transition) until the courier accepts or rejects.
    - Confirm `mobile_app/ios/Runner/sangoub_courier_call.wav` is bundled in the Xcode target and matches the APNs notification sound name (`sangoub_courier_call`).
@@ -84,7 +106,7 @@ When preparing the next iOS / TestFlight release:
 4. **Verify handover code enforcement:**
    - Confirm the courier pickup screen (`courier_order_screen.dart`) no longer shows a bypass button and polls/refreshes cleanly until the store submits the 4-digit handover code.
 5. **Do NOT bump `public/app/android-version.json` prematurely:**
-   - Leave `latestBuild` at `32` in `public/app/android-version.json` until Android build `33` is actually published and live on Google Play.
+   - Keep `public/app/android-version.json` at `latestBuild: 32` until Android build `45` is actually published and live on Google Play, then update `latestBuild` to `45`.
 6. **Pending Supabase SQL migrations (verify status before release):**
    - `supabase/migrations/20261230180000_nearby_availability_15min.sql` — Extends nearby courier listing expiry from `90 seconds` to `15 minutes`.
    - `supabase/migrations/20261231000100_courier_presence_location_status.sql` — Optional `location_status` column on `public.courier_presence` (server falls back gracefully if not yet applied).
