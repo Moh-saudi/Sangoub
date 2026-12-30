@@ -525,12 +525,14 @@ class CourierService {
       _operation({'action': 'courier-duty', 'working': working});
 
   /// Tells the admin fleet map the app is running while the courier is not
-  /// receiving orders. It carries no location.
-  Future<void> presence({String? appVersion}) => _operation({
-    'action': 'courier-presence',
-    'receiving': false,
-    'appVersion': ?appVersion,
-  });
+  /// receiving orders, including whether GPS/location permission is active.
+  Future<void> presence({String? appVersion, String? locationStatus}) =>
+      _operation({
+        'action': 'courier-presence',
+        'receiving': false,
+        'appVersion': ?appVersion,
+        'locationStatus': ?locationStatus,
+      });
 
   /// Returns true when the order is now this courier's.
   Future<bool> respond(String requestId, {required bool accept}) async {
@@ -542,11 +544,17 @@ class CourierService {
     return data['assigned'] == true;
   }
 
-  Future<void> pickUp(String orderId, String storeId) => _operation({
+  Future<void> pickUp(
+    String orderId,
+    String storeId, {
+    String? handoverCode,
+  }) => _operation({
     'action': 'pickup',
     'orderId': orderId,
     'storeId': storeId,
     'confirmed': true,
+    if (handoverCode != null && handoverCode.isNotEmpty)
+      'handoverCode': handoverCode,
   });
 
   /// The 4-digit code the store's cashier types to record the pickup.

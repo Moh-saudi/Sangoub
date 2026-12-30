@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyPresence, nextPresenceRow, readPresencePoint } from './courierPresence.ts';
+import { classifyPresence, nextPresenceRow, readLocationStatus, readPresencePoint } from './courierPresence.ts';
 
 const t0 = '2026-12-22T10:00:00.000Z';
 const at = (seconds: number) => new Date(Date.parse(t0) + seconds * 1000).toISOString();
@@ -53,4 +53,22 @@ test('invalid points are ignored', () => {
   assert.deepEqual(readPresencePoint({ latitude: 30, longitude: 31, speed: -1 }), {
     latitude: 30, longitude: 31, accuracy: null, speed: null, heading: null,
   });
+});
+
+test('gps_off and permission_denied are reported while app is alive and cleared by a valid fix', () => {
+  assert.equal(readLocationStatus('gps_off'), 'gps_off');
+  assert.equal(readLocationStatus('permission_denied'), 'permission_denied');
+  assert.equal(readLocationStatus('bad_value'), null);
+
+  const gpsOff = nextPresenceRow('c3', null, { receiving: false, locationStatus: 'gps_off' }, t0);
+  assert.equal(classifyPresence(gpsOff, ms(60)).state, 'gps_off');
+  assert.equal(classifyPresence(gpsOff, ms(7 * 60)).state, 'offline');
+
+  const permDenied = nextPresenceRow('c4', null, { receiving: true, locationStatus: 'permission_denied' }, t0);
+  assert.equal(classifyPresence(permDenied, ms(60)).state, 'gps_off');
+  assert.equal(classifyPresence(permDenied, ms(240)).state, 'lost');
+
+  const recovered = nextPresenceRow('c3', gpsOff, { receiving: true, point: capital }, at(120));
+  assert.equal(recovered.location_status, 'ok');
+  assert.equal(classifyPresence(recovered, ms(130)).state, 'moving');
 });

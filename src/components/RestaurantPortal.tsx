@@ -16,6 +16,7 @@ import { exportProductsToExcel } from '../utils/excelExport';
 import { supabase, resolveSupabaseStoreUuid } from '../lib/supabase';
 import { appAlert, appConfirm } from '../lib/appDialog';
 import { saveRecord } from '../lib/firebase';
+import { authenticatedApi } from '../lib/authenticatedApi';
 import { uploadCatalogImage, validateCatalogImage } from '../lib/catalogImages';
 import { productCategories } from '../utils/catalogManagement';
 import { matchStoreId } from '../utils/storeAssets';
@@ -3501,10 +3502,12 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                       <MerchantOrderTracking
                         key={order.id}
                         order={order}
+                        storeId={userStore?.id || order.storeId}
                         open={trackingOrderId === order.id || (trackingOrderId === "" && filteredOrders.length <= 2)}
                         onToggle={open => setTrackingOrderId(current => open ? order.id : current === order.id ? "" : current)}
                         availableCouriers={couriers && couriers.length > 0 ? couriers : storeCouriers}
                         onAssignCourier={onAssignCourier}
+                        onHandoverDone={onRefreshProducts || onLoadHistory}
                       />
                     ))}
                   </div>
@@ -3809,20 +3812,28 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
 function MerchantOrderTracking({
   order,
+  storeId,
   open,
   onToggle,
   availableCouriers = [],
   onAssignCourier,
+  onHandoverDone,
 }: {
   order: Order;
+  storeId?: string;
   open: boolean;
   onToggle: (open: boolean) => void;
   availableCouriers?: any[];
   onAssignCourier?: (orderId: string, courierId: string, courierName?: string, courierPhone?: string) => Promise<void>;
+  onHandoverDone?: () => void;
 }) {
   const [isReassigning, setIsReassigning] = useState(false);
   const [selectedCourierId, setSelectedCourierId] = useState(order.courierId || "");
   const [assignBusy, setAssignBusy] = useState(false);
+  const [handoverCodeInput, setHandoverCodeInput] = useState("");
+  const [handoverBusy, setHandoverBusy] = useState(false);
+  const [handoverFeedback, setHandoverFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [handedOverDone, setHandedOverDone] = useState(false);
   const [copied, setCopied] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
@@ -4257,12 +4268,78 @@ function MerchantOrderTracking({
                     <span className="text-slate-500">حالة الشحنة:</span>
                     <span className="font-bold text-[11px]">
                       {isDelivered
-                        ? '✅ تم تسليم الطلب للعميل بنجاح'
-                        : isWithCourier
-                        ? '🛵 الكابتن استلم الطلب وهو في الطريق للعميل'
-                        : '📦 الطلب جاهز بالمحل بانتظار استلام الكابتن'}
+                        ? 'تم تسليم الطلب للعميل بنجاح'
+                        : isWithCourier || handedOverDone
+                        ? 'الكابتن استلم الطلب وهو في الطريق للعميل'
+                        : 'الطلب جاهز بالمحل بانتظار كود التسليم من الكابتن'}
                     </span>
                   </div>
+
+                  {!isDelivered && !isWithCourier && !handedOverDone && order.orderStatus === 'ready' && order.courierId && (storeId || order.storeId) && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        تسليم للمندوب بالكود (4 أرقام من تطبيق الكابتن)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={4}
+                          dir="ltr"
+                          value={handoverCodeInput}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                            setHandoverCodeInput(digits);
+                            if (handoverFeedback) setHandoverFeedback(null);
+                          }}
+                          placeholder="0000"
+                          className="w-28 h-9 px-2.5 text-center font-mono text-sm font-black tracking-widest rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-[#FF5900] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={handoverBusy || handoverCodeInput.length !== 4}
+                          onClick={async () => {
+                            const targetStore = storeId || order.storeId || '';
+                            if (!targetStore || handoverCodeInput.length !== 4) return;
+                            setHandoverBusy(true);
+                            setHandoverFeedback(null);
+                            try {
+                              await authenticatedApi('/api/operations', {
+                                action: 'store-handover',
+                                orderId: order.id,
+                                storeId: targetStore,
+                                code: handoverCodeInput,
+                              });
+                              setHandedOverDone(true);
+                              setHandoverCodeInput('');
+                              setHandoverFeedback({ kind: 'ok', text: 'تم تأكيد تسليم الطلب للمندوب بنجاح.' });
+                              onHandoverDone?.();
+                            } catch (err) {
+                              setHandoverFeedback({
+                                kind: 'error',
+                                text: err instanceof Error ? err.message : 'تعذر تأكيد كود التسليم.',
+                              });
+                            } finally {
+                              setHandoverBusy(false);
+                            }
+                          }}
+                          className="h-9 px-3.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          {handoverBusy ? 'جارٍ التأكيد...' : 'تسليم للمندوب بالكود'}
+                        </button>
+                      </div>
+                      {handoverFeedback && (
+                        <p
+                          role="alert"
+                          className={`text-[11px] font-bold m-0 ${
+                            handoverFeedback.kind === 'ok' ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {handoverFeedback.text}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

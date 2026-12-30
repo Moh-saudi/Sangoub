@@ -73,6 +73,7 @@ class _Server {
         'respond-to-dispatch' => {'ok': true, 'assigned': body['accept']},
         'portal-history' => {'items': history, 'nextCursor': null},
         'courier-earnings' => earnings,
+        'courier-handover-code' => {'code': '4821'},
         _ => {'ok': true},
       };
       return http.Response.bytes(
@@ -619,4 +620,96 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   });
+
+  test(
+    'presence reports gps_off and permission_denied from the phone',
+    () async {
+      final server = _Server();
+      final controller = CourierController(
+        service: server.service(),
+        wantedAvailable: () async => false,
+        locationStatusCheck: () async => 'gps_off',
+      );
+      addTearDown(controller.dispose);
+      controller.start();
+      await pumpEventQueue();
+      final call = server.actions('courier-presence').last;
+      expect(call['receiving'], isFalse);
+      expect(call['locationStatus'], 'gps_off');
+    },
+  );
+
+  testWidgets(
+    'ready order shows handover code without a bypass pickup button',
+    (tester) async {
+      await loadBundledTestFonts();
+      final server = _Server()
+        ..tasks = [
+          {
+            'id': 'o2',
+            'orderNumber': 'SNG-42',
+            'orderStatus': 'ready',
+            'profileName': 'سارة',
+            'phone': '01099999999',
+            'paymentMethod': 'cash',
+            'total': 120,
+            'amountToCollect': 120,
+            'items': [
+              {
+                'quantity': 1,
+                'product': {'name': 'فول', 'price': 100},
+              },
+            ],
+            'pickupPoints': [
+              {'storeId': 's1', 'name': 'فول وفلافل', 'address': ''},
+            ],
+            'stops': [
+              {'storeId': 's1', 'status': 'ready', 'issueOpen': false},
+            ],
+            'received': false,
+          },
+        ];
+      final controller = CourierController(service: server.service());
+      await tester.runAsync(controller.refreshTasks);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CourierOrderScreen(orderId: 'o2', controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final handoverFinder = find.byKey(const ValueKey('courier-handover-s1'));
+      await tester.scrollUntilVisible(
+        handoverFinder,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(CourierOrderScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(handoverFinder, findsOneWidget);
+      expect(find.byKey(const ValueKey('courier-pickup-s1')), findsNothing);
+      final refreshFinder = find.byKey(
+        const ValueKey('courier-handover-refresh'),
+      );
+      await tester.scrollUntilVisible(
+        refreshFinder,
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(CourierOrderScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(refreshFinder, findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    },
+  );
 }

@@ -51,8 +51,12 @@ export async function handover(input: any, context: OperationIdentity) {
     return { code: handoverCode(order.id, input.storeId, context.actor.uid) };
   }
 
-  if (context.role !== 'restaurant') throw new AdminError(403, 'تأكيد التسليم متاح لفريق المتجر.');
-  const storeId = resolveAuthorizedStoreId(context, input.storeId);
+  if (!['restaurant', 'admin'].includes(context.role)) {
+    throw new AdminError(403, 'تأكيد التسليم متاح لفريق المتجر أو الإدارة.');
+  }
+  const storeId = context.role === 'admin'
+    ? (validId(input.storeId), String(input.storeId))
+    : resolveAuthorizedStoreId(context, input.storeId);
   const order = await orderForStore(input.orderId, storeId);
   if (!order.courier_id) throw new AdminError(409, 'لم يقبل أي مندوب هذا الطلب بعد.');
   if (!handoverCodeMatches(handoverCode(order.id, storeId, order.courier_id), input.code)) {
