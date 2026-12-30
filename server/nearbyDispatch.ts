@@ -80,7 +80,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
       args.p_available = input.available;
       if (input.available) {
         const { latitude, longitude, accuracy } = input.coordinates ?? {};
-        if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 150) {
+        if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 250) {
           throw new AdminError(400, 'حدّد موقعك بدقة لتلقي طلبات قريبة، ثم حاول مرة أخرى.');
         }
         args.p_latitude = latitude;

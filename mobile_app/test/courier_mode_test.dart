@@ -330,6 +330,23 @@ void main() {
     expect(controller.available, isFalse);
   });
 
+  test('going available uses the phone position at once when the live '
+      'positions are slow', () async {
+    final server = _Server();
+    final controller = CourierController(
+      service: server.service(),
+      positions: () => const Stream<Position>.empty(),
+      quickPosition: () async => _position(accuracy: 120),
+      ensurePermission: () async {},
+      wantedAvailable: () async => false,
+      rememberAvailable: (_) async {},
+    );
+    addTearDown(controller.dispose);
+    await controller.setAvailable(true);
+    expect(controller.available, isTrue);
+    expect(server.actions('courier-availability').single['available'], true);
+  });
+
   test('delivery sends the code and the cash to collect', () async {
     final server = _Server();
     final controller = CourierController(service: server.service());

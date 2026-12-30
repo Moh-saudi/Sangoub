@@ -30,9 +30,11 @@ class CourierController extends ChangeNotifier {
     Future<List<VoltRequest>> Function()? voltTrips,
     CourierProfileStore? profiles,
     VoltService? volt,
+    Future<Position?> Function()? quickPosition,
     Future<bool> Function()? wantedAvailable,
     Future<void> Function(bool value)? rememberAvailable,
   }) : _service = service ?? CourierService(),
+       _quickPosition = quickPosition ?? _phoneQuickPosition,
        _wantedAvailable = wantedAvailable ?? _readWantedAvailable,
        _rememberAvailable = rememberAvailable ?? _writeWantedAvailable,
        _positions = positions ?? _foregroundPositions,
@@ -50,6 +52,33 @@ class CourierController extends ChangeNotifier {
   final Stream<Position> Function() _tripPositions;
   final Future<void> Function() _permission;
   final Future<bool> Function() _wantedAvailable;
+  final Future<Position?> Function() _quickPosition;
+
+  /// A position the phone can give at once: the last one it knows if it is
+  /// recent, else one fix from its location service. A courier indoors, or
+  /// whose GPS just started, can wait a minute for the first live position.
+  static Future<Position?> _phoneQuickPosition() async {
+    try {
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null &&
+          DateTime.now().difference(last.timestamp) <
+              const Duration(minutes: 3) &&
+          last.accuracy <= maxAccuracyMeters) {
+        return last;
+      }
+    } catch (_) {}
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 30),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   final Future<void> Function(bool value) _rememberAvailable;
 
   /// The courier's own choice to take nearby requests, kept on the phone so
@@ -87,7 +116,7 @@ class CourierController extends ChangeNotifier {
   static const tripShareEvery = Duration(seconds: 10);
 
   /// The server refuses positions less precise than this.
-  static const maxAccuracyMeters = 150.0;
+  static const maxAccuracyMeters = 250.0;
 
   List<CourierTask> _tasks = const [];
   List<CourierDispatchRequest> _requests = const [];
@@ -394,15 +423,19 @@ class CourierController extends ChangeNotifier {
       if (value) {
         await _permission();
         final first = Completer<Position>();
-        _follow(
-          onPosition: (position) {
-            if (!first.isCompleted && position.accuracy <= maxAccuracyMeters) {
-              first.complete(position);
-            }
-          },
-        );
+        void take(Position? position) {
+          if (position != null &&
+              !first.isCompleted &&
+              position.accuracy <= maxAccuracyMeters) {
+            first.complete(position);
+          }
+        }
+
+        _follow(onPosition: take);
+        // Whichever comes first: the live positions or the phone's own.
+        unawaited(_quickPosition().then(take, onError: (_) {}));
         final position = await first.future.timeout(
-          const Duration(seconds: 25),
+          const Duration(seconds: 40),
           onTimeout: () => throw const ApiRequestException(
             'موقعك غير دقيق الآن. فعّل GPS أو اقترب من نافذة ثم حاول مرة أخرى.',
           ),
