@@ -1,4 +1,5 @@
 import { catalogDefinition, publishCatalogProduct } from '../sharedCatalog.ts';
+import { courierAccountsList, courierLedger, recordCourierSettlement } from '../courierAccounts.ts';
 import { courierApprovalError } from '../../src/validation/accounts.ts';
 import {settlementAction} from '../settlements.ts';
 import { adminSangoubRequests } from '../sangoubRequests.ts';
@@ -511,6 +512,16 @@ export default async function handler(req:any,res:any){
       if (error) throw new AdminError(503, 'تعذر حفظ مناطق التغطية.');
       if (!data) throw new AdminError(409, 'تغيّرت التغطية في جلسة أخرى. أعد فتح الصفحة قبل الحفظ.');
       return res.status(200).json({ config: data.config, updatedAt: data.updated_at });
+    }
+    if (input.action === 'courier-accounts') {
+      return res.status(200).json(await courierAccountsList(client));
+    }
+    if (input.action === 'courier-ledger') {
+      validId(input.courierId);
+      return res.status(200).json(await courierLedger(client, input.courierId, input.before));
+    }
+    if (input.action === 'record-courier-settlement') {
+      return res.status(200).json(await recordCourierSettlement(client, actor.uid, input));
     }
     if (input.action === 'view-transfer-receipt') {
       validId(input.orderId);

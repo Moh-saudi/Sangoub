@@ -24,13 +24,15 @@ import { CustomerAndPriceIntelligence } from "./CustomerAndPriceIntelligence";
 import { NotificationCenter } from "./NotificationCenter";
 import { AdminProductGalleryManager } from "./AdminProductGalleryManager";
 import { AdminServiceZonesManager } from "./AdminServiceZonesManager";
+import { AdminCourierAccounts } from "./AdminCourierAccounts";
 import { CallCenterWorkspace } from "./CallCenterWorkspace";
-import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon, Headset } from "lucide-react";
+import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon, Headset, HandCoins } from "lucide-react";
 
 const sections = [
   { id: "operations", group: "التشغيل اليومي", label: "مركز العمليات", hint: "ملخص اليوم ومؤشرات التشغيل", icon: LayoutDashboard },
   { id: "call-center", label: "الكول سنتر والمتابعة", hint: "المكالمة الأولى والثانية والواتساب", icon: Headset },
   { id: "couriers-map", label: "خريطة المناديب الحية", hint: "تتبع مواقع المناديب والطلبات النشطة", icon: Bike },
+  { id: "courier-accounts", label: "حسابات المناديب", hint: "الكاش مع المناديب والتسويات وعمولة التوصيل", icon: HandCoins },
   { id: "fleet-intelligence", label: "مؤشرات الأسطول والمناديب", hint: "المتصدرون ومعدل الكيلومتر والإنتاجية", icon: Gauge },
   { id: "finance", label: "التقارير المالية والمتاجر", hint: "الإيرادات والعمولات وتسوية الشركاء", icon: Banknote },
   { id: "sangoub", label: "طلبات سنجوب", hint: "فطار وسوبرماركت الموقع", icon: ClipboardList },
@@ -319,6 +321,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
         {tab === "notifications" && <NotificationCenter stores={stores} />}
         {tab === "content" && <AppContentManager stores={stores} products={products} />}
         {tab === "service-zones" && <AdminServiceZonesManager />}
+        {tab === "courier-accounts" && <AdminCourierAccounts />}
         {tab === "coupons" && <CouponManager coupons={coupons} orders={orders} stores={stores} />}
         {["orders", "partners", "jobs"].includes(tab) && (
           isValidElement(children)

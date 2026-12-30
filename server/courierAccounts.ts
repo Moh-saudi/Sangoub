@@ -1,0 +1,153 @@
+import { AdminError } from './adminRequest.ts';
+import { supabaseAdminClient } from './supabaseAdmin.ts';
+import { readServiceZonesConfig } from '../src/utils/serviceZones.ts';
+
+/**
+ * The account between Sangoub and each independent courier. Every delivered
+ * trip is recorded once by the database (courier_ledger, kind 'trip'):
+ * positive amounts are owed to the courier, negative ones are cash the
+ * courier holds for Sangoub. Admins record settlements that move the
+ * balance back toward zero.
+ */
+
+type Client = ReturnType<typeof supabaseAdminClient>;
+
+const money = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
+
+export interface CourierAccountSettings {
+  commissionPercent: number;
+  cashLimit: number;
+}
+
+export async function courierAccountSettings(client: Client): Promise<CourierAccountSettings> {
+  const { data } = await client.from('delivery_service_coverage').select('config').eq('id', true).maybeSingle();
+  const pricing = readServiceZonesConfig(data?.config)?.pricing;
+  return {
+    commissionPercent: pricing?.courierCommissionPercent ?? 0,
+    cashLimit: pricing?.courierCashLimit ?? 0,
+  };
+}
+
+export interface CourierBalance {
+  courierId: string;
+  balance: number;
+  trips: number;
+  cashHeld: number;
+  lastSettlementAt: string | null;
+}
+
+const readBalance = (row: any): CourierBalance => ({
+  courierId: row.courier_id,
+  balance: money(row.balance),
+  trips: Number(row.trips) || 0,
+  cashHeld: money(row.cash_held),
+  lastSettlementAt: row.last_settlement_at ?? null,
+});
+
+export async function courierBalances(client: Client, courierId?: string): Promise<CourierBalance[]> {
+  const { data, error } = await client.rpc('sangoub_courier_balances', { p_courier_id: courierId ?? null });
+  if (error) throw new AdminError(503, 'تعذر تحميل حسابات المناديب.');
+  return (data || []).map(readBalance);
+}
+
+/** True when the courier holds more of Sangoub's cash than the limit allows. */
+export function overCashLimit(balance: CourierBalance | undefined, settings: CourierAccountSettings): boolean {
+  return settings.cashLimit > 0 && !!balance && balance.cashHeld > settings.cashLimit;
+}
+
+export const CASH_LIMIT_MESSAGE =
+  'معك كاش لسنجوب أكتر من الحد المسموح. سدّد المبلغ عشان توصلك طلبات جديدة.';
+
+/** Stops new requests to an independent courier who is over the cash limit. */
+export async function assertUnderCashLimit(client: Client, courierId: string, message = CASH_LIMIT_MESSAGE) {
+  const settings = await courierAccountSettings(client);
+  if (settings.cashLimit <= 0) return;
+  const [balance] = await courierBalances(client, courierId);
+  if (overCashLimit(balance, settings)) throw new AdminError(409, message);
+}
+
+const readEntry = (row: any) => ({
+  id: row.id,
+  kind: row.kind as 'trip' | 'settlement',
+  orderId: row.order_id ?? null,
+  orderNumber: row.orders?.order_number ?? null,
+  deliveryFee: money(row.delivery_fee),
+  commission: money(row.commission),
+  commissionRate: Number(row.commission_rate) || 0,
+  tip: money(row.tip),
+  cashCollected: money(row.cash_collected),
+  amount: money(row.amount),
+  method: row.method ?? null,
+  note: row.note ?? null,
+  createdAt: row.created_at,
+});
+
+export async function courierLedger(client: Client, courierId: string, before?: unknown) {
+  if (before !== undefined && (typeof before !== 'string' || !Number.isFinite(Date.parse(before)))) {
+    throw new AdminError(400, 'مؤشر الصفحة غير صالح.');
+  }
+  let query = client.from('courier_ledger')
+    .select('id,kind,order_id,delivery_fee,commission,commission_rate,tip,cash_collected,amount,method,note,created_at,orders(order_number)')
+    .eq('courier_id', courierId);
+  if (before) query = query.lt('created_at', before);
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(51);
+  if (error) throw new AdminError(503, 'تعذر تحميل حركات الحساب.');
+  const rows = (data || []).map(readEntry);
+  return { entries: rows.slice(0, 50), nextBefore: rows.length > 50 ? rows[49].createdAt : null };
+}
+
+/** The courier's own screen: balance, limit and latest entries. */
+export async function courierAccount(client: Client, courierId: string) {
+  const [settings, balances, ledger] = await Promise.all([
+    courierAccountSettings(client), courierBalances(client, courierId), courierLedger(client, courierId),
+  ]);
+  const balance = balances[0] ?? { courierId, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
+  return { ...balance, ...settings, blocked: overCashLimit(balance, settings), ...ledger };
+}
+
+export const SETTLEMENT_METHODS = ['cash', 'vodafone_cash', 'instapay', 'bank_transfer'] as const;
+
+/**
+ * Records money moving between Sangoub and the courier. "from-courier" is the
+ * courier paying in cash they collected; "to-courier" is Sangoub paying the
+ * courier what it owes.
+ */
+export function settlementAmount(input: any): { amount: number; method: string; note: string } {
+  const value = Number(input?.amount);
+  if (!Number.isFinite(value) || value <= 0 || value > 100000) throw new AdminError(400, 'أدخل مبلغًا صحيحًا أكبر من صفر.');
+  if (input?.direction !== 'from-courier' && input?.direction !== 'to-courier') throw new AdminError(400, 'حدّد اتجاه التسوية.');
+  if (!SETTLEMENT_METHODS.includes(input?.method)) throw new AdminError(400, 'اختر طريقة الدفع.');
+  const note = typeof input?.note === 'string' ? input.note.trim().slice(0, 300) : '';
+  const amount = money(value);
+  return { amount: input.direction === 'from-courier' ? amount : -amount, method: input.method, note };
+}
+
+export async function recordCourierSettlement(client: Client, actorId: string, input: any) {
+  if (typeof input?.courierId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.courierId)) throw new AdminError(400, 'المندوب غير صالح.');
+  const { amount, method, note } = settlementAmount(input);
+  const { data: courier, error: courierError } = await client.from('profiles').select('id,role,store_id').eq('id', input.courierId).maybeSingle();
+  if (courierError) throw new AdminError(503, 'تعذر قراءة بيانات المندوب.');
+  if (!courier || courier.role !== 'courier' || courier.store_id) throw new AdminError(404, 'التسوية متاحة لمناديب سنجوب المستقلين فقط.');
+  const { error } = await client.from('courier_ledger').insert({
+    courier_id: courier.id, kind: 'settlement', amount, method, note: note || null, actor_id: actorId,
+  });
+  if (error) throw new AdminError(503, 'تعذر تسجيل التسوية.');
+  const [balance] = await courierBalances(client, courier.id);
+  return balance ?? { courierId: courier.id, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
+}
+
+/** The admin's list: every independent courier with their balance. */
+export async function courierAccountsList(client: Client) {
+  const [settings, balances, couriers] = await Promise.all([
+    courierAccountSettings(client),
+    courierBalances(client),
+    client.from('profiles').select('id,full_name,phone,courier_status').eq('role', 'courier').is('store_id', null),
+  ]);
+  if (couriers.error) throw new AdminError(503, 'تعذر تحميل المناديب.');
+  const byId = new Map(balances.map((b) => [b.courierId, b]));
+  const accounts = (couriers.data || []).map((c: any) => {
+    const balance = byId.get(c.id) ?? { courierId: c.id, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
+    return { ...balance, name: c.full_name || '', phone: c.phone || '', status: c.courier_status || '', blocked: overCashLimit(balance, settings) };
+  }).sort((a, b) => a.balance - b.balance);
+  return { ...settings, accounts };
+}

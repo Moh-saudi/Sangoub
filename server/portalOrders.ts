@@ -1,10 +1,11 @@
 import { courierApprovalError } from '../src/validation/accounts.ts';
+import { courierAccount } from './courierAccounts.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { canPrepareOrder, requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { isTransferPayment } from './transferPayments.ts';
 
-export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart','courier-earnings'];
+export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart','courier-earnings','courier-account'];
 const terminalStatuses = ['delivered','cancelled'];
 const appStatus = (status: string) => status === 'assigned' ? 'ready'
   : status === 'picked_up' ? 'with_courier'
@@ -75,9 +76,15 @@ export function merchantOrderView(id: string, order: any, storeId: string) {
 
 export async function portalOrders(input: any, context: OperationIdentity) {
   requireOperationalAccess(context);
-  const { actor, role } = context;
+  const { actor, role, profile, staff } = context;
   if (!['restaurant','courier','admin'].includes(role)) throw new AdminError(403, 'بوابة التشغيل لفريق المتجر والمندوب فقط.');
   const storeId = role === 'courier' ? undefined : resolveAuthorizedStoreId(context, input.storeId);
+
+  if (input.action === 'courier-account') {
+    if (role !== 'courier') throw new AdminError(403, 'هذه الصفحة لحساب المندوب.');
+    if (profile?.store_id || staff?.storeId) throw new AdminError(403, 'حسابك مع المتجر اللي بتشتغل معاه، مش مع سنجوب.');
+    return courierAccount(supabaseAdminClient(), actor.uid);
+  }
 
   if (input.action === 'courier-earnings') {
     if (role !== 'courier') throw new AdminError(403, 'هذه الصفحة لحساب المندوب.');

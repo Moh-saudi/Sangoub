@@ -279,7 +279,10 @@ export const AdminServiceZonesManager: React.FC = () => {
 
   const priceError = config.zones.find((z) => z.deliveryFee && !(z.deliveryFee.min >= 0 && z.deliveryFee.max >= z.deliveryFee.min && z.deliveryFee.max <= 1000));
   const pricing = config.pricing ?? DEFAULT_DELIVERY_PRICING;
-  const pricingError = !(pricing.nearMeters >= 0 && pricing.farMeters > pricing.nearMeters && pricing.extraStopRatio >= 0 && pricing.extraStopRatio <= 2);
+  const commission = pricing.courierCommissionPercent ?? 0;
+  const cashLimit = pricing.courierCashLimit ?? 0;
+  const pricingError = !(pricing.nearMeters >= 0 && pricing.farMeters > pricing.nearMeters && pricing.extraStopRatio >= 0 && pricing.extraStopRatio <= 2)
+    || !(commission >= 0 && commission <= 50) || !(cashLimit >= 0 && cashLimit <= 100000);
   const updatePricing = (patch: Partial<typeof pricing>) =>
     setConfig((prev) => ({ ...prev, pricing: { ...(prev.pricing ?? DEFAULT_DELIVERY_PRICING), ...patch } }));
 
@@ -290,7 +293,7 @@ export const AdminServiceZonesManager: React.FC = () => {
       return;
     }
     if (pricingError) {
-      setStatusMessage({ type: 'err', text: 'راجع إعدادات تسعير المسافة: مسافة الحد الأقصى يجب أن تكون أكبر من مسافة الحد الأدنى.' });
+      setStatusMessage({ type: 'err', text: 'راجع إعدادات التسعير: مسافة الحد الأقصى أكبر من الأدنى، وعمولة سنجوب بين 0 و50%.' });
       return;
     }
     setIsSaving(true);
@@ -491,6 +494,12 @@ export const AdminServiceZonesManager: React.FC = () => {
             </div>
             {pricingError && <p className="text-[11px] font-bold text-red-600">مسافة الحد الأقصى يجب أن تكون أكبر من مسافة الحد الأدنى.</p>}
           </div>
+
+          <CourierTermsFields
+            commissionPercent={pricing.courierCommissionPercent ?? 0}
+            cashLimit={pricing.courierCashLimit ?? 0}
+            onChange={updatePricing}
+          />
         </div>
 
         {/* Right: Zones List & Selected Zone Controls */}
@@ -881,5 +890,52 @@ const ZonePriceTable: React.FC<{
         </div>
       )}
     </section>
+  );
+};
+
+/** Sangoub's cut of the delivery fee and the cash a courier may hold, for independent couriers. */
+const CourierTermsFields: React.FC<{
+  commissionPercent: number;
+  cashLimit: number;
+  onChange: (patch: { courierCommissionPercent?: number; courierCashLimit?: number }) => void;
+}> = ({ commissionPercent, cashLimit, onChange }) => {
+  const example = 25;
+  const cut = Math.round(example * commissionPercent) / 100;
+  return (
+    <div className="pt-3 border-t border-slate-100 space-y-2">
+      <div>
+        <h4 className="text-xs font-black text-slate-900">حساب المناديب المستقلين</h4>
+        <p className="text-xs text-slate-500 mt-0.5 leading-5">
+          لا يسري على مناديب المتاجر. البقشيش يذهب كاملًا للمندوب.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="block text-xs font-bold text-slate-500 mb-1">عمولة سنجوب من التوصيل (%)</span>
+          <input
+            type="number" min={0} max={50} step={1} dir="ltr"
+            value={commissionPercent}
+            onChange={(e) => onChange({ courierCommissionPercent: Number(e.target.value) })}
+            className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007d92]"
+          />
+        </label>
+        <label className="block">
+          <span className="block text-xs font-bold text-slate-500 mb-1">أقصى كاش مع المندوب (جنيه)</span>
+          <input
+            type="number" min={0} max={100000} step={50} dir="ltr"
+            value={cashLimit}
+            onChange={(e) => onChange({ courierCashLimit: Number(e.target.value) })}
+            className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007d92]"
+          />
+        </label>
+      </div>
+      <p className="text-xs text-slate-600 leading-5 tabular-nums">
+        مشوار بـ {example} ج: سنجوب {cut} ج، والمندوب {Math.round((example - cut) * 100) / 100} ج.
+        {cashLimit > 0
+          ? ` لو الكاش اللي معاه لسنجوب زاد عن ${cashLimit} ج، الطلبات الجديدة توقف عنه لحد ما يسدّد.`
+          : ' بدون حد للكاش: الطلبات لا توقف عن المندوب مهما كان معه.'}
+      </p>
+      {!(commissionPercent >= 0 && commissionPercent <= 50) && <p className="text-xs font-bold text-red-600">العمولة بين 0 و50%.</p>}
+    </div>
   );
 };

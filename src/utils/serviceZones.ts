@@ -27,6 +27,10 @@ export interface DeliveryPricingSettings {
   farMeters: number;
   /** Each extra pickup stop adds this share of the zone minimum. */
   extraStopRatio: number;
+  /** Sangoub's share of the delivery fee from independent couriers, in percent (0-50). */
+  courierCommissionPercent?: number;
+  /** Cash an independent courier may hold for Sangoub before new requests stop (EGP, 0 = no limit). */
+  courierCashLimit?: number;
 }
 
 export const DEFAULT_DELIVERY_PRICING: DeliveryPricingSettings = {
@@ -60,7 +64,18 @@ export function readDeliveryPricingSettings(value: unknown): DeliveryPricingSett
     nearMeters < 0 || farMeters <= nearMeters || farMeters > 200000 || extraStopRatio < 0 || extraStopRatio > 2) {
     return undefined;
   }
-  return { nearMeters, farMeters, extraStopRatio };
+  const settings: DeliveryPricingSettings = { nearMeters, farMeters, extraStopRatio };
+  const commission = (value as any).courierCommissionPercent;
+  if (commission !== undefined) {
+    if (typeof commission !== 'number' || !Number.isFinite(commission) || commission < 0 || commission > 50) return undefined;
+    settings.courierCommissionPercent = commission;
+  }
+  const cashLimit = (value as any).courierCashLimit;
+  if (cashLimit !== undefined) {
+    if (typeof cashLimit !== 'number' || !Number.isFinite(cashLimit) || cashLimit < 0 || cashLimit > 100000) return undefined;
+    settings.courierCashLimit = cashLimit;
+  }
+  return settings;
 }
 
 export const DEFAULT_OUTSIDE_MESSAGE = 'خارج النطاق';

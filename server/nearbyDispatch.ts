@@ -5,6 +5,9 @@ import { requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdent
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
+import { assertUnderCashLimit } from './courierAccounts.ts';
+
+const BUSY_COURIER_MESSAGE = 'المندوب ده معاه كاش لسنجوب فوق الحد المسموح ومش متاح لطلبات جديدة. اختار مندوب تاني.';
 
 export const nearbyDispatchActions = [
   'nearby-dispatch-settings', 'save-nearby-dispatch-settings',
@@ -55,7 +58,10 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     if (role !== 'restaurant' || !staff?.storeId) throw new AdminError(403, 'هذه العملية متاحة للتاجر المرتبط بالمتجر.');
     args.p_store_id = uuid(staff.storeId);
     args.p_order_id = uuid(input.orderId);
-    if (action === 'request-nearby-courier') args.p_courier_id = uuid(input.courierId);
+    if (action === 'request-nearby-courier') {
+      args.p_courier_id = uuid(input.courierId);
+      await assertUnderCashLimit(client, args.p_courier_id as string, BUSY_COURIER_MESSAGE);
+    }
     // The merchant board may have marked the order ready without moving the
     // store's ticket; bring the ticket in line before checking readiness.
     const { data: order } = await client.from('orders').select('status,fulfillment_version,courier_id')
@@ -85,6 +91,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
         }
         args.p_latitude = latitude;
         args.p_longitude = longitude;
+        await assertUnderCashLimit(client, actor.uid);
       }
     } else if (action === 'respond-to-dispatch') {
       if (typeof input.accept !== 'boolean') throw new AdminError(400, 'حدد قبول الطلب أو رفضه.');
@@ -150,7 +157,10 @@ export async function storeDispatch(input: any, context: OperationIdentity) {
     p_action: input.action === 'store-request-courier' ? 'request' : 'state',
     p_actor_id: context.actor.uid, p_store_id: storeId, p_order_id: orderId,
   };
-  if (input.action === 'store-request-courier') args.p_courier_id = uuid(input.courierId);
+  if (input.action === 'store-request-courier') {
+    args.p_courier_id = uuid(input.courierId);
+    await assertUnderCashLimit(client, args.p_courier_id as string, BUSY_COURIER_MESSAGE);
+  }
   const { data, error } = await client.rpc('sangoub_store_dispatch', args);
   if (error) throw new AdminError(503, 'تعذر الاتصال بخدمة الإسناد.');
   if (data?.error) {
