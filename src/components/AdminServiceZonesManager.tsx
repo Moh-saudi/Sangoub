@@ -281,7 +281,9 @@ export const AdminServiceZonesManager: React.FC = () => {
   const pricing = config.pricing ?? DEFAULT_DELIVERY_PRICING;
   const commission = pricing.courierCommissionPercent ?? 0;
   const cashLimit = pricing.courierCashLimit ?? 0;
+  const pricePerKm = pricing.pricePerKm ?? 0;
   const pricingError = !(pricing.nearMeters >= 0 && pricing.farMeters > pricing.nearMeters && pricing.extraStopRatio >= 0 && pricing.extraStopRatio <= 2)
+    || !(pricePerKm >= 0 && pricePerKm <= 200)
     || !(commission >= 0 && commission <= 50) || !(cashLimit >= 0 && cashLimit <= 100000);
   const updatePricing = (patch: Partial<typeof pricing>) =>
     setConfig((prev) => ({ ...prev, pricing: { ...(prev.pricing ?? DEFAULT_DELIVERY_PRICING), ...patch } }));
@@ -463,7 +465,7 @@ export const AdminServiceZonesManager: React.FC = () => {
                 كل منطقة لها حد أدنى وأقصى. المشوار القصير يدفع الحد الأدنى، ويزيد السعر مع المسافة حتى الحد الأقصى. المتجر بدون موقع محفوظ يدفع منتصف المدى.
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <label className="block">
                 <span className="block text-[11px] font-bold text-slate-500 mb-1">الحد الأدنى حتى (كم)</span>
                 <input
@@ -483,6 +485,15 @@ export const AdminServiceZonesManager: React.FC = () => {
                 />
               </label>
               <label className="block">
+                <span className="block text-[11px] font-bold text-slate-500 mb-1">سعر الكيلو الإضافي (ج.م / كم)</span>
+                <input
+                  type="number" min={0} max={200} step={0.5} dir="ltr"
+                  value={pricePerKm}
+                  onChange={(e) => updatePricing({ pricePerKm: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                />
+              </label>
+              <label className="block">
                 <span className="block text-[11px] font-bold text-slate-500 mb-1">المحطة الإضافية (% من الأدنى)</span>
                 <input
                   type="number" min={0} max={200} step={5} dir="ltr"
@@ -492,7 +503,12 @@ export const AdminServiceZonesManager: React.FC = () => {
                 />
               </label>
             </div>
-            {pricingError && <p className="text-[11px] font-bold text-red-600">مسافة الحد الأقصى يجب أن تكون أكبر من مسافة الحد الأدنى.</p>}
+            {pricePerKm > 0 && (
+              <p className="text-[11px] font-bold text-emerald-700 m-0 tabular-nums">
+                مثال لمسافة 5 كم (أساس 25 ج.م): {Math.ceil(25 + Math.max(0, 5 - pricing.nearMeters / 1000) * pricePerKm)} ج.م
+              </p>
+            )}
+            {pricingError && <p className="text-[11px] font-bold text-red-600">تحقق من قيم المسافة وسعر الكيلو (0–200 ج.م).</p>}
           </div>
 
           <CourierTermsFields

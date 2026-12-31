@@ -617,6 +617,11 @@ function CheckoutForm() {
     setError("");
     try {
       if (!fields.paymentMethod) throw new Error("اختر طريقة الدفع.");
+      if (!coordinates) {
+        throw new Error(
+          "حدد موقع التوصيل على الخريطة لحساب رسوم التوصيل حسب المنطقة.",
+        );
+      }
       const phone = normalizeRequestPhone(fields.phone);
       const fingerprint = Array.from(
         new Uint8Array(

@@ -37,9 +37,18 @@ export function splitAudiences(profiles: AudienceProfile[], assignments: Audienc
 
 /**
  * Couriers to tell about a ready order: those of its stores, and Sangoub's own
- * couriers, who belong to no store. Another store's couriers are left out.
+ * couriers, who belong to no store. Another store's couriers are left out
+ * unless [includeStoreCouriers] is enabled by the admin.
  */
-export function readyOrderCouriers(storeIds: string[], couriers: AudienceProfile[], assignments: AudienceAssignment[]): string[] {
+export function readyOrderCouriers(
+  storeIds: string[],
+  couriers: AudienceProfile[],
+  assignments: AudienceAssignment[],
+  includeStoreCouriers = false,
+): string[] {
+  if (includeStoreCouriers) {
+    return couriers.map(({ id }) => id).filter(Boolean);
+  }
   const storesOf = new Map<string, Set<string>>(
     couriers.map(({ id, store_id }) => [id, new Set(store_id ? [store_id] : [])]),
   );

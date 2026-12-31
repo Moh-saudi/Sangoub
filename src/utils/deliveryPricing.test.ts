@@ -95,3 +95,40 @@ test('DeliveryPricing: store cards show the zone fee, ask for an area, or keep t
   assert.deepEqual(storeDeliveryEstimate(unpriced, { deliveryFee: 0 }, null), { kind: 'store', fee: 0 });
   assert.equal(storeDeliveryEstimate(unpriced, {}, null), null);
 });
+
+test('DeliveryPricing: Uber-style pricePerKm inside zone, fixed zone, and outside zone when strictMode is false', () => {
+  const govConfig = {
+    strictMode: false,
+    outsideMessage: 'خارج النطاق',
+    pricing: { nearMeters: 1500, farMeters: 10000, extraStopRatio: 0.4, pricePerKm: 6 },
+    zones: [
+      {
+        id: 'gov-district', name: 'الحي الحكومي', city: 'العاصمة الإدارية', type: 'circle' as const,
+        center: [customer.latitude, customer.longitude] as [number, number], radiusMeters: 2800, active: true,
+        deliveryFee: { min: 25, max: 200 },
+      },
+      {
+        id: 'fixed-zone', name: 'منطقة ثابتة', city: 'بدر', type: 'circle' as const,
+        center: [30.25, 31.715] as [number, number], radiusMeters: 1000, active: true,
+        deliveryFee: { min: 35, max: 35 },
+      },
+    ],
+  };
+  assert.equal(readServiceZonesConfig(govConfig)?.pricing?.pricePerKm, 6);
+
+  // Short trip (<= nearMeters) pays minimum 25
+  assert.equal(quoteZoneDelivery(govConfig, [metersNorth(500)], customer)?.fee, 25);
+  // 5000 m road (~3846 m straight): 25 + (3.5 * 6) = 46
+  const fiveKm = quoteZoneDelivery(govConfig, [metersNorth(5000 / 1.3)], customer);
+  assert.equal(fiveKm?.fee, 46);
+  // Very long trip inside zone caps at max (200)
+  const capped = quoteZoneDelivery(govConfig, [metersNorth(40000)], customer);
+  assert.equal(capped?.fee, 200);
+  // Fixed zone stays at 35
+  const fixedCenter = { latitude: 30.25, longitude: 31.715 };
+  assert.equal(quoteZoneDelivery(govConfig, [metersNorth(3000)], fixedCenter)?.fee, 35);
+  // Outside all zones when strictMode=false uses nearestZone + pricePerKm
+  const outside = quoteZoneDelivery(govConfig, [customer], { latitude: 30.08, longitude: 31.732 });
+  assert.ok(outside);
+  assert.ok(outside!.fee > 25);
+});

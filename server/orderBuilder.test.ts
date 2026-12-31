@@ -200,6 +200,14 @@ test("customers outside priced zones keep the store delivery fee", () => {
   assert.equal(build(payload()).deliveryFee, 10);
 });
 
+test("buildOrder rejects missing coordinates when zone pricing is active", () => {
+  assert.throws(
+    () => buildOrder({ ...payload(), coordinates: undefined }, "real-uid",
+      new Map([[product.id, product]]), new Map([[store.id, nearbyStore]]), undefined, coverage),
+    /حدد موقع التوصيل على الخريطة/,
+  );
+});
+
 test("multi-select option group sums multiple extras from string or array and enforces validation", () => {
   const koshary = {
     id: "p-koshary",

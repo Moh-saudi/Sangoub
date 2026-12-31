@@ -607,6 +607,27 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       if (!mounted) return;
     }
 
+    if (cart.selectedLatitude == null || cart.selectedLongitude == null) {
+      await _loadSavedAddresses();
+      if (!mounted) return;
+      if (cart.selectedLatitude == null || cart.selectedLongitude == null) {
+        await _showMinistryPicker(context, cart);
+        if (!mounted) return;
+      }
+      if (cart.selectedLatitude == null || cart.selectedLongitude == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'حدد موقع التوصيل على الخريطة لحساب رسوم التوصيل حسب المنطقة.',
+              style: GoogleFonts.cairo(),
+            ),
+            backgroundColor: AppColors.navy,
+          ),
+        );
+        return;
+      }
+    }
+
     final catalog = context.read<CatalogProvider>();
     final displayed = _displayPricing(
       cart,

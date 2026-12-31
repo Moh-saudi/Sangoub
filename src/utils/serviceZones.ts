@@ -27,6 +27,8 @@ export interface DeliveryPricingSettings {
   farMeters: number;
   /** Each extra pickup stop adds this share of the zone minimum. */
   extraStopRatio: number;
+  /** Extra EGP per road km beyond nearMeters (0 = legacy interpolation). */
+  pricePerKm?: number;
   /** Sangoub's share of the delivery fee from independent couriers, in percent (0-50). */
   courierCommissionPercent?: number;
   /** Cash an independent courier may hold for Sangoub before new requests stop (EGP, 0 = no limit). */
@@ -65,6 +67,11 @@ export function readDeliveryPricingSettings(value: unknown): DeliveryPricingSett
     return undefined;
   }
   const settings: DeliveryPricingSettings = { nearMeters, farMeters, extraStopRatio };
+  const pricePerKm = (value as any).pricePerKm;
+  if (pricePerKm !== undefined) {
+    if (typeof pricePerKm !== 'number' || !Number.isFinite(pricePerKm) || pricePerKm < 0 || pricePerKm > 200) return undefined;
+    settings.pricePerKm = pricePerKm;
+  }
   const commission = (value as any).courierCommissionPercent;
   if (commission !== undefined) {
     if (typeof commission !== 'number' || !Number.isFinite(commission) || commission < 0 || commission > 50) return undefined;

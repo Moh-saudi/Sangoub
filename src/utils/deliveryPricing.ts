@@ -68,31 +68,65 @@ export function quoteZoneDelivery(
   destination: FarePoint | null | undefined,
 ): ZoneDeliveryQuote | null {
   if (!config || !validPoint(destination) || pickups.length < 1 || pickups.length > 4) return null;
-  const zone = findMatchingServiceZone(destination.latitude, destination.longitude, config).matchedZone;
-  const range = zone?.deliveryFee;
-  if (!zone || !range) return null;
-
+  const match = findMatchingServiceZone(destination.latitude, destination.longitude, config);
+  const zone = match.matchedZone;
   const settings = config.pricing ?? DEFAULT_DELIVERY_PRICING;
+  const pricePerKm = settings.pricePerKm ?? 0;
   const known = pickups.every(validPoint);
   const routeMeters = known ? shortestRouteMeters(pickups as FarePoint[], destination) * ROAD_FACTOR : null;
-  const share = routeMeters === null
-    ? 0.5
-    : Math.min(1, Math.max(0, (routeMeters - settings.nearMeters) / (settings.farMeters - settings.nearMeters)));
-
-  const baseFee = Math.ceil(range.min + (range.max - range.min) * share);
   const extraStops = pickups.length - 1;
-  const extraStopFee = Math.ceil(range.min * settings.extraStopRatio) * extraStops;
-  return {
-    zoneId: zone.id,
-    zoneName: zone.name,
-    min: range.min,
-    max: range.max,
-    baseFee,
-    extraStops,
-    extraStopFee,
-    fee: baseFee + extraStopFee,
-    routeMeters: routeMeters === null ? null : Math.round(routeMeters),
-  };
+
+  const range = zone?.deliveryFee;
+  if (zone && range) {
+    let baseFee: number;
+    if (pricePerKm > 0 && range.max > range.min) {
+      if (routeMeters === null) {
+        baseFee = Math.ceil((range.min + range.max) / 2);
+      } else {
+        const extraKm = Math.max(0, (routeMeters - settings.nearMeters) / 1000);
+        baseFee = Math.min(range.max, Math.ceil(range.min + extraKm * pricePerKm));
+      }
+    } else {
+      const share = routeMeters === null
+        ? 0.5
+        : Math.min(1, Math.max(0, (routeMeters - settings.nearMeters) / (settings.farMeters - settings.nearMeters)));
+      baseFee = Math.ceil(range.min + (range.max - range.min) * share);
+    }
+    const extraStopFee = Math.ceil(range.min * settings.extraStopRatio) * extraStops;
+    return {
+      zoneId: zone.id,
+      zoneName: zone.name,
+      min: range.min,
+      max: range.max,
+      baseFee,
+      extraStops,
+      extraStopFee,
+      fee: baseFee + extraStopFee,
+      routeMeters: routeMeters === null ? null : Math.round(routeMeters),
+    };
+  }
+
+  if (!zone && config.strictMode === false && pricePerKm > 0 && match.nearestZone?.deliveryFee) {
+    const nearest = match.nearestZone;
+    const nearestFee = nearest.deliveryFee!;
+    const effectiveMeters = routeMeters ?? settings.nearMeters;
+    const extraKm = Math.max(0, (effectiveMeters - settings.nearMeters) / 1000);
+    const baseFee = Math.ceil(nearestFee.min + extraKm * pricePerKm);
+    const extraStopFee = Math.ceil(nearestFee.min * settings.extraStopRatio) * extraStops;
+    return {
+      zoneId: nearest.id,
+      zoneName: nearest.name,
+      min: nearestFee.min,
+      max: baseFee,
+      baseFee,
+      extraStops,
+      extraStopFee,
+      fee: baseFee + extraStopFee,
+      routeMeters: routeMeters === null ? null : Math.round(routeMeters),
+    };
+  }
+
+  return null;
 }
 
 export type StoreDeliveryEstimate =

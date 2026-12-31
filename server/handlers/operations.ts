@@ -4,7 +4,7 @@ import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
-import { nearbyDispatch, nearbyDispatchActions, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
+import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
 import { classifyPresence, readLocationStatus, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
@@ -27,10 +27,17 @@ export function orderNotificationStage(status: string): 'preparing' | 'ready' | 
  }
 }
 
-async function notifyCouriersOrderReady(orderId: string) {
+async function notifyCouriersOrderReady(orderId: string, actorId?: string) {
  const client = supabaseAdminClient();
  const { data: order } = await client.from('orders').select('restaurant_name,store_id,store_ids').eq('id', orderId).maybeSingle();
  if (!order) return;
+ const dispatchSettings = await readDispatchSettings(client).catch(() => ({
+  enabled: true, radiusMeters: 5000, includeStoreCouriers: false, broadcastAll: false,
+ }));
+ if (dispatchSettings.enabled && dispatchSettings.broadcastAll && actorId && order.store_id) {
+  await broadcastOrderToNearbyCouriers(client, orderId, order.store_id, actorId)
+   .catch(error => console.warn('Broadcast nearby dispatch failed:', error));
+ }
  const { data: couriers, error } = await client.from('profiles').select('id,store_id').in('role', ['courier', 'store_courier']).eq('off_duty', false);
  if (error) throw error;
  if (!couriers?.length) return;
@@ -38,7 +45,7 @@ async function notifyCouriersOrderReady(orderId: string) {
   .in('user_id', couriers.map(courier => courier.id));
  if (rolesError) throw rolesError;
  const storeIds = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
- const courierIds = readyOrderCouriers(storeIds, couriers, assignments || []);
+ const courierIds = readyOrderCouriers(storeIds, couriers, assignments || [], dispatchSettings.includeStoreCouriers);
  await sendPushToUsers(courierIds, {
   title: 'طلب جديد جاهز للتوصيل',
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
@@ -140,7 +147,7 @@ export default async function handler(req: any, res: any) {
    if (!stage) return res.status(200).json({ok:true,sent:false});
    const sent = await sendCustomerOrderStage(order.id, stage);
    if (sent && stage === 'ready' && !order.courier_id) {
-    await notifyCouriersOrderReady(order.id).catch(error => console.warn('Ready order courier notification failed:', error));
+    await notifyCouriersOrderReady(order.id, actor.uid).catch(error => console.warn('Ready order courier notification failed:', error));
    }
    return res.status(200).json({ok:true,sent:Boolean(sent),stage});
   }
@@ -349,7 +356,7 @@ export default async function handler(req: any, res: any) {
     else await customerNotice;
    }
    if (result.ticket && input.next==='ready' && result.orderStatus==='ready') {
-    const notifyCouriers = notifyCouriersOrderReady(input.orderId)
+    const notifyCouriers = notifyCouriersOrderReady(input.orderId, actor.uid)
      .catch(error => console.warn('Ready order courier notification failed:', error));
     if (req.waitUntil) req.waitUntil(notifyCouriers);
     else await notifyCouriers;
@@ -377,6 +384,12 @@ export default async function handler(req: any, res: any) {
       .catch(error => console.warn('Fulfillment transition push failed:', error));
     if (req.waitUntil) req.waitUntil(notice);
     else await notice;
+    if (result.orderStatus === 'ready') {
+     const notifyCouriers = notifyCouriersOrderReady(input.id, actor.uid)
+      .catch(error => console.warn('Ready order courier notification failed:', error));
+     if (req.waitUntil) req.waitUntil(notifyCouriers);
+     else await notifyCouriers;
+    }
    }
    return res.status(200).json(result);
   }
@@ -430,7 +443,7 @@ export default async function handler(req: any, res: any) {
     if (req.waitUntil) req.waitUntil(notice);
     else await notice;
     if (input.next === 'ready' && data?.orderStatus === 'ready') {
-     const notifyCouriers = notifyCouriersOrderReady(input.orderId)
+     const notifyCouriers = notifyCouriersOrderReady(input.orderId, actor.uid)
       .catch(error => console.warn('Ready order courier notification failed:', error));
      if (req.waitUntil) req.waitUntil(notifyCouriers);
      else await notifyCouriers;

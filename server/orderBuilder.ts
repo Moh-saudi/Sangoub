@@ -147,6 +147,14 @@ export function buildOrder(
       Math.abs(coordinates.longitude) > 180)
   )
     throw new OrderValidationError("إحداثيات غير صالحة.");
+  const hasZonePricing = Boolean(
+    coverage?.zones.some((z) => z.active && z.deliveryFee),
+  );
+  if (hasZonePricing && !coordinates) {
+    throw new OrderValidationError(
+      "حدد موقع التوصيل على الخريطة لحساب رسوم التوصيل حسب المنطقة.",
+    );
+  }
   // Zone pricing replaces the per-store fees with one trip priced by the
   // customer's zone; stores outside any priced zone keep their own fees.
   const zoneDelivery = quoteZoneDelivery(

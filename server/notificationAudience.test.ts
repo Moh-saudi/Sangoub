@@ -31,6 +31,7 @@ test('a ready order reaches its own stores couriers and the platform couriers on
   ];
   assert.deepEqual(readyOrderCouriers(['s1', 's2'], couriers, assignments).sort(), ['platform', 'same', 'second-store']);
   assert.deepEqual(readyOrderCouriers([], couriers, assignments), ['platform']);
+  assert.deepEqual(readyOrderCouriers(['s1'], couriers, assignments, true).sort(), ['other', 'other-by-role', 'platform', 'same', 'second-store']);
 });
 
 test('people are found by phone in any form and by name in any spelling', () => {

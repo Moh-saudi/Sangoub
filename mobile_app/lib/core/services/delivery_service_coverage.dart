@@ -40,6 +40,7 @@ class DeliveryServiceCoverage {
     this.nearMeters = 1500,
     this.farMeters = 10000,
     this.extraStopRatio = 0.4,
+    this.pricePerKm = 0,
   });
 
   final bool strictMode;
@@ -48,6 +49,7 @@ class DeliveryServiceCoverage {
   final double nearMeters;
   final double farMeters;
   final double extraStopRatio;
+  final double pricePerKm;
 
   /// True when at least one active zone has a delivery price range.
   bool get hasZonePricing => _areas.any((area) => area.fee != null);
@@ -111,6 +113,8 @@ class DeliveryServiceCoverage {
     final near = setting('nearMeters');
     final far = setting('farMeters');
     final ratio = setting('extraStopRatio');
+    final perKm = setting('pricePerKm');
+    final validPerKm = perKm != null && perKm >= 0 && perKm <= 200 ? perKm : 0.0;
     final validPricing =
         near != null &&
         far != null &&
@@ -126,6 +130,7 @@ class DeliveryServiceCoverage {
       nearMeters: validPricing ? near : 1500,
       farMeters: validPricing ? far : 10000,
       extraStopRatio: validPricing ? ratio : 0.4,
+      pricePerKm: validPerKm,
     );
   }
 
@@ -150,31 +155,81 @@ class DeliveryServiceCoverage {
     return null;
   }
 
+  _Area? _nearestArea(LatLng point) {
+    _Area? best;
+    var bestDistance = double.infinity;
+    for (final area in _areas) {
+      final d = _distance(point, area.center);
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = area;
+      }
+    }
+    return best;
+  }
+
   /// The delivery fee from [pickups] to [destination], or null when the
-  /// destination is outside every priced zone (the store's own fee applies).
+  /// destination is outside every priced zone (unless !strictMode with pricePerKm).
   DeliveryFareQuote? quote(List<LatLng?> pickups, LatLng destination) {
     if (pickups.isEmpty || pickups.length > 4) return null;
-    final area = _areaAt(destination);
-    final range = area?.fee;
-    if (area == null || range == null) return null;
-
     double? route;
     if (pickups.every((point) => point != null)) {
       route = _shortestRoute(pickups.cast<LatLng>(), destination) * _roadFactor;
     }
-    final share = route == null
-        ? 0.5
-        : ((route - nearMeters) / (farMeters - nearMeters)).clamp(0.0, 1.0);
-    final base = (range.min + (range.max - range.min) * share).ceilToDouble();
-    final extra =
-        (range.min * extraStopRatio).ceilToDouble() * (pickups.length - 1);
-    return DeliveryFareQuote(
-      zoneName: area.name,
-      min: range.min,
-      max: range.max,
-      fee: base + extra,
-      routeMeters: route?.roundToDouble(),
-    );
+
+    final area = _areaAt(destination);
+    final range = area?.fee;
+    if (area != null && range != null) {
+      final double base;
+      if (pricePerKm > 0 && range.max > range.min) {
+        if (route == null) {
+          base = ((range.min + range.max) / 2).ceilToDouble();
+        } else {
+          final extraKm = math.max(0.0, (route - nearMeters) / 1000.0);
+          base = math.min(
+            range.max,
+            (range.min + extraKm * pricePerKm).ceilToDouble(),
+          );
+        }
+      } else {
+        final share = route == null
+            ? 0.5
+            : ((route - nearMeters) / (farMeters - nearMeters)).clamp(0.0, 1.0);
+        base = (range.min + (range.max - range.min) * share).ceilToDouble();
+      }
+      final extra =
+          (range.min * extraStopRatio).ceilToDouble() * (pickups.length - 1);
+      return DeliveryFareQuote(
+        zoneName: area.name,
+        min: range.min,
+        max: range.max,
+        fee: base + extra,
+        routeMeters: route?.roundToDouble(),
+      );
+    }
+
+    if (area == null && !strictMode && pricePerKm > 0) {
+      final nearest = _nearestArea(destination);
+      final nearestRange = nearest?.fee;
+      if (nearest != null && nearestRange != null) {
+        final effectiveMeters = route ?? nearMeters;
+        final extraKm = math.max(0.0, (effectiveMeters - nearMeters) / 1000.0);
+        final base =
+            (nearestRange.min + extraKm * pricePerKm).ceilToDouble();
+        final extra =
+            (nearestRange.min * extraStopRatio).ceilToDouble() *
+            (pickups.length - 1);
+        return DeliveryFareQuote(
+          zoneName: nearest.name,
+          min: nearestRange.min,
+          max: base,
+          fee: base + extra,
+          routeMeters: route?.roundToDouble(),
+        );
+      }
+    }
+
+    return null;
   }
 
   static double _shortestRoute(List<LatLng> pickups, LatLng destination) {

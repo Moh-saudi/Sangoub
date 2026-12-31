@@ -11,7 +11,16 @@ function dispatch(body: Record<string, unknown>) {
 }
 
 type Candidate = { id: string; name: string; distanceMeters: number };
-type NearbyList = { enabled: boolean; pending?: boolean; assigned?: boolean; radiusMeters?: number; couriers: Candidate[] };
+type NearbyList = {
+  enabled: boolean;
+  pending?: boolean;
+  pendingCount?: number;
+  assigned?: boolean;
+  radiusMeters?: number;
+  broadcastAll?: boolean;
+  includeStoreCouriers?: boolean;
+  couriers: Candidate[];
+};
 
 export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
   const [result, setResult] = useState<NearbyList>();
@@ -122,6 +131,22 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
           return;
         }
         if (next.pending) return;
+        if (next.broadcastAll) {
+          if (!next.enabled || !next.couriers.length) return;
+          try {
+            const broadcast = await dispatch({ action: 'broadcast-nearby-order', orderId });
+            if (active && broadcast?.pending) {
+              setResult(previous => previous && {
+                ...previous,
+                pending: true,
+                pendingCount: Number(broadcast.count) || previous.couriers.length,
+              });
+            }
+          } catch {
+            // Will retry on next poll
+          }
+          return;
+        }
         // Nobody is being asked: the last one declined or the minute ran out.
         if (askingRef.current) { tried.current.add(askingRef.current.id); setAsking(undefined); }
         const candidates = [...next.couriers].sort((a, b) => a.distanceMeters - b.distanceMeters);
@@ -174,14 +199,18 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black text-slate-900">
             {assigned ? `${asking?.name || 'مندوب سنجوب'} في الطريق إليك`
-              : waiting ? (asking ? `أرسلنا الطلب إلى ${asking.name}` : 'بانتظار قبول المندوب')
+              : waiting ? (result?.broadcastAll
+                ? `أرسلنا الطلب لجميع المناديب المتاحين (${number.format(result.pendingCount || result.couriers.length)})`
+                : (asking ? `أرسلنا الطلب إلى ${asking.name}` : 'بانتظار قبول المندوب'))
               : none ? 'لا يوجد مندوب قريب الآن'
               : 'نبحث عن أقرب مندوب'}
           </p>
           <p className="mt-0.5 text-xs text-slate-600">
             {assigned ? 'قبل المندوب الطلب، جهّزه للتسليم.'
-              : waiting ? (asking ? `على بعد ${number.format(asking.distance)} متر، ننتظر رده ${left ? `(${number.format(left)} ث)` : ''}` : 'إن لم يقبل خلال دقيقة نرسله للذي يليه.')
-              : none ? `نواصل البحث تلقائياً ضمن ${number.format(result?.radiusMeters ?? 500)} متر.`
+              : waiting ? (result?.broadcastAll
+                ? `أرسلنا الطلب لجميع المناديب في نطاق ${number.format(result.radiusMeters ?? 5000)} متر — أول مندوب يقبل يستلم الطلب.`
+                : (asking ? `على بعد ${number.format(asking.distance)} متر، ننتظر رده ${left ? `(${number.format(left)} ث)` : ''}` : 'إن لم يقبل خلال دقيقة نرسله للذي يليه.'))
+              : none ? `نواصل البحث تلقائياً ضمن ${number.format(result?.radiusMeters ?? 5000)} متر.`
               : 'نرسل الطلب تلقائياً، لا تحتاج لاختيار أحد.'}
           </p>
         </div>
@@ -433,14 +462,26 @@ export function CourierNearbyDispatch({ hasActiveOrder, onAccepted }: { hasActiv
 }
 
 export function AdminNearbyDispatchSettings() {
-  const [settings, setSettings] = useState<{ enabled: boolean; radiusMeters: number }>();
+  const [settings, setSettings] = useState<{
+    enabled: boolean;
+    radiusMeters: number;
+    includeStoreCouriers: boolean;
+    broadcastAll: boolean;
+  }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     let active = true;
-    dispatch({ action: 'nearby-dispatch-settings' }).then(value => { if (active) setSettings(value); })
+    dispatch({ action: 'nearby-dispatch-settings' }).then(value => {
+      if (active) setSettings({
+        enabled: Boolean(value?.enabled),
+        radiusMeters: Number(value?.radiusMeters) || 5000,
+        includeStoreCouriers: Boolean(value?.includeStoreCouriers),
+        broadcastAll: Boolean(value?.broadcastAll),
+      });
+    })
       .catch(cause => { if (active) setError(cause.message); });
     return () => { active = false; };
   }, []);
@@ -452,7 +493,13 @@ export function AdminNearbyDispatchSettings() {
     setSaved(false);
     setError('');
     try {
-      setSettings(await dispatch({ action: 'save-nearby-dispatch-settings', ...settings }));
+      const value = await dispatch({ action: 'save-nearby-dispatch-settings', ...settings });
+      setSettings({
+        enabled: Boolean(value?.enabled),
+        radiusMeters: Number(value?.radiusMeters) || 5000,
+        includeStoreCouriers: Boolean(value?.includeStoreCouriers),
+        broadcastAll: Boolean(value?.broadcastAll),
+      });
       setSaved(true);
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   }
@@ -461,12 +508,20 @@ export function AdminNearbyDispatchSettings() {
     <form className={panel} onSubmit={save}>
       <h2 className="font-bold">الإسناد للمناديب القريبين</h2>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {settings ? <fieldset disabled={busy} className="flex flex-wrap items-end gap-3">
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={settings.enabled} onChange={event => { setSettings({ ...settings, enabled: event.target.checked }); setSaved(false); }} /> تفعيل الإسناد القريب
+      {settings ? <fieldset disabled={busy} className="space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={settings.enabled} onChange={event => { setSettings({ ...settings, enabled: event.target.checked }); setSaved(false); }} /> تفعيل الإسناد القريب
+          </label>
+          <label className="grid gap-1 text-sm">نطاق البحث بالمتر
+            <input type="number" className="min-h-11 w-32 rounded-xl border border-slate-300 px-3" min={200} max={5000} required value={settings.radiusMeters || ''} onChange={event => { setSettings({ ...settings, radiusMeters: Number(event.target.value) }); setSaved(false); }} />
+          </label>
+        </div>
+        <label className="flex min-h-9 items-center gap-2 text-sm">
+          <input type="checkbox" checked={settings.includeStoreCouriers} onChange={event => { setSettings({ ...settings, includeStoreCouriers: event.target.checked }); setSaved(false); }} /> إشراك مناديب المتاجر في الطلبات العامة والإشعارات
         </label>
-        <label className="grid gap-1 text-sm">نطاق البحث بالمتر
-          <input type="number" className="min-h-11 w-32 rounded-xl border border-slate-300 px-3" min={200} max={5000} required value={settings.radiusMeters || ''} onChange={event => { setSettings({ ...settings, radiusMeters: Number(event.target.value) }); setSaved(false); }} />
+        <label className="flex min-h-9 items-center gap-2 text-sm">
+          <input type="checkbox" checked={settings.broadcastAll} onChange={event => { setSettings({ ...settings, broadcastAll: event.target.checked }); setSaved(false); }} /> إرسال الطلب لجميع المناديب في النطاق معاً (الأسبق قبولاً يستلم الطلب)
         </label>
         <button className={actionButton} type="submit">{busy ? 'جارٍ الحفظ…' : 'حفظ الإعدادات'}</button>
       </fieldset> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}
