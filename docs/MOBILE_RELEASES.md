@@ -8,7 +8,8 @@ This file is the single source of truth for mobile release versions, locally bui
 
 | Version | Build | Base Commit | Android Status | iOS Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `1.0.14+45` | `45` | `e50629e` | Built locally & signed (`AAB` + `APK`), ready for Google Play upload | **Pending** (align with Android `1.0.14+45`) | Supersedes Play Production `versionCode 44`; keep `public/app/android-version.json` at `32` until build `45` is live on Play |
+| `1.0.14+47` | `47` | `7ad032e` | Built locally & signed (`AAB`), to replace `45` in the Production release before review | **Pending** (align with Android `1.0.14+47`) | AAB `D:\Sangoub-release\sangoub-1.0.14-47.aab`, SHA-256 `93093bdc7c14f56bdc249c6243dc647bea631f41f031180d4f18cc83e6359d15`. Adds the courier's account with Sangoub, the ringing courier request (server rings builds `47`+ only), the cashier's courier map and zone delivery prices at checkout. Built without `--obfuscate` |
+| `1.0.14+45` | `45` | `e50629e` | **Superseded by `47`** (in a Production draft, not sent for review) | **Pending** (align with Android `1.0.14+45`) | Supersedes Play Production `versionCode 44`; keep `public/app/android-version.json` at `32` until build `45` is live on Play |
 | `1.0.14+33` | `33` | `d04cb4d` | **Superseded (not uploaded)** | Superseded | Play Production already had `versionCode 44`, so `33 < 44` could not upgrade existing users |
 | `1.0.13+32` | `32` | `ec34890` | Live baseline recorded in repo (`latestBuild: 32`) | Previous baseline | Last Play build tracked in `public/app/android-version.json` |
 
