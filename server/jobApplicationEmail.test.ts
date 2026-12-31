@@ -20,6 +20,9 @@ test('buildJobApplicationEmail renders logo, summary, careful review copy, and C
   assert.ok(email.html.includes('بدراسة طلبك بعناية'));
   assert.ok(email.html.includes(CEO_SIGNATURE.name));
   assert.ok(email.html.includes('المدير التنفيذي'));
+  assert.ok(email.html.includes('01029613338'));
+  assert.ok(email.html.includes('01094974002'));
+  assert.equal(email.html.includes('href="tel:'), false);
 
   assert.ok(email.text.includes('JOB-482913'));
   assert.ok(email.text.includes('حسام عبدالناصر'));
