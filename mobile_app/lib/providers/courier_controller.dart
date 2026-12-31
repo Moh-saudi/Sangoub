@@ -397,7 +397,6 @@ class CourierController extends ChangeNotifier {
     }
   }
 
-  @visibleForTesting
   Future<void> checkInbox() => _checkInbox();
 
   Future<void> _checkInbox() async {

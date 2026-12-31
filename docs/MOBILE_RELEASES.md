@@ -114,3 +114,5 @@ When preparing the next iOS / TestFlight release:
 7. **Store-courier live GPS presence (added on `main` after `1.0.14+47`):**
    - On-duty store couriers (`store_id` set, `off_duty = false`) now send `receiving: true` and a quick GPS fix during `_reportPresence()`, as well as immediately on `refreshProfile()`, `refreshRecord()`, and `setWorking(...)`.
    - Server/admin map fixes take effect immediately for already-installed builds including `1.0.14+47` (iOS TestFlight / Android draft); include the Dart changes in the next mobile build after `47`.
+8. **Immediate courier inbox refresh on notification tap (added on `main` after `1.0.14+47`):**
+   - `CourierHomeScreen.openNotification` now calls `Future.wait([_controller.refreshTasks(), _controller.checkInbox()])` so tapping a nearby/store dispatch notification opens the waiting accept/reject request card immediately without waiting for the 6-second polling timer.

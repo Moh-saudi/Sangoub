@@ -627,10 +627,17 @@ export default async function handler(req: any, res: any) {
         throw new AdminError(400, 'معرّف المندوب غير صالح.');
       }
       const admin = supabaseAdminClient();
-      const [{ data: profile, error: profileError }, { data: deviceRows, error: deviceError }, { data: presence }] = await Promise.all([
+      const [{ data: profile, error: profileError }, { data: deviceRows, error: deviceError }, { data: presence }, { data: activeOrder }] = await Promise.all([
         admin.from('profiles').select('id,full_name').eq('id', courierId).maybeSingle(),
         admin.from('notification_devices').select('platform,muted').eq('user_id', courierId).eq('enabled', true),
         admin.from('courier_presence').select('app_version').eq('courier_id', courierId).maybeSingle(),
+        admin.from('orders')
+          .select('id,order_number')
+          .eq('courier_id', courierId)
+          .in('status', ['accepted', 'preparing', 'ready', 'assigned', 'picked_up', 'with_courier'])
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
       ]);
       if (profileError) throw new AdminError(503, 'تعذر قراءة بيانات المندوب.');
       if (!profile) throw new AdminError(404, 'حساب المندوب غير موجود.');
@@ -665,9 +672,10 @@ export default async function handler(req: any, res: any) {
         body: 'إذا وصلك هذا التنبيه والتطبيق مقفول، فنظام الإشعارات والرنين يعمل بنجاح على هذا الهاتف.',
         type: 'operational',
         targetScreen: 'courier-tasks',
+        targetId: activeOrder?.id || undefined,
         urgent: true,
         ring: ringMode,
-        data: { testPush: 'true' },
+        data: { testPush: 'true', ...(activeOrder?.id ? { orderId: activeOrder.id } : {}) },
       });
 
       const platformParts: string[] = [];
@@ -692,6 +700,7 @@ export default async function handler(req: any, res: any) {
         failureCount: pushResult.failureCount,
         fcmDeliveryStatus: pushResult.fcmDeliveryStatus,
         fcmError: pushResult.fcmError || null,
+        targetOrderId: activeOrder?.id || null,
         message,
       });
     }

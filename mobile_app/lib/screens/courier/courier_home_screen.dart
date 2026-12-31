@@ -304,8 +304,11 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     );
     if (target.kind == NotificationDestinationKind.courierTask ||
         target.kind == NotificationDestinationKind.order) {
-      // The order may have been assigned while the app was closed.
-      await _controller.refreshTasks();
+      // The order or nearby request may have arrived while the app was closed.
+      await Future.wait([
+        _controller.refreshTasks(),
+        _controller.checkInbox(),
+      ]);
       if (!mounted) return;
       _select(0);
       final id = target.id;
