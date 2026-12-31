@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -139,8 +139,8 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
 
   bool get _outsideCoverage {
     final coverage = _coverage;
-    final point = _point;
-    return coverage != null && point != null && !coverage.covers(point);
+    final point = _point ?? _center;
+    return coverage != null && !coverage.covers(point);
   }
 
   @override
@@ -335,10 +335,16 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
         );
         return;
       }
-      if (!await Geolocator.isLocationServiceEnabled()) {
+      bool serviceEnabled = true;
+      try {
+        serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      } on UnsupportedError {
+        serviceEnabled = true;
+      }
+      if (!serviceEnabled) {
         showGpsError(
           'فعّل خدمة الموقع ثم اضغط «موقعي الحالي».',
-          Geolocator.openLocationSettings,
+          kIsWeb ? null : Geolocator.openLocationSettings,
         );
         return;
       }
@@ -351,26 +357,40 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
           permission != LocationPermission.always) {
         showGpsError(
           'اسمح للتطبيق بالوصول إلى الموقع أو حدّد النقطة على الخريطة.',
-          permission == LocationPermission.deniedForever
+          !kIsWeb && permission == LocationPermission.deniedForever
               ? Geolocator.openAppSettings
               : null,
         );
         return;
       }
-      if (await Geolocator.getLocationAccuracy() ==
-          LocationAccuracyStatus.reduced) {
+      if (!kIsWeb) {
+        try {
+          if (await Geolocator.getLocationAccuracy() ==
+              LocationAccuracyStatus.reduced) {
+            showGpsError(
+              'الموقع المسموح به تقريبي. فعّل «الموقع الدقيق» أو حدّد النقطة على الخريطة.',
+              Geolocator.openAppSettings,
+            );
+            return;
+          }
+        } on UnsupportedError {
+          // Platform does not expose reduced accuracy status.
+        }
+      }
+      if (!mounted || revision != _pointRevision) return;
+      final position = kIsWeb
+          ? await _webCurrentPosition()
+          : await _freshPrecisePosition();
+      if (!mounted || revision != _pointRevision) return;
+      if (!kIsWeb && position.isMocked) {
         showGpsError(
-          'الموقع المسموح به تقريبي. فعّل «الموقع الدقيق» أو حدّد النقطة على الخريطة.',
-          Geolocator.openAppSettings,
+          'الموقع المتاح من الجهاز افتراضي. حدّد نقطة التوصيل على الخريطة.',
         );
         return;
       }
-      if (!mounted || revision != _pointRevision) return;
-      final position = await _freshPrecisePosition();
-      if (!mounted || revision != _pointRevision) return;
-      if (position.isMocked) {
+      if (!position.latitude.isFinite || !position.longitude.isFinite) {
         showGpsError(
-          'الموقع المتاح من الجهاز افتراضي. حدّد نقطة التوصيل على الخريطة.',
+          'تعذر الوصول إلى GPS؛ اسمح بالموقع أو حدّد النقطة على الخريطة.',
         );
         return;
       }
@@ -385,6 +405,24 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
       );
     } finally {
       if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<Position> _webCurrentPosition() async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+    } on TimeoutException {
+      return Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
     }
   }
 
@@ -435,11 +473,12 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
     if (!_canConfirm) return;
     final address = _uniqueAddress([_address.text]);
     final details = _details.text.trim();
+    final chosen = _point ?? _center;
     final result = (
       address: address,
       details: details,
-      lat: _point?.latitude,
-      lng: _point?.longitude,
+      lat: chosen.latitude,
+      lng: chosen.longitude,
     );
     if (address.length < 5) {
       setState(
@@ -523,18 +562,20 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
     bool autofocus = false,
     Color fill = Colors.white,
   }) {
-    final large = icon != null && !compact;
-    final color = switch (icon) {
+    final borderColor = switch (icon) {
       _LocationGlyph.search => const Color(0xFFD1D5DB),
       _LocationGlyph.building => _border,
-      _ => _ink,
+      _ => const Color(0xFFD1D5DB),
     };
+    final fieldHeight = compact
+        ? 36.0
+        : (icon == _LocationGlyph.building ? 47.0 : 44.0);
     final style = _text(
-      large ? 16 : 12,
-      large ? FontWeight.w400 : FontWeight.w700,
+      compact ? 12 : (icon == _LocationGlyph.building ? 14 : 13),
+      compact ? FontWeight.w600 : FontWeight.w700,
     );
     return SizedBox(
-      height: large ? 47 : 34,
+      height: fieldHeight,
       child: TextField(
         controller: controller,
         autofocus: autofocus,
@@ -548,9 +589,9 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
           filled: true,
           fillColor: fill,
           counterText: '',
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 7,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: compact ? 7 : 10,
           ),
           prefixIcon: icon == null
               ? null
@@ -567,11 +608,11 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
           suffixIconConstraints: const BoxConstraints(minWidth: 32),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: color),
+            borderSide: BorderSide(color: borderColor),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _orange),
+            borderSide: const BorderSide(color: _orange, width: 1.5),
           ),
         ),
       ),

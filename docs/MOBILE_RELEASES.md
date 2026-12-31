@@ -121,3 +121,7 @@ When preparing the next iOS / TestFlight release:
    - Picking a location from the checkout map automatically saves it to `customer_addresses` via `CustomerAddressBook().write('add', ...)` and reloads saved addresses so future checkouts auto-select it.
    - Footer warning banners now include inline one-tap buttons next to the message: **«إضافة مكان التوصيل»** (`checkout-banner-location-btn`) and **«إضافة رقم الهاتف»** (`checkout-banner-phone-btn`).
    - Added a direct quick bottom sheet (`_openPhoneQuickSheet`) to validate and save an Egyptian mobile number (`01[0125]xxxxxxxx`) straight from checkout and the customer card without leaving the cart.
+10. **Delivery location dialog Web GPS, pin coordinates & input polish (added on `main` after `1.0.14+47`):**
+    - `DeliveryLocationDialog` now handles Web browsers safely (skips unsupported `Geolocator.getLocationAccuracy()` / `openAppSettings()` calls, catches `UnsupportedError`/`UnimplementedError`, and uses `getCurrentPosition` with a medium-accuracy retry fallback).
+    - `_outsideCoverage` and `_confirm()` now fall back to the visible map pin (`_point ?? _center`) so confirming without dragging always saves valid coordinates to `customer_addresses`.
+    - Polished the address text field (`44px` height, soft neutral border, orange focus border, comfortable vertical padding) so text is no longer clipped.
