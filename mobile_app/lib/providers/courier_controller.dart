@@ -168,6 +168,7 @@ class CourierController extends ChangeNotifier {
   bool _recordFailed = false;
   bool _offDuty = false;
   bool _changingDuty = false;
+  bool _storePresenceReported = false;
 
   List<CourierTask> get tasks => _tasks;
   List<CourierDispatchRequest> get requests => _requests
@@ -218,15 +219,23 @@ class CourierController extends ChangeNotifier {
     _presenceTimer ??= Timer.periodic(_presenceEvery, (_) => _reportPresence());
   }
 
-  /// While not receiving, a light signal so the fleet map shows the app is
-  /// running and whether GPS or location permission is blocked.
+  /// While not receiving nearby requests, reports app presence and GPS status.
+  /// On-duty store couriers report receiving=true along with a quick GPS fix.
   Future<void> _reportPresence() async {
     if (_available || _disposed) return;
     try {
       final status = await _locationStatusCheck();
+      final storeOnDuty = (_profile?.storeCourier ?? false) && !_offDuty;
+      Position? pos;
+      if (status == 'ok' && storeOnDuty) {
+        pos = await _quickPosition();
+        if (pos != null) _lastPosition = pos;
+      }
       await _service.presence(
         appVersion: await _appVersion(),
         locationStatus: status,
+        receiving: storeOnDuty,
+        position: pos,
       );
     } catch (_) {
       // The next signal tries again.
@@ -269,6 +278,10 @@ class CourierController extends ChangeNotifier {
       final profile = await store.load();
       if (_disposed || profile == null) return;
       _profile = profile;
+      if (profile.storeCourier && !_offDuty && !_available && !_storePresenceReported) {
+        _storePresenceReported = true;
+        unawaited(_reportPresence());
+      }
       notifyListeners();
     } catch (_) {
       // The header falls back to the signed-in name.
@@ -282,6 +295,10 @@ class CourierController extends ChangeNotifier {
       _record = record;
       _recordFailed = false;
       if (!_changingDuty) _offDuty = record.offDuty;
+      if ((_profile?.storeCourier ?? false) && !_offDuty && !_available && !_storePresenceReported) {
+        _storePresenceReported = true;
+        unawaited(_reportPresence());
+      }
     } catch (_) {
       if (_disposed) return;
       _recordFailed = true;
@@ -300,6 +317,10 @@ class CourierController extends ChangeNotifier {
       await _service.setWorking(working);
       _offDuty = !working;
       if (!working) await setAvailable(false);
+      if (!_available) {
+        _storePresenceReported = (_profile?.storeCourier ?? false) && !_offDuty;
+        unawaited(_reportPresence());
+      }
       return true;
     } on ApiRequestException catch (error) {
       _error = error.message;

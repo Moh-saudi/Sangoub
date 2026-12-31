@@ -151,7 +151,7 @@ export default async function handler(req: any, res: any) {
    const nowMs = Date.now();
    const nowIso = new Date(nowMs).toISOString();
    const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes] = await Promise.all([
-    client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate'),
+    client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate,off_duty'),
     client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
     client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
@@ -240,8 +240,11 @@ export default async function handler(req: any, res: any) {
      locationUpdatedAt = loc.updated_at || null;
     }
 
+    const storeId = String(rMeta?.storeId || p.store_id || '');
+    const offDuty = p.off_duty === true;
+    const isStoreCourierOnDuty = Boolean(storeId) && !offDuty;
     const presence = presenceById.get(id);
-    const presenceState = classifyPresence(presence, nowMs);
+    const presenceState = classifyPresence(presence, nowMs, { isStoreCourierOnDuty });
     const presenceHasPoint = Boolean(presence && isValidCoord(presence.latitude, presence.longitude) && presence.location_at);
     if (presenceHasPoint && (!locationUpdatedAt || new Date(presence!.location_at!).getTime() > new Date(locationUpdatedAt).getTime() - 1000)) {
      latitude = Number(presence!.latitude);
@@ -255,7 +258,8 @@ export default async function handler(req: any, res: any) {
      name: String(p.full_name || '').trim() || 'مندوب سنجوب',
      phone: String(p.phone || '').trim(),
      avatarUrl: p.avatar_url || null,
-     storeId: String(rMeta?.storeId || p.store_id || ''),
+     storeId,
+     offDuty,
      courierStatus: String(p.courier_status || 'pending'),
      vehicleType: String(p.vehicle_type || 'motorcycle'),
      vehiclePlate: String(p.vehicle_plate || ''),
@@ -265,7 +269,7 @@ export default async function handler(req: any, res: any) {
      locationUpdatedAt,
      isAvailableNearby,
      isTrackingLive,
-     isOnline: isAvailableNearby || isTrackingLive,
+     isOnline: isAvailableNearby || isTrackingLive || (isStoreCourierOnDuty && (presenceState.state === 'moving' || presenceState.state === 'stopped')),
      presence: presenceState.state,
      receiving: presence?.receiving ?? null,
      receivingChangedAt: presence?.receiving_changed_at ?? null,
@@ -293,10 +297,22 @@ export default async function handler(req: any, res: any) {
    // A heartbeat while the app runs: it never turns receiving on, and carries
    // a location only while the courier is receiving orders.
    const client = supabaseAdminClient();
-   const receiving = input.receiving === true;
+   const { data: profile } = await client.from('profiles').select('store_id,off_duty').eq('id', actor.uid).maybeSingle();
+   const isOffDuty = profile?.off_duty === true;
+   const isStoreOnDuty = Boolean(profile?.store_id) && !isOffDuty;
+   const receiving = isOffDuty
+    ? false
+    : isStoreOnDuty
+     ? true
+     : input.receiving === true
+      ? undefined
+      : false;
+   const point = !isOffDuty && (input.receiving === true || isStoreOnDuty)
+    ? readPresencePoint(input.coordinates)
+    : null;
    await recordCourierPresence(client, actor.uid, {
-    receiving: receiving ? undefined : false,
-    point: receiving ? readPresencePoint(input.coordinates) : null,
+    receiving,
+    point,
     appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
     locationStatus: readLocationStatus(input.locationStatus),
    });

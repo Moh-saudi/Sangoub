@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_service.dart';
@@ -528,15 +529,28 @@ class CourierService {
   Future<void> setWorking(bool working) =>
       _operation({'action': 'courier-duty', 'working': working});
 
-  /// Tells the admin fleet map the app is running while the courier is not
-  /// receiving orders, including whether GPS/location permission is active.
-  Future<void> presence({String? appVersion, String? locationStatus}) =>
-      _operation({
-        'action': 'courier-presence',
-        'receiving': false,
-        'appVersion': ?appVersion,
-        'locationStatus': ?locationStatus,
-      });
+  /// Tells the admin fleet map the app is running, including whether
+  /// GPS/location permission is active and, for on-duty store couriers, their
+  /// current position.
+  Future<void> presence({
+    String? appVersion,
+    String? locationStatus,
+    bool receiving = false,
+    Position? position,
+  }) => _operation({
+    'action': 'courier-presence',
+    'receiving': receiving,
+    'appVersion': ?appVersion,
+    'locationStatus': ?locationStatus,
+    if (position != null)
+      'coordinates': {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'accuracy': position.accuracy,
+        if (position.speed >= 0) 'speed': position.speed,
+        if (position.heading >= 0) 'heading': position.heading,
+      },
+  });
 
   /// Returns true when the order is now this courier's.
   Future<bool> respond(String requestId, {required bool accept}) async {

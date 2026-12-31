@@ -111,3 +111,6 @@ When preparing the next iOS / TestFlight release:
 6. **Pending Supabase SQL migrations (verify status before release):**
    - `supabase/migrations/20261230180000_nearby_availability_15min.sql` — Extends nearby courier listing expiry from `90 seconds` to `15 minutes`.
    - `supabase/migrations/20261231000100_courier_presence_location_status.sql` — Optional `location_status` column on `public.courier_presence` (server falls back gracefully if not yet applied).
+7. **Store-courier live GPS presence (added on `main` after `1.0.14+47`):**
+   - On-duty store couriers (`store_id` set, `off_duty = false`) now send `receiving: true` and a quick GPS fix during `_reportPresence()`, as well as immediately on `refreshProfile()`, `refreshRecord()`, and `setWorking(...)`.
+   - Server/admin map fixes take effect immediately for already-installed builds including `1.0.14+47` (iOS TestFlight / Android draft); include the Dart changes in the next mobile build after `47`.

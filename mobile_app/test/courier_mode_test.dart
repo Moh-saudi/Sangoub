@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:sangoub_customer_app/core/services/courier_profile.dart';
 import 'package:sangoub_customer_app/core/services/courier_service.dart';
 import 'package:sangoub_customer_app/models/notification_tap.dart';
 import 'package:sangoub_customer_app/models/user_model.dart';
@@ -16,6 +17,14 @@ import 'package:sangoub_customer_app/screens/courier/courier_home_screen.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_order_screen.dart';
 
 import 'bundled_fonts.dart';
+
+class _FakeProfileStore extends Fake implements CourierProfileStore {
+  _FakeProfileStore(this.profile);
+  final CourierProfile? profile;
+
+  @override
+  Future<CourierProfile?> load() async => profile;
+}
 
 class _Courier extends Fake with ChangeNotifier implements AuthProvider {
   @override
@@ -636,6 +645,36 @@ void main() {
       final call = server.actions('courier-presence').last;
       expect(call['receiving'], isFalse);
       expect(call['locationStatus'], 'gps_off');
+    },
+  );
+
+  test(
+    'on-duty store courier sends receiving=true and GPS position, then false when off duty',
+    () async {
+      final server = _Server();
+      final controller = CourierController(
+        service: server.service(),
+        profiles: _FakeProfileStore(const CourierProfile(storeId: 'store-1')),
+        wantedAvailable: () async => false,
+        locationStatusCheck: () async => 'ok',
+        quickPosition: () async => _position(accuracy: 25),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.refreshProfile();
+      await pumpEventQueue();
+      final onDutyCall = server.actions('courier-presence').last;
+      expect(onDutyCall['receiving'], isTrue);
+      expect(onDutyCall['locationStatus'], 'ok');
+      expect((onDutyCall['coordinates'] as Map)['latitude'], 30.01);
+      expect((onDutyCall['coordinates'] as Map)['longitude'], 31.73);
+      expect((onDutyCall['coordinates'] as Map)['accuracy'], 25);
+
+      expect(await controller.setWorking(false), isTrue);
+      await pumpEventQueue();
+      final offDutyCall = server.actions('courier-presence').last;
+      expect(offDutyCall['receiving'], isFalse);
+      expect(offDutyCall.containsKey('coordinates'), isFalse);
     },
   );
 

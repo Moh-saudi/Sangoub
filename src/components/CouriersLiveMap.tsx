@@ -45,6 +45,7 @@ type LiveCourierEntry = {
   phone: string;
   avatarUrl?: string | null;
   storeId: string;
+  offDuty?: boolean;
   courierStatus: string;
   vehicleType: string;
   vehiclePlate: string;
@@ -173,6 +174,14 @@ function diagnosisLine(c: LiveCourierEntry, status: FleetStatus, activeOrder?: O
         ? `يتحرك بسرعة ${fmtInt(c.speedKmh)} كم/س`
         : 'متاح ويتحرك الآن';
     case 'stopped':
+      if (c.storeId && !c.offDuty) {
+        if (!c.locationUpdatedAt || isLocationStale(c.locationUpdatedAt, 30)) {
+          return 'مندوب متجر · متاح الآن (التطبيق شغال)';
+        }
+        return c.stoppedSince && !isLocationStale(c.stoppedSince, 30)
+          ? `مندوب متجر · متاح (واقف منذ ${formatSince(c.stoppedSince)})`
+          : 'مندوب متجر · متاح الآن';
+      }
       return c.stoppedSince
         ? `متاح وواقف منذ ${formatSince(c.stoppedSince)}`
         : 'متاح ويستقبل الطلبات';
@@ -185,6 +194,9 @@ function diagnosisLine(c: LiveCourierEntry, status: FleetStatus, activeOrder?: O
         ? `انقطع الاتصال / GPS توقف منذ ${formatSince(c.lastSeenAt)}`
         : 'انقطع الاتصال وهو متاح';
     case 'off':
+      if (c.offDuty) {
+        return 'متوقف عن العمل (أوقف زر «أنت تعمل الآن»)';
+      }
       if (!c.locationUpdatedAt || isLocationStale(c.locationUpdatedAt, 30)) {
         return 'التطبيق شغال · الاستقبال مقفول (بدون موقع حالي)';
       }
@@ -226,7 +238,7 @@ function diagnosticBadge(c: LiveCourierEntry, status: FleetStatus): {
   }
   if (status === 'off') {
     return {
-      label: 'التطبيق شغال · غير متاح',
+      label: c.offDuty ? 'متوقف عن العمل' : 'التطبيق شغال · غير متاح',
       tone: 'bg-slate-100 text-slate-700 border-slate-300',
       icon: 'offline',
     };

@@ -72,3 +72,26 @@ test('gps_off and permission_denied are reported while app is alive and cleared 
   assert.equal(recovered.location_status, 'ok');
   assert.equal(classifyPresence(recovered, ms(130)).state, 'moving');
 });
+
+test('on-duty store courier with receiving=false and fresh heartbeat appears stopped (available)', () => {
+  const row = nextPresenceRow('s1', null, { receiving: false, locationStatus: 'ok' }, t0);
+  const res = classifyPresence(row, ms(60), { isStoreCourierOnDuty: true });
+  assert.equal(res.state, 'stopped');
+  assert.equal(res.stoppedSince, null);
+});
+
+test('on-duty store courier becomes offline after 6 minutes of silence', () => {
+  const row = nextPresenceRow('s2', null, { receiving: false, locationStatus: 'ok' }, t0);
+  assert.equal(classifyPresence(row, ms(5 * 60), { isStoreCourierOnDuty: true }).state, 'stopped');
+  assert.equal(classifyPresence(row, ms(6 * 60 + 1), { isStoreCourierOnDuty: true }).state, 'offline');
+});
+
+test('on-duty store courier with gps_off reports gps_off', () => {
+  const row = nextPresenceRow('s3', null, { receiving: false, locationStatus: 'gps_off' }, t0);
+  assert.equal(classifyPresence(row, ms(60), { isStoreCourierOnDuty: true }).state, 'gps_off');
+});
+
+test('off-duty store courier (isStoreCourierOnDuty=false) appears off', () => {
+  const row = nextPresenceRow('s4', null, { receiving: false, locationStatus: 'ok' }, t0);
+  assert.equal(classifyPresence(row, ms(60), { isStoreCourierOnDuty: false }).state, 'off');
+});

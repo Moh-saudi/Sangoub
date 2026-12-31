@@ -141,13 +141,24 @@ export function nextPresenceRow(courierId: string, prev: PresenceRow | null, upd
 }
 
 /** What the fleet map shows for a courier. */
-export function classifyPresence(row: PresenceRow | null | undefined, nowMs: number): {
+export function classifyPresence(
+  row: PresenceRow | null | undefined,
+  nowMs: number,
+  options?: { isStoreCourierOnDuty?: boolean },
+): {
   state: PresenceState;
   stoppedSince: string | null;
 } {
   if (!row) return { state: 'offline', stoppedSince: null };
   const silentFor = nowMs - new Date(row.last_seen_at).getTime();
   const isGpsBlocked = row.location_status === 'gps_off' || row.location_status === 'permission_denied';
+  if (options?.isStoreCourierOnDuty) {
+    if (silentFor > IDLE_SILENCE_MS) return { state: 'offline', stoppedSince: null };
+    if (isGpsBlocked) return { state: 'gps_off', stoppedSince: null };
+    const movedAt = row.last_moved_at ? new Date(row.last_moved_at).getTime() : 0;
+    if (movedAt && nowMs - movedAt <= MOVING_WINDOW_MS) return { state: 'moving', stoppedSince: null };
+    return { state: 'stopped', stoppedSince: row.last_moved_at };
+  }
   if (row.receiving) {
     if (silentFor > RECEIVING_SILENCE_MS) return { state: 'lost', stoppedSince: null };
     if (isGpsBlocked) return { state: 'gps_off', stoppedSince: null };
