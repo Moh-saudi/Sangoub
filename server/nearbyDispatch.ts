@@ -248,7 +248,7 @@ async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient
   const { data: presence } = await client.from('courier_presence').select('app_version').eq('courier_id', courierId).maybeSingle();
   await sendPushToUsers([courierId], {
     title: `طلب توصيل قريب منك #${order?.order_number || orderId.slice(0, 8)}`,
-    body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله خلال دقيقة.`,
+    body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله قبل استلامه من مندوب آخر.`,
     type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
     data: { orderId, nearbyRequest: 'true' },
     urgent: true,

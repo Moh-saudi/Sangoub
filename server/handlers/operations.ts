@@ -34,11 +34,18 @@ async function notifyCouriersOrderReady(orderId: string, actorId?: string) {
  const dispatchSettings = await readDispatchSettings(client).catch(() => ({
   enabled: true, radiusMeters: 5000, includeStoreCouriers: false, broadcastAll: false,
  }));
+ let broadcastedIds = new Set<string>();
  if (dispatchSettings.enabled && dispatchSettings.broadcastAll && actorId && order.store_id) {
-  await broadcastOrderToNearbyCouriers(client, orderId, order.store_id, actorId)
-   .catch(error => console.warn('Broadcast nearby dispatch failed:', error));
+  const broadcastResult = await broadcastOrderToNearbyCouriers(client, orderId, order.store_id, actorId)
+   .catch(error => {
+    console.warn('Broadcast nearby dispatch failed:', error);
+    return null;
+   });
+  if (Array.isArray(broadcastResult?.requestedCourierIds)) {
+   broadcastedIds = new Set(broadcastResult.requestedCourierIds.map((id: unknown) => String(id)));
+  }
  }
- const { data: couriers, error } = await client.from('profiles').select('id,store_id').in('role', ['courier', 'store_courier']).eq('off_duty', false);
+ const { data: couriers, error } = await client.from('profiles').select('id,store_id').in('role', ['courier', 'store_courier']).eq('courier_status', 'active').eq('off_duty', false);
  if (error) throw error;
  if (!couriers?.length) return;
  const { data: assignments, error: rolesError } = await client.from('user_roles').select('user_id,role_id,store_id')
@@ -46,7 +53,9 @@ async function notifyCouriersOrderReady(orderId: string, actorId?: string) {
  if (rolesError) throw rolesError;
  const storeIds = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
  const courierIds = readyOrderCouriers(storeIds, couriers, assignments || [], dispatchSettings.includeStoreCouriers);
- await sendPushToUsers(courierIds, {
+ const remainingCourierIds = courierIds.filter((id) => !broadcastedIds.has(id));
+ if (!remainingCourierIds.length) return;
+ await sendPushToUsers(remainingCourierIds, {
   title: 'طلب جديد جاهز للتوصيل',
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
   type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,

@@ -208,7 +208,7 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
           <p className="mt-0.5 text-xs text-slate-600">
             {assigned ? 'قبل المندوب الطلب، جهّزه للتسليم.'
               : waiting ? (result?.broadcastAll
-                ? `أرسلنا الطلب لجميع المناديب في نطاق ${number.format(result.radiusMeters ?? 5000)} متر — أول مندوب يقبل يستلم الطلب.`
+                ? `أرسلنا إشعاراً لجميع المناديب المتاحين (${number.format(result.radiusMeters ?? 5000)} متر، حتى لو التطبيق مقفول) — أول مندوب يقبل يستلم الطلب.`
                 : (asking ? `على بعد ${number.format(asking.distance)} متر، ننتظر رده ${left ? `(${number.format(left)} ث)` : ''}` : 'إن لم يقبل خلال دقيقة نرسله للذي يليه.'))
               : none ? `نواصل البحث تلقائياً ضمن ${number.format(result?.radiusMeters ?? 5000)} متر.`
               : 'نرسل الطلب تلقائياً، لا تحتاج لاختيار أحد.'}
