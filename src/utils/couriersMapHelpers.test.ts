@@ -4,6 +4,7 @@ import {
   clusterMapMarkers,
   groupCouriersForRoster,
   matchesCourierScope,
+  shouldPlotCourierOnMap,
   type CourierFleetStatus,
 } from './couriersMapHelpers.ts';
 
@@ -86,6 +87,34 @@ test('clusterMapMarkers merges nearby points within radiusPx at zoom 13 and keep
   assert.ok(solo);
   assert.equal(solo.id, 'c');
   assert.deepEqual(solo.items, ['C']);
+});
+
+test('shouldPlotCourierOnMap hides offline/off couriers by default unless toggled, filtered, or selected', () => {
+  for (const active of ['in_trip', 'moving', 'stopped', 'gps_off', 'lost']) {
+    assert.equal(
+      shouldPlotCourierOnMap({ status: active, showOfflineOnMap: false, activeFilter: 'all', isSelected: false }),
+      true
+    );
+  }
+
+  for (const inactive of ['offline', 'off']) {
+    assert.equal(
+      shouldPlotCourierOnMap({ status: inactive, showOfflineOnMap: false, activeFilter: 'all', isSelected: false }),
+      false
+    );
+    assert.equal(
+      shouldPlotCourierOnMap({ status: inactive, showOfflineOnMap: true, activeFilter: 'all', isSelected: false }),
+      true
+    );
+    assert.equal(
+      shouldPlotCourierOnMap({ status: inactive, showOfflineOnMap: false, activeFilter: 'all', isSelected: true }),
+      true
+    );
+    assert.equal(
+      shouldPlotCourierOnMap({ status: inactive, showOfflineOnMap: false, activeFilter: inactive, isSelected: false }),
+      true
+    );
+  }
 });
 
 test('clusterMapMarkers splits all points at zoom >= 16 and spreads coincident coordinates', () => {

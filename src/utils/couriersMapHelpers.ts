@@ -35,6 +35,22 @@ export type MapCluster<T> = {
   items: T[];
 };
 
+export function shouldPlotCourierOnMap(params: {
+  status: string;
+  showOfflineOnMap: boolean;
+  activeFilter: string;
+  isSelected: boolean;
+}): boolean {
+  const isInactive = params.status === 'offline' || params.status === 'off';
+  if (!isInactive) return true;
+  return (
+    params.showOfflineOnMap ||
+    params.isSelected ||
+    params.activeFilter === 'offline' ||
+    params.activeFilter === 'off'
+  );
+}
+
 export function matchesCourierScope(
   storeId: string | null | undefined,
   scope: CourierScopeFilter

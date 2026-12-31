@@ -9,6 +9,8 @@ import {
   ChevronDown,
   ChevronLeft,
   Compass,
+  Eye,
+  EyeOff,
   Loader2,
   MapPinOff,
   Navigation,
@@ -34,6 +36,7 @@ import {
   clusterMapMarkers,
   groupCouriersForRoster,
   matchesCourierScope,
+  shouldPlotCourierOnMap,
   type CourierScopeFilter,
   type RosterSectionKey,
 } from '../utils/couriersMapHelpers';
@@ -174,7 +177,20 @@ function isLocationStale(iso: string | null, maxMinutes = 30): boolean {
   return Date.now() - ts > maxMinutes * 60_000;
 }
 
-function diagnosisLine(c: LiveCourierEntry, status: FleetStatus, activeOrder?: Order): string {
+function isRecentDelivery(iso: string | null | undefined, maxMinutes = 60): boolean {
+  if (!iso) return false;
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return false;
+  const diff = Date.now() - ts;
+  return diff >= 0 && diff <= maxMinutes * 60_000;
+}
+
+function diagnosisLine(
+  c: LiveCourierEntry,
+  status: FleetStatus,
+  activeOrder?: Order,
+  lastDeliveredAt?: string | null
+): string {
   switch (status) {
     case 'in_trip':
       return activeOrder
@@ -184,8 +200,12 @@ function diagnosisLine(c: LiveCourierEntry, status: FleetStatus, activeOrder?: O
       return c.speedKmh
         ? `يتحرك بسرعة ${fmtInt(c.speedKmh)} كم/س`
         : 'متاح ويتحرك الآن';
-    case 'stopped':
+    case 'stopped': {
+      const deliveredRecently = isRecentDelivery(lastDeliveredAt, 60);
       if (c.storeId && !c.offDuty) {
+        if (deliveredRecently) {
+          return `مندوب متجر · أنهى توصيلة منذ ${formatSince(lastDeliveredAt)}`;
+        }
         if (!c.locationUpdatedAt || isLocationStale(c.locationUpdatedAt, 30)) {
           return 'مندوب متجر · متاح الآن (التطبيق شغال)';
         }
@@ -193,9 +213,13 @@ function diagnosisLine(c: LiveCourierEntry, status: FleetStatus, activeOrder?: O
           ? `مندوب متجر · متاح (واقف منذ ${formatSince(c.stoppedSince)})`
           : 'مندوب متجر · متاح الآن';
       }
+      if (deliveredRecently) {
+        return `متاح · أنهى توصيلة منذ ${formatSince(lastDeliveredAt)}`;
+      }
       return c.stoppedSince
         ? `متاح وواقف منذ ${formatSince(c.stoppedSince)}`
         : 'متاح ويستقبل الطلبات';
+    }
     case 'gps_off':
       return c.locationStatus === 'permission_denied'
         ? 'رافض إذن الموقع · التطبيق شغال'
@@ -348,6 +372,7 @@ export function CouriersLiveMap({
   const [selectedCourierId, setSelectedCourierId] = useState<string>('');
   const [rosterOpen, setRosterOpen] = useState(true);
   const [showStores, setShowStores] = useState(true);
+  const [showOfflineOnMap, setShowOfflineOnMap] = useState(false);
   const [showDispatchRadius, setShowDispatchRadius] = useState(true);
   const [zonesConfig, setZonesConfig] = useState<ServiceZonesConfig>({
     strictMode: true,
@@ -464,6 +489,22 @@ export function CouriersLiveMap({
     for (const o of orders) {
       if (o.courierId && o.orderStatus === 'with_courier' && !map.has(o.courierId)) {
         map.set(o.courierId, o);
+      }
+    }
+    return map;
+  }, [orders]);
+
+  const lastDeliveredAtByCourier = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of orders) {
+      if (!o.courierId || o.orderStatus !== 'delivered') continue;
+      const raw = o.deliveredAt || o.updatedAt || o.createdAt;
+      if (!raw) continue;
+      const ts = new Date(raw).getTime();
+      if (!Number.isFinite(ts)) continue;
+      const prev = map.get(o.courierId);
+      if (!prev || ts > new Date(prev).getTime()) {
+        map.set(o.courierId, raw);
       }
     }
     return map;
@@ -779,7 +820,14 @@ export function CouriersLiveMap({
 
     const validPoints = scopedCouriers
       .filter((c): c is LiveCourierEntry & { latitude: number; longitude: number } =>
-        validPoint(c.latitude, c.longitude) && c.longitude != null
+        validPoint(c.latitude, c.longitude) &&
+        c.longitude != null &&
+        shouldPlotCourierOnMap({
+          status: statusOf(c),
+          showOfflineOnMap,
+          activeFilter: filter,
+          isSelected: c.id === selectedCourierId,
+        })
       )
       .map((c) => ({
         id: c.id,
@@ -807,7 +855,12 @@ export function CouriersLiveMap({
 
         const tooltipEl = document.createElement('div');
         tooltipEl.className = 'text-right font-bold text-xs';
-        const detail = diagnosisLine(c, status, activeOrderByCourier.get(c.id));
+        const detail = diagnosisLine(
+          c,
+          status,
+          activeOrderByCourier.get(c.id),
+          lastDeliveredAtByCourier.get(c.id)
+        );
         tooltipEl.textContent = `${cleanCourierName(c.name, c.phone)} · ${STATUS_META[status].label}${
           detail ? ` · ${detail}` : ''
         }`;
@@ -889,7 +942,7 @@ export function CouriersLiveMap({
         instance.fitBounds(L.latLngBounds(mappedCoords), { padding: [52, 52], maxZoom: 15 });
       }
     }
-  }, [scopedCouriers, statusOf, selectedCourierId, activeOrderByCourier, mapZoom]);
+  }, [scopedCouriers, statusOf, selectedCourierId, activeOrderByCourier, lastDeliveredAtByCourier, showOfflineOnMap, filter, mapZoom]);
 
   // Selected trip route & customer destination
   useEffect(() => {
@@ -937,7 +990,16 @@ export function CouriersLiveMap({
     const instance = mapRef.current;
     if (!instance) return;
     const scopedPts: L.LatLngExpression[] = scopedCouriers
-      .filter((c) => validPoint(c.latitude, c.longitude))
+      .filter(
+        (c) =>
+          validPoint(c.latitude, c.longitude) &&
+          shouldPlotCourierOnMap({
+            status: statusOf(c),
+            showOfflineOnMap,
+            activeFilter: filter,
+            isSelected: c.id === selectedCourierId,
+          })
+      )
       .map((c) => [c.latitude!, c.longitude!]);
     const pts: L.LatLngExpression[] =
       scopedPts.length > 0
@@ -1037,6 +1099,23 @@ export function CouriersLiveMap({
           >
             <Building2 size={14} />
             <span>المتاجر</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowOfflineOnMap((v) => !v)}
+            aria-pressed={showOfflineOnMap}
+            title="إظهار أو إخفاء المناديب المقفولين على الخريطة"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold cursor-pointer transition-colors ${
+              showOfflineOnMap
+                ? 'border-slate-700 bg-slate-700 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {showOfflineOnMap ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span className="tabular-nums">
+              المقفولون ({fmtInt(counts.byStatus.offline + counts.byStatus.off)})
+            </span>
           </button>
 
           <button
@@ -1269,7 +1348,12 @@ export function CouriersLiveMap({
                               ? storeNameById.get(c.storeId)
                               : undefined;
                             const status = statusOf(c);
-                            const line = diagnosisLine(c, status, ord);
+                            const line = diagnosisLine(
+                              c,
+                              status,
+                              ord,
+                              lastDeliveredAtByCourier.get(c.id)
+                            );
                             const isSelected = selectedCourierId === c.id;
                             const scopeLabel = dedicatedStore
                               ? dedicatedStore
@@ -1482,7 +1566,12 @@ export function CouriersLiveMap({
                 )}
 
                 <p className="m-0 text-xs font-bold text-slate-700">
-                  {diagnosisLine(selectedCourier, st, selectedActiveOrder)}
+                  {diagnosisLine(
+                    selectedCourier,
+                    st,
+                    selectedActiveOrder,
+                    lastDeliveredAtByCourier.get(selectedCourier.id)
+                  )}
                 </p>
 
                 {selectedActiveOrder && (
