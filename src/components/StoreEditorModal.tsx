@@ -597,6 +597,7 @@ export function StoreEditorModal({
                       onChange={(e) => setDeliveryFee(Number(e.target.value))}
                       className={inputClass}
                     />
+                    <p className="mt-1 text-xs leading-5 text-[#64748B]">يُطبَّق فقط على العناوين خارج مناطق التغطية المسعّرة. داخلها يدفع العميل سعر منطقته من «مناطق التغطية».</p>
                   </div>
                   <div>
                     <label htmlFor="store-delivery-time" className={labelClass}>مدة التوصيل</label>

@@ -990,6 +990,7 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
                   onChange={(e) => setForm({ ...form, deliveryFee: e.target.value })}
                   className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-orange-500 focus:bg-white transition"
                 />
+                <p className="mt-1 text-xs leading-5 text-[#64748B]">يُطبَّق فقط على العناوين خارج مناطق التغطية المسعّرة. داخلها يدفع العميل سعر منطقته من «مناطق التغطية».</p>
               </div>
 
               <div>
