@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from './customerNotificationDelivery.ts';
+import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered, appRingsUntilAnswered } from './customerNotificationDelivery.ts';
 
 test('iOS gets service pushes and announcements while offers remain in the inbox', () => {
   assert.equal(canSendCustomerPush('promo', 'ios'), false);
@@ -73,4 +73,29 @@ test('Android and iOS contain the identical short PCM chime and its Xcode resour
   const seconds = android.readUInt32LE(40) / android.readUInt32LE(28);
   assert.ok(Math.abs(seconds - 1.2) < 0.001);
   assert.match(readFileSync(new URL('../mobile_app/ios/Runner.xcodeproj/project.pbxproj', import.meta.url), 'utf8'), /sangoub_chime.wav in Resources/);
+});
+
+test('an urgent courier request rings an unmuted Android phone until answered', () => {
+  const base = { ring: true, targetScreen: 'courier-tasks', platform: 'android', muted: false };
+  assert.equal(ringsUntilAnswered(base), true);
+  assert.equal(ringsUntilAnswered({ ...base, muted: true }), false);
+  assert.equal(ringsUntilAnswered({ ...base, platform: 'ios' }), false);
+  assert.equal(ringsUntilAnswered({ ...base, platform: 'web' }), false);
+  assert.equal(ringsUntilAnswered({ ...base, ring: false }), false);
+  assert.equal(ringsUntilAnswered({ ...base, targetScreen: 'orders' }), false);
+
+  const message = ringingMessage('طلب قريب', 'افتح التطبيق', { orderId: 'o1', userId: 'u1' });
+  assert.deepEqual(message.data, { orderId: 'o1', userId: 'u1', ring: '1', ringSeconds: '60', title: 'طلب قريب', body: 'افتح التطبيق' });
+  assert.equal(message.android.priority, 'high');
+  assert.equal('notification' in message.android, false);
+});
+
+test('only app builds that can show the ring get it', () => {
+  assert.equal(appRingsUntilAnswered('1.0.14+47'), true);
+  assert.equal(appRingsUntilAnswered('1.0.14+46'), false);
+  assert.equal(appRingsUntilAnswered('1.0.15+50'), true);
+  assert.equal(appRingsUntilAnswered('1.0.13+43'), false);
+  assert.equal(appRingsUntilAnswered('1.0.13+32'), false);
+  assert.equal(appRingsUntilAnswered(null), false);
+  assert.equal(appRingsUntilAnswered('1.0.14'), false);
 });

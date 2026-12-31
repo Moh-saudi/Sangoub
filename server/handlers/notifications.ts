@@ -6,7 +6,7 @@ import { describePushFailures, pushFailureRecord, type PushFailure } from '../pu
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
-import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData } from '../customerNotificationDelivery.ts';
+import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered } from '../customerNotificationDelivery.ts';
 import { unsubscribeHeaders, unsubscribeSecret, unsubscribeUrl, withoutUnsubscribed } from '../emailUnsubscribe.ts';
 import {
   buildSangoubNotificationEmailHtml,
@@ -363,6 +363,8 @@ export interface PushOptions {
   /** Stays on the screen, vibrates and replaces itself, for requests the
    * recipient must answer within a minute (in the browser). */
   urgent?: boolean;
+  /** Rings an Android phone until answered; only for apps that can show it. */
+  ring?: boolean;
 }
 
 export async function sendCustomerOrderStage(
@@ -466,7 +468,12 @@ export async function sendPushToUsers(
   try {
     const messaging = firebaseMessagingService();
     for (const batch of chunk(devices, 500)) {
-      const response = await messaging.sendEach(batch.map((device) => ({
+      const response = await messaging.sendEach(batch.map((device) => (ringsUntilAnswered({
+        ring: options.ring, targetScreen, platform: device.platform, muted: device.muted === true,
+      }) ? {
+        token: device.token,
+        ...ringingMessage(cleanTitle, cleanBody, recipientNotificationData(dataPayload, device.user_id)),
+      } : {
         token: device.token,
         notification: {
           title: cleanTitle,

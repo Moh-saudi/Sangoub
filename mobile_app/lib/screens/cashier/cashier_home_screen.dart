@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_alerts.dart';
 import '../../core/services/cashier_service.dart';
+import 'cashier_courier_tracker.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
@@ -305,6 +306,8 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                     onAdvance: _advance,
                     onHandOver: _handOver,
                     onPickCourier: _pickCourier,
+                    onLocateCourier: (order) =>
+                        _controller.service.courierPosition(order.id),
                     onRefresh: _controller.refresh,
                     error: _controller.error,
                   ),
@@ -326,6 +329,7 @@ class _OrderList extends StatelessWidget {
     required this.onHandOver,
     required this.onPickCourier,
     required this.onRefresh,
+    this.onLocateCourier,
     this.error,
   });
 
@@ -335,6 +339,7 @@ class _OrderList extends StatelessWidget {
   final Future<void> Function(CashierOrder, CashierStage) onAdvance;
   final Future<void> Function(CashierOrder) onHandOver;
   final Future<void> Function(CashierOrder) onPickCourier;
+  final Future<CourierOnTheWay?> Function(CashierOrder)? onLocateCourier;
   final Future<void> Function() onRefresh;
   final String? error;
 
@@ -378,6 +383,9 @@ class _OrderList extends StatelessWidget {
                 onAdvance: (next) => onAdvance(order, next),
                 onHandOver: () => onHandOver(order),
                 onPickCourier: () => onPickCourier(order),
+                locateCourier: onLocateCourier == null
+                    ? null
+                    : () => onLocateCourier!(order),
               ),
             ),
         ],
@@ -394,6 +402,7 @@ class CashierOrderCard extends StatelessWidget {
     required this.onAdvance,
     this.onHandOver,
     this.onPickCourier,
+    this.locateCourier,
     this.busy = false,
     this.now,
   });
@@ -407,6 +416,9 @@ class CashierOrderCard extends StatelessWidget {
 
   /// Opens the courier choice; null hides the button.
   final VoidCallback? onPickCourier;
+
+  /// Where the courier coming for the order is; null hides the map.
+  final Future<CourierOnTheWay?> Function()? locateCourier;
 
   /// Tests fix the clock.
   final DateTime? now;
@@ -566,6 +578,13 @@ class CashierOrderCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _CourierLine(order: order, text: 'المندوب جاي يستلم'),
+            if (locateCourier != null) ...[
+              const SizedBox(height: 8),
+              CashierCourierTracker(
+                key: ValueKey('cashier-tracker-${order.id}'),
+                locate: locateCourier!,
+              ),
+            ],
             if (onHandOver != null) ...[
               const SizedBox(height: 8),
               _ActionButton(

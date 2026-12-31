@@ -207,6 +207,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   Future<void> _stopRinging() async {
     _ringWatchdog?.cancel();
     _ringWatchdog = null;
+    unawaited(NotificationService.instance.stopCourierRing());
     try {
       await _ring?.stop();
     } catch (_) {}

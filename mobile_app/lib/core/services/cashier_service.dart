@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_service.dart';
 import 'supabase_service.dart';
+import '../../screens/cashier/cashier_courier_tracker.dart';
 
 /// Where a store's part of an order stands, from the cashier's side.
 enum CashierStage { received, preparing, ready, withCourier, done }
@@ -509,6 +510,16 @@ class CashierService {
     'storeId': storeId,
     'courierId': courierId,
   });
+
+  /// Where the courier who took the order is now, or null before the
+  /// courier's phone has sent a position.
+  Future<CourierOnTheWay?> courierPosition(String orderId) async =>
+      CourierOnTheWay.fromMap(
+        (await _operation({
+          'action': 'merchant-tracking',
+          'orderId': orderId,
+        }))['tracking'],
+      );
 
   /// Records the pickup with the code shown in the courier's app.
   Future<void> handOver(String orderId, String storeId, String code) =>

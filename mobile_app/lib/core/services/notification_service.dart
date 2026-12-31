@@ -12,6 +12,7 @@ import 'notification_presentation.dart';
 import 'notification_device_binding.dart';
 import 'notification_tap_queue.dart';
 import 'notification_chime_gate.dart';
+import 'courier_ring_notification.dart';
 import 'fcm_debug_probe.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,8 +20,15 @@ import 'supabase_service.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // Notification payloads are displayed by the OS in the background.
+  // Notification payloads are displayed by the OS in the background. A
+  // request a courier must answer comes as data and rings until answered.
   // No UI, account data or notification text is logged from this isolate.
+  if (!CourierRingNotification.isRing(message.data)) return;
+  try {
+    await CourierRingNotification.showInBackground(message.data);
+  } catch (_) {
+    // The request still waits in the courier's app.
+  }
 }
 
 class NotificationService with WidgetsBindingObserver {
@@ -166,6 +174,7 @@ class NotificationService with WidgetsBindingObserver {
     await android?.createNotificationChannel(
       NotificationPresentation.silentChannel,
     );
+    await android?.createNotificationChannel(CourierRingNotification.channel);
     final localLaunch = await _localNotifications
         .getNotificationAppLaunchDetails();
     if (localLaunch?.didNotificationLaunchApp == true) {
@@ -692,6 +701,14 @@ class NotificationService with WidgetsBindingObserver {
   /// Registers the device again when the customer returns to the app, so
   /// allowing notifications later in the phone's settings, or a sign-in
   /// race at startup, still ends with this phone linked to the account.
+  /// Silences the call-like ring of a courier request.
+  Future<void> stopCourierRing() async {
+    if (kIsWeb || !_localReady) return;
+    try {
+      await _localNotifications.cancel(CourierRingNotification.id);
+    } catch (_) {}
+  }
+
   void _syncOnResume() {
     final uid = SupabaseService().currentUser?.id;
     if (uid == null) return;
@@ -707,6 +724,8 @@ class NotificationService with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    // The courier screen rings in the app itself once it is open.
+    if (_foreground) unawaited(stopCourierRing());
     if (_foreground) _syncOnResume();
     if (!_foreground) _debugProbe.clear();
     _taps.setForeground(_foreground);

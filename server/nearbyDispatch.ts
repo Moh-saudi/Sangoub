@@ -6,6 +6,7 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
 import { assertUnderCashLimit } from './courierAccounts.ts';
+import { appRingsUntilAnswered } from './customerNotificationDelivery.ts';
 
 const BUSY_COURIER_MESSAGE = 'المندوب ده معاه كاش لسنجوب فوق الحد المسموح ومش متاح لطلبات جديدة. اختار مندوب تاني.';
 
@@ -177,11 +178,13 @@ export async function storeDispatch(input: any, context: OperationIdentity) {
 
 async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient>, orderId: string, courierId: string) {
   const { data: order } = await client.from('orders').select('order_number,restaurant_name').eq('id', orderId).maybeSingle();
+  const { data: presence } = await client.from('courier_presence').select('app_version').eq('courier_id', courierId).maybeSingle();
   await sendPushToUsers([courierId], {
     title: `طلب توصيل قريب منك #${order?.order_number || orderId.slice(0, 8)}`,
     body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله خلال دقيقة.`,
     type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
     data: { orderId, nearbyRequest: 'true' },
     urgent: true,
+    ring: appRingsUntilAnswered(presence?.app_version),
   });
 }
