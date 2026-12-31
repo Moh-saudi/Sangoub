@@ -6,7 +6,7 @@ import { advanceStoreTicket } from '../storeTicket.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
-import { classifyPresence, isCourierVisibleOnLiveMap, readLocationStatus, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
+import { classifyPresence, isCourierVisibleOnLiveMap, readLocationStatus, readPresencePoint, recordCourierPresence, summarizeCourierDispatchStats, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
@@ -166,7 +166,7 @@ export default async function handler(req: any, res: any) {
    const client = supabaseAdminClient();
    const nowMs = Date.now();
    const nowIso = new Date(nowMs).toISOString();
-   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes, activeOrdersRes] = await Promise.all([
+   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes, activeOrdersRes, devicesRes, dispatchReqRes] = await Promise.all([
     client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate,off_duty'),
     client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
@@ -174,7 +174,16 @@ export default async function handler(req: any, res: any) {
     client.from('courier_presence').select('*'),
     client.from('nearby_dispatch_settings').select('radius_meters,enabled').eq('id', true).maybeSingle(),
     client.from('orders').select('courier_id').in('status', ['assigned', 'picked_up', 'with_courier']).not('courier_id', 'is', null),
+    client.from('notification_devices').select('user_id,enabled,muted').eq('enabled', true),
+    client.from('nearby_dispatch_requests').select('courier_id,status,expires_at,push_status').limit(2000),
    ]);
+   let dispatchRequests: any[] = [];
+   if (!dispatchReqRes.error && Array.isArray(dispatchReqRes.data)) {
+    dispatchRequests = dispatchReqRes.data;
+   } else if (dispatchReqRes.error) {
+    const fallbackReq = await client.from('nearby_dispatch_requests').select('courier_id,status,expires_at').limit(2000);
+    if (!fallbackReq.error && Array.isArray(fallbackReq.data)) dispatchRequests = fallbackReq.data;
+   }
    const activeOrderCourierIds = new Set<string>(
     (activeOrdersRes.error ? [] : activeOrdersRes.data || []).map((o: any) => String(o.courier_id || '')).filter(Boolean),
    );
@@ -216,6 +225,12 @@ export default async function handler(req: any, res: any) {
    const visibleCourierIds = Array.from(courierIds).filter((id) => {
     const p = profileById.get(id);
     return isCourierVisibleOnLiveMap(p?.courier_status, activeOrderCourierIds.has(id));
+   });
+   const dispatchSummaryById = summarizeCourierDispatchStats({
+    courierIds: visibleCourierIds,
+    devices: devicesRes.error ? [] : devicesRes.data || [],
+    requests: dispatchRequests,
+    nowMs,
    });
 
    const couriers = visibleCourierIds.map((id) => {
@@ -304,6 +319,10 @@ export default async function handler(req: any, res: any) {
      accuracyMeters: presence?.accuracy != null ? Math.round(Number(presence.accuracy)) : null,
      appVersion: presence?.app_version ?? null,
      locationStatus: presence?.location_status ?? null,
+     pushReachability: dispatchSummaryById.get(id)?.pushReachability ?? 'no_device',
+     dispatchStats: dispatchSummaryById.get(id)?.dispatchStats ?? {
+      total: 0, reached: 0, notReached: 0, accepted: 0, declined: 0, takenByOther: 0, expired: 0, pending: 0,
+     },
     };
    });
 

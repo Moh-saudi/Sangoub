@@ -246,7 +246,7 @@ export async function storeDispatch(input: any, context: OperationIdentity) {
 async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient>, orderId: string, courierId: string) {
   const { data: order } = await client.from('orders').select('order_number,restaurant_name').eq('id', orderId).maybeSingle();
   const { data: presence } = await client.from('courier_presence').select('app_version').eq('courier_id', courierId).maybeSingle();
-  await sendPushToUsers([courierId], {
+  const pushRes = await sendPushToUsers([courierId], {
     title: `طلب توصيل قريب منك #${order?.order_number || orderId.slice(0, 8)}`,
     body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله قبل استلامه من مندوب آخر.`,
     type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
@@ -254,4 +254,18 @@ async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient
     urgent: true,
     ring: appRingsUntilAnswered(presence?.app_version),
   });
+  const pushStatus =
+    pushRes && Number(pushRes.successCount) > 0
+      ? 'sent'
+      : pushRes && Number(pushRes.deviceCount) === 0
+      ? 'no_device'
+      : pushRes && (Number(pushRes.failureCount) > 0 || pushRes.fcmDeliveryStatus === 'failed')
+      ? 'failed'
+      : 'sent';
+  await client
+    .from('nearby_dispatch_requests')
+    .update({ push_status: pushStatus })
+    .eq('order_id', orderId)
+    .eq('courier_id', courierId)
+    .then(() => undefined, () => undefined);
 }

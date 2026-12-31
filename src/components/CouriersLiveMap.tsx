@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  Bell,
+  BellOff,
   BellRing,
   Bike,
   Building2,
@@ -23,6 +25,7 @@ import {
   Route,
   Search,
   Smartphone,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -79,6 +82,17 @@ type LiveCourierEntry = {
   speedKmh?: number | null;
   accuracyMeters?: number | null;
   appVersion?: string | null;
+  pushReachability?: 'ready' | 'muted' | 'no_device';
+  dispatchStats?: {
+    total: number;
+    reached: number;
+    notReached: number;
+    accepted: number;
+    declined: number;
+    takenByOther: number;
+    expired: number;
+    pending: number;
+  };
 };
 
 const STATUS_META: Record<FleetStatus, { label: string; color: string; chip: string }> = {
@@ -1384,6 +1398,32 @@ export function CouriersLiveMap({
                                     className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 border-white"
                                     style={{ background: STATUS_META[status].color }}
                                   />
+                                  {c.pushReachability && (
+                                    <span
+                                      title={
+                                        c.pushReachability === 'no_device'
+                                          ? 'لا تصله إشعارات (بدون جهاز مفعّل)'
+                                          : c.pushReachability === 'muted'
+                                          ? 'الإشعارات صامتة على جهاز المندوب'
+                                          : 'الإشعارات مفعّلة وتصله'
+                                      }
+                                      className={`absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-white ${
+                                        c.pushReachability === 'no_device'
+                                          ? 'bg-rose-600'
+                                          : c.pushReachability === 'muted'
+                                          ? 'bg-amber-500'
+                                          : 'bg-[#08766b]'
+                                      }`}
+                                    >
+                                      {c.pushReachability === 'no_device' ? (
+                                        <BellOff size={8} />
+                                      ) : c.pushReachability === 'muted' ? (
+                                        <VolumeX size={8} />
+                                      ) : (
+                                        <Bell size={8} />
+                                      )}
+                                    </span>
+                                  )}
                                 </div>
 
                                 <div className="min-w-0 flex-1 space-y-0.5">
@@ -1423,6 +1463,45 @@ export function CouriersLiveMap({
                                       {formatRelativeTime(c.locationUpdatedAt)}
                                     </span>
                                   </div>
+
+                                  {(c.pushReachability === 'no_device' ||
+                                    c.pushReachability === 'muted' ||
+                                    (c.dispatchStats && c.dispatchStats.total > 0)) && (
+                                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px] font-bold tabular-nums">
+                                      {c.pushReachability === 'no_device' && (
+                                        <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 border border-rose-200 leading-none">
+                                          <BellOff size={9} />
+                                          <span>بدون إشعارات</span>
+                                        </span>
+                                      )}
+                                      {c.pushReachability === 'muted' && (
+                                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 border border-amber-200 leading-none">
+                                          <VolumeX size={9} />
+                                          <span>صامت</span>
+                                        </span>
+                                      )}
+                                      {c.dispatchStats && c.dispatchStats.total > 0 && (
+                                        <>
+                                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700 leading-none">
+                                            وصل {fmtInt(c.dispatchStats.reached)}
+                                          </span>
+                                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[#08766b] leading-none">
+                                            قبل {fmtInt(c.dispatchStats.accepted)}
+                                          </span>
+                                          {c.dispatchStats.declined > 0 && (
+                                            <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 leading-none">
+                                              رفض {fmtInt(c.dispatchStats.declined)}
+                                            </span>
+                                          )}
+                                          {c.dispatchStats.notReached > 0 && (
+                                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 leading-none">
+                                              لم يصل {fmtInt(c.dispatchStats.notReached)}
+                                            </span>
+                                          )}
+                                        </>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </button>
                             );
@@ -1489,12 +1568,40 @@ export function CouriersLiveMap({
               <div className="absolute bottom-3 right-3 left-3 sm:left-auto sm:w-[440px] z-[500] rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-xs p-3.5 shadow-lg space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
-                      style={{ background: STATUS_META[st].color }}
-                    >
-                      {selectedCourier.vehicleType === 'car' ? <Car size={18} /> : <Bike size={18} />}
-                    </span>
+                    <div className="relative shrink-0">
+                      <span
+                        className="flex h-9 w-9 items-center justify-center rounded-xl text-white"
+                        style={{ background: STATUS_META[st].color }}
+                      >
+                        {selectedCourier.vehicleType === 'car' ? <Car size={18} /> : <Bike size={18} />}
+                      </span>
+                      {selectedCourier.pushReachability && (
+                        <span
+                          title={
+                            selectedCourier.pushReachability === 'no_device'
+                              ? 'لا تصله إشعارات (بدون جهاز مفعّل)'
+                              : selectedCourier.pushReachability === 'muted'
+                              ? 'الإشعارات صامتة على جهاز المندوب'
+                              : 'الإشعارات مفعّلة وتصله'
+                          }
+                          className={`absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-white ${
+                            selectedCourier.pushReachability === 'no_device'
+                              ? 'bg-rose-600'
+                              : selectedCourier.pushReachability === 'muted'
+                              ? 'bg-amber-500'
+                              : 'bg-[#08766b]'
+                          }`}
+                        >
+                          {selectedCourier.pushReachability === 'no_device' ? (
+                            <BellOff size={8} />
+                          ) : selectedCourier.pushReachability === 'muted' ? (
+                            <VolumeX size={8} />
+                          ) : (
+                            <Bell size={8} />
+                          )}
+                        </span>
+                      )}
+                    </div>
                     <div className="min-w-0">
                       <strong className="block truncate text-sm font-black text-[#0F172A] font-['Cairo']">
                         {cName}
@@ -1591,6 +1698,71 @@ export function CouriersLiveMap({
                 {!hasCoords && (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
                     لا يوجد موقع جغرافي مسجّل لهذا المندوب حالياً. تأكد أنه فاتح التطبيق ومفعّل زر اللوكيشن (GPS).
+                  </div>
+                )}
+
+                {selectedCourier.pushReachability && (
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-black text-[#0F172A]">إشعارات الطلبات</span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold border ${
+                          selectedCourier.pushReachability === 'no_device'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : selectedCourier.pushReachability === 'muted'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-[#08766b] border-emerald-200'
+                        }`}
+                      >
+                        {selectedCourier.pushReachability === 'no_device' ? (
+                          <>
+                            <BellOff size={10} />
+                            <span>لا تصله إشعارات</span>
+                          </>
+                        ) : selectedCourier.pushReachability === 'muted' ? (
+                          <>
+                            <VolumeX size={10} />
+                            <span>الإشعارات صامتة</span>
+                          </>
+                        ) : (
+                          <>
+                            <Bell size={10} />
+                            <span>الإشعارات مفعّلة</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    {selectedCourier.dispatchStats && (
+                      <div className="grid grid-cols-5 gap-1.5 text-center tabular-nums">
+                        <div className="rounded-lg border border-slate-200 bg-white py-1">
+                          <div className="text-xs font-black text-[#0F172A]">{fmtInt(selectedCourier.dispatchStats.reached)}</div>
+                          <div className="text-[9px] font-bold text-[#64748B]">وصل له</div>
+                        </div>
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 py-1">
+                          <div className="text-xs font-black text-[#08766b]">{fmtInt(selectedCourier.dispatchStats.accepted)}</div>
+                          <div className="text-[9px] font-bold text-[#08766b]">قَبِل</div>
+                        </div>
+                        <div className="rounded-lg border border-rose-200 bg-rose-50/70 py-1">
+                          <div className="text-xs font-black text-rose-700">{fmtInt(selectedCourier.dispatchStats.declined)}</div>
+                          <div className="text-[9px] font-bold text-rose-700">رفض</div>
+                        </div>
+                        <div className="rounded-lg border border-amber-200 bg-amber-50/70 py-1">
+                          <div className="text-xs font-black text-amber-800">{fmtInt(selectedCourier.dispatchStats.notReached)}</div>
+                          <div className="text-[9px] font-bold text-amber-800">لم يصل</div>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 bg-white py-1">
+                          <div className="text-xs font-black text-slate-700">{fmtInt(selectedCourier.dispatchStats.expired)}</div>
+                          <div className="text-[9px] font-bold text-[#64748B]">بدون رد</div>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedCourier.dispatchStats && selectedCourier.dispatchStats.takenByOther > 0 && (
+                      <p className="m-0 text-[10px] font-bold text-[#64748B] tabular-nums">
+                        سبقه مندوب آخر على {fmtInt(selectedCourier.dispatchStats.takenByOther)} طلب (لا يُحسب رفضاً).
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

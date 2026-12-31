@@ -113,6 +113,30 @@ test('merchantTrackingOverview scopes couriers strictly to active store orders a
           }),
         };
       }
+      if (table === 'notification_devices') {
+        return {
+          select: () => ({
+            eq: async () => ({
+              data: [
+                { user_id: 'c-assigned', enabled: true, muted: false },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'nearby_dispatch_requests') {
+        return {
+          select: () => ({
+            limit: async () => ({
+              data: [
+                { courier_id: 'c-assigned', status: 'accepted', expires_at: nowIso, push_status: 'sent' },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
       return { select: async () => ({ data: [], error: null }) };
     },
   };
@@ -130,6 +154,9 @@ test('merchantTrackingOverview scopes couriers strictly to active store orders a
   assert.deepEqual(result.couriers.map((c) => c.id), ['c-assigned', 'c-own-active']);
   assert.equal(result.couriers[0].activeOrderNumber, 'SNG-1');
   assert.equal(typeof result.couriers[0].distanceToStoreMeters, 'number');
+  assert.equal(result.couriers[0].pushReachability, 'ready');
+  assert.equal(result.couriers[0].dispatchStats?.accepted, 1);
+  assert.equal(result.couriers[1].pushReachability, 'no_device');
 
   await assert.rejects(() => merchantTrackingOverview({ storeId: 'store-2' }, context));
 });

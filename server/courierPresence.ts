@@ -171,6 +171,105 @@ export function classifyPresence(
   return { state: 'off', stoppedSince: null };
 }
 
+export type CourierPushReachability = 'ready' | 'muted' | 'no_device';
+
+export type CourierDispatchStats = {
+  total: number;
+  reached: number;
+  notReached: number;
+  accepted: number;
+  declined: number;
+  takenByOther: number;
+  expired: number;
+  pending: number;
+};
+
+/** Summarizes device reachability and dispatch notification counters per courier. */
+export function summarizeCourierDispatchStats(params: {
+  courierIds: Iterable<string>;
+  devices: Array<{ user_id: string; enabled?: boolean | null; muted?: boolean | null }>;
+  requests: Array<{
+    courier_id: string;
+    status?: string | null;
+    expires_at?: string | null;
+    push_status?: string | null;
+  }>;
+  nowMs?: number;
+}): Map<string, { pushReachability: CourierPushReachability; dispatchStats: CourierDispatchStats }> {
+  const nowMs = params.nowMs ?? Date.now();
+  const deviceFlagsByUser = new Map<string, { hasUnmuted: boolean; hasMuted: boolean }>();
+
+  for (const d of params.devices || []) {
+    if (!d?.user_id || d.enabled === false) continue;
+    const uid = String(d.user_id);
+    const cur = deviceFlagsByUser.get(uid) || { hasUnmuted: false, hasMuted: false };
+    if (d.muted === true) cur.hasMuted = true;
+    else cur.hasUnmuted = true;
+    deviceFlagsByUser.set(uid, cur);
+  }
+
+  const out = new Map<string, { pushReachability: CourierPushReachability; dispatchStats: CourierDispatchStats }>();
+  for (const rawId of params.courierIds) {
+    const id = String(rawId);
+    const flags = deviceFlagsByUser.get(id);
+    const pushReachability: CourierPushReachability = flags?.hasUnmuted
+      ? 'ready'
+      : flags?.hasMuted
+      ? 'muted'
+      : 'no_device';
+    out.set(id, {
+      pushReachability,
+      dispatchStats: {
+        total: 0,
+        reached: 0,
+        notReached: 0,
+        accepted: 0,
+        declined: 0,
+        takenByOther: 0,
+        expired: 0,
+        pending: 0,
+      },
+    });
+  }
+
+  for (const r of params.requests || []) {
+    const cid = String(r?.courier_id || '');
+    const entry = out.get(cid);
+    if (!entry) continue;
+    const stats = entry.dispatchStats;
+    stats.total += 1;
+
+    const pushStatus = r.push_status ? String(r.push_status).trim().toLowerCase() : '';
+    if (pushStatus === 'no_device' || pushStatus === 'failed') {
+      stats.notReached += 1;
+    } else if (pushStatus === 'sent' || pushStatus === 'muted') {
+      stats.reached += 1;
+    } else if (entry.pushReachability === 'no_device') {
+      stats.notReached += 1;
+    } else {
+      stats.reached += 1;
+    }
+
+    const status = String(r.status || '').trim().toLowerCase();
+    if (status === 'accepted') {
+      stats.accepted += 1;
+    } else if (status === 'declined') {
+      stats.declined += 1;
+    } else if (status === 'taken_by_other') {
+      stats.takenByOther += 1;
+    } else if (status === 'pending') {
+      const expMs = r.expires_at ? new Date(r.expires_at).getTime() : 0;
+      if (expMs > 0 && expMs <= nowMs) {
+        stats.expired += 1;
+      } else {
+        stats.pending += 1;
+      }
+    }
+  }
+
+  return out;
+}
+
 /** Whether a courier account should be shown on the live admin map/roster. */
 export function isCourierVisibleOnLiveMap(
   courierStatus: unknown,

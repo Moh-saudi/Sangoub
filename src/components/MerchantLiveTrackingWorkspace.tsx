@@ -3,6 +3,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   ArrowRight,
+  Bell,
+  BellOff,
   Bike,
   Check,
   CheckCircle2,
@@ -20,6 +22,7 @@ import {
   Star,
   Store as StoreIcon,
   User,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { Coordinates, Order, Store } from '../types';
@@ -54,6 +57,17 @@ type OverviewCourier = {
   presence: string;
   isLive: boolean;
   distanceToStoreMeters: number | null;
+  pushReachability?: 'ready' | 'muted' | 'no_device';
+  dispatchStats?: {
+    total: number;
+    reached: number;
+    notReached: number;
+    accepted: number;
+    declined: number;
+    takenByOther: number;
+    expired: number;
+    pending: number;
+  };
 };
 
 type OverviewResponse = {
@@ -459,18 +473,59 @@ function SelectedOrderDetailPane({
           </div>
 
           {order.courierId ? (
-            <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs min-w-0">
-              {courierAvatar && !avatarFailed ? (
-                <img
-                  src={courierAvatar}
-                  alt={courierName}
-                  onError={() => setAvatarFailed(true)}
-                  className="w-5 h-5 rounded-full object-cover border border-slate-200 shrink-0"
-                />
-              ) : (
-                <Bike size={14} className="text-orange-600 shrink-0" />
-              )}
+            <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs min-w-0">
+              <div className="relative shrink-0">
+                {courierAvatar && !avatarFailed ? (
+                  <img
+                    src={courierAvatar}
+                    alt={courierName}
+                    onError={() => setAvatarFailed(true)}
+                    className="w-5 h-5 rounded-full object-cover border border-slate-200"
+                  />
+                ) : (
+                  <Bike size={14} className="text-orange-600" />
+                )}
+                {overviewCourier?.pushReachability && (
+                  <span
+                    title={
+                      overviewCourier.pushReachability === 'no_device'
+                        ? 'لا تصله إشعارات (بدون جهاز مفعّل)'
+                        : overviewCourier.pushReachability === 'muted'
+                        ? 'الإشعارات صامتة على جهاز المندوب'
+                        : 'الإشعارات مفعّلة وتصله'
+                    }
+                    className={`absolute -top-1 -right-1 flex h-3 w-3 items-center justify-center rounded-full border border-white text-white ${
+                      overviewCourier.pushReachability === 'no_device'
+                        ? 'bg-rose-600'
+                        : overviewCourier.pushReachability === 'muted'
+                        ? 'bg-amber-500'
+                        : 'bg-teal-700'
+                    }`}
+                  >
+                    {overviewCourier.pushReachability === 'no_device' ? (
+                      <BellOff size={7} />
+                    ) : overviewCourier.pushReachability === 'muted' ? (
+                      <VolumeX size={7} />
+                    ) : (
+                      <Bell size={7} />
+                    )}
+                  </span>
+                )}
+              </div>
               <span className="font-bold text-slate-900 truncate max-w-[140px]">{courierName}</span>
+              {overviewCourier?.pushReachability === 'no_device' && (
+                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200 leading-none">
+                  بدون إشعارات
+                </span>
+              )}
+              {overviewCourier?.dispatchStats && overviewCourier.dispatchStats.total > 0 && (
+                <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                  وصل {intFmt.format(overviewCourier.dispatchStats.reached)} · قبل {intFmt.format(overviewCourier.dispatchStats.accepted)}
+                  {overviewCourier.dispatchStats.declined > 0
+                    ? ` · رفض ${intFmt.format(overviewCourier.dispatchStats.declined)}`
+                    : ''}
+                </span>
+              )}
               {courierPhone && (
                 <div className="flex items-center gap-1 border-r border-slate-200 pr-2 mr-0.5">
                   <a

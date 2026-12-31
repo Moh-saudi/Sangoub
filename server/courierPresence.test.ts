@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyPresence, isCourierVisibleOnLiveMap, nextPresenceRow, readLocationStatus, readPresencePoint } from './courierPresence.ts';
+import { classifyPresence, isCourierVisibleOnLiveMap, nextPresenceRow, readLocationStatus, readPresencePoint, summarizeCourierDispatchStats } from './courierPresence.ts';
 
 const t0 = '2026-12-22T10:00:00.000Z';
 const at = (seconds: number) => new Date(Date.parse(t0) + seconds * 1000).toISOString();
@@ -109,4 +109,50 @@ test('isCourierVisibleOnLiveMap hides suspended/inactive couriers unless they ca
 
   assert.equal(isCourierVisibleOnLiveMap('suspended', true), true);
   assert.equal(isCourierVisibleOnLiveMap('inactive', true), true);
+});
+
+test('summarizeCourierDispatchStats aggregates reachability and explicit/legacy dispatch counters', () => {
+  const nowMs = Date.parse('2026-12-31T12:00:00.000Z');
+  const map = summarizeCourierDispatchStats({
+    courierIds: ['c-ready', 'c-muted', 'c-nodev'],
+    devices: [
+      { user_id: 'c-ready', enabled: true, muted: false },
+      { user_id: 'c-ready', enabled: true, muted: true },
+      { user_id: 'c-muted', enabled: true, muted: true },
+      { user_id: 'c-nodev', enabled: false, muted: false },
+    ],
+    requests: [
+      { courier_id: 'c-ready', status: 'accepted', push_status: 'sent' },
+      { courier_id: 'c-ready', status: 'declined', push_status: 'sent' },
+      { courier_id: 'c-ready', status: 'taken_by_other', push_status: 'sent' },
+      { courier_id: 'c-ready', status: 'pending', expires_at: '2026-12-31T11:55:00.000Z', push_status: 'failed' },
+      { courier_id: 'c-ready', status: 'pending', expires_at: '2026-12-31T12:05:00.000Z', push_status: null },
+      { courier_id: 'c-muted', status: 'pending', expires_at: '2026-12-31T11:00:00.000Z', push_status: 'muted' },
+      { courier_id: 'c-nodev', status: 'pending', expires_at: '2026-12-31T11:00:00.000Z', push_status: null },
+    ],
+    nowMs,
+  });
+
+  const ready = map.get('c-ready')!;
+  assert.equal(ready.pushReachability, 'ready');
+  assert.deepEqual(ready.dispatchStats, {
+    total: 5,
+    reached: 4,
+    notReached: 1,
+    accepted: 1,
+    declined: 1,
+    takenByOther: 1,
+    expired: 1,
+    pending: 1,
+  });
+
+  const muted = map.get('c-muted')!;
+  assert.equal(muted.pushReachability, 'muted');
+  assert.equal(muted.dispatchStats.reached, 1);
+  assert.equal(muted.dispatchStats.expired, 1);
+
+  const nodev = map.get('c-nodev')!;
+  assert.equal(nodev.pushReachability, 'no_device');
+  assert.equal(nodev.dispatchStats.notReached, 1);
+  assert.equal(nodev.dispatchStats.reached, 0);
 });

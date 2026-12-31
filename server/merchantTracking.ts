@@ -7,7 +7,15 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import type { OperationIdentity } from './operations.ts';
 import { haversineDistanceMeters } from '../src/utils/serviceZones.ts';
-import { classifyPresence, isCourierVisibleOnLiveMap, type PresenceRow, type PresenceState } from './courierPresence.ts';
+import {
+  classifyPresence,
+  isCourierVisibleOnLiveMap,
+  summarizeCourierDispatchStats,
+  type CourierDispatchStats,
+  type CourierPushReachability,
+  type PresenceRow,
+  type PresenceState,
+} from './courierPresence.ts';
 
 function isValidCoord(lat: unknown, lng: unknown): boolean {
   const nLat = Number(lat);
@@ -42,6 +50,8 @@ export type MerchantOverviewCourier = {
   presence: PresenceState;
   isLive: boolean;
   distanceToStoreMeters: number | null;
+  pushReachability?: CourierPushReachability;
+  dispatchStats?: CourierDispatchStats;
 };
 
 export function buildMerchantTrackingOverview(params: {
@@ -51,6 +61,8 @@ export function buildMerchantTrackingOverview(params: {
   locations: any[];
   availabilities: any[];
   presences: any[];
+  devices?: any[];
+  dispatchRequests?: any[];
   storeId: string;
   nowMs?: number;
 }) {
@@ -163,6 +175,20 @@ export function buildMerchantTrackingOverview(params: {
     });
   }
 
+  const dispatchSummary = summarizeCourierDispatchStats({
+    courierIds: couriers.map((c) => c.id),
+    devices: params.devices || [],
+    requests: params.dispatchRequests || [],
+    nowMs,
+  });
+  for (const c of couriers) {
+    const info = dispatchSummary.get(c.id);
+    if (info) {
+      c.pushReachability = info.pushReachability;
+      c.dispatchStats = info.dispatchStats;
+    }
+  }
+
   couriers.sort((a, b) => {
     if (Boolean(a.activeOrderId) !== Boolean(b.activeOrderId)) {
       return a.activeOrderId ? -1 : 1;
@@ -216,14 +242,23 @@ export async function merchantTrackingOverview(input: any, context: OperationIde
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  const [storeRes, ordersRes, profilesRes, locationsRes, availRes, presenceRes] = await Promise.all([
+  const [storeRes, ordersRes, profilesRes, locationsRes, availRes, presenceRes, devicesRes, dispatchReqRes] = await Promise.all([
     client.from('stores').select('id,name,latitude,longitude').eq('id', targetStoreId).maybeSingle(),
     client.from('orders').select('id,order_number,status,courier_id,store_id,store_ids').in('status', ['ready', 'assigned', 'picked_up', 'with_courier']),
     client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate,off_duty').in('role', ['courier', 'store_courier']),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
     client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
     client.from('courier_presence').select('*'),
+    client.from('notification_devices').select('user_id,enabled,muted').eq('enabled', true),
+    client.from('nearby_dispatch_requests').select('courier_id,status,expires_at,push_status').limit(2000),
   ]);
+  let dispatchRequests: any[] = [];
+  if (!dispatchReqRes.error && Array.isArray(dispatchReqRes.data)) {
+    dispatchRequests = dispatchReqRes.data;
+  } else if (dispatchReqRes.error) {
+    const fallbackReq = await client.from('nearby_dispatch_requests').select('courier_id,status,expires_at').limit(2000);
+    if (!fallbackReq.error && Array.isArray(fallbackReq.data)) dispatchRequests = fallbackReq.data;
+  }
 
   if (storeRes.error || ordersRes.error || profilesRes.error) {
     throw new AdminError(503, 'تعذر تحميل بيانات التتبع الحية للمتجر.');
@@ -236,6 +271,8 @@ export async function merchantTrackingOverview(input: any, context: OperationIde
     locations: locationsRes.error ? [] : locationsRes.data || [],
     availabilities: availRes.error ? [] : availRes.data || [],
     presences: presenceRes.error ? [] : presenceRes.data || [],
+    devices: devicesRes.error ? [] : devicesRes.data || [],
+    dispatchRequests,
     storeId: targetStoreId,
     nowMs,
   });
