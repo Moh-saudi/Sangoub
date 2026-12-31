@@ -5,6 +5,8 @@ import {
   Bike,
   Building2,
   Car,
+  ChevronDown,
+  ChevronLeft,
   Compass,
   MapPinOff,
   Navigation,
@@ -26,6 +28,13 @@ import { OSM_CONFIG, type Coordinates } from '../services/osmRouting';
 import { subscribeCourierLocation } from '../services/subscribeCourierLocation';
 import { useOsmRoute } from '../services/useOsmRoute';
 import type { Order, Store } from '../types';
+import {
+  clusterMapMarkers,
+  groupCouriersForRoster,
+  matchesCourierScope,
+  type CourierScopeFilter,
+  type RosterSectionKey,
+} from '../utils/couriersMapHelpers';
 import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import {
   DEFAULT_SERVICE_ZONES,
@@ -277,6 +286,18 @@ function makeCourierMarkerIcon(status: FleetStatus, vehicleType: string, selecte
   });
 }
 
+function makeClusterMarkerIcon(count: number, color: string, hasSelected: boolean) {
+  const ring = `${color}33`;
+  const border = hasSelected ? '3px solid #0F172A' : '2.5px solid #FFFFFF';
+  const scale = hasSelected ? 'scale(1.12)' : 'scale(1)';
+  return L.divIcon({
+    className: 'sangoub-fleet-cluster',
+    html: `<div style="width:38px;height:38px;border-radius:9999px;background:${color};color:#FFFFFF;border:${border};box-shadow:0 0 0 6px ${ring},0 4px 12px rgba(15,23,42,0.24);display:flex;align-items:center;justify-content:center;font-family:Tajawal,sans-serif;font-weight:900;font-size:13px;font-variant-numeric:tabular-nums;transform:${scale};transition:transform .15s ease;">${fmtInt(count)}</div>`,
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+  });
+}
+
 function makeStoreMarkerIcon(open: boolean) {
   const bg = open ? '#0F172A' : '#94A3B8';
   return L.divIcon({
@@ -314,6 +335,13 @@ export function CouriersLiveMap({
   const [loadError, setLoadError] = useState('');
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [filter, setFilter] = useState<FleetFilter>('all');
+  const [scopeFilter, setScopeFilter] = useState<CourierScopeFilter>('all');
+  const [openSections, setOpenSections] = useState<Record<RosterSectionKey, boolean>>({
+    active: true,
+    attention: true,
+    inactive: false,
+  });
+  const [mapZoom, setMapZoom] = useState<number>(13);
   const [search, setSearch] = useState('');
   const [selectedCourierId, setSelectedCourierId] = useState<string>('');
   const [rosterOpen, setRosterOpen] = useState(true);
@@ -485,6 +513,21 @@ export function CouriersLiveMap({
     [activeOrderByCourier]
   );
 
+  const scopeCounts = useMemo(() => {
+    let fleet = 0;
+    let store = 0;
+    for (const c of mergedCouriers) {
+      if (matchesCourierScope(c.storeId, 'store')) store += 1;
+      else fleet += 1;
+    }
+    return { all: mergedCouriers.length, fleet, store };
+  }, [mergedCouriers]);
+
+  const scopedCouriers = useMemo(
+    () => mergedCouriers.filter((c) => matchesCourierScope(c.storeId, scopeFilter)),
+    [mergedCouriers, scopeFilter]
+  );
+
   const counts = useMemo(() => {
     const byStatus: Record<FleetStatus, number> = {
       in_trip: 0,
@@ -495,19 +538,19 @@ export function CouriersLiveMap({
       off: 0,
       offline: 0,
     };
-    for (const c of mergedCouriers) byStatus[statusOf(c)] += 1;
+    for (const c of scopedCouriers) byStatus[statusOf(c)] += 1;
     return {
-      total: mergedCouriers.length,
+      total: scopedCouriers.length,
       available: byStatus.moving + byStatus.stopped,
       attention: byStatus.gps_off + byStatus.lost + byStatus.offline,
       byStatus,
-      mapped: mergedCouriers.filter((c) => validPoint(c.latitude, c.longitude)).length,
+      mapped: scopedCouriers.filter((c) => validPoint(c.latitude, c.longitude)).length,
     };
-  }, [mergedCouriers, statusOf]);
+  }, [scopedCouriers, statusOf]);
 
   const filteredCouriers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return mergedCouriers.filter((c) => {
+    return scopedCouriers.filter((c) => {
       const st = statusOf(c);
       if (filter === 'available' && st !== 'moving' && st !== 'stopped') return false;
       if (filter === 'attention' && st !== 'gps_off' && st !== 'lost' && st !== 'offline') return false;
@@ -526,7 +569,15 @@ export function CouriersLiveMap({
         (v) => String(v || '').toLowerCase().includes(q)
       );
     });
-  }, [mergedCouriers, filter, search, activeOrderByCourier, storeNameById, statusOf]);
+  }, [scopedCouriers, filter, search, activeOrderByCourier, storeNameById, statusOf]);
+
+  const rosterSections = useMemo(
+    () => groupCouriersForRoster(filteredCouriers, statusOf).filter((s) => s.items.length > 0),
+    [filteredCouriers, statusOf]
+  );
+
+  const forceInactiveOpen =
+    search.trim().length > 0 || filter === 'off' || filter === 'offline';
 
   const selectedCourier = useMemo(
     () => mergedCouriers.find((c) => c.id === selectedCourierId) || null,
@@ -571,6 +622,8 @@ export function CouriersLiveMap({
     routeLayerRef.current = L.layerGroup().addTo(instance);
     couriersLayerRef.current = L.layerGroup().addTo(instance);
     mapRef.current = instance;
+    const onZoomEnd = () => setMapZoom(instance.getZoom());
+    instance.on('zoomend', onZoomEnd);
 
     const resize =
       typeof ResizeObserver !== 'undefined'
@@ -579,6 +632,7 @@ export function CouriersLiveMap({
     resize?.observe(mapContainerRef.current);
 
     return () => {
+      instance.off('zoomend', onZoomEnd);
       resize?.disconnect();
       instance.remove();
       mapRef.current = null;
@@ -676,41 +730,115 @@ export function CouriersLiveMap({
     }
   }, [showDispatchRadius, dispatchRadiusMeters, selectedCourier, stores]);
 
-  // Courier markers + auto-fit on first data load
+  // Courier markers (clustered by screen proximity) + auto-fit on first data load
   useEffect(() => {
     const group = couriersLayerRef.current;
     const instance = mapRef.current;
     if (!group || !instance) return;
     group.clearLayers();
 
-    const mappedCoords: L.LatLngExpression[] = [];
-    for (const c of mergedCouriers) {
-      if (!validPoint(c.latitude, c.longitude) || c.longitude == null) continue;
-      const lat = c.latitude;
-      const lng = c.longitude;
-      const pos: L.LatLngExpression = [lat, lng];
-      mappedCoords.push(pos);
-      const status = statusOf(c);
-      const marker = L.marker(pos, {
-        zIndexOffset: c.id === selectedCourierId ? 500 : 400 - STATUS_ORDER.indexOf(status) * 40,
-        icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId),
-      });
+    const validPoints = scopedCouriers
+      .filter((c): c is LiveCourierEntry & { latitude: number; longitude: number } =>
+        validPoint(c.latitude, c.longitude) && c.longitude != null
+      )
+      .map((c) => ({
+        id: c.id,
+        lat: c.latitude,
+        lng: c.longitude,
+        item: c,
+      }));
 
-      const tooltipEl = document.createElement('div');
-      tooltipEl.className = 'text-right font-bold text-xs';
-      const detail = diagnosisLine(c, status, activeOrderByCourier.get(c.id));
-      tooltipEl.textContent = `${cleanCourierName(c.name, c.phone)} · ${STATUS_META[status].label}${
-        detail ? ` · ${detail}` : ''
-      }`;
-      marker.bindTooltip(tooltipEl, { direction: 'top', offset: [0, -14] });
-      marker.on('click', () => {
-        setSelectedCourierId(c.id);
-        instance.flyTo([lat, lng], Math.max(15, instance.getZoom()), {
-          animate: true,
-          duration: 0.55,
+    const clusters = clusterMapMarkers(
+      validPoints,
+      (lat, lng) => instance.project([lat, lng], mapZoom),
+      { radiusPx: 44, maxClusterZoom: 16, zoom: mapZoom }
+    );
+
+    const mappedCoords: L.LatLngExpression[] = validPoints.map((p) => [p.lat, p.lng]);
+
+    for (const cluster of clusters) {
+      if (cluster.items.length === 1) {
+        const c = cluster.items[0];
+        const status = statusOf(c);
+        const marker = L.marker([cluster.lat, cluster.lng], {
+          zIndexOffset: c.id === selectedCourierId ? 500 : 400 - STATUS_ORDER.indexOf(status) * 40,
+          icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId),
         });
-      });
-      marker.addTo(group);
+
+        const tooltipEl = document.createElement('div');
+        tooltipEl.className = 'text-right font-bold text-xs';
+        const detail = diagnosisLine(c, status, activeOrderByCourier.get(c.id));
+        tooltipEl.textContent = `${cleanCourierName(c.name, c.phone)} · ${STATUS_META[status].label}${
+          detail ? ` · ${detail}` : ''
+        }`;
+        marker.bindTooltip(tooltipEl, { direction: 'top', offset: [0, -14] });
+        marker.on('click', () => {
+          setSelectedCourierId(c.id);
+          instance.flyTo([cluster.lat, cluster.lng], Math.max(15, instance.getZoom()), {
+            animate: true,
+            duration: 0.55,
+          });
+        });
+        marker.addTo(group);
+      } else {
+        let dominantStatus: FleetStatus = 'offline';
+        let dominantRank = STATUS_ORDER.length;
+        let hasSelected = false;
+        const memberCoords: L.LatLngExpression[] = [];
+
+        for (const c of cluster.items) {
+          const st = statusOf(c);
+          const rank = STATUS_ORDER.indexOf(st);
+          if (rank < dominantRank) {
+            dominantRank = rank;
+            dominantStatus = st;
+          }
+          if (c.id === selectedCourierId) hasSelected = true;
+          if (validPoint(c.latitude, c.longitude) && c.longitude != null) {
+            memberCoords.push([c.latitude, c.longitude]);
+          }
+        }
+
+        const clusterMarker = L.marker([cluster.lat, cluster.lng], {
+          zIndexOffset: hasSelected ? 520 : 420 - dominantRank * 35,
+          icon: makeClusterMarkerIcon(
+            cluster.items.length,
+            STATUS_META[dominantStatus].color,
+            hasSelected
+          ),
+        });
+
+        const names = cluster.items
+          .slice(0, 3)
+          .map((c) => cleanCourierName(c.name, c.phone))
+          .join('، ');
+        const extra = cluster.items.length > 3 ? ' وآخرون' : '';
+        const tooltipEl = document.createElement('div');
+        tooltipEl.className = 'text-right font-bold text-xs';
+        tooltipEl.textContent = `${fmtInt(cluster.items.length)} مناديب: ${names}${extra}`;
+        clusterMarker.bindTooltip(tooltipEl, { direction: 'top', offset: [0, -16] });
+
+        clusterMarker.on('click', () => {
+          if (memberCoords.length >= 2) {
+            const bounds = L.latLngBounds(memberCoords);
+            if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+              instance.flyTo([cluster.lat, cluster.lng], Math.max(17, mapZoom + 2), {
+                animate: true,
+                duration: 0.5,
+              });
+            } else {
+              instance.fitBounds(bounds, { padding: [64, 64], maxZoom: 17, animate: true });
+            }
+          } else {
+            instance.flyTo([cluster.lat, cluster.lng], Math.max(17, mapZoom + 2), {
+              animate: true,
+              duration: 0.5,
+            });
+          }
+        });
+
+        clusterMarker.addTo(group);
+      }
     }
 
     if (!initialFitDoneRef.current && mappedCoords.length > 0) {
@@ -721,7 +849,7 @@ export function CouriersLiveMap({
         instance.fitBounds(L.latLngBounds(mappedCoords), { padding: [52, 52], maxZoom: 15 });
       }
     }
-  }, [mergedCouriers, statusOf, selectedCourierId, activeOrderByCourier]);
+  }, [scopedCouriers, statusOf, selectedCourierId, activeOrderByCourier, mapZoom]);
 
   // Selected trip route & customer destination
   useEffect(() => {
@@ -768,9 +896,15 @@ export function CouriersLiveMap({
   const handleFitAll = () => {
     const instance = mapRef.current;
     if (!instance) return;
-    const pts: L.LatLngExpression[] = mergedCouriers
+    const scopedPts: L.LatLngExpression[] = scopedCouriers
       .filter((c) => validPoint(c.latitude, c.longitude))
       .map((c) => [c.latitude!, c.longitude!]);
+    const pts: L.LatLngExpression[] =
+      scopedPts.length > 0
+        ? scopedPts
+        : mergedCouriers
+            .filter((c) => validPoint(c.latitude, c.longitude))
+            .map((c) => [c.latitude!, c.longitude!]);
     if (pts.length >= 2) {
       instance.fitBounds(L.latLngBounds(pts), { padding: [52, 52], maxZoom: 15, animate: true });
     } else if (pts.length === 1) {
@@ -958,6 +1092,38 @@ export function CouriersLiveMap({
                 )}
               </div>
 
+              <div
+                role="group"
+                aria-label="تصفية حسب نوع المندوب"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-0.5"
+              >
+                {(
+                  [
+                    ['all', 'الكل', scopeCounts.all],
+                    ['fleet', 'أسطول سنجوب', scopeCounts.fleet],
+                    ['store', 'مناديب المتاجر', scopeCounts.store],
+                  ] as const
+                ).map(([key, label, count]) => {
+                  const active = scopeFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setScopeFilter(key)}
+                      aria-pressed={active}
+                      className={`h-7 rounded-lg px-1.5 text-[11px] font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 tabular-nums ${
+                        active
+                          ? 'bg-white text-[#0F172A] shadow-xs'
+                          : 'text-[#64748B] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      <span className="truncate">{label}</span>
+                      <span className="text-[10px] opacity-75">{fmtInt(count)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {(['all', ...STATUS_ORDER] as FleetFilter[]).map((key) => {
                   const active = filter === key;
@@ -987,8 +1153,8 @@ export function CouriersLiveMap({
               </div>
             </div>
 
-            {/* Flat Divider-Separated Roster List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+            {/* Collapsible Grouped Roster List */}
+            <div className="flex-1 overflow-y-auto">
               {loading && mergedCouriers.length === 0 ? (
                 <div className="p-4 space-y-3 animate-pulse">
                   {[0, 1, 2, 3].map((i) => (
@@ -1007,6 +1173,7 @@ export function CouriersLiveMap({
                     type="button"
                     onClick={() => {
                       setFilter('all');
+                      setScopeFilter('all');
                       setSearch('');
                     }}
                     className="text-[11px] font-bold text-[#FF5900] hover:underline cursor-pointer"
@@ -1015,78 +1182,130 @@ export function CouriersLiveMap({
                   </button>
                 </div>
               ) : (
-                filteredCouriers.map((c) => {
-                  const cName = cleanCourierName(c.name, c.phone);
-                  const ord = activeOrderByCourier.get(c.id);
-                  const dedicatedStore = c.storeId ? storeNameById.get(c.storeId) : undefined;
-                  const status = statusOf(c);
-                  const line = diagnosisLine(c, status, ord);
-                  const isSelected = selectedCourierId === c.id;
+                rosterSections.map((section) => {
+                  const isOpen =
+                    section.key === 'inactive' && forceInactiveOpen
+                      ? true
+                      : openSections[section.key];
 
                   return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => handleSelectCourier(c)}
-                      className={`w-full px-3.5 py-3 text-right transition-colors cursor-pointer flex items-start gap-2.5 ${
-                        isSelected ? 'bg-[#fff0e7]/70' : 'bg-white hover:bg-slate-50/90'
-                      }`}
-                    >
-                      <div className="relative shrink-0 mt-0.5">
-                        {c.avatarUrl ? (
-                          <img
-                            src={c.avatarUrl}
-                            alt={cName}
-                            className="h-9 w-9 rounded-full object-cover border border-slate-200"
-                          />
-                        ) : (
-                          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 border border-slate-200 text-xs font-black text-[#0F172A]">
-                            {cName.charAt(0)}
-                          </span>
-                        )}
-                        <span
-                          className="absolute -bottom-0.5 -left-0.5 h-3 w-3 rounded-full border-2 border-white"
-                          style={{ background: STATUS_META[status].color }}
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <strong className="truncate text-xs font-black text-[#0F172A]">
-                            {cName}
-                          </strong>
+                    <div key={section.key} className="border-b border-slate-100 last:border-b-0">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setOpenSections((prev) => ({
+                            ...prev,
+                            [section.key]: !prev[section.key],
+                          }))
+                        }
+                        className="w-full px-3 py-1.5 bg-[#F8FAFC] hover:bg-slate-100/80 border-b border-slate-100 flex items-center justify-between gap-2 text-right cursor-pointer transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
                           <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold border ${STATUS_META[status].chip}`}
-                          >
-                            {STATUS_META[status].label}
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{ background: section.color }}
+                          />
+                          <span className="text-[11px] font-black text-[#0F172A] truncate">
+                            {section.label}
                           </span>
-                        </div>
+                          <span className="rounded-full bg-white border border-slate-200 px-1.5 py-0 text-[10px] font-bold text-[#64748B] tabular-nums">
+                            {fmtInt(section.items.length)}
+                          </span>
+                        </span>
+                        {isOpen ? (
+                          <ChevronDown size={14} className="text-[#64748B] shrink-0" />
+                        ) : (
+                          <ChevronLeft size={14} className="text-[#64748B] shrink-0" />
+                        )}
+                      </button>
 
-                        <p
-                          className="m-0 text-[11px] font-bold flex items-center gap-1"
-                          style={{ color: STATUS_META[status].color }}
-                        >
-                          {status === 'gps_off' && <MapPinOff size={12} className="shrink-0" />}
-                          {status === 'lost' && <WifiOff size={12} className="shrink-0" />}
-                          {status === 'offline' && <Smartphone size={12} className="shrink-0" />}
-                          <span className="truncate">{line}</span>
-                        </p>
+                      {isOpen && (
+                        <div className="divide-y divide-slate-100">
+                          {section.items.map((c) => {
+                            const cName = cleanCourierName(c.name, c.phone);
+                            const ord = activeOrderByCourier.get(c.id);
+                            const dedicatedStore = c.storeId
+                              ? storeNameById.get(c.storeId)
+                              : undefined;
+                            const status = statusOf(c);
+                            const line = diagnosisLine(c, status, ord);
+                            const isSelected = selectedCourierId === c.id;
+                            const scopeLabel = dedicatedStore
+                              ? dedicatedStore
+                              : c.vehiclePlate || 'أسطول سنجوب';
 
-                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-[#64748B] tabular-nums">
-                          <span className="inline-flex items-center gap-1 truncate max-w-[175px]">
-                            {dedicatedStore ? <Building2 size={10} /> : c.vehicleType === 'car' ? <Car size={10} /> : <Bike size={10} />}
-                            <span className="truncate">
-                              {dedicatedStore
-                                ? dedicatedStore
-                                : c.vehiclePlate || 'أسطول سنجوب'}
-                            </span>
-                          </span>
-                          <span className="shrink-0 text-[10px]">
-                            {formatRelativeTime(c.locationUpdatedAt)}
-                          </span>
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => handleSelectCourier(c)}
+                                className={`w-full px-3 py-2 text-right transition-colors cursor-pointer flex items-center gap-2 ${
+                                  isSelected ? 'bg-[#fff0e7]/70' : 'bg-white hover:bg-slate-50/90'
+                                }`}
+                              >
+                                <div className="relative shrink-0">
+                                  {c.avatarUrl ? (
+                                    <img
+                                      src={c.avatarUrl}
+                                      alt={cName}
+                                      className="h-8 w-8 rounded-full object-cover border border-slate-200"
+                                    />
+                                  ) : (
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 border border-slate-200 text-xs font-black text-[#0F172A]">
+                                      {cName.charAt(0)}
+                                    </span>
+                                  )}
+                                  <span
+                                    className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 border-white"
+                                    style={{ background: STATUS_META[status].color }}
+                                  />
+                                </div>
+
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <strong className="truncate text-xs font-black text-[#0F172A]">
+                                        {cName}
+                                      </strong>
+                                      <span className="truncate text-[10px] font-medium text-[#64748B] shrink">
+                                        {scopeLabel}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold border leading-none ${STATUS_META[status].chip}`}
+                                    >
+                                      {STATUS_META[status].label}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2">
+                                    <p
+                                      className="m-0 text-[11px] font-bold flex items-center gap-1 min-w-0 flex-1"
+                                      style={{ color: STATUS_META[status].color }}
+                                    >
+                                      {status === 'gps_off' && (
+                                        <MapPinOff size={11} className="shrink-0" />
+                                      )}
+                                      {status === 'lost' && (
+                                        <WifiOff size={11} className="shrink-0" />
+                                      )}
+                                      {status === 'offline' && (
+                                        <Smartphone size={11} className="shrink-0" />
+                                      )}
+                                      <span className="truncate">{line}</span>
+                                    </p>
+                                    <span className="shrink-0 text-[10px] text-[#64748B] tabular-nums">
+                                      {formatRelativeTime(c.locationUpdatedAt)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
-                      </div>
-                    </button>
+                      )}
+                    </div>
                   );
                 })
               )}
