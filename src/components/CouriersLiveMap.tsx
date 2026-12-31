@@ -493,7 +493,14 @@ export function CouriersLiveMap({
             isOnline: false,
           }));
 
+    const isActiveCourier = (c: LiveCourierEntry) => {
+      if (activeOrderByCourier.has(c.id)) return true;
+      const st = String(c.courierStatus || '').trim().toLowerCase();
+      return st === '' || st === 'active' || st === 'approved';
+    };
+
     return base
+      .filter(isActiveCourier)
       .map((entry) => {
         if (realtimePoint && realtimePoint.courierId === entry.id) {
           return {

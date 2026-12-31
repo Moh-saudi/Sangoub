@@ -6,7 +6,7 @@ import { advanceStoreTicket } from '../storeTicket.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
-import { classifyPresence, readLocationStatus, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
+import { classifyPresence, isCourierVisibleOnLiveMap, readLocationStatus, readPresencePoint, recordCourierPresence, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
@@ -157,14 +157,18 @@ export default async function handler(req: any, res: any) {
    const client = supabaseAdminClient();
    const nowMs = Date.now();
    const nowIso = new Date(nowMs).toISOString();
-   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes] = await Promise.all([
+   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes, activeOrdersRes] = await Promise.all([
     client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate,off_duty'),
     client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
     client.from('nearby_courier_availability').select('courier_id,latitude,longitude,expires_at').gt('expires_at', nowIso),
     client.from('courier_presence').select('*'),
     client.from('nearby_dispatch_settings').select('radius_meters,enabled').eq('id', true).maybeSingle(),
+    client.from('orders').select('courier_id').in('status', ['assigned', 'picked_up', 'with_courier']).not('courier_id', 'is', null),
    ]);
+   const activeOrderCourierIds = new Set<string>(
+    (activeOrdersRes.error ? [] : activeOrdersRes.data || []).map((o: any) => String(o.courier_id || '')).filter(Boolean),
+   );
    // Missing before the presence table exists; the map then works as before.
    const presenceById = new Map<string, PresenceRow>(
     (presenceRes.error ? [] : presenceRes.data || []).map((row: any) => [String(row.courier_id), row as PresenceRow]),
@@ -200,7 +204,12 @@ export default async function handler(req: any, res: any) {
     Math.abs(Number(lat)) <= 90 &&
     Math.abs(Number(lng)) <= 180;
 
-   const couriers = Array.from(courierIds).map((id) => {
+   const visibleCourierIds = Array.from(courierIds).filter((id) => {
+    const p = profileById.get(id);
+    return isCourierVisibleOnLiveMap(p?.courier_status, activeOrderCourierIds.has(id));
+   });
+
+   const couriers = visibleCourierIds.map((id) => {
     const p = profileById.get(id) || {};
     const rMeta = courierRoleMap.get(id);
     const loc = locationById.get(id);

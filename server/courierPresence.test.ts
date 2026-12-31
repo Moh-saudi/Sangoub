@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyPresence, nextPresenceRow, readLocationStatus, readPresencePoint } from './courierPresence.ts';
+import { classifyPresence, isCourierVisibleOnLiveMap, nextPresenceRow, readLocationStatus, readPresencePoint } from './courierPresence.ts';
 
 const t0 = '2026-12-22T10:00:00.000Z';
 const at = (seconds: number) => new Date(Date.parse(t0) + seconds * 1000).toISOString();
@@ -94,4 +94,19 @@ test('on-duty store courier with gps_off reports gps_off', () => {
 test('off-duty store courier (isStoreCourierOnDuty=false) appears off', () => {
   const row = nextPresenceRow('s4', null, { receiving: false, locationStatus: 'ok' }, t0);
   assert.equal(classifyPresence(row, ms(60), { isStoreCourierOnDuty: false }).state, 'off');
+});
+
+test('isCourierVisibleOnLiveMap hides suspended/inactive couriers unless they carry an active order', () => {
+  assert.equal(isCourierVisibleOnLiveMap('active'), true);
+  assert.equal(isCourierVisibleOnLiveMap('approved'), true);
+  assert.equal(isCourierVisibleOnLiveMap(''), true);
+  assert.equal(isCourierVisibleOnLiveMap(null), true);
+
+  assert.equal(isCourierVisibleOnLiveMap('suspended'), false);
+  assert.equal(isCourierVisibleOnLiveMap('rejected'), false);
+  assert.equal(isCourierVisibleOnLiveMap('pending'), false);
+  assert.equal(isCourierVisibleOnLiveMap('inactive'), false);
+
+  assert.equal(isCourierVisibleOnLiveMap('suspended', true), true);
+  assert.equal(isCourierVisibleOnLiveMap('inactive', true), true);
 });

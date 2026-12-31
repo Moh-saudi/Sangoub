@@ -116,3 +116,8 @@ When preparing the next iOS / TestFlight release:
    - Server/admin map fixes take effect immediately for already-installed builds including `1.0.14+47` (iOS TestFlight / Android draft); include the Dart changes in the next mobile build after `47`.
 8. **Immediate courier inbox refresh on notification tap (added on `main` after `1.0.14+47`):**
    - `CourierHomeScreen.openNotification` now calls `Future.wait([_controller.refreshTasks(), _controller.checkInbox()])` so tapping a nearby/store dispatch notification opens the waiting accept/reject request card immediately without waiting for the 6-second polling timer.
+9. **Checkout inline phone & map-location actions + permanent address saving (added on `main` after `1.0.14+47`):**
+   - `CheckoutInvoiceScreen` now always displays a compact «التوصيل إلى» card (showing saved title + street/area + «تغيير» when coordinates exist, or a warm prompt with «إضافة مكان التوصيل» otherwise).
+   - Picking a location from the checkout map automatically saves it to `customer_addresses` via `CustomerAddressBook().write('add', ...)` and reloads saved addresses so future checkouts auto-select it.
+   - Footer warning banners now include inline one-tap buttons next to the message: **«إضافة مكان التوصيل»** (`checkout-banner-location-btn`) and **«إضافة رقم الهاتف»** (`checkout-banner-phone-btn`).
+   - Added a direct quick bottom sheet (`_openPhoneQuickSheet`) to validate and save an Egyptian mobile number (`01[0125]xxxxxxxx`) straight from checkout and the customer card without leaving the cart.

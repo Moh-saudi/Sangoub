@@ -171,6 +171,16 @@ export function classifyPresence(
   return { state: 'off', stoppedSince: null };
 }
 
+/** Whether a courier account should be shown on the live admin map/roster. */
+export function isCourierVisibleOnLiveMap(
+  courierStatus: unknown,
+  hasActiveOrder = false,
+): boolean {
+  if (hasActiveOrder) return true;
+  const normalized = String(courierStatus ?? '').trim().toLowerCase();
+  return normalized === '' || normalized === 'active' || normalized === 'approved';
+}
+
 type PresenceClient = {
   from(table: string): any;
 };

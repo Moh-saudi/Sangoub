@@ -47,20 +47,37 @@ class _GuestAuth extends Fake with ChangeNotifier implements AuthProvider {
 }
 
 class _SignedInAuth extends _GuestAuth {
-  _SignedInAuth({String ministryName = 'عنوان الاختبار'})
-    : currentUser = UserModel(
-        id: 'checkout-test-user',
-        name: 'عميل الاختبار',
-        email: 'checkout@example.test',
-        phone: '01000000000',
-        ministryName: ministryName,
-      );
+  _SignedInAuth({
+    String ministryName = 'عنوان الاختبار',
+    String phone = '01000000000',
+  }) : currentUser = UserModel(
+         id: 'checkout-test-user',
+         name: 'عميل الاختبار',
+         email: 'checkout@example.test',
+         phone: phone,
+         ministryName: ministryName,
+       );
 
   @override
-  final UserModel currentUser;
+  UserModel currentUser;
+
+  String? lastSavedPhone;
 
   @override
   bool get isAuthenticated => true;
+
+  @override
+  Future<void> updateCustomerProfile({
+    required String fullName,
+    required String phone,
+    String? ministry,
+    String? floorNumber,
+    String? roomNumber,
+  }) async {
+    lastSavedPhone = phone;
+    currentUser = currentUser.copyWith(name: fullName, phone: phone);
+    notifyListeners();
+  }
 }
 
 class _CheckoutCatalog extends CatalogProvider {
@@ -72,10 +89,14 @@ class _CheckoutCatalog extends CatalogProvider {
       const StoreModel(id: 'store', name: 'متجر اختبار السلة', deliveryFee: 8);
 }
 
-Widget _signedInCheckout(CartProvider cart, {String ministryName = 'عنوان الاختبار'}) => MultiProvider(
+Widget _signedInCheckout(
+  CartProvider cart, {
+  String ministryName = 'عنوان الاختبار',
+  String phone = '01000000000',
+}) => MultiProvider(
   providers: [
     ChangeNotifierProvider<AuthProvider>(
-      create: (_) => _SignedInAuth(ministryName: ministryName),
+      create: (_) => _SignedInAuth(ministryName: ministryName, phone: phone),
     ),
     ChangeNotifierProvider<CatalogProvider>(create: (_) => _CheckoutCatalog()),
     ChangeNotifierProvider<CartProvider>.value(value: cart),
@@ -131,7 +152,13 @@ void main() {
       'checkout displays error ${failure.status} and keeps the cart',
       (tester) async {
         final message = failure.message;
-        final cart = CartProvider()..addProduct(_product);
+        final cart = CartProvider()
+          ..addProduct(_product)
+          ..setDeliveryLocation(
+            address: 'عنوان الاختبار',
+            latitude: 30.025,
+            longitude: 31.725,
+          );
         addTearDown(cart.dispose);
         final submissions = <Map<String, dynamic>>[];
         final quoteResponse = Completer<http.Response>();
@@ -139,7 +166,7 @@ void main() {
           () async {
             await tester.pumpWidget(_signedInCheckout(cart));
             await tester.pumpAndSettle();
-            expect(find.byTooltip('تعديل عنوان التوصيل'), findsNothing);
+            expect(find.byTooltip('تعديل عنوان التوصيل'), findsOneWidget);
             expect(find.text('عميل الاختبار'), findsNothing);
             expect(find.text('إدارة العناوين'), findsNothing);
             expect(
@@ -195,7 +222,13 @@ void main() {
           ? 'checkout presents a changed total inside the cart before submitting'
           : 'checkout submits the displayed total without a review popup',
       (tester) async {
-        final cart = CartProvider()..addProduct(_product);
+        final cart = CartProvider()
+          ..addProduct(_product)
+          ..setDeliveryLocation(
+            address: 'عنوان الاختبار',
+            latitude: 30.025,
+            longitude: 31.725,
+          );
         addTearDown(cart.dispose);
         final submissions = <Map<String, dynamic>>[];
         var quotes = 0;
@@ -410,6 +443,7 @@ void main() {
         'id': 'address-one',
         'title': 'المنزل',
         'full_address': 'شارع العنوان الأول',
+        'coordinates': {'latitude': 30.025, 'longitude': 31.725},
         'is_default': true,
       },
       {
@@ -417,6 +451,7 @@ void main() {
         'title': 'العمل',
         'full_address': 'شارع العنوان الثاني',
         'details': 'الدور الرابع',
+        'coordinates': {'latitude': 30.03, 'longitude': 31.73},
       },
     ];
     addTearDown(() => savedAddresses = []);
@@ -424,10 +459,78 @@ void main() {
     addTearDown(cart.dispose);
     await tester.pumpWidget(_signedInCheckout(cart, ministryName: ''));
     await tester.pumpAndSettle();
-    // Saved address auto-selected from customer_addresses, so the cart stays clean.
-    expect(find.byTooltip('تعديل عنوان التوصيل'), findsNothing);
-    expect(find.text('عميل الاختبار'), findsNothing);
+    expect(find.text('التوصيل إلى'), findsOneWidget);
+    expect(find.text('شارع العنوان الأول'), findsOneWidget);
+    expect(find.byTooltip('تعديل عنوان التوصيل'), findsOneWidget);
     expect(cart.selectedMinistry, 'شارع العنوان الأول');
+
+    await tester.tap(find.byTooltip('تعديل عنوان التوصيل'));
+    await tester.pumpAndSettle();
+    expect(find.text('اختر عنوان التوصيل'), findsOneWidget);
+    expect(find.text('شارع العنوان الثاني'), findsOneWidget);
+    await tester.tap(find.text('شارع العنوان الثاني'));
+    await tester.pumpAndSettle();
+    expect(cart.selectedMinistry, 'شارع العنوان الثاني (الدور الرابع)');
+  });
+
+  testWidgets('missing coordinates shows inline location button next to warning banner', (
+    tester,
+  ) async {
+    savedAddresses = [];
+    final cart = CartProvider()..addProduct(_product);
+    addTearDown(cart.dispose);
+    await tester.pumpWidget(
+      _signedInCheckout(cart, ministryName: 'العاصمة الجديدة، القاهرة (12)'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'حدد موقع التوصيل على الخريطة لحساب رسوم التوصيل حسب المنطقة.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('checkout-banner-location-btn')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('missing phone shows inline add phone button and opens quick sheet', (
+    tester,
+  ) async {
+    savedAddresses = [
+      {
+        'id': 'address-one',
+        'title': 'المنزل',
+        'full_address': 'شارع العنوان الأول',
+        'coordinates': {'latitude': 30.025, 'longitude': 31.725},
+        'is_default': true,
+      },
+    ];
+    addTearDown(() => savedAddresses = []);
+    final cart = CartProvider()..addProduct(_product);
+    addTearDown(cart.dispose);
+    await tester.pumpWidget(
+      _signedInCheckout(cart, ministryName: '', phone: ''),
+    );
+    await tester.pumpAndSettle();
+    final bannerPhoneBtn = find.byKey(const ValueKey('checkout-banner-phone-btn'));
+    expect(bannerPhoneBtn, findsOneWidget);
+
+    await tester.tap(bannerPhoneBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('حفظ رقم الهاتف'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '12345');
+    await tester.tap(find.byKey(const ValueKey('checkout-save-phone-btn')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('أدخل رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).'),
+      findsOneWidget,
+    );
+    expect(find.text('حفظ رقم الهاتف'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('cart quantities and payment options fit at large text size', (

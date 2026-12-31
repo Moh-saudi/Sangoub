@@ -182,7 +182,27 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
       latitude: result.lat,
       longitude: result.lng,
     );
-    setState(() => _selectedAddressId = null);
+    setState(() {
+      _selectedAddressId = null;
+      if (_checkoutError != null) _checkoutError = null;
+    });
+    if (auth.isAuthenticated && result.lat != null && result.lng != null) {
+      try {
+        await CustomerAddressBook().write(
+          'add',
+          address: {
+            'title': 'عنوان التوصيل',
+            'fullAddress': result.address,
+            'details': result.details,
+            'notes': '',
+            'coordinates': {'latitude': result.lat, 'longitude': result.lng},
+          },
+        );
+        if (mounted) await _loadSavedAddresses();
+      } catch (error) {
+        debugPrint('Checkout address persist skipped: ${error.runtimeType}');
+      }
+    }
   }
 
   Future<void> _loadSavedAddresses() async {
@@ -234,16 +254,39 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
           }
         }
       }
-      // A location found automatically gives way to the customer's own
-      // default address.
+      // A location found automatically (or missing map coordinates) gives way
+      // to a saved address from the customer's address book.
       final noChosenLocation =
           cart.selectedMinistry.isEmpty || !cart.deliveryLocationConfirmed;
-      if (selected == null && noChosenLocation) {
+      final needsCoordsFromBook =
+          cart.selectedLatitude == null || cart.selectedLongitude == null;
+      if (selected == null && (noChosenLocation || needsCoordsFromBook)) {
         for (final address in addresses) {
           if (address['isDefault'] == true &&
-              (address['fullAddress'] as String).isNotEmpty) {
+              (address['fullAddress'] as String).isNotEmpty &&
+              address['lat'] != null &&
+              address['lng'] != null) {
             selected = address;
             break;
+          }
+        }
+        if (selected == null) {
+          for (final address in addresses) {
+            if ((address['fullAddress'] as String).isNotEmpty &&
+                address['lat'] != null &&
+                address['lng'] != null) {
+              selected = address;
+              break;
+            }
+          }
+        }
+        if (selected == null && noChosenLocation) {
+          for (final address in addresses) {
+            if (address['isDefault'] == true &&
+                (address['fullAddress'] as String).isNotEmpty) {
+              selected = address;
+              break;
+            }
           }
         }
       }
@@ -253,7 +296,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         _selectedAddressId = selected?['id']?.toString();
       });
 
-      if (noChosenLocation && selected != null) {
+      if ((noChosenLocation || needsCoordsFromBook) && selected != null) {
         _useSavedAddress(cart, selected);
       }
     } catch (error) {
@@ -1269,42 +1312,106 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     context,
   ).push<void>(MaterialPageRoute(builder: (_) => const AccountInfoScreen()));
 
-  Widget _customerCard(BuildContext context, UserModel customer) {
+  Future<void> _openPhoneQuickSheet(
+    BuildContext context,
+    AuthProvider auth,
+  ) async {
+    final customer = auth.currentUser;
+    if (customer == null) return;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _QuickPhoneSheet(
+        initialPhone: customer.phone,
+        onSave: (normalizedPhone) => auth.updateCustomerProfile(
+          fullName: customer.name,
+          phone: normalizedPhone,
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      setState(() {
+        if (_checkoutError != null &&
+            (_checkoutError!.contains('هاتف') ||
+                _checkoutError!.contains('موبايل'))) {
+          _checkoutError = null;
+        }
+      });
+      ScaffoldMessenger.of(this.context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم حفظ رقم الهاتف في حسابك.',
+              style: GoogleFonts.cairo(),
+            ),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+    }
+  }
+
+  Widget _customerCard(
+    BuildContext context,
+    AuthProvider auth,
+    UserModel customer,
+  ) {
     final hasPhone = customer.phone.trim().isNotEmpty;
     return _surface(
       color: hasPhone ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
       border: hasPhone ? const Color(0xFFA7F3D0) : const Color(0xFFFCD34D),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-      child: Row(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          Icon(
-            hasPhone ? Icons.check_circle_rounded : Icons.phone_outlined,
-            color: hasPhone ? const Color(0xFF059669) : const Color(0xFFB45309),
-            size: 23,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                hasPhone ? Icons.check_circle_rounded : Icons.phone_outlined,
+                color: hasPhone
+                    ? const Color(0xFF059669)
+                    : const Color(0xFFB45309),
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      customer.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _cartText(11, weight: FontWeight.w800),
+                    ),
+                    Text(
+                      hasPhone ? customer.phone : 'أضف رقم هاتف لتأكيد الطلب',
+                      style: _cartText(10, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  customer.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _cartText(11, weight: FontWeight.w800),
-                ),
-                Text(
-                  hasPhone ? customer.phone : 'أضف رقم هاتف لتأكيد الطلب',
-                  style: _cartText(10, color: AppColors.textSecondary),
-                ),
-              ],
+          if (!hasPhone)
+            _compactButton(
+              'إضافة رقم الهاتف',
+              () => _openPhoneQuickSheet(context, auth),
+              minHeight: 34,
+            )
+          else
+            _squareAction(
+              'تعديل بيانات العميل',
+              Icons.edit_outlined,
+              () => _editCustomer(context),
             ),
-          ),
-          _squareAction(
-            'تعديل بيانات العميل',
-            Icons.edit_outlined,
-            () => _editCustomer(context),
-          ),
         ],
       ),
     );
@@ -1317,94 +1424,197 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
   ) {
     final customer = auth.currentUser;
     final stored = _selectedSavedAddress;
-    final address = cart.selectedAddressLine.isNotEmpty
+    final rawTitle = (stored?['title'] as String? ?? '').trim();
+    final savedTitle =
+        rawTitle.isEmpty || rawTitle == 'عنواني' || rawTitle == 'عنوان التوصيل'
+        ? ''
+        : rawTitle;
+    final effectiveAddress = cart.selectedAddressLine.isNotEmpty
         ? cart.selectedAddressLine
-        : customer?.ministry ?? '';
-    return _surface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.location_on_outlined,
-                size: 16,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'عنوان التوصيل',
-                style: _cartText(12, weight: FontWeight.w800),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          Material(
-            color: _cartPaper,
-            borderRadius: BorderRadius.circular(9),
-            clipBehavior: Clip.antiAlias,
-            child: Tooltip(
-              message: address.isEmpty
-                  ? 'تحديد الموقع على الخريطة'
-                  : 'تعديل عنوان التوصيل',
-              child: InkWell(
-                onTap: () => _editCheckoutAddress(cart),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
+        : (customer?.ministry ?? '');
+    final details = cart.selectedBuildingDetails.trim();
+    final hasCoords =
+        cart.selectedLatitude != null && cart.selectedLongitude != null;
+    final hasCompleteAddress = effectiveAddress.trim().isNotEmpty && hasCoords;
+
+    if (hasCompleteAddress) {
+      return _surface(
+        color: Colors.white,
+        border: _cartEdge,
+        padding: EdgeInsets.zero,
+        child: Tooltip(
+          message: 'تعديل عنوان التوصيل',
+          child: InkWell(
+            onTap: () => _editCheckoutAddress(cart),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Row(
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      size: 18,
+                      color: Color(0xFF059669),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (address.isNotEmpty) ...[
-                          const Icon(
-                            Icons.check_circle_rounded,
-                            color: Color(0xFF059669),
-                            size: 16,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (stored != null &&
-                                  (stored['title'] as String).trim().isNotEmpty)
-                                Text(
-                                  stored['title'] as String,
-                                  style: _cartText(
-                                    10,
-                                    color: AppColors.textSecondary,
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: [
+                            Text(
+                              'التوصيل إلى',
+                              style: _cartText(
+                                10.5,
+                                weight: FontWeight.w800,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            if (savedTitle.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF7ED),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFFFED7AA),
                                   ),
                                 ),
-                              Text(
-                                address.isEmpty
-                                    ? 'حدد موقع التوصيل على الخريطة'
-                                    : address,
-                                style: _cartText(11, weight: FontWeight.w700),
+                                child: Text(
+                                  savedTitle,
+                                  style: _cartText(
+                                    9.5,
+                                    weight: FontWeight.w800,
+                                    color: AppColors.primaryDark,
+                                  ),
+                                ),
                               ),
-                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          effectiveAddress,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: _cartText(11.5, weight: FontWeight.w800),
+                        ),
+                        if (details.isNotEmpty &&
+                            !effectiveAddress.contains(details))
+                          Text(
+                            details,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _cartText(
+                              10,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          address.isEmpty
-                              ? Icons.near_me_outlined
-                              : Icons.edit_outlined,
-                          size: 16,
-                          color: AppColors.primaryDark,
-                        ),
                       ],
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.edit_outlined,
+                        size: 14,
+                        color: AppColors.primaryDark,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'تغيير',
+                        style: _cartText(
+                          11,
+                          weight: FontWeight.w800,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
-        ],
+        ),
+      );
+    }
+
+    return _surface(
+      color: const Color(0xFFFFFBF6),
+      border: const Color(0xFFFED7AA),
+      padding: EdgeInsets.zero,
+      child: Tooltip(
+        message: 'تحديد الموقع على الخريطة',
+        child: InkWell(
+          onTap: () => _editCheckoutAddress(cart),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 17,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'عنوان التوصيل',
+                        style: _cartText(12, weight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  effectiveAddress.trim().isNotEmpty
+                      ? effectiveAddress
+                      : 'لم يتم تحديد مكان التوصيل بعد',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: _cartText(11, weight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'حدد الموقع على الخريطة مرة واحدة ليُحفظ تلقائياً في حسابك.',
+                  style: _cartText(10, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.start,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _compactButton(
+                      'إضافة مكان التوصيل',
+                      () => _editCheckoutAddress(cart),
+                      minHeight: 34,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1670,6 +1880,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
 
   Widget _footer(
     BuildContext context,
+    CartProvider cart,
     AuthProvider auth,
     _DisplayedPricing displayed,
   ) {
@@ -1677,7 +1888,44 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final customer = auth.currentUser;
     final guest = customer == null;
     final needsPhone = !guest && customer.phone.trim().isEmpty;
+    final needsLocation =
+        !guest &&
+        (cart.selectedLatitude == null || cart.selectedLongitude == null);
     final isCard = _selectedPaymentMethod == 'geidea';
+
+    String? bannerText;
+    String? bannerActionLabel;
+    Key? bannerActionKey;
+    VoidCallback? bannerAction;
+
+    if (_checkoutError case final message?) {
+      bannerText = message;
+      if (needsPhone ||
+          message.contains('هاتف') ||
+          message.contains('موبايل')) {
+        bannerActionLabel = 'إضافة رقم الهاتف';
+        bannerActionKey = const ValueKey('checkout-banner-phone-btn');
+        bannerAction = () => _openPhoneQuickSheet(context, auth);
+      } else if (needsLocation ||
+          message.contains('موقع') ||
+          message.contains('الخريطة')) {
+        bannerActionLabel = 'إضافة مكان التوصيل';
+        bannerActionKey = const ValueKey('checkout-banner-location-btn');
+        bannerAction = () => _editCheckoutAddress(cart);
+      }
+    } else if (needsPhone) {
+      bannerText = 'أضف رقم هاتفك للتواصل معك عند التوصيل.';
+      bannerActionLabel = 'إضافة رقم الهاتف';
+      bannerActionKey = const ValueKey('checkout-banner-phone-btn');
+      bannerAction = () => _openPhoneQuickSheet(context, auth);
+    } else if (needsLocation) {
+      bannerText =
+          'حدد موقع التوصيل على الخريطة لحساب رسوم التوصيل حسب المنطقة.';
+      bannerActionLabel = 'إضافة مكان التوصيل';
+      bannerActionKey = const ValueKey('checkout-banner-location-btn');
+      bannerAction = () => _editCheckoutAddress(cart);
+    }
+
     final actionLabel = _isProcessing
         ? (_openingPayment ? 'جارٍ فتح الدفع…' : 'جارٍ مراجعة السعر…')
         : guest
@@ -1690,7 +1938,9 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final onTap = guest
         ? () => _loginForCart(context)
         : needsPhone
-        ? () => _editCustomer(context)
+        ? () => _openPhoneQuickSheet(context, auth)
+        : needsLocation
+        ? () => _editCheckoutAddress(cart)
         : _processCheckout;
     Widget legal(String label, String path) => InkWell(
       onTap: () => Navigator.push(
@@ -1717,32 +1967,90 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_checkoutError case final message?)
+            if (bannerText != null)
               Container(
                 width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                margin: const EdgeInsets.only(bottom: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
                 decoration: BoxDecoration(
                   color: AppColors.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFED7AA)),
                 ),
                 child: Semantics(
                   liveRegion: true,
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.info_outline_rounded,
-                        color: AppColors.primaryDark,
-                        size: 15,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          message,
-                          style: _cartText(11, weight: FontWeight.w700),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final textScale = MediaQuery.textScalerOf(context).scale(1);
+                      final stackVertically =
+                          constraints.maxWidth < 330 || textScale > 1.3;
+                      final messageRow = Row(
+                        mainAxisSize: stackVertically
+                            ? MainAxisSize.max
+                            : MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            color: AppColors.primaryDark,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              bannerText!,
+                              style: _cartText(11, weight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      );
+                      if (bannerActionLabel == null || bannerAction == null) {
+                        return messageRow;
+                      }
+                      final actionBtn = FilledButton(
+                        key: bannerActionKey,
+                        onPressed: _isProcessing ? null : bannerAction,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
-                      ),
-                    ],
+                        child: Text(
+                          bannerActionLabel,
+                          style: GoogleFonts.cairo(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      );
+                      if (stackVertically) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            messageRow,
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: actionBtn,
+                            ),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: messageRow),
+                          const SizedBox(width: 8),
+                          actionBtn,
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1861,10 +2169,6 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final displayed = _displayPricing(cart, store);
     final customer = auth.currentUser;
     final needsPhone = customer != null && customer.phone.trim().isEmpty;
-    final effectiveAddress = cart.selectedAddressLine.isNotEmpty
-        ? cart.selectedAddressLine
-        : (customer?.ministry ?? '');
-    final needsAddress = effectiveAddress.trim().isEmpty;
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
@@ -1881,13 +2185,11 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
                   _storeItems(cart, catalog, storeName),
                   const SizedBox(height: 10),
                   if (needsPhone) ...[
-                    _customerCard(context, customer),
+                    _customerCard(context, auth, customer),
                     const SizedBox(height: 10),
                   ],
-                  if (needsAddress) ...[
-                    _addressCard(context, cart, auth),
-                    const SizedBox(height: 10),
-                  ],
+                  _addressCard(context, cart, auth),
+                  const SizedBox(height: 10),
                   _paymentCard(),
                   const SizedBox(height: 10),
                   _summary(context, cart, auth, store, displayed),
@@ -1896,8 +2198,193 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
             ),
           ),
           if (MediaQuery.viewInsetsOf(context).bottom == 0)
-            _footer(context, auth, displayed),
+            _footer(context, cart, auth, displayed),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickPhoneSheet extends StatefulWidget {
+  const _QuickPhoneSheet({required this.initialPhone, required this.onSave});
+
+  final String initialPhone;
+  final Future<void> Function(String normalizedPhone) onSave;
+
+  @override
+  State<_QuickPhoneSheet> createState() => _QuickPhoneSheetState();
+}
+
+class _QuickPhoneSheetState extends State<_QuickPhoneSheet> {
+  static final _egyptianMobile = RegExp(r'^01[0125]\d{8}$');
+
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialPhone,
+  );
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _normalizePhone(String raw) {
+    final buffer = StringBuffer();
+    for (final rune in raw.runes) {
+      if (rune >= 0x0660 && rune <= 0x0669) {
+        buffer.writeCharCode(0x30 + (rune - 0x0660));
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        buffer.writeCharCode(0x30 + (rune - 0x06F0));
+      } else {
+        buffer.writeCharCode(rune);
+      }
+    }
+    var digits = buffer.toString().replaceAll(RegExp(r'[^\d+]'), '');
+    if (digits.startsWith('+20')) {
+      digits = '0${digits.substring(3)}';
+    } else if (digits.startsWith('20') && digits.length == 12) {
+      digits = '0${digits.substring(2)}';
+    }
+    return digits.replaceAll('+', '');
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final normalized = _normalizePhone(_controller.text.trim());
+    if (!_egyptianMobile.hasMatch(normalized)) {
+      setState(() {
+        _error = 'أدخل رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).';
+      });
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(normalized);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'تعذر حفظ رقم الهاتف. تحقق من الاتصال وحاول مرة أخرى.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'إضافة رقم الهاتف',
+                    style: GoogleFonts.cairo(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _saving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            Text(
+              'سيُحفظ الرقم في حسابك للتواصل معك عند التوصيل.',
+              style: GoogleFonts.cairo(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              enabled: !_saving,
+              keyboardType: TextInputType.phone,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.start,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: '01xxxxxxxxx',
+                prefixIcon: const Icon(Icons.phone_outlined),
+                errorText: _error,
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: AppColors.primary,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              key: const ValueKey('checkout-save-phone-btn'),
+              onPressed: _saving ? null : _submit,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 46),
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: _saving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Text(
+                      'حفظ رقم الهاتف',
+                      style: GoogleFonts.cairo(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

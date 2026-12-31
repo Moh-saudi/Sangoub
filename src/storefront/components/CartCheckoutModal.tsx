@@ -1364,9 +1364,31 @@ export function CartCheckoutModal({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold"
+                  className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex flex-wrap items-center justify-between gap-2"
                 >
-                  {error}
+                  <span className="min-w-0 flex-1">{error}</span>
+                  {(error.includes('خريطة') || error.includes('موقع') || error.includes('عنوان')) ? (
+                    <button
+                      type="button"
+                      onClick={onOpenAreaModal}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      تحديد الموقع
+                    </button>
+                  ) : error.includes('هاتف') ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingProfilePhone(true);
+                        setTimeout(() => {
+                          document.querySelector<HTMLInputElement>('input[type="tel"]')?.focus();
+                        }, 60);
+                      }}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      إضافة رقم الهاتف
+                    </button>
+                  ) : null}
                 </div>
               )}
             </>
