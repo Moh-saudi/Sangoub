@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { requireSameOriginJson } from '../publicRequest.ts';
 import { AdminError, adminError } from '../adminRequest.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
+import { normalizeValidEmail, sendResendEmails } from '../resendEmail.ts';
+import { buildJobApplicationEmail } from '../jobApplicationEmail.ts';
 
 const ALLOWED_FIELDS = new Set([
   'id',
@@ -22,7 +24,7 @@ const ALLOWED_FIELDS = new Set([
 ]);
 
 const ALLOWED_VEHICLES = new Set(['motorcycle', 'car', 'bicycle']);
-const JOB_ID_RE = /^job-(?:[0-9]{10,16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+const JOB_ID_RE = /^(?:JOB-[0-9]{5,8}|job-(?:[0-9]{10,16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))$/i;
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store');
@@ -44,7 +46,10 @@ export default async function handler(req: any, res: any) {
     const department = String(input.department || '').trim().slice(0, 100);
     const applicantName = String(input.applicantName || '').trim().slice(0, 120);
     const rawPhone = String(input.phone || '').trim();
-    const email = String(input.email || '').trim().slice(0, 160);
+    const email = normalizeValidEmail(input.email);
+    if (!email) {
+      throw new AdminError(400, 'يرجى إدخال بريد إلكتروني صحيح للتواصل الرسمي.');
+    }
     const experienceYears = String(input.experienceYears || 'بدون خبرة').trim().slice(0, 60);
     const preferredAreasRaw = Array.isArray(input.preferredAreas)
       ? input.preferredAreas.map((a: unknown) => String(a || '').trim()).filter(Boolean).slice(0, 15)
@@ -122,12 +127,36 @@ export default async function handler(req: any, res: any) {
 
     if (error) {
       if (error.code === '23505') {
-        return res.status(200).json({ ok: true, id: input.id });
+        return res.status(200).json({ ok: true, id: input.id, emailSent: false });
       }
       throw new AdminError(503, error.message || 'تعذر حفظ طلب التوظيف في قاعدة البيانات.');
     }
 
-    return res.status(200).json({ ok: true, id: input.id });
+    let emailSent = false;
+    try {
+      const confirmation = buildJobApplicationEmail({
+        id: input.id,
+        applicantName,
+        jobTitle,
+        department: department || 'التشغيل الميداني',
+        preferredArea,
+        vehicleType,
+        hasThermalBox,
+        origin: process.env.APP_URL || 'https://sangoub.el7lm.com',
+      });
+      const mailResult = await sendResendEmails({
+        recipients: [email],
+        subject: confirmation.subject,
+        html: confirmation.html,
+        text: confirmation.text,
+        replyTo: 'sangoub@el7lm.com',
+      });
+      emailSent = mailResult.sent > 0;
+    } catch {
+      emailSent = false;
+    }
+
+    return res.status(200).json({ ok: true, id: input.id, emailSent });
   } catch (error) {
     return adminError(res, error);
   }

@@ -86,6 +86,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
   const formRef = useRef<HTMLFormElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const areasRef = useRef<HTMLDivElement>(null);
 
   const [activeStep, setActiveStep] = useState<1 | 2>(1);
@@ -115,6 +116,8 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     jobTitle: string;
     department: string;
     areasLabel: string;
+    email: string;
+    emailSent: boolean;
   } | null>(null);
 
   const activeRole = useMemo(
@@ -167,6 +170,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     } else if (field === 'phone') {
       phoneInputRef.current?.focus();
       phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (field === 'email') {
+      emailInputRef.current?.focus();
+      emailInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else if (field === 'preferredAreas') {
       areasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -180,6 +186,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     const validation = validateJobApplicationInput({
       applicantName,
       phone,
+      email,
       preferredAreas,
     });
 
@@ -199,7 +206,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
       role: activeRole,
       applicantName,
       normalizedPhone: validation.normalizedPhone,
-      email,
+      email: validation.normalizedEmail,
       experienceYears,
       residenceArea,
       preferredAreas,
@@ -214,6 +221,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
     setSubmitting(true);
     try {
       let savedViaApi = false;
+      let emailSent = false;
       let apiErrorMsg = '';
       try {
         const res = await fetch(apiUrl('/api/job-application'), {
@@ -224,6 +232,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         const json = await res.json().catch(() => ({}));
         if (res.ok && json?.ok) {
           savedViaApi = true;
+          emailSent = Boolean(json?.emailSent);
         } else {
           apiErrorMsg = json?.error || '';
           if (res.status >= 400 && res.status < 500 && apiErrorMsg) {
@@ -233,7 +242,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
       } catch (apiErr: any) {
         if (
           apiErr?.message &&
-          (apiErr.message.includes('رقم') || apiErr.message.includes('يرجى'))
+          (apiErr.message.includes('رقم') ||
+            apiErr.message.includes('بريد') ||
+            apiErr.message.includes('يرجى'))
         ) {
           throw apiErr;
         }
@@ -257,7 +268,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         role: activeRole,
         applicantName,
         normalizedPhone: validation.normalizedPhone,
-        email,
+        email: validation.normalizedEmail,
         experienceYears,
         residenceArea,
         preferredAreas,
@@ -274,6 +285,8 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
         jobTitle: activeRole.title,
         department: activeRole.department,
         areasLabel: validation.areasLabel,
+        email: validation.normalizedEmail,
+        emailSent,
       });
 
       if (options?.openWhatsapp) {
@@ -331,7 +344,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
           <button
             type="button"
             onClick={onBackToHome}
-            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#FF5900] hover:text-[#FF5900] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92]"
+            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:border-[#FF5900] hover:text-[#FF5900] transition-colors cursor-pointer focus-visible:!outline-none focus-visible:ring-2 focus-visible:ring-[#FF5900]/35"
           >
             <ArrowRight size={14} />
             <span>العودة للمتجر</span>
@@ -380,7 +393,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     : isCompleted
                       ? 'bg-emerald-50/70 border border-emerald-200'
                       : 'bg-transparent border border-transparent hover:bg-slate-50'
-                } ${canClick ? 'cursor-pointer' : 'cursor-default'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92]`}
+                } ${canClick ? 'cursor-pointer' : 'cursor-default'} focus-visible:!outline-none focus-visible:ring-2 focus-visible:ring-[#FF5900]/35`}
               >
                 <span
                   className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 font-['Cairo'] text-xs font-black tabular-nums ${
@@ -432,7 +445,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
 
             <div className="inline-flex items-center gap-2 rounded-lg bg-[#F8FAFC] border border-slate-200 px-3 py-1.5 text-xs">
               <span className="text-[#64748B] font-bold">رقم الطلب:</span>
-              <span dir="ltr" className="font-mono font-bold text-[#0F172A] tabular-nums">
+              <span dir="ltr" className="font-mono font-bold text-[#0F172A] tabular-nums tracking-wide">
                 {submittedRecord.id}
               </span>
               <button
@@ -444,6 +457,25 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                 <span>{copiedId ? 'تم النسخ' : 'نسخ'}</span>
               </button>
             </div>
+
+            <p className="text-xs text-[#475569] m-0 leading-relaxed">
+              {submittedRecord.emailSent ? (
+                <>
+                  تم إرسال رسالة تأكيد رسمية إلى بريدك الإلكتروني{' '}
+                  <bdi dir="ltr" className="font-bold text-[#0F172A]">
+                    {submittedRecord.email}
+                  </bdi>
+                </>
+              ) : (
+                <>
+                  سيتم التواصل معك رسميًا عبر بريدك الإلكتروني{' '}
+                  <bdi dir="ltr" className="font-bold text-[#0F172A]">
+                    {submittedRecord.email}
+                  </bdi>{' '}
+                  أو واتساب.
+                </>
+              )}
+            </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
               <a
@@ -493,7 +525,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedRoleId(role.id)}
-                    className={`rounded-xl border p-2.5 sm:p-3 text-right transition-colors cursor-pointer flex flex-col gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007d92] ${
+                    className={`rounded-xl border p-2.5 sm:p-3 text-right transition-colors cursor-pointer flex flex-col gap-2 focus-visible:!outline-none focus-visible:ring-2 focus-visible:ring-[#FF5900]/35 ${
                       isSelected
                         ? 'bg-[#fff0e7] border-[#FF5900]'
                         : 'bg-[#F8FAFC] border-slate-200 hover:border-slate-300 hover:bg-white'
@@ -799,9 +831,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                       }
                     }}
                     placeholder="مثال: أحمد محمد محمود"
-                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-medium text-[#0F172A] focus:outline-none focus:bg-white transition-colors ${
+                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-medium text-[#0F172A] !outline-none focus-visible:!outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:bg-white transition-colors ${
                       errorField === 'applicantName'
-                        ? 'border-rose-400 focus:border-rose-500'
+                        ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
                         : 'border-slate-200 focus:border-[#FF5900]'
                     }`}
                   />
@@ -831,9 +863,9 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                       }
                     }}
                     placeholder="01012345678"
-                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-bold tabular-nums text-[#0F172A] text-left focus:outline-none focus:bg-white transition-colors ${
+                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-bold tabular-nums text-[#0F172A] text-left !outline-none focus-visible:!outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:bg-white transition-colors ${
                       errorField === 'phone'
-                        ? 'border-rose-400 focus:border-rose-500'
+                        ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
                         : 'border-slate-200 focus:border-[#FF5900]'
                     }`}
                   />
@@ -850,7 +882,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     id="careers-experience"
                     value={experienceYears}
                     onChange={(e) => setExperienceYears(e.target.value)}
-                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white cursor-pointer"
+                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] !outline-none focus-visible:!outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:border-[#FF5900] focus:bg-white cursor-pointer"
                   >
                     {EXPERIENCE_OPTIONS.map((exp) => (
                       <option key={exp} value={exp}>
@@ -873,7 +905,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     value={residenceArea}
                     onChange={(e) => setResidenceArea(e.target.value)}
                     placeholder="مثال: مدينة بدر - الحي الأول"
-                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white"
+                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] !outline-none focus-visible:!outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:border-[#FF5900] focus:bg-white"
                   />
                 </div>
 
@@ -882,16 +914,28 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     htmlFor="careers-email"
                     className="block text-xs font-bold text-[#334155] mb-1"
                   >
-                    البريد الإلكتروني (اختياري)
+                    البريد الإلكتروني (للتواصل الرسمي) *
                   </label>
                   <input
                     id="careers-email"
+                    ref={emailInputRef}
                     type="email"
+                    required
                     dir="ltr"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full h-10 px-3 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] text-left focus:outline-none focus:border-[#FF5900] focus:bg-white"
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (errorField === 'email') {
+                        setErrorField(null);
+                        setError('');
+                      }
+                    }}
+                    placeholder="name@gmail.com"
+                    className={`w-full h-10 px-3 bg-[#F8FAFC] border rounded-xl font-medium text-[#0F172A] text-left !outline-none focus-visible:!outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:bg-white transition-colors ${
+                      errorField === 'email'
+                        ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
+                        : 'border-slate-200 focus:border-[#FF5900]'
+                    }`}
                   />
                 </div>
 
@@ -960,7 +1004,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
                     value={summary}
                     onChange={(e) => setSummary(e.target.value)}
                     placeholder="اكتب أي تفاصيل عن خبرتك السابقة أو المواعيد المناسبة لك..."
-                    className="w-full p-2.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] focus:outline-none focus:border-[#FF5900] focus:bg-white resize-none"
+                    className="w-full p-2.5 bg-[#F8FAFC] border border-slate-200 rounded-xl font-medium text-[#0F172A] !outline-none focus-visible:!outline-none focus:ring-2 focus:ring-[#FF5900]/20 focus:border-[#FF5900] focus:bg-white resize-none"
                   />
                 </div>
               </div>

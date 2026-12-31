@@ -157,11 +157,26 @@ export const HIRING_STEPS: readonly HiringStep[] = [
   },
 ] as const;
 
+const VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const BLOCKED_EMAIL_DOMAINS = ['.local', '.invalid', '.example'];
+
 export function generateJobId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `job-${crypto.randomUUID()}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    const num = 100000 + (arr[0] % 900000);
+    return `JOB-${num}`;
   }
-  return `job-${Date.now()}`;
+  const num = 100000 + Math.floor(Math.random() * 900000);
+  return `JOB-${num}`;
+}
+
+export function normalizeOfficialEmail(raw: string): string | null {
+  const email = String(raw || '').trim().toLowerCase();
+  if (!email || email.length > 254 || !VALID_EMAIL_RE.test(email)) return null;
+  const domain = email.slice(email.lastIndexOf('@') + 1);
+  if (BLOCKED_EMAIL_DOMAINS.some((suffix) => domain.endsWith(suffix))) return null;
+  return email;
 }
 
 export function normalizeEgyptianMobile(raw: string): string | null {
@@ -174,16 +189,21 @@ export function normalizeEgyptianMobile(raw: string): string | null {
   return null;
 }
 
-export type JobApplicationValidationField = 'applicantName' | 'phone' | 'preferredAreas';
+export type JobApplicationValidationField =
+  | 'applicantName'
+  | 'phone'
+  | 'email'
+  | 'preferredAreas';
 
 export interface JobApplicationValidationInput {
   applicantName: string;
   phone: string;
+  email: string;
   preferredAreas: readonly string[];
 }
 
 export type JobApplicationValidationResult =
-  | { ok: true; normalizedPhone: string; areasLabel: string }
+  | { ok: true; normalizedPhone: string; normalizedEmail: string; areasLabel: string }
   | { ok: false; error: string; field: JobApplicationValidationField };
 
 export function validateJobApplicationInput(
@@ -209,6 +229,15 @@ export function validateJobApplicationInput(
     };
   }
 
+  const normalizedEmail = normalizeOfficialEmail(input.email);
+  if (!normalizedEmail) {
+    return {
+      ok: false,
+      field: 'email',
+      error: 'يرجى إدخال بريد إلكتروني صحيح للتواصل الرسمي (مثال: name@gmail.com).',
+    };
+  }
+
   const cleanAreas = input.preferredAreas.map((a) => a.trim()).filter(Boolean);
   if (cleanAreas.length === 0) {
     return {
@@ -221,6 +250,7 @@ export function validateJobApplicationInput(
   return {
     ok: true,
     normalizedPhone,
+    normalizedEmail,
     areasLabel: cleanAreas.join('، '),
   };
 }
@@ -253,7 +283,7 @@ export function buildJobApplicationPayload(
     department: input.role.department,
     applicantName: input.applicantName.trim(),
     phone: input.normalizedPhone,
-    email: input.email.trim(),
+    email: input.email.trim().toLowerCase(),
     experienceYears: input.experienceYears,
     residenceArea: trimmedResidence || input.areasLabel,
     preferredArea: input.areasLabel,
@@ -298,6 +328,7 @@ export function buildCareersWhatsappUrl(
       : []),
     `الاسم: ${input.applicantName.trim()}`,
     `رقم الهاتف: ${input.normalizedPhone}`,
+    ...(input.email.trim() ? [`البريد الإلكتروني: ${input.email.trim().toLowerCase()}`] : []),
     `الخبرة: ${input.experienceYears}`,
     ...(input.residenceArea.trim() ? [`السكن الحالي: ${input.residenceArea.trim()}`] : []),
     ...(input.cvFileName ? [`السيرة الذاتية: مرفقة (${input.cvFileName})`] : []),
