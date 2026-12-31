@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { requireSameOriginJson } from '../publicRequest.ts';
 import { AdminError, adminError } from '../adminRequest.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
-import { normalizeValidEmail, sendResendEmails } from '../resendEmail.ts';
+import { getResendFromAddress, normalizeValidEmail, sendResendEmails } from '../resendEmail.ts';
 import { buildJobApplicationEmail } from '../jobApplicationEmail.ts';
 
 const ALLOWED_FIELDS = new Set([
@@ -133,7 +133,17 @@ export default async function handler(req: any, res: any) {
     }
 
     let emailSent = false;
+    let emailId: string | null = null;
+    let emailError: string | null = null;
     try {
+      const apiKey = String(req.env?.RESEND_API_KEY || process.env.RESEND_API_KEY || '').trim();
+      const from = getResendFromAddress(
+        String(req.env?.RESEND_FROM_EMAIL || process.env.RESEND_FROM_EMAIL || '')
+      );
+      const origin = String(
+        req.env?.APP_URL || process.env.APP_URL || 'https://sangoub.el7lm.com'
+      ).replace(/\/+$/, '');
+
       const confirmation = buildJobApplicationEmail({
         id: input.id,
         applicantName,
@@ -142,21 +152,50 @@ export default async function handler(req: any, res: any) {
         preferredArea,
         vehicleType,
         hasThermalBox,
-        origin: process.env.APP_URL || 'https://sangoub.el7lm.com',
+        origin,
       });
       const mailResult = await sendResendEmails({
         recipients: [email],
         subject: confirmation.subject,
         html: confirmation.html,
         text: confirmation.text,
-        replyTo: 'sangoub@el7lm.com',
+        from,
+        apiKey,
       });
       emailSent = mailResult.sent > 0;
-    } catch {
+      emailId = mailResult.ids[0] || null;
+      emailError = emailSent ? null : mailResult.error || 'تعذر إرسال البريد التأكيدي.';
+      if (!emailSent) {
+        console.error('Job application confirmation email failed:', emailError);
+      }
+    } catch (err) {
       emailSent = false;
+      emailError = err instanceof Error ? err.message : 'تعذر إرسال البريد التأكيدي.';
+      console.error('Job application confirmation email failed:', emailError);
     }
 
-    return res.status(200).json({ ok: true, id: input.id, emailSent });
+    try {
+      await supabaseAdminClient()
+        .from('job_applications')
+        .update({
+          payload: {
+            ...payload,
+            confirmationEmailSent: emailSent,
+            confirmationEmailId: emailId,
+            confirmationEmailError: emailError,
+          },
+        })
+        .eq('id', input.id);
+    } catch {
+      // Best-effort status audit; never fail a saved application.
+    }
+
+    return res.status(200).json({
+      ok: true,
+      id: input.id,
+      emailSent,
+      ...(emailSent ? {} : { emailError }),
+    });
   } catch (error) {
     return adminError(res, error);
   }
