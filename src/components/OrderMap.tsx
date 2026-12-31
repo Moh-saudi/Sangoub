@@ -1,14 +1,23 @@
+import { MapPin } from 'lucide-react';
 import type {Order, Coordinates} from '../types';
 import {TrackingMap} from './TrackingMap';
 import {useOrderTracking} from '../services/useOrderTracking';
 import {useOsmRoute} from '../services/useOsmRoute';
 
+const intFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const timeFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Africa/Cairo',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true,
+});
+
 export const trackingStatusText: Record<string, string> = {
   waiting: 'لم يبدأ المندوب مشاركة موقعه بعد.',
   tracking: 'جارٍ تتبع آخر موقع أرسله المندوب لحظياً.',
-  disconnected: 'ننتظر تحديثًا جديدًا من المندوب؛ آخر نقطة غير مؤكدة البث.',
+  disconnected: 'ننتظر تحديثاً جديداً من المندوب؛ آخر نقطة غير مؤكدة البث.',
   inactive: 'مشاركة الموقع متوقفة.',
-  delivered: 'تم تسليم الطلب بنجاح ✓',
+  delivered: 'تم تسليم الطلب بنجاح.',
   cancelled: 'أُلغي الطلب؛ انتهى التتبع.',
   unavailable: 'تعذر قراءة التتبع.'
 };
@@ -27,7 +36,19 @@ export function resolveDistrictCoordinates(address?: string): Coordinates {
 }
 
 /** Read-only adapter. Publishing lives exclusively in CourierTracking inside CourierApp. */
-export function OrderMap({order,canShare=false,merchant=false}:{order:Pick<Order,'id'|'orderStatus'|'coordinates'|'courierId'> & { deliveryAddress?: string; ministry?: string };canShare?:boolean;merchant?:boolean}){
+export function OrderMap({
+  order,
+  canShare=false,
+  merchant=false,
+  storeCoords=null,
+  height=280,
+}:{
+  order:Pick<Order,'id'|'orderStatus'|'coordinates'|'courierId'> & { deliveryAddress?: string; ministry?: string };
+  canShare?:boolean;
+  merchant?:boolean;
+  storeCoords?:Coordinates|null;
+  height?:number;
+}){
   const destCoords: Coordinates = (order.coordinates && Number.isFinite(order.coordinates.latitude) && Number.isFinite(order.coordinates.longitude))
     ? order.coordinates
     : resolveDistrictCoordinates(order.deliveryAddress || order.ministry);
@@ -36,24 +57,33 @@ export function OrderMap({order,canShare=false,merchant=false}:{order:Pick<Order
         {route, remaining} = useOsmRoute(state.status === 'tracking' ? state.point : null, destCoords, order.id);
 
   return (
-    <section aria-label="تتبع الطلب" className="rounded-2xl border border-slate-200/90 bg-white p-3 space-y-2 text-sm shadow-2xs" dir="rtl">
-      <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+    <section aria-label="تتبع الطلب" className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2 text-sm" dir="rtl">
+      <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
         <span role="status">{trackingStatusText[state.status] || state.status}</span>
-        <span className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-          📍 موقع العميل محدد على الخريطة
+        <span className="inline-flex items-center gap-1 text-[11px] text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200 shrink-0">
+          <MapPin size={12} aria-hidden="true" />
+          <span>موقع العميل</span>
         </span>
       </div>
 
-      <TrackingMap mapKey={order.id} point={state.point} destination={destCoords} route={state.status === 'tracking' ? route : null} live={state.status === 'tracking'} />
+      <TrackingMap
+        mapKey={order.id}
+        point={state.point}
+        destination={destCoords}
+        store={storeCoords}
+        route={state.status === 'tracking' ? route : null}
+        live={state.status === 'tracking'}
+        height={height}
+      />
 
       {remaining && state.status === 'tracking' && (
         <p className="text-xs font-bold text-slate-700 bg-slate-50 p-2 rounded-xl border border-slate-100 flex items-center justify-between">
-          <span>{route?.isFallback ? 'المسافة التقديرية' : 'المتبقي عبر مسار الطريق'}: {Math.max(1, Math.ceil(remaining.durationSeconds / 60))} دقيقة</span>
-          <span className="font-mono text-orange-600 font-black">{Math.round(remaining.distanceMeters)} متر</span>
+          <span>{route?.isFallback ? 'المسافة التقديرية' : 'المتبقي عبر مسار الطريق'}: {intFmt.format(Math.max(1, Math.ceil(remaining.durationSeconds / 60)))} دقيقة</span>
+          <span className="font-mono tabular-nums text-orange-600 font-black">{intFmt.format(Math.round(remaining.distanceMeters))} متر</span>
         </p>
       )}
       {state.lastArrivalAt !== null && (
-        <small className="text-[10px] text-slate-400 block text-left">آخر تحديث للموقع: {new Date(state.lastArrivalAt).toLocaleTimeString('ar-EG')}</small>
+        <small className="text-[11px] text-slate-500 block text-left tabular-nums">آخر تحديث للموقع: {timeFmt.format(new Date(state.lastArrivalAt))}</small>
       )}
       {canShare && <a href="/courier" className="text-xs text-orange-600 font-bold block">مشاركة GPS متاحة من بوابة المندوب فقط.</a>}
     </section>

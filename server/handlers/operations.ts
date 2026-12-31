@@ -1,7 +1,7 @@
 import { courierApprovalError } from '../../src/validation/accounts.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
-import { merchantTracking } from '../merchantTracking.ts';
+import { merchantTracking, merchantTrackingOverview } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
@@ -382,6 +382,7 @@ export default async function handler(req: any, res: any) {
    return res.status(200).json(result);
   }
   if (input.action==='merchant-tracking') return res.status(200).json(await merchantTracking(input,context));
+  if (input.action==='merchant-tracking-overview') return res.status(200).json(await merchantTrackingOverview(input,context));
   if (portalOrderActions.includes(input.action) || input.action === 'pickup' || input.action === 'depart') {
    const action = input.action === 'pickup' ? 'courier-pickup'
      : input.action === 'depart' ? 'courier-depart' : input.action;
