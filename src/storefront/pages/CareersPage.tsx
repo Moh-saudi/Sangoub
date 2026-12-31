@@ -458,24 +458,23 @@ export const CareersPage: React.FC<CareersPageProps> = ({ onBackToHome }) => {
               </button>
             </div>
 
-            <p className="text-xs text-[#475569] m-0 leading-relaxed">
-              {submittedRecord.emailSent ? (
-                <>
-                  تم إرسال رسالة تأكيد رسمية إلى بريدك الإلكتروني{' '}
-                  <bdi dir="ltr" className="font-bold text-[#0F172A]">
-                    {submittedRecord.email}
-                  </bdi>
-                </>
-              ) : (
-                <>
-                  سيتم التواصل معك رسميًا عبر بريدك الإلكتروني{' '}
-                  <bdi dir="ltr" className="font-bold text-[#0F172A]">
-                    {submittedRecord.email}
-                  </bdi>{' '}
-                  أو واتساب.
-                </>
-              )}
-            </p>
+            {submittedRecord.emailSent ? (
+              <p className="text-xs text-[#08766b] bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 m-0 leading-relaxed font-bold">
+                تم إرسال رسالة تأكيد رسمية إلى بريدك الإلكتروني{' '}
+                <bdi dir="ltr" className="text-[#0F172A]">
+                  {submittedRecord.email}
+                </bdi>{' '}
+                (يرجى مراجعة البريد الوارد أو الرسائل غير المرغوب فيها).
+              </p>
+            ) : (
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 m-0 leading-relaxed font-bold">
+                تم حفظ طلبك في لوحة الإدارة بنجاح. إذا لم تصلك رسالة التأكيد على{' '}
+                <bdi dir="ltr" className="text-[#0F172A]">
+                  {submittedRecord.email}
+                </bdi>
+                ، يمكنك إرسال نسخة الطلب مباشرةً عبر زر واتساب أدناه.
+              </p>
+            )}
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
               <a

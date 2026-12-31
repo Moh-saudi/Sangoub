@@ -130,7 +130,7 @@ ${rowsHtml}
 </td></tr>
 <tr><td align="center" style="padding:22px 28px 24px 28px;">
 <div style="height:1px;background-color:#F1F5F9;line-height:1px;font-size:1px;margin-bottom:14px;">&nbsp;</div>
-<p style="margin:0;font-family:${EMAIL_FONT};font-size:12px;line-height:1.7;color:#64748B;" dir="ltr"><a href="mailto:sangoub@el7lm.com" style="color:#64748B;text-decoration:none;">sangoub@el7lm.com</a> · <a href="tel:+201029613338" style="color:#64748B;text-decoration:none;">01029613338</a> · <a href="tel:+201094974002" style="color:#64748B;text-decoration:none;">01094974002</a></p>
+<p style="margin:0;font-family:${EMAIL_FONT};font-size:12px;line-height:1.7;color:#64748B;" dir="ltr"><a href="mailto:sangoub@el7lm.com" style="color:#64748B;text-decoration:none;">sangoub@el7lm.com</a> · 01029613338 · 01094974002</p>
 <p style="margin:4px 0 0 0;font-family:${EMAIL_FONT};font-size:12px;line-height:1.7;color:#94A3B8;"><a href="${escapeHtml(origin)}" style="color:#FF5900;font-weight:bold;text-decoration:none;">sangoub.el7lm.com</a></p>
 </td></tr>
 </table>
