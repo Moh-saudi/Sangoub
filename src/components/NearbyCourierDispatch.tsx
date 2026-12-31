@@ -55,7 +55,7 @@ export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
   }
 
   if (result?.enabled === false) return null;
-  const number = new Intl.NumberFormat('ar-EG');
+  const number = new Intl.NumberFormat('en-US');
   return (
     <section className={panel} aria-label="مناديب سنجوب القريبون">
       <h4 className="flex items-center gap-2 text-sm font-bold"><Bike size={18} aria-hidden="true" /> مناديب سنجوب القريبون</h4>
@@ -157,7 +157,7 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
   }, [orderId, attempt]);
 
   if (result?.enabled === false) return null;
-  const number = new Intl.NumberFormat('ar-EG');
+  const number = new Intl.NumberFormat('en-US');
   const assigned = result?.assigned;
   const waiting = !assigned && result?.pending;
   const left = asking ? Math.max(0, ASK_SECONDS - Math.floor((now - asking.since) / 1000)) : 0;

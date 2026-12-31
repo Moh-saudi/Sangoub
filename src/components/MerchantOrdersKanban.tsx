@@ -1005,6 +1005,7 @@ export function MerchantOrdersKanban({
           itemQuantities={itemQuantities}
           onAdjustQuantity={adjustItemQuantity}
           onClose={() => { setSelectedOrder(null); setCourierRequiredNotice(''); }}
+          onOpenMap={onNavigateRadar ? () => { setSelectedOrder(null); setCourierRequiredNotice(''); onNavigateRadar(); } : undefined}
           onPrint={() => setPrintingOrder(liveSelectedOrder)}
           onAdvance={stage => handleAdvanceStage(liveSelectedOrder, stage)}
           onReadyForNearby={() => handleAdvanceStage(liveSelectedOrder, 'ready', true)}
@@ -1471,6 +1472,7 @@ interface OrderDetailsDrawerProps {
   itemQuantities: Record<string, number>;
   onAdjustQuantity: (itemId: string, delta: number) => void;
   onClose: () => void;
+  onOpenMap?: () => void;
   onPrint: () => void;
   onAdvance: (targetStage: 'review' | 'preparing' | 'ready') => Promise<void>;
   onAssignCourier: (courierId: string) => Promise<void>;
@@ -1505,6 +1507,7 @@ export function OrderDetailsDrawer({
   itemQuantities,
   onAdjustQuantity,
   onClose,
+  onOpenMap,
   onPrint,
   onAdvance,
   onAssignCourier,
@@ -1719,6 +1722,16 @@ export function OrderDetailsDrawer({
             <span className="text-slate-500">{isReady ? 'يستلمه ' : 'مع '}</span>
             <span className="font-black text-slate-900">{cleanCourierName(order.courierName) || order.courierName}</span>
           </p>
+          {onOpenMap && (
+            <button
+              type="button"
+              onClick={onOpenMap}
+              className="h-10 shrink-0 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 text-xs font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
+            >
+              <MapPin size={14} className="text-[#FF5900]" aria-hidden="true" />
+              <span>الخريطة</span>
+            </button>
+          )}
           {order.courierPhone && (
             <a href={`tel:${order.courierPhone}`} aria-label="اتصال بالمندوب"
               className="h-10 w-10 shrink-0 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center"><Phone size={16} /></a>
@@ -1728,6 +1741,16 @@ export function OrderDetailsDrawer({
 
       {awaitingPlatform && (
         <MerchantAutoDispatch key={order.id} orderId={order.id} onAssigned={onRefresh}>
+          {onOpenMap && (
+            <button
+              type="button"
+              onClick={onOpenMap}
+              className="mt-3 w-full h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <MapPin size={14} className="text-[#FF5900]" aria-hidden="true" />
+              <span>فتح خريطة التتبع والمناديب</span>
+            </button>
+          )}
           {storeFleet.length > 0 && (
             <div className="mt-3 border-t border-slate-100 pt-3">
               <p className="mb-2 text-xs font-bold text-slate-500">أو سلّمه لمندوب المتجر</p>

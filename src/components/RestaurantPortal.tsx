@@ -461,38 +461,28 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
 
   // Dedicated Store Couriers State with local storage persistence
   const [storeCouriers, setStoreCouriers] = useState(() => {
+    const storageKey = 'sangoub_store_couriers_' + (userStore?.id || 'default');
+    const isDemoCourier = (c: any) =>
+      c?.id === 'sc-1' ||
+      c?.id === 'sc-2' ||
+      c?.phone === '01012345678' ||
+      c?.phone === '01198765432' ||
+      c?.name === 'كابتن محمود رضا' ||
+      c?.name === 'كابتن إبراهيم فؤاد';
     try {
-      const saved = localStorage.getItem('sangoub_store_couriers_' + (userStore?.id || 'default'));
-      if (saved) return JSON.parse(saved);
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter((c: any) => !isDemoCourier(c));
+          if (cleaned.length !== parsed.length) {
+            try { localStorage.setItem(storageKey, JSON.stringify(cleaned)); } catch {}
+          }
+          return cleaned;
+        }
+      }
     } catch {}
-    return [
-      {
-        id: 'sc-1',
-        name: 'كابتن محمود رضا',
-        phone: '01012345678',
-        nationalId: '29501011234567',
-        vehicleType: 'motorcycle',
-        vehiclePlate: 'س ن ج 1234',
-        status: 'available',
-        avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
-        ordersCompleted: 48,
-        rating: 4.9,
-        createdAt: '2026-09-15',
-      },
-      {
-        id: 'sc-2',
-        name: 'كابتن إبراهيم فؤاد',
-        phone: '01198765432',
-        nationalId: '29803021987654',
-        vehicleType: 'scooter',
-        vehiclePlate: 'ع ص م 5678',
-        status: 'busy',
-        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80',
-        ordersCompleted: 62,
-        rating: 4.8,
-        createdAt: '2026-08-20',
-      },
-    ];
+    return [];
   });
 
   const handleAddStoreCourier = (e: React.FormEvent) => {
