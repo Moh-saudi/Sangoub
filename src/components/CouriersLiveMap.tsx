@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  BellRing,
   Bike,
   Building2,
   Car,
   ChevronDown,
   ChevronLeft,
   Compass,
+  Loader2,
   MapPinOff,
   Navigation,
   PanelRightClose,
@@ -358,6 +360,37 @@ export function CouriersLiveMap({
     longitude: number;
     updatedAt?: string;
   } | null>(null);
+  const [testingPush, setTestingPush] = useState(false);
+  const [pushTestResult, setPushTestResult] = useState<{
+    courierId: string;
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const handleTestCourierPush = useCallback(async (courierId: string) => {
+    setTestingPush(true);
+    setPushTestResult(null);
+    try {
+      const res = await authenticatedApi('/api/notifications', {
+        action: 'test-courier-push',
+        courierId,
+        ring: true,
+      });
+      setPushTestResult({
+        courierId,
+        ok: Boolean(res?.ok),
+        message: String(res?.message || (res?.ok ? 'تم إرسال الإشعار التجريبي.' : 'تعذر إرسال الإشعار التجريبي.')),
+      });
+    } catch (err) {
+      setPushTestResult({
+        courierId,
+        ok: false,
+        message: err instanceof Error ? err.message : 'تعذر إرسال الإشعار التجريبي.',
+      });
+    } finally {
+      setTestingPush(false);
+    }
+  }, []);
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -1411,12 +1444,35 @@ export function CouriersLiveMap({
                     </a>
                   )}
 
+                  <button
+                    type="button"
+                    onClick={() => void handleTestCourierPush(selectedCourier.id)}
+                    disabled={testingPush}
+                    className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-[#fff0e7] hover:bg-orange-100 px-2.5 py-0.5 font-bold text-[#b83f00] cursor-pointer disabled:opacity-60"
+                  >
+                    {testingPush ? <Loader2 size={11} className="animate-spin" /> : <BellRing size={11} />}
+                    <span>تجربة إشعار</span>
+                  </button>
+
                   {selectedCourier.lastSeenAt && (
                     <span className="text-[#64748B] tabular-nums">
                       آخر فتح: {formatRelativeTime(selectedCourier.lastSeenAt)}
                     </span>
                   )}
                 </div>
+
+                {pushTestResult && pushTestResult.courierId === selectedCourier.id && (
+                  <p
+                    role="status"
+                    className={`m-0 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                      pushTestResult.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-[#08766b]'
+                        : 'border-rose-200 bg-rose-50 text-rose-800'
+                    }`}
+                  >
+                    {pushTestResult.message}
+                  </p>
+                )}
 
                 <p className="m-0 text-xs font-bold text-slate-700">
                   {diagnosisLine(selectedCourier, st, selectedActiveOrder)}

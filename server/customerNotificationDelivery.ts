@@ -31,7 +31,17 @@ export function customerNotificationDelivery(type: string, targetScreen?: string
         visibility: 'private',
       },
     },
-    apns: { payload: { aps: muted ? {} : { sound: courier ? 'sangoub_courier_call.wav' : 'sangoub_chime.wav' } } },
+    apns: {
+      headers: {
+        'apns-priority': promotional ? '5' : '10',
+        'apns-push-type': 'alert',
+      },
+      payload: {
+        aps: muted
+          ? {}
+          : { sound: courier ? 'sangoub_courier_call.wav' : 'sangoub_chime.wav' },
+      },
+    },
   };
 }
 

@@ -22,6 +22,8 @@ test('native payload selects the installed order/promotion channel and bundled c
     assert.equal(payload.android.notification?.channelId, promotional ? 'sangoub_offers_v1' : 'sangoub_orders_v1');
     assert.equal(payload.android.notification?.visibility, 'private');
     assert.equal(payload.android.notification?.sound, 'sangoub_chime');
+    assert.equal(payload.apns.headers?.['apns-priority'], promotional ? '5' : '10');
+    assert.equal(payload.apns.headers?.['apns-push-type'], 'alert');
     assert.equal(payload.apns.payload?.aps.sound, 'sangoub_chime.wav');
   }
 });
@@ -31,6 +33,8 @@ test('courier work rings on the courier channel with its own call', () => {
   assert.equal(payload.android.priority, 'high');
   assert.equal(payload.android.notification?.channelId, 'sangoub_courier_v1');
   assert.equal(payload.android.notification?.sound, 'sangoub_courier_call');
+  assert.equal(payload.apns.headers?.['apns-priority'], '10');
+  assert.equal(payload.apns.headers?.['apns-push-type'], 'alert');
   assert.equal(payload.apns.payload?.aps.sound, 'sangoub_courier_call.wav');
   assert.equal(customerNotificationDelivery('promo', 'courier-tasks').android.notification?.channelId, 'sangoub_offers_v1');
   assert.equal(customerNotificationDelivery('operational', 'orders').android.notification?.channelId, 'sangoub_orders_v1');

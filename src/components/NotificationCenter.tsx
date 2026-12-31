@@ -125,7 +125,7 @@ const TEMPLATES: Array<{
     label: 'تنبيه للمناديب والأسطول',
     type: 'operational',
     audience: 'couriers',
-    targetScreen: 'orders',
+    targetScreen: 'courier-tasks',
     title: 'تنبيه تشغيلي: أوقات الذروة الحالية',
     body: 'يرجى التواجد بالقرب من المطابخ المركزية بالحي الحكومي لسرعة استلام وتوصيل الطلبات للعملاء.',
   },
@@ -402,6 +402,8 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
       ? 'شاشة العروض والخصومات'
       : targetScreen === 'orders'
       ? 'متابعة الطلبات'
+      : targetScreen === 'courier-tasks'
+      ? 'فتح بوابة المندوب'
       : targetScreen === 'store'
       ? 'فتح المتجر المحدد'
       : 'الصفحة الرئيسية لسنجوب';
@@ -694,6 +696,7 @@ export function NotificationCenter({ stores = [] }: NotificationCenterProps) {
                     <option value="offers">شاشة العروض والخصومات</option>
                     <option value="home">الصفحة الرئيسية</option>
                     <option value="orders">شاشة تتبع الطلبات</option>
+                    <option value="courier-tasks">بوابة المندوب (صوت تنبيه الكابتن)</option>
                     <option value="store">متجر محدد</option>
                   </select>
                 </Field>

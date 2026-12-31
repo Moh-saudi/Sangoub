@@ -6,7 +6,7 @@ import { describePushFailures, pushFailureRecord, type PushFailure } from '../pu
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
-import { canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered } from '../customerNotificationDelivery.ts';
+import { appRingsUntilAnswered, canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered } from '../customerNotificationDelivery.ts';
 import { unsubscribeHeaders, unsubscribeSecret, unsubscribeUrl, withoutUnsubscribed } from '../emailUnsubscribe.ts';
 import {
   buildSangoubNotificationEmailHtml,
@@ -617,6 +617,82 @@ export default async function handler(req: any, res: any) {
         targetEmail,
         ...result,
         message: `تم إرسال رسالة تجريبية بنجاح إلى ${targetEmail} عبر Resend.`,
+      });
+    }
+
+    if (req.method === 'POST' && req.body?.action === 'test-courier-push') {
+      const input = req.body || {};
+      const courierId = typeof input.courierId === 'string' ? input.courierId.trim() : '';
+      if (!UUID.test(courierId)) {
+        throw new AdminError(400, 'معرّف المندوب غير صالح.');
+      }
+      const admin = supabaseAdminClient();
+      const [{ data: profile, error: profileError }, { data: deviceRows, error: deviceError }, { data: presence }] = await Promise.all([
+        admin.from('profiles').select('id,full_name').eq('id', courierId).maybeSingle(),
+        admin.from('notification_devices').select('platform,muted').eq('user_id', courierId).eq('enabled', true),
+        admin.from('courier_presence').select('app_version').eq('courier_id', courierId).maybeSingle(),
+      ]);
+      if (profileError) throw new AdminError(503, 'تعذر قراءة بيانات المندوب.');
+      if (!profile) throw new AdminError(404, 'حساب المندوب غير موجود.');
+      if (deviceError) throw new AdminError(503, 'تعذر قراءة أجهزة المندوب.');
+
+      const activeDevices = Array.isArray(deviceRows) ? deviceRows : [];
+      const summary = {
+        total: activeDevices.length,
+        android: activeDevices.filter((d: any) => d.platform === 'android').length,
+        ios: activeDevices.filter((d: any) => d.platform === 'ios').length,
+        web: activeDevices.filter((d: any) => d.platform === 'web').length,
+        muted: activeDevices.filter((d: any) => d.muted === true).length,
+      };
+
+      if (summary.total === 0) {
+        return res.status(200).json({
+          ok: false,
+          courierName: profile.full_name || 'مندوب سنجوب',
+          devices: summary,
+          appVersion: presence?.app_version || null,
+          ringMode: false,
+          successCount: 0,
+          failureCount: 0,
+          fcmDeliveryStatus: 'recorded_only',
+          message: 'لا يوجد جهاز مفعّل للإشعارات لهذا المندوب. افتح التطبيق على هاتفه وفعّل «إشعارات هذا الهاتف».',
+        });
+      }
+
+      const ringMode = Boolean(input.ring) && appRingsUntilAnswered(presence?.app_version);
+      const pushResult = await sendPushToUsers([courierId], {
+        title: 'اختبار وصول إشعارات سنجوب',
+        body: 'إذا وصلك هذا التنبيه والتطبيق مقفول، فنظام الإشعارات والرنين يعمل بنجاح على هذا الهاتف.',
+        type: 'operational',
+        targetScreen: 'courier-tasks',
+        urgent: true,
+        ring: ringMode,
+        data: { testPush: 'true' },
+      });
+
+      const platformParts: string[] = [];
+      if (summary.ios > 0) platformParts.push(`iOS: ${summary.ios}`);
+      if (summary.android > 0) platformParts.push(`Android: ${summary.android}`);
+      if (summary.web > 0) platformParts.push(`Web: ${summary.web}`);
+      const mutedNote = summary.muted > 0 ? ' (تنبيه: الصوت مكتوم داخل إعدادات التطبيق على أحد الأجهزة)' : '';
+      const ok = pushResult.successCount > 0;
+      const message = ok
+        ? `تم إرسال إشعار تجريبي بنجاح إلى ${pushResult.successCount} من ${pushResult.deviceCount} جهاز (${platformParts.join(' · ')})${mutedNote}.`
+        : (pushResult.failureText
+          ? `لم يصل الإشعار التجريبي إلى ${pushResult.failureText}`
+          : pushResult.fcmError || 'تعذر إيصال الإشعار التجريبي للأجهزة المسجّلة.');
+
+      return res.status(200).json({
+        ok,
+        courierName: profile.full_name || 'مندوب سنجوب',
+        devices: summary,
+        appVersion: presence?.app_version || null,
+        ringMode,
+        successCount: pushResult.successCount,
+        failureCount: pushResult.failureCount,
+        fcmDeliveryStatus: pushResult.fcmDeliveryStatus,
+        fcmError: pushResult.fcmError || null,
+        message,
       });
     }
 
