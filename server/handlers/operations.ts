@@ -6,7 +6,7 @@ import { advanceStoreTicket } from '../storeTicket.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
-import { classifyPresence, isCourierVisibleOnLiveMap, readLocationStatus, readPresencePoint, recordCourierPresence, summarizeCourierDispatchStats, type PresenceRow } from '../courierPresence.ts';
+import { classifyPresence, isCourierVisibleOnLiveMap, readLocationStatus, readPresencePoint, recordCourierPresence, summarizeCourierDispatchStats, summarizeDispatchSearches, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
@@ -34,16 +34,15 @@ async function notifyCouriersOrderReady(orderId: string, actorId?: string) {
  const dispatchSettings = await readDispatchSettings(client).catch(() => ({
   enabled: true, radiusMeters: 5000, includeStoreCouriers: false, broadcastAll: false,
  }));
- let broadcastedIds = new Set<string>();
  if (dispatchSettings.enabled && dispatchSettings.broadcastAll && actorId && order.store_id) {
   const broadcastResult = await broadcastOrderToNearbyCouriers(client, orderId, order.store_id, actorId)
    .catch(error => {
     console.warn('Broadcast nearby dispatch failed:', error);
     return null;
    });
-  if (Array.isArray(broadcastResult?.requestedCourierIds)) {
-   broadcastedIds = new Set(broadcastResult.requestedCourierIds.map((id: unknown) => String(id)));
-  }
+  // Every courier who can take the order has been asked, and the server keeps
+  // searching. The rest are on a trip, too far or over the cash limit.
+  if (broadcastResult?.ok) return;
  }
  const { data: couriers, error } = await client.from('profiles').select('id,store_id').in('role', ['courier', 'store_courier']).eq('courier_status', 'active').eq('off_duty', false);
  if (error) throw error;
@@ -53,9 +52,8 @@ async function notifyCouriersOrderReady(orderId: string, actorId?: string) {
  if (rolesError) throw rolesError;
  const storeIds = [order.store_id, ...(Array.isArray(order.store_ids) ? order.store_ids : [])].filter(Boolean);
  const courierIds = readyOrderCouriers(storeIds, couriers, assignments || [], dispatchSettings.includeStoreCouriers);
- const remainingCourierIds = courierIds.filter((id) => !broadcastedIds.has(id));
- if (!remainingCourierIds.length) return;
- await sendPushToUsers(remainingCourierIds, {
+ if (!courierIds.length) return;
+ await sendPushToUsers(courierIds, {
   title: 'طلب جديد جاهز للتوصيل',
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
   type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
@@ -166,7 +164,7 @@ export default async function handler(req: any, res: any) {
    const client = supabaseAdminClient();
    const nowMs = Date.now();
    const nowIso = new Date(nowMs).toISOString();
-   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes, activeOrdersRes, devicesRes, dispatchReqRes] = await Promise.all([
+   const [profilesRes, rolesRes, locationsRes, availabilityRes, presenceRes, dispatchSettingsRes, activeOrdersRes, devicesRes, dispatchReqRes, searchesRes, openOffersRes] = await Promise.all([
     client.from('profiles').select('id,full_name,phone,avatar_url,role,store_id,courier_status,vehicle_type,vehicle_plate,off_duty'),
     client.from('user_roles').select('user_id,store_id,roles(name_en,name_ar)'),
     client.from('courier_locations').select('courier_id,latitude,longitude,is_online,updated_at'),
@@ -175,7 +173,9 @@ export default async function handler(req: any, res: any) {
     client.from('nearby_dispatch_settings').select('radius_meters,enabled').eq('id', true).maybeSingle(),
     client.from('orders').select('courier_id').in('status', ['assigned', 'picked_up', 'with_courier']).not('courier_id', 'is', null),
     client.from('notification_devices').select('user_id,enabled,muted').eq('enabled', true),
-    client.from('nearby_dispatch_requests').select('courier_id,status,expires_at,push_status').limit(2000),
+    client.from('nearby_dispatch_requests').select('courier_id,status,expires_at,push_status').order('created_at', { ascending: false }).limit(2000),
+    client.from('nearby_dispatch_searches').select('order_id,status,step,started_at').in('status', ['searching', 'exhausted']).order('started_at', { ascending: false }).limit(200),
+    client.from('nearby_dispatch_requests').select('order_id').eq('status', 'pending').gt('expires_at', nowIso).limit(5000),
    ]);
    let dispatchRequests: any[] = [];
    if (!dispatchReqRes.error && Array.isArray(dispatchReqRes.data)) {
@@ -330,7 +330,10 @@ export default async function handler(req: any, res: any) {
     ? Number(dispatchSettingsRes.data.radius_meters)
     : 5000;
 
-   return res.status(200).json({ couriers, updatedAt: nowIso, dispatchRadiusMeters });
+   const dispatchSearches = summarizeDispatchSearches(
+    searchesRes.error ? [] : searchesRes.data || [], openOffersRes.error ? [] : openOffersRes.data || []);
+
+   return res.status(200).json({ couriers, updatedAt: nowIso, dispatchRadiusMeters, dispatchSearches });
   }
   if (input.action === 'courier-account' || input.action === 'courier-duty') {
    return res.status(200).json(await courierAccount(input, context));

@@ -19,6 +19,8 @@ type NearbyList = {
   radiusMeters?: number;
   broadcastAll?: boolean;
   includeStoreCouriers?: boolean;
+  /** The server's own search for this order; it goes on with no screen open. */
+  search?: { status: 'searching' | 'finished' | 'exhausted'; round: number; startedAt: string } | null;
   couriers: Candidate[];
 };
 
@@ -113,6 +115,7 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
   const tried = useRef(new Set<string>());
   const busy = useRef(false);
   const assignedOnce = useRef(false);
+  const restartRef = useRef(false);
   const askingRef = useRef(asking);
   askingRef.current = asking;
 
@@ -132,7 +135,11 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
         }
         if (next.pending) return;
         if (next.broadcastAll) {
-          if (!next.enabled || !next.couriers.length) return;
+          // The server asks again by itself; once it has given up, only the
+          // merchant starts a new search.
+          const restart = restartRef.current;
+          if (!next.enabled || next.search?.status === 'searching' || (next.search?.status === 'exhausted' && !restart)) return;
+          restartRef.current = false;
           try {
             const broadcast = await dispatch({ action: 'broadcast-nearby-order', orderId });
             if (active && broadcast?.pending) {
@@ -186,6 +193,8 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
   const assigned = result?.assigned;
   const waiting = !assigned && result?.pending;
   const left = asking ? Math.max(0, ASK_SECONDS - Math.floor((now - asking.since) / 1000)) : 0;
+  const exhausted = !assigned && !waiting && result?.search?.status === 'exhausted';
+  const searching = !assigned && !waiting && result?.search?.status === 'searching';
   const none = result && !assigned && !waiting && result.couriers.length === 0;
 
   const tone = assigned ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white';
@@ -194,7 +203,7 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
       <div className="flex items-center gap-3">
         <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${assigned ? 'bg-emerald-600 text-white' : 'bg-orange-50 text-[#FF5900]'}`}>
           {assigned ? <Check size={20} aria-hidden="true" /> : <Bike size={20} aria-hidden="true" />}
-          {!assigned && !error && <span className="absolute inset-0 rounded-full border-2 border-[#FF5900]/40 motion-safe:animate-ping" aria-hidden="true" />}
+          {!assigned && !error && !exhausted && <span className="absolute inset-0 rounded-full border-2 border-[#FF5900]/40 motion-safe:animate-ping" aria-hidden="true" />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black text-slate-900">
@@ -202,6 +211,8 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
               : waiting ? (result?.broadcastAll
                 ? `أرسلنا الطلب لجميع المناديب المتاحين (${number.format(result.pendingCount || result.couriers.length)})`
                 : (asking ? `أرسلنا الطلب إلى ${asking.name}` : 'بانتظار قبول المندوب'))
+              : exhausted ? 'لم يقبل أي مندوب الطلب'
+              : searching ? 'لم يقبل أحد بعد، نواصل البحث'
               : none ? 'لا يوجد مندوب قريب الآن'
               : 'نبحث عن أقرب مندوب'}
           </p>
@@ -210,11 +221,13 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
               : waiting ? (result?.broadcastAll
                 ? `أرسلنا إشعاراً لجميع المناديب المتاحين (${number.format(result.radiusMeters ?? 5000)} متر، حتى لو التطبيق مقفول) — أول مندوب يقبل يستلم الطلب.`
                 : (asking ? `على بعد ${number.format(asking.distance)} متر، ننتظر رده ${left ? `(${number.format(left)} ث)` : ''}` : 'إن لم يقبل خلال دقيقة نرسله للذي يليه.'))
+              : exhausted ? 'توقف البحث التلقائي. ابحث مرة أخرى أو اختر مندوبًا بنفسك.'
+              : searching ? 'نسأل المناديب من جديد كل دقيقة، حتى لو أغلقت هذه الشاشة.'
               : none ? `نواصل البحث تلقائياً ضمن ${number.format(result?.radiusMeters ?? 5000)} متر.`
               : 'نرسل الطلب تلقائياً، لا تحتاج لاختيار أحد.'}
           </p>
         </div>
-        {!assigned && !error && <RotateCw size={14} className="shrink-0 text-slate-400 motion-safe:animate-spin" aria-hidden="true" />}
+        {!assigned && !error && !exhausted && <RotateCw size={14} className="shrink-0 text-slate-400 motion-safe:animate-spin" aria-hidden="true" />}
       </div>
       {waiting && asking && (
         <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
@@ -227,6 +240,10 @@ export function MerchantAutoDispatch({ orderId, onAssigned, children }: {
           <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}
             className="min-h-9 shrink-0 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 cursor-pointer">حاول مرة أخرى</button>
         </div>
+      )}
+      {exhausted && !error && (
+        <button type="button" onClick={() => { restartRef.current = true; setAttempt(value => value + 1); }}
+          className={`${actionButton} mt-3 w-full cursor-pointer`}>ابحث مرة أخرى</button>
       )}
       {!assigned && !waiting && children}
     </section>

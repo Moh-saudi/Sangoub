@@ -3,10 +3,9 @@ import { advanceStoreTicket } from './storeTicket.ts';
 import { recordStaffEvent } from './staffLog.ts';
 import { requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
-import { sendPushToUsers } from './handlers/notifications.ts';
+import { notifyDispatchOffers } from './dispatchNotices.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
-import { assertUnderCashLimit } from './courierAccounts.ts';
-import { appRingsUntilAnswered } from './customerNotificationDelivery.ts';
+import { assertUnderCashLimit, CASH_LIMIT_MESSAGE } from './courierAccounts.ts';
 
 const BUSY_COURIER_MESSAGE = 'المندوب ده معاه كاش لسنجوب فوق الحد المسموح ومش متاح لطلبات جديدة. اختار مندوب تاني.';
 
@@ -66,7 +65,8 @@ export async function broadcastOrderToNearbyCouriers(
   if (error || data?.error) return null;
   const requestedIds: string[] = Array.isArray(data?.requestedCourierIds) ? data.requestedCourierIds : [];
   if (requestedIds.length > 0) {
-    await Promise.allSettled(requestedIds.map(cid => notifyNearbyRequest(client, orderId, cid)));
+    await notifyDispatchOffers(client, requestedIds.map(courierId => ({ orderId, courierId })))
+      .catch(error => console.warn('Broadcast dispatch notification failed:', error));
   }
   return data;
 }
@@ -79,6 +79,9 @@ const errors: Record<string, [number, string]> = {
   COURIER_UNAVAILABLE: [409, 'المندوب لم يعد متاحًا أو خرج من نطاق البحث.'],
   REQUEST_PENDING: [409, 'يوجد طلب إسناد بانتظار الرد.'],
   REQUEST_EXPIRED: [409, 'انتهت مهلة طلب الإسناد.'],
+  ORDER_TAKEN: [409, 'مندوب تاني سبقك وأخد الطلب ده.'],
+  COURIER_BUSY: [409, 'معاك طلب شغال. سلّمه الأول وبعدين اقبل طلب جديد.'],
+  CASH_LIMIT: [409, CASH_LIMIT_MESSAGE],
   REQUEST_NOT_FOUND: [404, 'طلب الإسناد غير متاح لهذا الحساب.'],
 };
 
@@ -181,7 +184,9 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
   }
   if (action === 'broadcast-nearby-order' && Array.isArray(data?.requestedCourierIds) && data.requestedCourierIds.length > 0) {
     const requestedIds: string[] = data.requestedCourierIds;
-    await Promise.allSettled(requestedIds.map(cid => notifyNearbyRequest(client, args.p_order_id as string, cid)));
+    const orderId = args.p_order_id as string;
+    await notifyDispatchOffers(client, requestedIds.map(courierId => ({ orderId, courierId })))
+      .catch(error => console.warn('Broadcast dispatch notification failed:', error));
   }
   if (action === 'request-nearby-courier' && data?.pending) {
     await recordStaffEvent({
@@ -190,7 +195,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     });
     // The courier has a minute to answer: tell their phone too, so the
     // request is seen with the screen locked or the app in the background.
-    await notifyNearbyRequest(client, args.p_order_id as string, args.p_courier_id as string)
+    await notifyDispatchOffers(client, [{ orderId: args.p_order_id as string, courierId: args.p_courier_id as string }])
       .catch(error => console.warn('Nearby dispatch notification failed:', error));
   }
   return data;
@@ -237,35 +242,8 @@ export async function storeDispatch(input: any, context: OperationIdentity) {
   }
   if (input.action === 'store-request-courier' && data?.pending) {
     await recordStaffEvent({ storeId, orderId, actorId: context.actor.uid, action: 'courier_requested', courierId: args.p_courier_id as string });
-    await notifyNearbyRequest(client, orderId, args.p_courier_id as string)
+    await notifyDispatchOffers(client, [{ orderId, courierId: args.p_courier_id as string }])
       .catch(error => console.warn('Store dispatch notification failed:', error));
   }
   return data;
-}
-
-async function notifyNearbyRequest(client: ReturnType<typeof supabaseAdminClient>, orderId: string, courierId: string) {
-  const { data: order } = await client.from('orders').select('order_number,restaurant_name').eq('id', orderId).maybeSingle();
-  const { data: presence } = await client.from('courier_presence').select('app_version').eq('courier_id', courierId).maybeSingle();
-  const pushRes = await sendPushToUsers([courierId], {
-    title: `طلب توصيل قريب منك #${order?.order_number || orderId.slice(0, 8)}`,
-    body: `${order?.restaurant_name || 'متجر قريب'} يطلبك لتوصيل طلب. افتح التطبيق واقبله قبل استلامه من مندوب آخر.`,
-    type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
-    data: { orderId, nearbyRequest: 'true' },
-    urgent: true,
-    ring: appRingsUntilAnswered(presence?.app_version),
-  });
-  const pushStatus =
-    pushRes && Number(pushRes.successCount) > 0
-      ? 'sent'
-      : pushRes && Number(pushRes.deviceCount) === 0
-      ? 'no_device'
-      : pushRes && (Number(pushRes.failureCount) > 0 || pushRes.fcmDeliveryStatus === 'failed')
-      ? 'failed'
-      : 'sent';
-  await client
-    .from('nearby_dispatch_requests')
-    .update({ push_status: pushStatus })
-    .eq('order_id', orderId)
-    .eq('courier_id', courierId)
-    .then(() => undefined, () => undefined);
 }

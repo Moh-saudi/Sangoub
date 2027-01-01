@@ -210,3 +210,70 @@ export function clusterMapMarkers<T>(
     };
   });
 }
+
+export type CourierStatusGroup = 'in_trip' | 'available' | 'attention' | 'off';
+
+/** The four groups the admin filters by. */
+export function courierStatusGroup(status: CourierFleetStatus): CourierStatusGroup {
+  if (status === 'in_trip') return 'in_trip';
+  if (status === 'moving' || status === 'stopped') return 'available';
+  if (status === 'gps_off' || status === 'lost') return 'attention';
+  return 'off';
+}
+
+export type DispatchSearch = {
+  orderId: string;
+  status: 'searching' | 'exhausted' | null;
+  round: number;
+  startedAt: string | null;
+  asked: number;
+};
+
+type WaitingSource = {
+  id: string;
+  orderStatus: string;
+  courierId?: string;
+  readyAt?: string;
+  updatedAt?: string;
+  createdAt: string;
+};
+
+export type WaitingOrder<T> = { order: T; search: DispatchSearch | null; since: string };
+
+/**
+ * Ready orders without a courier. Those the search gave up on come first,
+ * because only a person can move them; then the longest wait.
+ */
+export function ordersWaitingForCourier<T extends WaitingSource>(
+  orders: T[],
+  searches: DispatchSearch[]
+): WaitingOrder<T>[] {
+  const searchOf = new Map(searches.map((search) => [search.orderId, search]));
+  return orders
+    .filter((order) => order.orderStatus === 'ready' && !order.courierId)
+    .map((order) => {
+      const search = searchOf.get(order.id) ?? null;
+      return {
+        order,
+        search,
+        since: order.readyAt || search?.startedAt || order.updatedAt || order.createdAt,
+      };
+    })
+    .sort((a, b) => {
+      const stuck = Number(b.search?.status === 'exhausted') - Number(a.search?.status === 'exhausted');
+      return stuck || new Date(a.since).getTime() - new Date(b.since).getTime();
+    });
+}
+
+export function metersBetween(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number }
+): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * rad;
+  const dLng = (b.longitude - a.longitude) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLng / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}

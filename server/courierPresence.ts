@@ -270,6 +270,36 @@ export function summarizeCourierDispatchStats(params: {
   return out;
 }
 
+export type DispatchSearchSummary = {
+  orderId: string;
+  /** null when couriers were asked without the server's own search. */
+  status: 'searching' | 'exhausted' | null;
+  round: number;
+  startedAt: string | null;
+  /** Couriers whose phone still shows the offer. */
+  asked: number;
+};
+
+/** What the live map shows for the orders still waiting for a courier. */
+export function summarizeDispatchSearches(
+  searches: Array<{ order_id: string; status: 'searching' | 'exhausted'; step: number; started_at: string }>,
+  openOffers: Array<{ order_id: string }>,
+): DispatchSearchSummary[] {
+  const out = new Map<string, DispatchSearchSummary>();
+  for (const row of searches) {
+    out.set(row.order_id, {
+      orderId: row.order_id, status: row.status, round: Math.min(3, Math.floor(row.step / 3) + 1),
+      startedAt: row.started_at, asked: 0,
+    });
+  }
+  for (const { order_id: orderId } of openOffers) {
+    const entry = out.get(orderId) ?? { orderId, status: null, round: 1, startedAt: null, asked: 0 };
+    entry.asked += 1;
+    out.set(orderId, entry);
+  }
+  return [...out.values()];
+}
+
 /** Whether a courier account should be shown on the live admin map/roster. */
 export function isCourierVisibleOnLiveMap(
   courierStatus: unknown,
