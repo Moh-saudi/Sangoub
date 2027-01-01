@@ -1,6 +1,14 @@
-/** A photo address a screen may load: never an inline image, which would be resent on every poll. */
+const SITE = 'https://sangoub.el7lm.com';
+
+/**
+ * A photo address a screen may load: never an inline image, which would be
+ * resent on every poll. A photo uploaded from the site is saved as a path, and
+ * the phone app needs the whole address.
+ */
 export function photoUrl(value: unknown): string | null {
-  return typeof value === 'string' && value.length <= 2000 && value.startsWith('https://') ? value : null;
+  if (typeof value !== 'string' || value.length > 2000) return null;
+  if (value.startsWith('/api/catalog-images?key=')) return SITE + value;
+  return value.startsWith('https://') ? value : null;
 }
 
 /**

@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../core/services/cashier_alerts.dart';
 import '../../core/services/sangoub_support.dart';
 import '../courier/courier_profile_tab.dart' show CourierNotificationSettings;
+import 'cashier_profile_sheet.dart';
 
 const _ink = Color(0xFF111827);
 const _muted = Color(0xFF6B7280);
@@ -58,6 +59,8 @@ class CashierAccountScreen extends StatefulWidget {
     required this.storeName,
     required this.onSignOut,
     required this.onOpenDashboard,
+    this.onSaveProfile,
+    this.photos = const CashierPhotoSource(),
     this.phone = '',
     this.avatarUrl,
     this.notifications = const CourierNotificationSettings(),
@@ -74,6 +77,10 @@ class CashierAccountScreen extends StatefulWidget {
   final String storeName;
   final Future<void> Function() onSignOut;
   final Future<void> Function() onOpenDashboard;
+
+  /// Saves the cashier's own photo, name and number; no edit button when null.
+  final Future<void> Function(CashierDetails)? onSaveProfile;
+  final CashierPhotoSource photos;
   final CourierNotificationSettings notifications;
   final CashierLocationAccess location;
   final CashierAlerts alerts;
@@ -87,6 +94,11 @@ class CashierAccountScreen extends StatefulWidget {
 
 class _CashierAccountScreenState extends State<CashierAccountScreen>
     with WidgetsBindingObserver {
+  late CashierDetails _details = (
+    name: widget.name,
+    phone: widget.phone,
+    avatarUrl: widget.avatarUrl,
+  );
   bool? _push;
   bool _silent = false;
   bool? _location;
@@ -183,6 +195,19 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
   Future<void> _askLocation() async {
     final granted = await widget.location.request();
     if (mounted) setState(() => _location = granted);
+  }
+
+  Future<void> _edit() async {
+    final saved = await showCashierProfileSheet(
+      context,
+      userId: widget.userId,
+      details: _details,
+      onSave: widget.onSaveProfile!,
+      photos: widget.photos,
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _details = saved);
+    _say('بياناتك اتحفظت.');
   }
 
   Future<void> _support() async {
@@ -374,8 +399,9 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
   }
 
   Widget _header() {
-    final name = widget.name.trim().isEmpty ? 'الكاشير' : widget.name.trim();
-    final avatar = widget.avatarUrl?.trim() ?? '';
+    final name = _details.name.trim().isEmpty
+        ? 'الكاشير'
+        : _details.name.trim();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -385,17 +411,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 32,
-            backgroundColor: const Color(0xFFFFEDD5),
-            foregroundImage: avatar.startsWith('http')
-                ? NetworkImage(avatar)
-                : null,
-            child: Text(
-              name.characters.first,
-              style: _text(26, color: _orange, weight: FontWeight.w900),
-            ),
-          ),
+          CashierAvatar(name: name, url: _details.avatarUrl),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -407,9 +423,9 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   textDirection: TextDirection.ltr,
                   style: _text(13, color: _muted, weight: FontWeight.w600),
                 ),
-                if (widget.phone.trim().isNotEmpty)
+                if (_details.phone.trim().isNotEmpty)
                   Text(
-                    widget.phone,
+                    _details.phone,
                     textDirection: TextDirection.ltr,
                     style: _text(13, color: _muted, weight: FontWeight.w600),
                   ),
@@ -422,6 +438,21 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                     const _Chip('كاشير', color: _green),
                   ],
                 ),
+                if (widget.onSaveProfile != null)
+                  TextButton.icon(
+                    key: const ValueKey('cashier-edit-profile'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: _orange,
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 44),
+                    ),
+                    onPressed: _edit,
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: Text(
+                      'تعديل بياناتي',
+                      style: _text(13, color: _orange),
+                    ),
+                  ),
               ],
             ),
           ),

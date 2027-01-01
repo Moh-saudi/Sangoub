@@ -97,6 +97,12 @@ class _Server {
       calls.where((call) => call['action'] == action);
 }
 
+class _PhotoProfiles extends CourierProfileStore {
+  @override
+  Future<CourierProfile?> load() async =>
+      const CourierProfile(fullName: 'أيمن', courierStatus: 'active');
+}
+
 void main() {
   group('who gets the courier screens', () {
     test('reads the sign-in method from the session token', () {
@@ -568,6 +574,33 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('courier-push-off')), findsOneWidget);
     expect(find.text('تفعيل الإشعارات'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
+  testWidgets('a courier without a photo is reminded until he closes it', (
+    tester,
+  ) async {
+    await loadBundledTestFonts();
+    final profiles = _PhotoProfiles();
+    final controller = CourierController(service: _Server().service(), profiles: profiles);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>(
+        create: (_) => _Courier(),
+        child: MaterialApp(
+          home: CourierHomeScreen(controller: controller, pushStatus: (_) async => true),
+        ),
+      ),
+    );
+    await tester.runAsync(controller.refreshProfile);
+    await tester.pump();
+    await tester.pump();
+    final reminder = find.byKey(const ValueKey('courier-no-photo'));
+    expect(reminder, findsOneWidget);
+    await tester.tap(find.byTooltip('لاحقًا'));
+    await tester.pump();
+    expect(reminder, findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     controller.dispose();

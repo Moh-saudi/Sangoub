@@ -60,6 +60,16 @@ function isMissingColumnError(error: any, column: string): boolean {
   return code === 'PGRST204' || code === '42703' || msg.includes(column.toLowerCase());
 }
 
+/** An uploaded photo's address. An inline image is refused: cut to fit, it would be saved broken. */
+function accountPhoto(value: unknown): string | null {
+  const photo = typeof value === 'string' ? value.trim() : '';
+  if (!photo) return null;
+  if (photo.length > 2000 || !(photo.startsWith('https://') || photo.startsWith('/api/catalog-images?key='))) {
+    throw new AdminError(400, 'تعذر حفظ الصورة. حدّث الصفحة وارفعها مرة أخرى.');
+  }
+  return photo;
+}
+
 function accountRole(value: unknown): string | undefined {
   return typeof value === 'string' && ['admin', 'restaurant', 'courier', 'employee'].includes(value)
     ? value
@@ -292,7 +302,7 @@ export default async function handler(req: any, res: any) {
         role,
         store_id: safeStoreId,
         phone: validation.data.phone,
-        avatar_url: typeof input.avatarUrl === 'string' ? input.avatarUrl.slice(0, 2000) : null,
+        avatar_url: accountPhoto(input.avatarUrl),
         ministry: typeof input.ministry === 'string' ? input.ministry.trim().slice(0, 120) : null,
         floor_number: typeof input.floorNumber === 'string' ? input.floorNumber.trim().slice(0, 30) : null,
         room_number: typeof input.roomNumber === 'string' ? input.roomNumber.trim().slice(0, 30) : null,

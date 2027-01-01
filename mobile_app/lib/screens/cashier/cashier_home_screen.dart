@@ -200,6 +200,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
           storeName: widget.profile.storeName,
           onSignOut: _signOut,
           onOpenDashboard: _openDashboard,
+          onSaveProfile: auth.saveOwnDetails,
           alerts: widget.alerts,
         ),
       ),

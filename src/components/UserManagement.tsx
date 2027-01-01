@@ -3,7 +3,8 @@ import { placeAddress } from '../services/deliveryAddress';
 import { validateAccount, cairoToday } from '../validation/accounts';
 import { formatEGP } from "../utils/orderCalculations";
 import { matchStoreId, getStoreLogo } from '../utils/storeAssets';
-import { KNOWN_STORE_ASSETS } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
+import { uploadCustomerAvatar } from '../lib/customerAvatar';
 import { AccountAccessDialog } from './AccountAccessDialog';
 import { PageHeader } from './common/PageHeader';
 import { Badge } from './common/Badge';
@@ -17,6 +18,7 @@ import {
   Clock, CheckCircle2, Wallet, DollarSign, Coins, ChevronDown, Send, Sparkles, Key
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
+import { authenticatedApi } from '../lib/authenticatedApi';
 import { isCorruptedName } from '../utils/sanitizeName';
 import type { Store, UserRole } from '../types';
 
@@ -359,6 +361,8 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
     setReconcileBusy(false);
   };
   const [formAvatarUrl, setFormAvatarUrl] = useState('');
+  // The chosen picture, uploaded when the account is saved; the preview is not sent.
+  const [formAvatarFile, setFormAvatarFile] = useState<File | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [formFullName, setFormFullName] = useState('');
   const [formPassword, setFormPassword] = useState('');
@@ -437,6 +441,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
     setFieldErrors({});
     setEditingUser(null);
     setFormAvatarUrl('');
+    setFormAvatarFile(null);
     const targetStoreId = fixedStoreId || '';
     if (mode === 'merchant') {
       setFormRole('restaurant');
@@ -498,6 +503,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
     setFormPassword('');
     setShowFormPassword(false);
     setFormAvatarUrl(user.avatarUrl || '');
+    setFormAvatarFile(null);
     setFormAddress(user.locationAddress || user.currentAddress || '');
     const initialStoreIds = fixedStoreId
       ? [fixedStoreId]
@@ -518,6 +524,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
     setStoreFilterText('');
     setEditingUser(null);
     setFormAvatarUrl('');
+    setFormAvatarFile(null);
     setFormPassword('');
     setShowFormPassword(false);
     setError('');
@@ -539,6 +546,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setFormAvatarUrl(reader.result);
+        setFormAvatarFile(file);
         setError('');
       }
     };
@@ -725,6 +733,9 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
       field?.focus();field?.setCustomValidity?.(message);event.currentTarget.reportValidity();return;
     }
     try {
+      if (formAvatarFile && formAvatarUrl) {
+        payload.avatarUrl = await uploadCustomerAvatar(supabase, formAvatarFile, authenticatedApi);
+      }
       const result = await adminApi('users', {...payload,...validation.data});
       const savedPassword = formPassword;
       const targetStoreId = payload.storeId || selectedStoreId;
@@ -732,6 +743,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
       setIsFormModalOpen(false);
       setEditingUser(null);
       setFormAvatarUrl('');
+      setFormAvatarFile(null);
       setFormPassword('');
       setShowFormPassword(false);
       setNotice(editingUser ? 'تم حفظ وتحديث بيانات الحساب بنجاح.' : 'تم اعتماد وإنشاء الحساب في المنظومة بنجاح.');
@@ -1405,8 +1417,6 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
             <tbody className="divide-y divide-slate-100">
               {visibleUsers.map((user) => {
                 const store = stores.find((s) => s.id === user.storeId || matchStoreId(s.id, user.storeId));
-                const isMerchant = user.role === 'restaurant';
-                const displayAvatar = user.avatarUrl || (isMerchant && store ? (store.logoUrl || store.logo || KNOWN_STORE_ASSETS[store.id]?.logoUrl) : null);
                 const cleanUserName = sanitizeDisplayName(user.fullName, user.role, user.email, store?.name);
                 const approval = courierState(user);
                 const stats = customerOrders.get(user.uid);
@@ -1453,7 +1463,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
                   <tr key={user.uid} className="hover:bg-slate-50/60 transition-colors">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3 min-w-[13rem]">
-                        <UserTableAvatar avatarUrl={displayAvatar} name={cleanUserName} role={user.role} />
+                        <UserTableAvatar key={user.avatarUrl || ''} avatarUrl={user.avatarUrl} name={cleanUserName} role={user.role} />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <button
@@ -2100,7 +2110,7 @@ export function UserManagement({ stores, fixedStoreId, mode = "admin", allowMana
                         {formAvatarUrl && (
                           <button
                             type="button"
-                            onClick={() => setFormAvatarUrl('')}
+                            onClick={() => { setFormAvatarUrl(''); setFormAvatarFile(null); }}
                             className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-[10px] flex items-center gap-1 transition-colors cursor-pointer"
                           >
                             <Trash2 size={11} />

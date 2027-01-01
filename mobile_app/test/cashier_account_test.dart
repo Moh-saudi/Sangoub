@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:sangoub_customer_app/core/services/cashier_alerts.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_account_screen.dart';
+import 'package:sangoub_customer_app/screens/cashier/cashier_profile_sheet.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_profile_tab.dart'
     show CourierNotificationSettings;
 
@@ -51,6 +56,30 @@ class _Alerts extends CashierAlerts {
 
   @override
   Future<void> vibrate() async => vibrations++;
+}
+
+class _Photos extends CashierPhotoSource {
+  int uploads = 0;
+
+  @override
+  Future<({Uint8List bytes, String contentType})?> pick(
+    ImageSource source,
+  ) async => (
+    bytes: base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    ),
+    contentType: 'image/png',
+  );
+
+  @override
+  Future<String> upload(
+    String userId,
+    Uint8List bytes,
+    String contentType,
+  ) async {
+    uploads++;
+    return 'https://photos.test/$userId.png';
+  }
 }
 
 class _Location extends CashierLocationAccess {
@@ -113,6 +142,89 @@ void main() {
         matchesGoldenFile('volt_shots/cashier_account.png'),
       );
     }
+  });
+
+  testWidgets('the cashier changes their own photo, name and number', (
+    tester,
+  ) async {
+    _phone(tester);
+    final photos = _Photos();
+    final saved = <CashierDetails>[];
+    var fail = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CashierAccountScreen(
+          userId: 'u1',
+          name: 'كاشير هايبر وان',
+          email: 'cashier.hyperone@san.com',
+          storeName: 'هايبر وان',
+          version: '1',
+          notifications: _Notifications(),
+          location: _Location(),
+          alerts: _Alerts(),
+          photos: photos,
+          onSignOut: () async {},
+          onOpenDashboard: () async {},
+          onSaveProfile: (details) async {
+            if (fail) throw StateError('offline');
+            saved.add(details);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cashier-edit-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('صورتك انت، مش لوجو المتجر.'), findsOneWidget);
+    if (_shots) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('volt_shots/cashier_edit.png'),
+      );
+    }
+
+    final save = find.byKey(const ValueKey('cashier-edit-save'));
+    await tester.enterText(
+      find.byKey(const ValueKey('cashier-edit-name')),
+      'سارة',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('cashier-edit-phone')),
+      '123',
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('اكتب رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('cashier-edit-phone')),
+      '٠١٠١٢٣٤٥٦٧٨',
+    );
+    await tester.tap(find.byKey(const ValueKey('cashier-photo-gallery')));
+    await tester.pumpAndSettle();
+    expect(photos.uploads, 0);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('بياناتك ما اتحفظتش. اتأكد من الإنترنت وجرّب تاني.'),
+      findsOneWidget,
+    );
+
+    fail = false;
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(photos.uploads, 1);
+    expect(saved.single, (
+      name: 'سارة',
+      phone: '01012345678',
+      avatarUrl: 'https://photos.test/u1.png',
+    ));
+    expect(save, findsNothing);
+    expect(find.text('سارة'), findsOneWidget);
+    expect(find.text('01012345678'), findsOneWidget);
   });
 
   testWidgets('turns notifications on, or sends to the phone settings', (

@@ -87,9 +87,13 @@ class SupabaseService {
       walletBalance: (data['wallet_balance'] as num?)?.toDouble() ?? 0,
       storeId: _nonEmpty(data['store_id']),
       courierStatus: data['courier_status']?.toString(),
-      avatarUrl: metadata['avatar_removed'] == true
-          ? null
-          : (data['avatar_url'] ?? metadata['avatar_url'])?.toString(),
+      // A removed photo hides only the one the sign-in provider keeps, not one
+      // saved on the profile since.
+      avatarUrl:
+          _nonEmpty(data['avatar_url']) ??
+          (metadata['avatar_removed'] == true
+              ? null
+              : _nonEmpty(metadata['avatar_url'])),
     );
   }
 

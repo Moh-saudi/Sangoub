@@ -248,7 +248,14 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         contentType: picked.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
         persistProfile: false,
       );
-      if (mounted) setState(() => _avatar = url);
+      if (!mounted) return;
+      if (_editing) {
+        setState(() => _avatar = url);
+      } else {
+        // Changed straight from the picture: nothing else waits for "حفظ".
+        await widget.controller.saveProfile((_base ?? const CourierProfile()).copyWith(avatarUrl: url));
+        _say('تم حفظ صورتك.');
+      }
     } catch (_) {
       showCourierToast(overlay, 'تعذر رفع الصورة. أعد المحاولة.', kind: CourierToastKind.error);
     } finally {
@@ -373,7 +380,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
                 ),
                 child: avatar,
               ),
-              if (_editing)
+              if (_editing || _base != null)
               PositionedDirectional(
                 bottom: -4,
                 end: -4,
@@ -381,6 +388,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
                   color: CourierColors.orange,
                   shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
                   child: InkWell(
+                    key: const ValueKey('courier-photo-change'),
                     customBorder: const CircleBorder(),
                     onTap: _pickAvatar,
                     child: Padding(
