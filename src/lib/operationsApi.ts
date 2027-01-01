@@ -89,7 +89,7 @@ const serverOrderActions = new Set([
 ]);
 
 export async function operationsApi(endpoint: 'operations' | 'app-content', body: any) {
-  if (endpoint === 'operations' && body.action === 'prepare') {
+  if (endpoint === 'operations' && ['prepare', 'report-issue', 'inspect', 'resolve-issue'].includes(body.action)) {
     return authenticatedApi('/api/operations', body);
   }
   if (endpoint === 'operations' && body.action === 'profile') {
@@ -682,14 +682,6 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
 
     if (body.action === 'set-product-stock' && body.id) {
       await supabase.from('products').update({ is_available: Boolean(body.inStock) }).eq('id', body.id);
-      return { ok: true };
-    }
-
-    if (body.action === 'inspect') {
-      return { tickets: [] };
-    }
-
-    if (body.action === 'resolve-issue') {
       return { ok: true };
     }
 

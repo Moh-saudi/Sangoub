@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_alerts.dart';
 import '../../core/services/cashier_service.dart';
-import '../../core/utils/arabic_time.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
@@ -74,8 +73,9 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   /// What shows behind an open order while it is swiped away.
   SwipeSide? _behind;
 
-  /// Items ticked while preparing, for each order, until the app closes.
-  final Map<String, Set<int>> _collected = {};
+  /// Items the cashier said are not in the store, for each order, until the
+  /// administration is told.
+  final Map<String, Set<int>> _missing = {};
 
   /// The open order; null shows the list alone.
   String? _openId;
@@ -127,7 +127,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   }
 
   void _toggleItem(CashierOrder order, int index) => setState(() {
-    final items = _collected.putIfAbsent(order.id, () => {});
+    final items = _missing.putIfAbsent(order.id, () => {});
     if (!items.remove(index)) items.add(index);
   });
 
@@ -184,8 +184,16 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
 
   /// What the cashier does next with [order]; null while others act.
   OrderStep? _stepOf(CashierOrder order) => switch (order.stage) {
+    // Nothing moves until the administration answers.
+    _ when order.issueOpen => null,
+    CashierStage.received ||
+    CashierStage.preparing when _missing[order.id]?.isNotEmpty ?? false => (
+      label: 'بلّغ الإدارة (${_missing[order.id]!.length} مش موجود)',
+      color: Palette.danger,
+      run: () => _reportMissing(order),
+    ),
     CashierStage.received when order.paymentReady => (
-      label: 'اقبل وابدأ التحضير',
+      label: 'كله موجود، اقبل',
       color: Palette.primary,
       run: () => _advance(order, CashierStage.preparing),
     ),
@@ -230,36 +238,28 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     );
   }
 
-  /// A cashier who ticks items may have missed one: ask before couriers are
-  /// called. One who does not tick is never asked.
-  Future<bool> _confirmReady(CashierOrder order) async {
-    final ticked = _collected[order.id]?.length ?? 0;
-    final left = order.items.length - ticked;
-    if (ticked == 0 || left <= 0) return true;
-    return askApp(
-      _inner.currentContext ?? context,
-      title:
-          'لسه ${arabicCount(left, one: 'صنف واحد', two: 'صنفين', few: 'أصناف', many: 'صنف')} من غير علامة',
-      text: 'لو الطلب جاهز هنبلّغ المناديب دلوقتي.',
-      yes: 'الطلب جاهز',
-      no: 'أكمّل التحضير',
-      color: Palette.success,
-    );
-  }
-
   Future<void> _advance(CashierOrder order, CashierStage next) async {
-    if (next == CashierStage.ready && !await _confirmReady(order)) return;
     setState(() => _arrived.remove(order.id));
     final problem = await _controller.advance(order, next);
     if (!mounted) return;
     if (problem != null) return _say(problem, done: false);
-    if (next == CashierStage.ready) _collected.remove(order.id);
-    if (next == CashierStage.ready) {
-      _say('الطلب جاهز، وبلّغنا المناديب.');
-    } else {
-      // Straight to what has to be prepared.
-      _open(order);
-    }
+    setState(() => _missing.remove(order.id));
+    _say(
+      next == CashierStage.ready
+          ? 'الطلب جاهز، وبلّغنا المناديب.'
+          : 'اتقبل الطلب، والتحضير على المطبخ.',
+    );
+  }
+
+  Future<void> _reportMissing(CashierOrder order) async {
+    final problem = await _controller.reportMissing(
+      order,
+      _missing[order.id] ?? const {},
+    );
+    if (!mounted) return;
+    if (problem != null) return _say(problem, done: false);
+    setState(() => _missing.remove(order.id));
+    _say('بلّغنا الإدارة، والطلب مستني ردها.');
   }
 
   Future<void> _pickCourier(CashierOrder order) async {
@@ -684,11 +684,9 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
       order: order,
       step: _stepOf(order),
       busy: _controller.isBusy(order.id),
-      collected: _collected[order.id] ?? const {},
+      missing: _missing[order.id] ?? const {},
       onToggleItem: (index) => _toggleItem(order, index),
-      onPrint: order.stage == CashierStage.received
-          ? null
-          : (ticket) => _print(order, ticket),
+      onPrint: (ticket) => _print(order, ticket),
       storeLogo: widget.profile.storeLogo,
       trailing: beside ? null : NotificationBell(onOrder: _openNotification),
       locateCourier: () => _controller.service.courierPosition(order.id),
@@ -743,7 +741,6 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
             onRefresh: _controller.refresh,
             page: page,
             openId: openId,
-            collected: _collected,
           ),
         ),
       ],

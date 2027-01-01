@@ -97,6 +97,35 @@ class CashierController extends ChangeNotifier {
     }
   }
 
+  /// Tells the administration that some items of [order] are not in the store.
+  /// The order waits for its answer. Returns an error message, or null.
+  Future<String?> reportMissing(CashierOrder order, Set<int> missing) async {
+    if (missing.isEmpty || !_busy.add(order.id)) return null;
+    notifyListeners();
+    final names = [
+      for (final (index, item) in order.items.indexed)
+        if (missing.contains(index)) '${item.quantity} ${item.name}',
+    ].join('، ');
+    final text = 'مش موجود: $names';
+    final reason = text.length > 480 ? '${text.substring(0, 480)}…' : text;
+    try {
+      await _service.reportIssue(order.id, storeId, reason);
+      _orders = [
+        for (final item in _orders)
+          if (item.id == order.id) item.withIssue(reason) else item,
+      ];
+      return null;
+    } catch (error) {
+      return '$error';
+    } finally {
+      _busy.remove(order.id);
+      if (!_disposed) {
+        notifyListeners();
+        unawaited(refresh());
+      }
+    }
+  }
+
   /// Hands an order to its courier with the code from the courier's app.
   /// Returns an error message, or null.
   Future<String?> handOver(CashierOrder order, String code) async {

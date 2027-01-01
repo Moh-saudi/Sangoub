@@ -52,8 +52,10 @@ class NotificationBell extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     context.read<NotificationInboxProvider?>()?.refresh();
+    final bell = context.findRenderObject()! as RenderBox;
     final order = await showAppCurtain<String>(
       context,
+      top: bell.localToGlobal(Offset(0, bell.size.height + Gap.xs)).dy,
       label: 'الإشعارات',
       builder: (_) => const _Notifications(),
     );

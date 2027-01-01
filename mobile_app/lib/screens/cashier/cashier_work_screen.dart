@@ -199,7 +199,7 @@ class _Summary extends StatelessWidget {
           Row(
             children: [
               _Count('استلمت', report.accepted),
-              _Count('جهّزت', report.ready),
+              _Count('بقت جاهزة', report.ready),
               _Count('طلبت مندوب', report.courierRequests),
               _Count('سلّمت', report.handedOver),
             ],

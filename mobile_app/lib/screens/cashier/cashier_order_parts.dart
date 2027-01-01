@@ -16,6 +16,7 @@ enum OrderWait {
 
   static OrderWait of(CashierOrder order, DateTime now) {
     final limits = switch (order.stage) {
+      _ when order.issueOpen => null,
       CashierStage.received when order.paymentReady => (5, 10),
       CashierStage.preparing => (20, 35),
       CashierStage.ready => (30, 45),
@@ -48,6 +49,21 @@ String orderSummary(CashierOrder order) {
 
 /// What the cashier does next with an order; null while others act.
 typedef OrderStep = ({String label, Color color, VoidCallback run});
+
+/// The paper that belongs to a stage: the kitchen's while it prepares, the
+/// customer's once the order is ready to leave. Null before that.
+StoreTicket? paperOf(CashierStage stage) => switch (stage) {
+  CashierStage.preparing => StoreTicket.kitchen,
+  CashierStage.ready || CashierStage.withCourier => StoreTicket.customer,
+  _ => null,
+};
+
+/// The stage's paper did not come out of the printer.
+bool paperFailed(CashierOrder order) {
+  final paper = paperOf(order.stage);
+  final outcome = paper == null ? null : order.printOf(paper)?.outcome;
+  return outcome == PrintOutcome.failed || outcome == PrintOutcome.missed;
+}
 
 /// The age of an order, louder the longer it waits.
 class OrderAgeChip extends StatelessWidget {
@@ -132,17 +148,18 @@ class OrderRoad extends StatelessWidget {
   }
 }
 
-/// One item: how many, what, and its choices. While preparing, a tap ticks it.
+/// One item: how many, what, and its choices. Where the cashier is asked, a
+/// tap says whether the store has it.
 class OrderItemRow extends StatelessWidget {
   const OrderItemRow({
     super.key,
     required this.item,
-    required this.ticked,
+    this.missing = false,
     this.onTap,
   });
 
   final CashierItem item;
-  final bool ticked;
+  final bool missing;
   final VoidCallback? onTap;
 
   @override
@@ -157,14 +174,14 @@ class OrderItemRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: ticked ? Palette.successSoft : Palette.subtle,
+              color: missing ? Palette.dangerSoft : Palette.subtle,
               borderRadius: Corner.small,
             ),
             child: Text(
               '${item.quantity}×',
               textDirection: TextDirection.ltr,
               style: AppType.work.title(
-                color: ticked ? Palette.success : Palette.ink,
+                color: missing ? Palette.danger : Palette.ink,
               ),
             ),
           ),
@@ -179,8 +196,7 @@ class OrderItemRow extends StatelessWidget {
                   item.name,
                   style: AppType.work.body(
                     strong: true,
-                    color: ticked ? Palette.muted : Palette.ink,
-                    decoration: ticked ? TextDecoration.lineThrough : null,
+                    color: missing ? Palette.danger : Palette.ink,
                   ),
                 ),
                 if (item.options.isNotEmpty)
@@ -200,21 +216,15 @@ class OrderItemRow extends StatelessWidget {
             ),
           ),
           if (onTap != null) ...[
-            const SizedBox(width: 8),
-            Icon(
-              ticked
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              size: 28,
-              color: ticked ? Palette.success : Palette.muted,
-            ),
+            const SizedBox(width: Gap.s),
+            _Stock(missing: missing),
           ],
         ],
       ),
     );
     if (onTap == null) return row;
     return Semantics(
-      checked: ticked,
+      button: true,
       child: InkWell(
         borderRadius: Corner.medium,
         onTap: () {
@@ -225,6 +235,40 @@ class OrderItemRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           child: row,
         ),
+      ),
+    );
+  }
+}
+
+/// Whether the store has an item, in words and not by colour alone.
+class _Stock extends StatelessWidget {
+  const _Stock({required this.missing});
+  final bool missing;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = missing ? Palette.danger : Palette.success;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 34),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+      decoration: BoxDecoration(
+        color: missing ? Palette.dangerSoft : Palette.successSoft,
+        borderRadius: Corner.small,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            missing ? Icons.close_rounded : Icons.check_rounded,
+            size: 18,
+            color: tone,
+          ),
+          const SizedBox(width: Gap.xs),
+          Text(
+            missing ? 'مش موجود' : 'موجود',
+            style: AppType.work.note(color: tone, strong: true),
+          ),
+        ],
       ),
     );
   }

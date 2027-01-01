@@ -130,6 +130,8 @@ class CashierOrder {
     this.courierAvatarUrl,
     this.paymentReady = true,
     this.issueOpen = false,
+    this.issue = '',
+    this.issueAnswer = '',
     this.total = 0,
     this.prints,
   });
@@ -158,6 +160,8 @@ class CashierOrder {
       courierAvatarUrl: _photo(map['courierAvatarUrl']),
       paymentReady: map['paymentReady'] != false,
       issueOpen: map['issueOpen'] == true,
+      issue: '${map['issue'] ?? ''}'.trim(),
+      issueAnswer: '${map['issueAnswer'] ?? ''}'.trim(),
       total: map['total'] is num ? (map['total'] as num).toDouble() : 0,
       prints: map['prints'] is List
           ? (map['prints'] as List)
@@ -201,7 +205,13 @@ class CashierOrder {
 
   /// False while an online payment is not confirmed: the store waits.
   final bool paymentReady;
+
+  /// The store said something is wrong and waits for the administration.
   final bool issueOpen;
+
+  /// What the store said, and what the administration answered.
+  final String issue;
+  final String issueAnswer;
   final double total;
 
   /// The last print of each ticket; null when the server does not say.
@@ -216,10 +226,14 @@ class CashierOrder {
     return plain.length > 6 ? plain.substring(plain.length - 4) : plain;
   }
 
-  CashierOrder atStage(CashierStage stage) => CashierOrder(
+  CashierOrder atStage(CashierStage stage) => _with(stage: stage);
+
+  CashierOrder withIssue(String issue) => _with(issue: issue);
+
+  CashierOrder _with({CashierStage? stage, String? issue}) => CashierOrder(
     id: id,
     orderNumber: orderNumber,
-    stage: stage,
+    stage: stage ?? this.stage,
     createdAt: createdAt,
     items: items,
     notes: notes,
@@ -228,7 +242,9 @@ class CashierOrder {
     courierPhone: courierPhone,
     courierAvatarUrl: courierAvatarUrl,
     paymentReady: paymentReady,
-    issueOpen: issueOpen,
+    issueOpen: issue != null || issueOpen,
+    issue: issue ?? this.issue,
+    issueAnswer: issueAnswer,
     total: total,
     prints: prints,
   );
@@ -541,6 +557,15 @@ class CashierService {
     }
     return data;
   }
+
+  /// Tells the administration why the store cannot go on with an order.
+  Future<void> reportIssue(String orderId, String storeId, String reason) =>
+      _operation({
+        'action': 'report-issue',
+        'orderId': orderId,
+        'storeId': storeId,
+        'reason': reason,
+      });
 
   Future<CashierProfile> profile() async =>
       CashierProfile.fromMap(await _operation({'action': 'profile'}));

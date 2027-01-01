@@ -3,6 +3,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking, merchantTrackingOverview } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
+import { inspectTickets, notifyIssueReported, notifyIssueResolved } from '../storeIssues.ts';
 import { storePrint, storePrintActions } from '../storePrint.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
@@ -460,10 +461,8 @@ export default async function handler(req: any, res: any) {
   if (input.action==='inspect') {
    requireOperationalAccess(context);
    if (role!=='admin') throw new AdminError(403,'المتابعة الشاملة للإدارة فقط.');
-   if (!/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
-   const {data,error} = await supabaseAdminClient().from('order_fulfillments').select('*').eq('order_id',input.orderId);
-   if (error) throw new AdminError(503,'تعذر تحميل تذاكر الطلب.');
-   return res.status(200).json({tickets:data||[]});
+   if (input.orderId!==undefined && !/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
+   return res.status(200).json({tickets:await inspectTickets(input.orderId)});
   }
   if (['prepare','report-issue','resolve-issue'].includes(input.action)) {
    requireOperationalAccess(context);
@@ -494,6 +493,12 @@ export default async function handler(req: any, res: any) {
      if (req.waitUntil) req.waitUntil(notifyCouriers);
      else await notifyCouriers;
     }
+   } else {
+    const notify = input.action === 'report-issue' ? notifyIssueReported : notifyIssueResolved;
+    const notice = notify(input.orderId, input.storeId, input.reason.trim())
+      .catch(error => console.warn('Order issue notification failed:', error));
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
    }
 
    return res.status(200).json(data||{ok:true});

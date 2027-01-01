@@ -5,15 +5,15 @@ import 'cashier_courier_tracker.dart';
 import 'cashier_order_parts.dart';
 import '../../design/design.dart';
 
-/// One order from top to bottom: where it is on its road, what to prepare,
-/// its papers and its courier. The next step stays at the bottom edge.
-class CashierOrderPage extends StatelessWidget {
+/// One order from top to bottom: where it is on its road, its items,
+/// the paper of its stage and its courier. The next step stays at the bottom edge.
+class CashierOrderPage extends StatefulWidget {
   const CashierOrderPage({
     super.key,
     required this.order,
     required this.step,
     this.busy = false,
-    this.collected = const {},
+    this.missing = const {},
     this.onToggleItem,
     this.onPrint,
     this.locateCourier,
@@ -29,8 +29,8 @@ class CashierOrderPage extends StatelessWidget {
   final OrderStep? step;
   final bool busy;
 
-  /// Items already put in the bag, by their place in the order.
-  final Set<int> collected;
+  /// Items the store does not have, by their place in the order.
+  final Set<int> missing;
   final void Function(int index)? onToggleItem;
 
   /// Prints a ticket on the store computer; null hides the papers.
@@ -51,56 +51,64 @@ class CashierOrderPage extends StatelessWidget {
   /// The picture that marks the store on the courier's map.
   final String? storeLogo;
 
-  bool get _ticking =>
-      onToggleItem != null && order.stage == CashierStage.preparing;
+  @override
+  State<CashierOrderPage> createState() => _CashierOrderPageState();
+}
 
-  bool get _printProblem =>
-      order.prints?.any(
-        (print) =>
-            print.outcome == PrintOutcome.failed ||
-            print.outcome == PrintOutcome.missed,
-      ) ??
-      false;
+class _CashierOrderPageState extends State<CashierOrderPage> {
+  /// The kitchen found something missing after the order was accepted.
+  bool _ranOut = false;
 
-  List<Widget> _papers() => onPrint == null || order.prints == null
-      ? const []
-      : [
-          const SizedBox(height: 20),
-          Text('الطباعة', style: AppType.work.title()),
-          const SizedBox(height: 4),
-          _PaperRow(
-            order: order,
-            ticket: StoreTicket.kitchen,
-            name: 'بون المطبخ',
-            onPrint: onPrint!,
-          ),
-          _PaperRow(
-            order: order,
-            ticket: StoreTicket.customer,
-            name: 'فاتورة العميل',
-            onPrint: onPrint!,
-          ),
-        ];
+  CashierOrder get order => widget.order;
+
+  bool get _canReport =>
+      widget.onToggleItem != null && order.paymentReady && !order.issueOpen;
+
+  /// A new order is where the cashier says what the store has.
+  bool get _asking =>
+      _canReport &&
+      (order.stage == CashierStage.received ||
+          order.stage == CashierStage.preparing &&
+              (_ranOut || widget.missing.isNotEmpty));
+
+  List<Widget> _paper() {
+    final paper = paperOf(order.stage);
+    if (widget.onPrint == null || order.prints == null || paper == null) {
+      return const [];
+    }
+    return [
+      const SizedBox(height: Gap.l),
+      _PaperRow(
+        // A new row for each paper, so one's state is not shown on the next.
+        key: ValueKey(paper),
+        order: order,
+        ticket: paper,
+        name: paper == StoreTicket.kitchen ? 'بون المطبخ' : 'فاتورة العميل',
+        onPrint: widget.onPrint!,
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
-    final clock = now ?? DateTime.now();
+    final clock = widget.now ?? DateTime.now();
     final hasCourier = order.courierName.isNotEmpty;
+    final failed = paperFailed(order);
     return Scaffold(
       backgroundColor: Palette.surface,
       appBar: AppBar(
         backgroundColor: Palette.surface,
         surfaceTintColor: Palette.surface,
         automaticallyImplyLeading: false,
-        leading: onClose == null
+        leading: widget.onClose == null
             ? null
             : AppIconButton(
                 key: const ValueKey('cashier-order-close'),
                 tooltip: 'كل الطلبات',
-                onPressed: onClose,
+                onPressed: widget.onClose,
                 icon: Icons.arrow_back_rounded,
               ),
-        titleSpacing: onClose == null ? 16 : 0,
+        titleSpacing: widget.onClose == null ? 16 : 0,
         title: Text(
           '#${order.shortNumber}',
           textDirection: TextDirection.ltr,
@@ -110,9 +118,9 @@ class CashierOrderPage extends StatelessWidget {
           Center(
             child: OrderAgeChip(order: order, now: clock),
           ),
-          SizedBox(width: trailing == null ? Gap.l : Gap.xs),
-          ?trailing,
-          if (trailing != null) const SizedBox(width: Gap.xs),
+          SizedBox(width: widget.trailing == null ? Gap.l : Gap.xs),
+          ?widget.trailing,
+          if (widget.trailing != null) const SizedBox(width: Gap.xs),
         ],
       ),
       body: ListView(
@@ -140,9 +148,16 @@ class CashierOrderPage extends StatelessWidget {
           ],
           if (order.issueOpen) ...[
             const SizedBox(height: 12),
-            const AppNote.problem(
-              'فيه مشكلة مفتوحة على الطلب ده. راجعها من لوحة المتجر.',
+            AppNote.problem(
+              order.issue.isEmpty
+                  ? 'بلّغت الإدارة بمشكلة في الطلب ده.'
+                  : 'بلّغت الإدارة. ${order.issue}',
             ),
+          ] else if (order.issueAnswer.isNotEmpty &&
+              (order.stage == CashierStage.received ||
+                  order.stage == CashierStage.preparing)) ...[
+            const SizedBox(height: 12),
+            AppNote.warning('رد الإدارة: ${order.issueAnswer}'),
           ],
           if (hasCourier) ...[
             const SizedBox(height: 16),
@@ -152,40 +167,42 @@ class CashierOrderPage extends StatelessWidget {
                   ? 'استلمه المندوب'
                   : 'المندوب جاي يستلم',
             ),
-            if (locateCourier != null && order.stage == CashierStage.ready) ...[
+            if (widget.locateCourier != null &&
+                order.stage == CashierStage.ready) ...[
               const SizedBox(height: 8),
               CashierCourierTracker(
                 key: ValueKey('cashier-tracker-${order.id}'),
-                locate: locateCourier!,
-                storeLogo: storeLogo,
+                locate: widget.locateCourier!,
+                storeLogo: widget.storeLogo,
               ),
             ],
           ],
           // A paper that did not print comes before the items.
-          if (_printProblem) ..._papers(),
+          if (failed) ..._paper(),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(child: Text('الأصناف', style: AppType.work.title())),
-              if (_ticking)
-                Text(
-                  collected.isEmpty
-                      ? 'علّم على اللي جهّزته'
-                      : 'جهّزت ${collected.length} من ${order.items.length}',
-                  style: AppType.work.body(
-                    color: collected.isEmpty ? Palette.muted : Palette.success,
-                  ),
-                ),
-            ],
-          ),
+          Text('الأصناف', style: AppType.work.title()),
+          if (_asking)
+            Text(
+              'لو صنف مش موجود، اضغط عليه.',
+              style: AppType.work.body(color: Palette.muted),
+            ),
           const SizedBox(height: 4),
           for (final (index, item) in order.items.indexed)
             OrderItemRow(
               item: item,
-              ticked: _ticking && collected.contains(index),
-              onTap: _ticking ? () => onToggleItem!(index) : null,
+              missing: _asking && widget.missing.contains(index),
+              onTap: _asking ? () => widget.onToggleItem!(index) : null,
             ),
-          if (!_printProblem) ..._papers(),
+          if (_canReport && order.stage == CashierStage.preparing && !_asking)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton.quiet(
+                'فيه صنف خلص؟',
+                key: const ValueKey('cashier-ran-out'),
+                onPressed: () => setState(() => _ranOut = true),
+              ),
+            ),
+          if (!failed) ..._paper(),
         ],
       ),
       bottomNavigationBar: _bottom(),
@@ -193,15 +210,16 @@ class CashierOrderPage extends StatelessWidget {
   }
 
   Widget? _bottom() {
-    final action = step;
+    final action = widget.step;
     final waiting = switch (order.stage) {
+      _ when order.issueOpen => 'مستنيين رد الإدارة.',
       CashierStage.received when !order.paymentReady =>
         'مستني تأكيد الدفع الإلكتروني قبل التحضير.',
       CashierStage.withCourier => 'الطلب خرج من المحل.',
       CashierStage.done => 'الطلب خلص.',
       _ => null,
     };
-    if (action == null && waiting == null && next == null) return null;
+    if (action == null && waiting == null && widget.next == null) return null;
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: Palette.surface,
@@ -221,7 +239,7 @@ class CashierOrderPage extends StatelessWidget {
                           action.label,
                           main: true,
                           color: action.color,
-                          busy: busy,
+                          busy: widget.busy,
                           onPressed: action.run,
                         ),
                   second: _next(),
@@ -231,19 +249,20 @@ class CashierOrderPage extends StatelessWidget {
     );
   }
 
-  Widget? _next() => next == null || onNext == null
+  Widget? _next() => widget.next == null || widget.onNext == null
       ? null
       : AppButton.outlined(
           // The number keeps its reading order inside the Arabic line.
-          'التالي \u2066#${next!.shortNumber}\u2069',
+          'التالي \u2066#${widget.next!.shortNumber}\u2069',
           key: const ValueKey('cashier-next-order'),
-          onPressed: onNext,
+          onPressed: widget.onNext,
         );
 }
 
 /// One paper of the order: whether it printed, and a button to print it again.
 class _PaperRow extends StatefulWidget {
   const _PaperRow({
+    super.key,
     required this.order,
     required this.ticket,
     required this.name,

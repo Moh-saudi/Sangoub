@@ -8,6 +8,7 @@ import '../../design/design.dart';
 /// The cashier's orders by who must act, not by a screen for each stage.
 enum QueueGroup {
   yours('محتاجة منك دلوقتي'),
+  issue('مستنية رد الإدارة'),
   preparing('بتتحضّر'),
   pickup('المندوب جاي يستلم'),
   payment('مستنية تأكيد الدفع'),
@@ -17,6 +18,9 @@ enum QueueGroup {
   final String title;
 
   static QueueGroup? of(CashierOrder order) => switch (order.stage) {
+    CashierStage.received ||
+    CashierStage.preparing ||
+    CashierStage.ready when order.issueOpen => issue,
     CashierStage.received => order.paymentReady ? yours : payment,
     CashierStage.preparing => preparing,
     CashierStage.ready => order.courierName.isEmpty ? yours : pickup,
@@ -74,7 +78,6 @@ class CashierQueue extends StatefulWidget {
     required this.onRefresh,
     this.page = QueuePage.all,
     this.openId,
-    this.collected = const {},
   });
 
   final List<CashierOrder> orders;
@@ -86,7 +89,6 @@ class CashierQueue extends StatefulWidget {
 
   /// The order open beside the list on a tablet.
   final String? openId;
-  final Map<String, Set<int>> collected;
 
   @override
   State<CashierQueue> createState() => _CashierQueueState();
@@ -129,7 +131,6 @@ class _CashierQueueState extends State<CashierQueue> {
             step: widget.stepOf(order),
             busy: widget.isBusy(order.id),
             selected: order.id == widget.openId,
-            collected: widget.collected[order.id]?.length ?? 0,
             now: now,
             onOpen: () => widget.onOpen(order),
           ),
@@ -222,7 +223,6 @@ class _OrderTile extends StatelessWidget {
     required this.step,
     required this.busy,
     required this.selected,
-    required this.collected,
     required this.now,
     required this.onOpen,
   });
@@ -231,7 +231,6 @@ class _OrderTile extends StatelessWidget {
   final OrderStep? step;
   final bool busy;
   final bool selected;
-  final int collected;
   final DateTime now;
   final VoidCallback onOpen;
 
@@ -245,14 +244,8 @@ class _OrderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final late = OrderWait.of(order, now) == OrderWait.late;
-    final kitchen = order.printOf(StoreTicket.kitchen)?.outcome;
-    final failed =
-        kitchen == PrintOutcome.failed || kitchen == PrintOutcome.missed;
-    // The list offers the one-tap steps. A preparing order is opened first,
-    // where its items are, and one open beside the list has its step there.
-    final action = selected || order.stage == CashierStage.preparing
-        ? null
-        : step;
+    // An order open beside the list has its step there.
+    final action = selected ? null : step;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -299,7 +292,8 @@ class _OrderTile extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   _preview,
-                  maxLines: 2,
+                  // Accepting says all of it is there, so more of it is read.
+                  maxLines: order.stage == CashierStage.received ? 4 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppType.work.body(),
                 ),
@@ -308,9 +302,16 @@ class _OrderTile extends StatelessWidget {
                     'فيه ملاحظات من العميل',
                     style: AppType.work.note(color: Palette.warning),
                   ),
-                if (failed)
+                if (order.issueOpen && order.issue.isNotEmpty)
                   Text(
-                    'بون المطبخ ما اتطبعش. افتح الطلب واطبعه تاني.',
+                    order.issue,
+                    style: AppType.work.note(color: Palette.danger),
+                  ),
+                if (paperFailed(order))
+                  Text(
+                    order.stage == CashierStage.preparing
+                        ? 'بون المطبخ ما اتطبعش. افتح الطلب واطبعه تاني.'
+                        : 'الفاتورة ما اتطبعتش. افتح الطلب واطبعها تاني.',
                     style: AppType.work.note(color: Palette.danger),
                   ),
                 if (order.courierName.isNotEmpty) ...[
@@ -330,11 +331,6 @@ class _OrderTile extends StatelessWidget {
                     ],
                   ),
                 ],
-                if (order.stage == CashierStage.preparing && collected > 0)
-                  Text(
-                    'جهّزت $collected من ${order.items.length}',
-                    style: AppType.work.note(color: Palette.success),
-                  ),
                 const SizedBox(height: Gap.m),
                 // The step sits beside the road, so more orders fit.
                 Row(
