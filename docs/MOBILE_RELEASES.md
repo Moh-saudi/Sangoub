@@ -136,3 +136,6 @@ When preparing the next iOS / TestFlight release:
     - Cashier: in the courier list, on both maps, on the tracking card and on the order itself. Customer: on the route map.
     - A courier without a photo, or whose photo does not load, appears as the Sangoub squirrel with a helmet (`assets/images/courier_default.webp`). Couriers add the photo in the app's profile tab.
     - The server sends the address as `avatarUrl` / `courierAvatarUrl`. No SQL migration is needed.
+13. **An untouched map pin is no longer saved silently (added after `1.0.14+47`, needs the next build):**
+    - The address window opens on a fixed spot in the capital. A customer who typed an address without choosing a point had that spot saved as their location; the fee and the courier followed it. The window now asks «الدبوس على مكانك بالظبط؟» first.
+    - Nothing is asked after the customer moves the map, picks a search result or uses GPS, or when the address already has a point.
