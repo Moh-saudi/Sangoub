@@ -9,13 +9,14 @@ import '../../core/services/cashier_alerts.dart';
 import '../../core/services/sangoub_support.dart';
 import '../courier/courier_profile_tab.dart' show CourierNotificationSettings;
 import 'cashier_profile_sheet.dart';
+import 'cashier_style.dart';
 
-const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
-const _orange = Color(0xFFFF5900);
-const _green = Color(0xFF047857);
-const _red = Color(0xFFB91C1C);
-const _line = Color(0xFFE5E7EB);
+const _ink = CashierColors.ink;
+const _muted = CashierColors.muted;
+const _orange = CashierColors.orange;
+const _green = CashierColors.green;
+const _red = CashierColors.red;
+const _line = CashierColors.line;
 
 TextStyle _text(
   double size, {
@@ -261,14 +262,14 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF6F7F9),
+        backgroundColor: CashierColors.canvas,
         appBar: AppBar(
           backgroundColor: Colors.white,
           surfaceTintColor: Colors.white,
           title: Text('حسابي', style: _text(17, weight: FontWeight.w800)),
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: cashierListPadding(context),
           children: [
             _header(),
             const SizedBox(height: 16),

@@ -3,6 +3,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking, merchantTrackingOverview } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
+import { storePrint, storePrintActions } from '../storePrint.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
 import { handover, handoverActions } from '../handoverCode.ts';
@@ -99,6 +100,10 @@ export default async function handler(req: any, res: any) {
   }
   if (storeDispatchActions.includes(input.action)) {
    return res.status(200).json(await storeDispatch(input, context));
+  }
+  if (storePrintActions.includes(input.action)) {
+   requireOperationalAccess(context);
+   return res.status(200).json(await storePrint(input, context));
   }
   if (staffLogActions.includes(input.action)) {
    requireOperationalAccess(context);

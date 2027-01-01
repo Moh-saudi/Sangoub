@@ -8,11 +8,12 @@ import '../../core/services/cloudflare_r2_service.dart';
 import '../../models/egyptian_mobile.dart';
 import '../../widgets/complete_order_details_sheet.dart'
     show normalizeOrderPhone;
+import 'cashier_style.dart';
 
-const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
-const _orange = Color(0xFFFF5900);
-const _red = Color(0xFFB91C1C);
+const _ink = CashierColors.ink;
+const _muted = CashierColors.muted;
+const _orange = CashierColors.orange;
+const _red = CashierColors.red;
 
 TextStyle _text(
   double size, {
@@ -182,7 +183,7 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
         errorStyle: _text(12, color: _red),
         prefixIcon: Icon(icon, size: 20, color: _muted),
         filled: true,
-        fillColor: const Color(0xFFF6F7F9),
+        fillColor: CashierColors.canvas,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,

@@ -14,6 +14,8 @@ export interface CustomerPOSReceiptProps {
   showTabs?: boolean;
   /** Merchant views: also offer the kitchen ticket (no prices, no customer details). */
   kitchenTicket?: boolean;
+  /** The ticket printed before: say so, so the kitchen does not cook it twice. */
+  reprint?: boolean;
 }
 
 type PrintTarget = 'both' | 'customer' | 'kitchen';
@@ -27,6 +29,7 @@ export function CustomerPOSReceipt({
   onClose,
   showTabs = true,
   kitchenTicket = false,
+  reprint = false,
 }: CustomerPOSReceiptProps) {
   // A store's view of an order carries the customer's bill apart from the
   // store's own figures: the receipt shows what the customer pays.
@@ -285,22 +288,25 @@ export function CustomerPOSReceipt({
       {/* 1. Header Toolbar (Hidden on Print - Only POS Print and Close) */}
       <div className="no-print w-full max-w-[360px] flex items-center justify-between gap-2 mb-3 bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
         {kitchenTicket ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([['kitchen', 'اطبع البون'], ['customer', 'اطبع الفاتورة']] as const).map(([target, label]) => (
+              <button
+                key={target}
+                type="button"
+                onClick={() => { setView(target); handlePrint(target); }}
+                className="px-3 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
+              >
+                <Printer size={14} />
+                <span>{label}</span>
+              </button>
+            ))}
             <button
               type="button"
               onClick={() => handlePrint('both')}
               title="بون المطبخ ثم فاتورة العميل في ورقتين"
-              className="px-3 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
-            >
-              <Printer size={14} />
-              <span>طباعة الاثنين</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePrint(view)}
               className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95"
             >
-              {view === 'kitchen' ? 'طباعة البون فقط' : 'طباعة الفاتورة فقط'}
+              الاتنين
             </button>
           </div>
         ) : (
@@ -538,6 +544,9 @@ export function CustomerPOSReceipt({
         >
           <header className="text-center pb-3 border-b-2 border-slate-900">
             <p className="text-[15px] font-extrabold">بون المطبخ</p>
+            {reprint && (
+              <p className="my-1 inline-block px-2 py-0.5 border-[3px] border-black rounded text-[14px] font-black">نسخة تانية من نفس الطلب</p>
+            )}
             <p className="text-[13px] font-bold">{activeStoreId === 'all' ? 'كل المتاجر' : storeName}</p>
             <p className="text-[28px] font-black tabular-nums leading-tight mt-1" dir="ltr">#{invoiceNumber.replace(/^SNG-/, '')}</p>
             <p className="text-[13px] font-bold mt-0.5 tabular-nums">
@@ -597,7 +606,7 @@ export function CustomerPOSReceipt({
       )}
 
       {/* Global Print Styles for POS 80mm and PDF Export (Strictly 1 Page) */}
-      <style>{`
+      <style data-screen-print>{`
         @media print {
           @page {
             size: 80mm auto;

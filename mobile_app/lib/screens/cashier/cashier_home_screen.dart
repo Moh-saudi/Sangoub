@@ -2,41 +2,26 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_alerts.dart';
 import '../../core/services/cashier_service.dart';
-import '../../widgets/courier_photo.dart';
-import 'cashier_courier_tracker.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
 import '../merchant/merchant_account_screen.dart';
 import 'cashier_account_screen.dart';
+import 'cashier_order_page.dart';
+import 'cashier_order_parts.dart';
+import 'cashier_queue.dart';
+import 'cashier_style.dart';
 import 'cashier_work_screen.dart';
 import 'courier_picker_screen.dart';
 
-const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
-const _orange = Color(0xFFFF5900);
-const _line = Color(0xFFE5E7EB);
-
-TextStyle _text(
-  double size, {
-  Color color = _ink,
-  FontWeight weight = FontWeight.w700,
-}) => GoogleFonts.cairo(
-  fontSize: size,
-  color: color,
-  fontWeight: weight,
-  height: 1.45,
-);
-
-/// The store's orders for a cashier: new ones ring, then each moves from
-/// "new" to "preparing" to "ready" until a courier takes it.
+/// The store's orders for a cashier: one list, what needs them first. An
+/// order opens in its own page, where every step happens in place, and a new
+/// order says so above whatever is open.
 class CashierHomeScreen extends StatefulWidget {
   const CashierHomeScreen({
     super.key,
@@ -64,12 +49,17 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   late final CashierController _controller;
   AudioPlayer? _player;
 
-  static const _tabs = [
-    (CashierStage.received, 'جديدة'),
-    (CashierStage.preparing, 'قيد التحضير'),
-    (CashierStage.ready, 'جاهزة'),
-    (CashierStage.withCourier, 'مع المندوب'),
-  ];
+  /// 0 the orders, 1 the work log, 2 the account.
+  int _page = 0;
+
+  /// Items ticked while preparing, for each order, until the app closes.
+  final Map<String, Set<int>> _collected = {};
+
+  /// The open order; null shows the list alone.
+  String? _openId;
+
+  /// New orders not opened, accepted or put aside yet.
+  final Set<String> _arrived = {};
 
   @override
   void initState() {
@@ -77,7 +67,10 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     WidgetsBinding.instance.addObserver(this);
     _controller =
         widget.controller ?? CashierController(storeId: widget.profile.storeId);
-    _controller.onNewOrder = (_) => unawaited(_ring());
+    _controller.onNewOrder = (order) {
+      if (mounted) setState(() => _arrived.add(order.id));
+      unawaited(_ring());
+    };
     _controller.start();
   }
 
@@ -108,23 +101,130 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     }
   }
 
-  Future<void> _advance(CashierOrder order, CashierStage next) async {
-    final problem = await _controller.advance(order, next);
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        backgroundColor: problem == null ? const Color(0xFF047857) : null,
-        content: Text(
-          problem ??
-              (next == CashierStage.ready
-                  ? 'الطلب #${order.orderNumber} جاهز، وبلّغنا المناديب.'
-                  : 'بدأ تحضير الطلب #${order.orderNumber}.'),
-          style: _text(13, color: Colors.white),
+  void _toggleItem(CashierOrder order, int index) => setState(() {
+    final items = _collected.putIfAbsent(order.id, () => {});
+    if (!items.remove(index)) items.add(index);
+  });
+
+  /// Says how a step ended.
+  void _say(String message, {bool done = true}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: done ? CashierColors.green : CashierColors.red,
+          content: Text(message, style: cashierText(14, color: Colors.white)),
         ),
+      );
+  }
+
+  void _open(CashierOrder? order) => setState(() {
+    _page = 0;
+    _openId = order?.id;
+    _arrived.remove(order?.id);
+  });
+
+  /// What the cashier does next with [order]; null while others act.
+  OrderStep? _stepOf(CashierOrder order) => switch (order.stage) {
+    CashierStage.received when order.paymentReady => (
+      label: 'اقبل وابدأ التحضير',
+      color: CashierColors.orange,
+      run: () => _advance(order, CashierStage.preparing),
+    ),
+    CashierStage.preparing => (
+      label: 'الطلب جاهز',
+      color: CashierColors.green,
+      run: () => _advance(order, CashierStage.ready),
+    ),
+    CashierStage.ready when order.courierName.isNotEmpty => (
+      label: 'سلّم للمندوب بالكود',
+      color: CashierColors.ink,
+      run: () => _handOver(order),
+    ),
+    CashierStage.ready when order.paymentReady => (
+      label: 'اختار مندوب',
+      color: CashierColors.orange,
+      run: () => _pickCourier(order),
+    ),
+    _ => null,
+  };
+
+  /// The order to go to after [order]: the first that needs the cashier,
+  /// then the first being prepared.
+  CashierOrder? _after(CashierOrder order) =>
+      QueueGroup.sorted(_controller.orders)
+          .where(
+            (next) =>
+                next.id != order.id &&
+                (QueueGroup.of(next) == QueueGroup.yours ||
+                    QueueGroup.of(next) == QueueGroup.preparing),
+          )
+          .firstOrNull;
+
+  Future<void> _print(CashierOrder order, StoreTicket ticket) async {
+    final problem = await _controller.requestPrint(order, ticket);
+    if (!mounted) return;
+    if (problem != null) return _say(problem, done: false);
+    _say(
+      ticket == StoreTicket.kitchen
+          ? 'طلبنا البون من كمبيوتر المحل.'
+          : 'طلبنا الفاتورة من كمبيوتر المحل.',
+    );
+  }
+
+  /// A cashier who ticks items may have missed one: ask before couriers are
+  /// called. One who does not tick is never asked.
+  Future<bool> _confirmReady(CashierOrder order) async {
+    final ticked = _collected[order.id]?.length ?? 0;
+    final left = order.items.length - ticked;
+    if (ticked == 0 || left <= 0) return true;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          'لسه ${arabicCount(left, one: 'صنف واحد', two: 'صنفين', few: 'أصناف', many: 'صنف')} من غير علامة',
+          style: cashierText(18, weight: FontWeight.w800),
+        ),
+        content: Text(
+          'لو الطلب جاهز هنبلّغ المناديب دلوقتي.',
+          style: cashierText(14, color: CashierColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text('أكمّل التحضير', style: cashierText(15)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: CashierColors.green,
+              minimumSize: const Size(0, 48),
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              'الطلب جاهز',
+              style: cashierText(15, color: Colors.white),
+            ),
+          ),
+        ],
       ),
     );
+    return sure == true;
+  }
+
+  Future<void> _advance(CashierOrder order, CashierStage next) async {
+    if (next == CashierStage.ready && !await _confirmReady(order)) return;
+    setState(() => _arrived.remove(order.id));
+    final problem = await _controller.advance(order, next);
+    if (!mounted) return;
+    if (problem != null) return _say(problem, done: false);
+    if (next == CashierStage.ready) _collected.remove(order.id);
+    if (next == CashierStage.ready) {
+      _say('الطلب جاهز، وبلّغنا المناديب.');
+    } else {
+      // Straight to what has to be prepared.
+      _open(order);
+    }
   }
 
   Future<void> _pickCourier(CashierOrder order) async {
@@ -144,24 +244,15 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   }
 
   Future<void> _handOver(CashierOrder order) async {
-    final code = await showDialog<String>(
+    final done = await showDialog<bool>(
       context: context,
-      builder: (_) => HandoverCodeDialog(order: order),
-    );
-    if (code == null || !mounted) return;
-    final problem = await _controller.handOver(order, code);
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        backgroundColor: problem == null ? const Color(0xFF047857) : null,
-        content: Text(
-          problem ?? 'اتسلّم الطلب #${order.orderNumber} للمندوب.',
-          style: _text(13, color: Colors.white),
-        ),
+      builder: (_) => HandoverCodeDialog(
+        order: order,
+        onConfirm: (code) => _controller.handOver(order, code),
       ),
     );
+    if (done != true || !mounted) return;
+    _say('اتسلّم الطلب للمندوب.');
   }
 
   Future<void> _openDashboard() async {
@@ -173,37 +264,29 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     } catch (_) {}
   }
 
-  Future<void> _openWork() async {
-    final service = _controller.service;
-    final storeId = widget.profile.storeId;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CashierWorkScreen(
-          storeName: widget.profile.storeName,
-          load: (from, to) => service.workReport(storeId, from: from, to: to),
-        ),
-      ),
-    );
-  }
+  Widget _work() => CashierWorkScreen(
+    storeName: widget.profile.storeName,
+    load: (from, to) => _controller.service.workReport(
+      widget.profile.storeId,
+      from: from,
+      to: to,
+    ),
+  );
 
-  Future<void> _openAccount() async {
+  Widget _account() {
     final auth = context.read<AuthProvider>();
     final user = auth.currentUser;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CashierAccountScreen(
-          userId: auth.authenticatedUserId ?? user?.id ?? '',
-          name: user?.name ?? '',
-          email: user?.email ?? '',
-          phone: user?.phone ?? '',
-          avatarUrl: user?.avatarUrl,
-          storeName: widget.profile.storeName,
-          onSignOut: _signOut,
-          onOpenDashboard: _openDashboard,
-          onSaveProfile: auth.saveOwnDetails,
-          alerts: widget.alerts,
-        ),
-      ),
+    return CashierAccountScreen(
+      userId: auth.authenticatedUserId ?? user?.id ?? '',
+      name: user?.name ?? '',
+      email: user?.email ?? '',
+      phone: user?.phone ?? '',
+      avatarUrl: user?.avatarUrl,
+      storeName: widget.profile.storeName,
+      onSignOut: _signOut,
+      onOpenDashboard: _openDashboard,
+      onSaveProfile: auth.saveOwnDetails,
+      alerts: widget.alerts,
     );
   }
 
@@ -220,477 +303,358 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     super.dispose();
   }
 
+  /// From this width an open order stands beside the list.
+  static const _splitWidth = 840.0;
+
+  /// From this width the sections move from the bottom to the side.
+  static const _railWidth = 600.0;
+
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: _tabs.length,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF6F7F9),
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          titleSpacing: 16,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.profile.storeName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _text(17, weight: FontWeight.w800),
-              ),
-              Text('الكاشير', style: _text(12, color: _muted)),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'تحديث',
-              onPressed: _controller.refresh,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-            IconButton(
-              key: const ValueKey('cashier-work'),
-              tooltip: 'شغلي',
-              onPressed: _openWork,
-              icon: const Icon(Icons.assignment_turned_in_rounded),
-            ),
-            IconButton(
-              key: const ValueKey('cashier-account'),
-              tooltip: 'حسابي',
-              onPressed: _openAccount,
-              icon: const Icon(Icons.account_circle_rounded),
-            ),
-          ],
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(48),
-            child: ListenableBuilder(
-              listenable: _controller,
-              builder: (context, _) => TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                labelColor: _orange,
-                unselectedLabelColor: _muted,
-                indicatorColor: _orange,
-                labelStyle: _text(14, weight: FontWeight.w800),
-                unselectedLabelStyle: _text(14, weight: FontWeight.w700),
-                tabs: [
-                  for (final (stage, label) in _tabs)
-                    Tab(
-                      text: _controller.loaded
-                          ? '$label (${_controller.ordersIn(stage).length})'
-                          : label,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        body: ListenableBuilder(
+    final wide = MediaQuery.sizeOf(context).width >= _railWidth;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: PopScope(
+        canPop: _page == 0 && (_openId == null || _split(context)),
+        onPopInvokedWithResult: (popped, _) {
+          if (popped) return;
+          setState(() => _page == 0 ? _openId = null : _page = 0);
+        },
+        child: ListenableBuilder(
           listenable: _controller,
           builder: (context, _) {
-            if (!_controller.loaded) {
-              if (_controller.error != null) {
-                return _Message(
-                  icon: Icons.wifi_off_rounded,
-                  text: _controller.error!,
-                  action: ('إعادة المحاولة', _controller.refresh),
-                );
-              }
-              return const Center(child: CircularProgressIndicator());
-            }
-            return TabBarView(
+            final page = Column(
               children: [
-                for (final (stage, _) in _tabs)
-                  _OrderList(
-                    orders: _controller.ordersIn(stage),
-                    stage: stage,
-                    busy: _controller.isBusy,
-                    onAdvance: _advance,
-                    onHandOver: _handOver,
-                    onPickCourier: _pickCourier,
-                    onLocateCourier: (order) =>
-                        _controller.service.courierPosition(order.id),
-                    onRefresh: _controller.refresh,
-                    error: _controller.error,
+                _arrival(),
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: _arrivedOrder != null,
+                    child: switch (_page) {
+                      1 => _work(),
+                      2 => _account(),
+                      _ => _orders(),
+                    },
                   ),
+                ),
               ],
+            );
+            return Scaffold(
+              backgroundColor: CashierColors.canvas,
+              body: wide
+                  ? Row(
+                      children: [
+                        SafeArea(child: _rail()),
+                        const VerticalDivider(
+                          width: 1,
+                          color: CashierColors.line,
+                        ),
+                        Expanded(child: page),
+                      ],
+                    )
+                  : page,
+              // An order on a phone takes the screen: its own step is there.
+              bottomNavigationBar: wide || (_page == 0 && _openOrder != null)
+                  ? null
+                  : _bar(),
             );
           },
         ),
       ),
     );
   }
-}
 
-class _OrderList extends StatelessWidget {
-  const _OrderList({
-    required this.orders,
-    required this.stage,
-    required this.busy,
-    required this.onAdvance,
-    required this.onHandOver,
-    required this.onPickCourier,
-    required this.onRefresh,
-    this.onLocateCourier,
-    this.error,
-  });
+  static const _sections = [
+    (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'الطلبات'),
+    (
+      Icons.assignment_turned_in_outlined,
+      Icons.assignment_turned_in_rounded,
+      'شغلي',
+    ),
+    (Icons.account_circle_outlined, Icons.account_circle_rounded, 'حسابي'),
+  ];
 
-  final List<CashierOrder> orders;
-  final CashierStage stage;
-  final bool Function(String orderId) busy;
-  final Future<void> Function(CashierOrder, CashierStage) onAdvance;
-  final Future<void> Function(CashierOrder) onHandOver;
-  final Future<void> Function(CashierOrder) onPickCourier;
-  final Future<CourierOnTheWay?> Function(CashierOrder)? onLocateCourier;
-  final Future<void> Function() onRefresh;
-  final String? error;
-
-  static const _empty = {
-    CashierStage.received:
-        'مفيش طلبات جديدة دلوقتي. أول ما يوصل طلب هتسمع تنبيه.',
-    CashierStage.preparing: 'مفيش طلبات قيد التحضير.',
-    CashierStage.ready: 'مفيش طلبات مستنية مندوب.',
-    CashierStage.withCourier: 'مفيش طلبات مع المناديب دلوقتي.',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
-        children: [
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                'آخر تحديث فشل: $error',
-                style: _text(12, color: const Color(0xFFBE123C)),
-              ),
-            ),
-          if (orders.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 80),
-              child: _Message(
-                icon: Icons.receipt_long_rounded,
-                text: _empty[stage]!,
-              ),
-            ),
-          for (final order in orders)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: CashierOrderCard(
-                order: order,
-                busy: busy(order.id),
-                onAdvance: (next) => onAdvance(order, next),
-                onHandOver: () => onHandOver(order),
-                onPickCourier: () => onPickCourier(order),
-                locateCourier: onLocateCourier == null
-                    ? null
-                    : () => onLocateCourier!(order),
-              ),
-            ),
-        ],
+  /// What needs the cashier stays in sight from every section.
+  Widget _sectionIcon(int index, IconData icon) {
+    final waiting = _controller.orders
+        .where((order) => QueueGroup.of(order) == QueueGroup.yours)
+        .length;
+    return Badge(
+      isLabelVisible: index == 0 && waiting > 0,
+      backgroundColor: CashierColors.red,
+      label: Text(
+        '$waiting',
+        style: cashierText(12, color: Colors.white).copyWith(height: 1.2),
       ),
+      child: Icon(icon),
     );
   }
-}
 
-/// One order as the cashier handles it: what to prepare, and the next step.
-class CashierOrderCard extends StatelessWidget {
-  const CashierOrderCard({
-    super.key,
-    required this.order,
-    required this.onAdvance,
-    this.onHandOver,
-    this.onPickCourier,
-    this.locateCourier,
-    this.busy = false,
-    this.now,
-  });
-
-  final CashierOrder order;
-  final bool busy;
-  final void Function(CashierStage next) onAdvance;
-
-  /// Asks for the courier's code; null hides the button.
-  final VoidCallback? onHandOver;
-
-  /// Opens the courier choice; null hides the button.
-  final VoidCallback? onPickCourier;
-
-  /// Where the courier coming for the order is; null hides the map.
-  final Future<CourierOnTheWay?> Function()? locateCourier;
-
-  /// Tests fix the clock.
-  final DateTime? now;
-
-  String _age() {
-    final minutes = (now ?? DateTime.now())
-        .difference(order.createdAt)
-        .inMinutes;
-    if (minutes < 1) return 'دلوقتي';
-    if (minutes < 60) return 'من $minutes دقيقة';
-    return 'من ${minutes ~/ 60} ساعة';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: order.stage == CashierStage.received ? _orange : _line,
-          width: order.stage == CashierStage.received ? 1.5 : 1,
+  Widget _bar() => NavigationBarTheme(
+    data: NavigationBarThemeData(
+      labelTextStyle: WidgetStatePropertyAll(cashierText(13)),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? CashierColors.orangeText
+              : CashierColors.muted,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    ),
+    child: NavigationBar(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      indicatorColor: CashierColors.orangeSoft,
+      selectedIndex: _page,
+      onDestinationSelected: (page) => setState(() => _page = page),
+      destinations: [
+        for (final (index, (icon, active, label)) in _sections.indexed)
+          NavigationDestination(
+            key: ValueKey('cashier-section-$index'),
+            icon: _sectionIcon(index, icon),
+            selectedIcon: _sectionIcon(index, active),
+            label: label,
+          ),
+      ],
+    ),
+  );
+
+  Widget _rail() => NavigationRail(
+    backgroundColor: CashierColors.canvas,
+    indicatorColor: CashierColors.orangeSoft,
+    labelType: NavigationRailLabelType.all,
+    selectedIconTheme: const IconThemeData(color: CashierColors.orangeText),
+    unselectedIconTheme: const IconThemeData(color: CashierColors.muted),
+    selectedLabelTextStyle: cashierText(13),
+    unselectedLabelTextStyle: cashierText(13, color: CashierColors.muted),
+    selectedIndex: _page,
+    onDestinationSelected: (page) => setState(() => _page = page),
+    destinations: [
+      for (final (index, (icon, active, label)) in _sections.indexed)
+        NavigationRailDestination(
+          icon: _sectionIcon(index, icon),
+          selectedIcon: _sectionIcon(index, active),
+          label: Text(label),
+        ),
+    ],
+  );
+
+  bool _split(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= _splitWidth;
+
+  CashierOrder? get _openOrder =>
+      _controller.orders.where((order) => order.id == _openId).firstOrNull;
+
+  /// The oldest new order that is not already open.
+  CashierOrder? get _arrivedOrder => _controller
+      .ordersIn(CashierStage.received)
+      .where((order) => _arrived.contains(order.id) && order.id != _openId)
+      .firstOrNull;
+
+  /// A new order, above whatever the cashier is doing. On the list itself it
+  /// is already in sight.
+  Widget _arrival() {
+    final order = _arrivedOrder;
+    if (order == null) return const SizedBox.shrink();
+    return Material(
+      key: const ValueKey('cashier-arrival'),
+      color: CashierColors.ink,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
+          child: Row(
             children: [
               Expanded(
-                child: Text(
-                  '#${order.orderNumber}',
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.right,
-                  style: _text(20, weight: FontWeight.w900),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(_age(), style: _text(12, color: _muted)),
-            ],
-          ),
-          Text(
-            '${order.items.length} صنف · ${order.pieces} قطعة',
-            style: _text(12, color: _muted),
-          ),
-          const Divider(height: 18, color: _line),
-          for (final item in order.items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    constraints: const BoxConstraints(minWidth: 38),
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      border: Border.all(color: _ink, width: 2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${item.quantity}×',
-                      textDirection: TextDirection.ltr,
-                      style: _text(16, weight: FontWeight.w900),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.name,
-                          style: _text(15, weight: FontWeight.w800),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'طلب جديد \u2066#${order.shortNumber}\u2069',
+                        style: cashierText(
+                          16,
+                          color: Colors.white,
+                          weight: FontWeight.w800,
                         ),
-                        for (final option in item.options)
-                          Text(
-                            '- $option',
-                            style: _text(13, color: const Color(0xFF374151)),
-                          ),
-                        if (item.notes.isNotEmpty)
-                          Text(
-                            'ملاحظة: ${item.notes}',
-                            style: _text(
-                              13,
-                              color: const Color(0xFFB45309),
-                              weight: FontWeight.w800,
-                            ),
-                          ),
-                      ],
-                    ),
+                      ),
+                      Text(
+                        orderSummary(order),
+                        style: cashierText(13, color: const Color(0xFFCBD5E1)),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          if (order.notes.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(top: 4, bottom: 4),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFCD34D)),
-              ),
-              child: Text(
-                'ملاحظات الطلب: ${order.notes}',
-                style: _text(13, weight: FontWeight.w800),
-              ),
-            ),
-          if (order.issueOpen)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'فيه مشكلة مفتوحة على الطلب ده. راجعها من لوحة المتجر.',
-                style: _text(12, color: const Color(0xFFBE123C)),
-              ),
-            ),
-          const SizedBox(height: 10),
-          _footer(),
-        ],
-      ),
-    );
-  }
-
-  Widget _footer() {
-    switch (order.stage) {
-      case CashierStage.received:
-        if (!order.paymentReady) {
-          return _Note('مستني تأكيد الدفع الإلكتروني قبل التحضير.');
-        }
-        return _ActionButton(
-          label: 'قبول وبدء التحضير',
-          busy: busy,
-          onPressed: () => onAdvance(CashierStage.preparing),
-        );
-      case CashierStage.preparing:
-        return _ActionButton(
-          label: 'الطلب جاهز للتسليم',
-          busy: busy,
-          color: const Color(0xFF047857),
-          onPressed: () => onAdvance(CashierStage.ready),
-        );
-      case CashierStage.ready:
-        if (order.courierName.isEmpty) {
-          if (onPickCourier == null || !order.paymentReady) {
-            return _Note('جاهز، ومستني مندوب يقبل الطلب.');
-          }
-          return _ActionButton(
-            label: 'اختيار مندوب',
-            busy: busy,
-            color: _orange,
-            onPressed: onPickCourier!,
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _CourierLine(order: order, text: 'المندوب جاي يستلم'),
-            if (locateCourier != null) ...[
-              const SizedBox(height: 8),
-              CashierCourierTracker(
-                key: ValueKey('cashier-tracker-${order.id}'),
-                locate: locateCourier!,
-              ),
-            ],
-            if (onHandOver != null) ...[
-              const SizedBox(height: 8),
-              _ActionButton(
-                label: 'تسليم للمندوب بالكود',
-                busy: busy,
-                color: _ink,
-                onPressed: onHandOver!,
-              ),
-            ],
-          ],
-        );
-      case CashierStage.withCourier:
-        return _CourierLine(order: order, text: 'استلمه المندوب');
-      case CashierStage.done:
-        return const SizedBox.shrink();
-    }
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.label,
-    required this.onPressed,
-    this.busy = false,
-    this.color = _orange,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-  final bool busy;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 54,
-      child: FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: color,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        onPressed: busy ? null : onPressed,
-        child: busy
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: Colors.white,
                 ),
-              )
-            : Text(
-                label,
-                style: _text(16, color: Colors.white, weight: FontWeight.w800),
               ),
+              FilledButton(
+                key: const ValueKey('cashier-arrival-open'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: CashierColors.orange,
+                  minimumSize: const Size(72, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () => _open(order),
+                child: Text(
+                  'افتحه',
+                  style: cashierText(
+                    16,
+                    color: Colors.white,
+                    weight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'بعدين',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => setState(() => _arrived.remove(order.id)),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
-}
 
-class _Note extends StatelessWidget {
-  const _Note(this.text);
-  final String text;
+  Widget _order(CashierOrder order, {required bool beside}) {
+    final next = _after(order);
+    return CashierOrderPage(
+      // A new page for each order, so it opens at its top.
+      key: ValueKey('cashier-page-${order.id}'),
+      order: order,
+      step: _stepOf(order),
+      busy: _controller.isBusy(order.id),
+      collected: _collected[order.id] ?? const {},
+      onToggleItem: (index) => _toggleItem(order, index),
+      onPrint: order.stage == CashierStage.received
+          ? null
+          : (ticket) => _print(order, ticket),
+      locateCourier: () => _controller.service.courierPosition(order.id),
+      next: beside ? null : next,
+      onNext: next == null ? null : () => _open(next),
+      onClose: beside ? null : () => _open(null),
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: const Color(0xFFF3F4F6),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Text(text, style: _text(13, color: _muted)),
-  );
-}
-
-class _CourierLine extends StatelessWidget {
-  const _CourierLine({required this.order, required this.text});
-  final CashierOrder order;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _orders() {
+    final open = _openOrder;
+    if (!_split(context)) {
+      return open == null ? _queue() : _order(open, beside: false);
+    }
+    final shown = open ?? QueueGroup.sorted(_controller.orders).firstOrNull;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CourierPhoto(url: order.courierAvatarUrl, size: 40),
-        const SizedBox(width: 10),
+        SizedBox(width: 380, child: _queue(openId: shown?.id)),
+        const VerticalDivider(width: 1, color: CashierColors.line),
         Expanded(
-          child: Text(
-            order.courierName.isEmpty ? text : '$text: ${order.courierName}',
-            style: _text(14, weight: FontWeight.w800),
-          ),
+          child: shown == null
+              ? const SizedBox.shrink()
+              : _order(shown, beside: true),
         ),
-        if (order.courierPhone.isNotEmpty)
-          IconButton.filledTonal(
-            tooltip: 'اتصال بالمندوب',
-            onPressed: () =>
-                launchUrl(Uri(scheme: 'tel', path: order.courierPhone)),
-            icon: const Icon(Icons.call_rounded),
-          ),
       ],
     );
   }
+
+  Widget _queue({String? openId}) => Scaffold(
+    backgroundColor: CashierColors.canvas,
+    appBar: AppBar(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      titleSpacing: 16,
+      title: Text(
+        widget.profile.storeName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: cashierText(18, weight: FontWeight.w800),
+      ),
+      actions: [
+        IconButton(
+          tooltip: 'تحديث',
+          onPressed: _controller.refresh,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+        const SizedBox(width: 4),
+      ],
+    ),
+    body: _ordersBody(openId),
+  );
+
+  Widget _ordersBody(String? openId) {
+    if (!_controller.loaded) {
+      if (_controller.error != null) {
+        return Center(
+          child: _Message(
+            icon: Icons.wifi_off_rounded,
+            text: _controller.error!,
+            action: ('إعادة المحاولة', _controller.refresh),
+          ),
+        );
+      }
+      return const Center(
+        child: CircularProgressIndicator(color: CashierColors.orange),
+      );
+    }
+    return Column(
+      children: [
+        if (_controller.error != null)
+          _Outdated(problem: _controller.error!, onRetry: _controller.refresh),
+        Expanded(
+          child: CashierQueue(
+            orders: _controller.orders,
+            stepOf: _stepOf,
+            isBusy: _controller.isBusy,
+            onOpen: _open,
+            onRefresh: _controller.refresh,
+            openId: openId,
+            collected: _collected,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The last refresh failed: what is on screen may be old.
+class _Outdated extends StatelessWidget {
+  const _Outdated({required this.problem, required this.onRetry});
+  final String problem;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: CashierColors.redSoft,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.sync_problem_rounded,
+            size: 20,
+            color: CashierColors.red,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'الطلبات دي مش محدّثة. $problem',
+              style: cashierText(13, color: CashierColors.red),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: onRetry,
+            child: Text(
+              'حاول تاني',
+              style: cashierText(14, color: CashierColors.red),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Message extends StatelessWidget {
@@ -711,84 +675,17 @@ class _Message extends StatelessWidget {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: _text(14, color: _muted),
+            style: cashierText(14, color: CashierColors.muted),
           ),
           if (action != null) ...[
             const SizedBox(height: 14),
             OutlinedButton(
               onPressed: action!.$2,
-              child: Text(action!.$1, style: _text(14)),
+              child: Text(action!.$1, style: cashierText(14)),
             ),
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Asks the cashier for the 4-digit code shown in the courier's app.
-class HandoverCodeDialog extends StatefulWidget {
-  const HandoverCodeDialog({super.key, required this.order});
-  final CashierOrder order;
-
-  @override
-  State<HandoverCodeDialog> createState() => _HandoverCodeDialogState();
-}
-
-class _HandoverCodeDialogState extends State<HandoverCodeDialog> {
-  final _code = TextEditingController();
-
-  @override
-  void dispose() {
-    _code.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ready = RegExp(r'^[0-9]{4}$').hasMatch(_code.text);
-    return AlertDialog(
-      title: Text('كود التسليم', style: _text(18, weight: FontWeight.w800)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'اطلب من ${widget.order.courierName.isEmpty ? 'المندوب' : widget.order.courierName} الكود اللي ظاهر في تطبيقه للطلب #${widget.order.orderNumber}.',
-            style: _text(13, color: _muted),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _code,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            textAlign: TextAlign.center,
-            textDirection: TextDirection.ltr,
-            maxLength: 4,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            style: _text(30, weight: FontWeight.w900),
-            decoration: const InputDecoration(
-              counterText: '',
-              hintText: '----',
-            ),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) {
-              if (ready) Navigator.of(context).pop(_code.text);
-            },
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text('إلغاء', style: _text(14)),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: _orange),
-          onPressed: ready ? () => Navigator.of(context).pop(_code.text) : null,
-          child: Text('تأكيد التسليم', style: _text(14, color: Colors.white)),
-        ),
-      ],
     );
   }
 }

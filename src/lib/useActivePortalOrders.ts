@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { operationsApi } from './operationsApi';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 import { matchStoreId } from '../utils/storeAssets';
+import { printAgent } from './printAgent';
 
 function mapSupabaseOrder(row: any) {
   const rawItems = Array.isArray(row.items) && row.items.length > 0
@@ -56,6 +57,7 @@ function mapSupabaseOrder(row: any) {
     courierName: row.courier_name || row.courierName || undefined,
     courierPhone: row.courier_phone || row.courierPhone || undefined,
     createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+    updatedAt: row.updated_at || undefined,
   };
 }
 
@@ -200,7 +202,8 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
     document.addEventListener('visibilitychange', visible);
     // Safety-net polling: light when Realtime is subscribed, faster only if Realtime is disconnected
     const timer = setInterval(() => {
-      if (document.hidden || !navigator.onLine) return;
+      // Sangoub Printer works hidden in the tray: its orders must keep coming.
+      if ((document.hidden && !printAgent()) || !navigator.onLine) return;
       const minAge = liveConnected ? 60_000 : 15_000;
       if (Date.now() - lastLoadedAt >= minAge) void load();
     }, 15_000);

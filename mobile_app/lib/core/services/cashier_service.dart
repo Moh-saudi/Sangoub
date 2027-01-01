@@ -78,6 +78,39 @@ class CashierItem {
   }
 }
 
+/// A paper the store prints for an order.
+enum StoreTicket { kitchen, customer }
+
+/// How the last print of a ticket went, as the store computer said.
+enum PrintOutcome { waiting, printed, failed, missed }
+
+class TicketPrint {
+  const TicketPrint({
+    required this.ticket,
+    required this.outcome,
+    required this.at,
+    this.error = '',
+  });
+
+  static TicketPrint? fromMap(Map<String, dynamic> map) {
+    final ticket = StoreTicket.values.asNameMap()['${map['ticket']}'];
+    final outcome = PrintOutcome.values.asNameMap()['${map['state']}'];
+    final at = DateTime.tryParse('${map['at'] ?? ''}')?.toLocal();
+    if (ticket == null || outcome == null || at == null) return null;
+    return TicketPrint(
+      ticket: ticket,
+      outcome: outcome,
+      at: at,
+      error: '${map['error'] ?? ''}'.trim(),
+    );
+  }
+
+  final StoreTicket ticket;
+  final PrintOutcome outcome;
+  final DateTime at;
+  final String error;
+}
+
 class CashierOrder {
   const CashierOrder({
     required this.id,
@@ -93,6 +126,7 @@ class CashierOrder {
     this.paymentReady = true,
     this.issueOpen = false,
     this.total = 0,
+    this.prints,
   });
 
   factory CashierOrder.fromMap(Map<String, dynamic> map, String storeId) {
@@ -120,6 +154,15 @@ class CashierOrder {
       paymentReady: map['paymentReady'] != false,
       issueOpen: map['issueOpen'] == true,
       total: map['total'] is num ? (map['total'] as num).toDouble() : 0,
+      prints: map['prints'] is List
+          ? (map['prints'] as List)
+                .whereType<Map>()
+                .map(
+                  (row) => TicketPrint.fromMap(Map<String, dynamic>.from(row)),
+                )
+                .nonNulls
+                .toList()
+          : null,
     );
   }
 
@@ -155,6 +198,35 @@ class CashierOrder {
   final bool paymentReady;
   final bool issueOpen;
   final double total;
+
+  /// The last print of each ticket; null when the server does not say.
+  final List<TicketPrint>? prints;
+
+  TicketPrint? printOf(StoreTicket ticket) =>
+      prints?.where((print) => print.ticket == ticket).firstOrNull;
+
+  /// The few characters staff call an order by: the end of a long number.
+  String get shortNumber {
+    final plain = orderNumber.replaceFirst(RegExp('^SNG-'), '');
+    return plain.length > 6 ? plain.substring(plain.length - 4) : plain;
+  }
+
+  CashierOrder atStage(CashierStage stage) => CashierOrder(
+    id: id,
+    orderNumber: orderNumber,
+    stage: stage,
+    createdAt: createdAt,
+    items: items,
+    notes: notes,
+    customerName: customerName,
+    courierName: courierName,
+    courierPhone: courierPhone,
+    courierAvatarUrl: courierAvatarUrl,
+    paymentReady: paymentReady,
+    issueOpen: issueOpen,
+    total: total,
+    prints: prints,
+  );
 
   int get pieces => items.fold(0, (sum, item) => sum + item.quantity);
 }
@@ -511,6 +583,18 @@ class CashierService {
         'storeId': storeId,
         'next': next == CashierStage.ready ? 'ready' : 'preparing',
       });
+
+  /// Asks the store computer to print a ticket, for the first time or again.
+  Future<void> requestPrint(
+    String orderId,
+    String storeId,
+    StoreTicket ticket,
+  ) => _operation({
+    'action': 'print-request',
+    'orderId': orderId,
+    'storeId': storeId,
+    'ticket': ticket.name,
+  });
 
   Future<DispatchState> dispatchState(String orderId, String storeId) async =>
       DispatchState.fromMap(

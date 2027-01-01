@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dueTickets, PrintedTickets } from './printAgent.ts';
+import { dueTickets, PrintedTickets, staleTickets } from './printAgent.ts';
 
 const order = (id: string, kitchen: string, orderStatus = 'preparing') =>
   ({ id, orderNumber: id, orderStatus, storeIds: ['s1'], kitchenStatus: { s1: kitchen } }) as any;
@@ -32,4 +32,15 @@ test('printed tickets are remembered', () => {
   printed.add(['c']);
   assert.equal(printed.has('a'), false);
   assert.equal(printed.has('c'), true);
+});
+
+test('a ticket accepted while the dashboard was closed still prints', () => {
+  const now = Date.parse('2027-01-02T12:00:00Z');
+  const at = (minutes: number) => ({ ...order('a', 'preparing'), updatedAt: new Date(now - minutes * 60_000).toISOString() });
+  const due = (minutes: number) => dueTickets([at(minutes)], 's1', { autoKitchen: true, autoCustomer: true });
+  assert.equal(staleTickets(due(20), false, now).length, 0);
+  assert.equal(staleTickets(due(200), false, now).length, 1);
+  // A computer that never printed here starts with what has just moved.
+  assert.equal(staleTickets(due(5), true, now).length, 0);
+  assert.equal(staleTickets(due(20), true, now).length, 1);
 });

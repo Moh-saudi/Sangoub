@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/core/services/courier_ring_notification.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_courier_tracker.dart';
-import 'package:sangoub_customer_app/screens/cashier/cashier_home_screen.dart';
+import 'package:sangoub_customer_app/screens/cashier/cashier_order_page.dart';
 
 import 'bundled_fonts.dart';
 
@@ -88,10 +88,10 @@ void main() {
       'items': [],
     }, 'store-1');
     await tester.pumpWidget(
-      _app(
-        CashierOrderCard(
+      MaterialApp(
+        home: CashierOrderPage(
           order: order,
-          onAdvance: (_) {},
+          step: null,
           locateCourier: () async {
             asked++;
             return null;

@@ -146,3 +146,16 @@ When preparing the next iOS / TestFlight release:
     - «حسابي» in cashier mode has «تعديل بياناتي». The email, the store and the permissions stay with the administration. The photo is the account owner's, never the store's logo.
     - A courier without a photo sees a reminder he can close, and changes his picture straight from the camera badge.
     - On the site: the accounts table no longer shows the store's logo as the person's photo, and a photo uploaded there is stored properly instead of being cut. No SQL migration is needed.
+16. **Cashier orders in one list (added after `1.0.14+47`, needs the next build):**
+    - The stage tabs are gone. «الطلبات» is one list: what needs the cashier first (new orders, ready ones without a courier), then preparing, then waiting for a courier; orders that left are folded.
+    - An order opens in its own page with its four steps, items, papers and courier, and the next step fixed at the bottom. Accepting opens it, and «الطلب اللي بعده» goes on. From 840 px the list stands beside the open order.
+    - A new order is announced above whatever is open.
+    - «الطلبات», «شغلي» and «حسابي» are labelled sections (bottom bar on a phone, side rail from 600 px), with the number of orders that need the cashier always in sight.
+    - An order warns in amber, then red, by its age: new 5/10 minutes, preparing 20/35, ready 30/45 (`OrderWait` in `cashier_order_parts.dart`).
+    - While preparing, the cashier can tick each item. If some were ticked and others missed, the app asks before couriers are called. Ticks stay on that phone until the app closes.
+    - A wrong handover code is said inside the dialog.
+17. **Kitchen ticket printing fixed, and printing again (dashboard: on deploy; phone: needs the next build):**
+    - Sangoub Printer now prints the kitchen ticket of an order accepted while the dashboard was closed, reloading, hidden or busy printing. A failed ticket is tried three times, then shown in the dashboard with «اطبع تاني».
+    - The kitchen ticket prints on acceptance and the invoice when ready. The receipt window has a button for each.
+    - The cashier's phone shows how each paper printed and asks the store computer to print it again. A repeated kitchen ticket is marked «نسخة تانية من نفس الطلب».
+    - Needs `supabase/migrations/20270102090000_store_print_jobs.sql`. Until it is applied, the phone hides the papers and automatic printing still works.
