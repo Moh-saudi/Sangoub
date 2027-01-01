@@ -8,6 +8,8 @@ This file is the single source of truth for mobile release versions, locally bui
 
 | Version | Build | Base Commit | Android Status | iOS Status | Notes |
 | --- | --- | --- | --- | --- | --- |
+| `1.0.14+49` | `49` | `main` after the courier redesign | Not built | TestFlight upload, build number given to the workflow (`pubspec.yaml` stays at `47`) | Cashier and courier on the shared design. See note 18 |
+| `1.0.14+48` | `48` | `5f53a47` | Not built | In TestFlight (2027-01-01) | Uploaded with the workflow's build number |
 | `1.0.14+47` | `47` | `7ad032e` | Built locally & signed (`AAB`), to replace `45` in the Production release before review | **Pending** (align with Android `1.0.14+47`) | AAB `D:\Sangoub-release\sangoub-1.0.14-47.aab`, SHA-256 `93093bdc7c14f56bdc249c6243dc647bea631f41f031180d4f18cc83e6359d15`. Adds the courier's account with Sangoub, the ringing courier request (server rings builds `47`+ only), the cashier's courier map and zone delivery prices at checkout. Built without `--obfuscate` |
 | `1.0.14+45` | `45` | `e50629e` | **Superseded by `47`** (in a Production draft, not sent for review) | **Pending** (align with Android `1.0.14+45`) | Supersedes Play Production `versionCode 44`; keep `public/app/android-version.json` at `32` until build `45` is live on Play |
 | `1.0.14+33` | `33` | `d04cb4d` | **Superseded (not uploaded)** | Superseded | Play Production already had `versionCode 44`, so `33 < 44` could not upgrade existing users |
@@ -159,3 +161,8 @@ When preparing the next iOS / TestFlight release:
     - The kitchen ticket prints on acceptance and the invoice when ready. The receipt window has a button for each, and none that prints both.
     - The cashier's phone shows how each paper printed and asks the store computer to print it again. A repeated kitchen ticket is marked «نسخة تانية من نفس الطلب».
     - Needs `supabase/migrations/20270102090000_store_print_jobs.sql`. Until it is applied, the phone hides the papers and automatic printing still works.
+18. **Courier app on the shared design, tips and percentages (added after iOS build `48`, needs build `49` or later):**
+    - Courier screens use `lib/design` like the cashier's: pages are swiped, the bell opens a curtain under the header, the store's logo stands on the map, and the next step is fixed at the bottom.
+    - The courier sees the customer's tip on the order, in history and in earnings. The store's screens, papers and totals leave it out.
+    - A nearby order says only what the courier earns. Sangoub's percentage appears in the courier's account only; the server no longer sends it, so installed builds stop showing it too.
+    - An administrator sets a percentage per courier in «حسابات المناديب». Needs `supabase/migrations/20270104090000_courier_own_commission.sql` (applied 2027-01-02).
