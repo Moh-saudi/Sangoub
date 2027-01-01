@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { overCashLimit, settlementAmount } from './courierAccounts.ts';
+import { overCashLimit, readCommissionPercent, settlementAmount } from './courierAccounts.ts';
 import { readDeliveryPricingSettings } from '../src/utils/serviceZones.ts';
 
 const balance = (cashHeld: number) => ({ courierId: 'c', balance: -cashHeld, trips: 3, cashHeld, lastSettlementAt: null });
@@ -19,6 +19,13 @@ test('cash paid in by the courier raises the balance; a payout to the courier lo
   assert.throws(() => settlementAmount({ amount: 0, direction: 'from-courier', method: 'cash' }));
   assert.throws(() => settlementAmount({ amount: 10, direction: 'sideways', method: 'cash' }));
   assert.throws(() => settlementAmount({ amount: 10, direction: 'to-courier', method: 'gold' }));
+});
+
+test('a courier percentage is between 0 and 50, and empty means the general one', () => {
+  assert.equal(readCommissionPercent(12.5), 12.5);
+  assert.equal(readCommissionPercent(0), 0);
+  assert.equal(readCommissionPercent(null), null);
+  for (const bad of [-1, 51, NaN, '10', '', undefined]) assert.throws(() => readCommissionPercent(bad));
 });
 
 test('the commission and cash limit are kept with the delivery settings, and bad values refused', () => {

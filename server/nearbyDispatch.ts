@@ -188,7 +188,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity, def
     });
   }
   if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
-    return { ...data, requests: await withTripPay(client, data.requests, profile?.store_id) };
+    return { ...data, requests: await withTripPay(client, data.requests, actor.uid, profile?.store_id) };
   }
   if (action === 'nearby-couriers') return withCourierPhotos(client, data);
   if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, actor.uid, defer);
@@ -236,7 +236,7 @@ async function storeCourierRequests(client: ReturnType<typeof supabaseAdminClien
     throw new AdminError(status, message);
   }
   if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
-    return { ...data, requests: await withTripPay(client, data.requests, courierStoreId) };
+    return { ...data, requests: await withTripPay(client, data.requests, courierId, courierStoreId) };
   }
   if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, courierId, defer);
   return data;

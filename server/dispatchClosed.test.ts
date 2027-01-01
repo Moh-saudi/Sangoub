@@ -57,10 +57,18 @@ test('the pay shown in the offer is what the account will record', async () => {
   assert.equal(tripPay(order, 15, 's1'), null, 'a store settles with its own courier');
   assert.equal(tripPay(order, 15, 's2')?.net, 39, 'but not on another store order');
 
-  const client = (error: unknown): any => ({ from: (table: string) => table === 'nearby_dispatch_requests'
-    ? { select: () => ({ in: async () => ({ data: [{ id: 'r1', orders: order }], error }) }) }
-    : { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) } });
+  const config = { strictMode: false, outsideMessage: '', zones: [], pricing: { nearMeters: 1500, farMeters: 10000, extraStopRatio: 0.4, courierCommissionPercent: 15 } };
+  const one = (data: unknown, error: unknown = null) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error }) }) }) });
+  const client = (error: unknown, own: number | null = null, ownError: unknown = null): any => ({ from: (table: string) => ({
+    nearby_dispatch_requests: { select: () => ({ in: async () => ({ data: [{ id: 'r1', orders: order }], error }) }) },
+    delivery_service_coverage: one({ config }),
+    courier_commissions: one(own === null ? null : { percent: own }, ownError),
+  } as any)[table] });
   const requests = [{ id: 'r1' }, { id: 'r2' }];
-  assert.deepEqual(await withTripPay(client(null), requests), [{ id: 'r1', pay: { net: 45, fee: 40, commission: 0, tip: 5 } }, { id: 'r2' }]);
-  assert.deepEqual(await withTripPay(client({ message: 'down' }), requests), requests, 'the offer is shown without it');
+  assert.deepEqual(await withTripPay(client(null), requests, 'c1'), [{ id: 'r1', pay: { net: 39, fee: 34, commission: 0, tip: 5 } }, { id: 'r2' }],
+    'the general percentage is taken off and never sent');
+  assert.equal((await withTripPay(client(null, 10), requests, 'c1'))[0].pay?.net, 41, 'the courier has a percentage of their own');
+  assert.equal((await withTripPay(client(null, 0), requests, 'c1'))[0].pay?.net, 45, 'which may be zero');
+  assert.deepEqual(await withTripPay(client(null, null, { message: 'down' }), requests, 'c1'), requests, 'a wrong amount is never shown');
+  assert.deepEqual(await withTripPay(client({ message: 'down' }), requests, 'c1'), requests, 'the offer is shown without it');
 });

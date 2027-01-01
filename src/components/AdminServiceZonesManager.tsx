@@ -922,12 +922,12 @@ const CourierTermsFields: React.FC<{
       <div>
         <h4 className="text-xs font-black text-slate-900">حساب المناديب المستقلين</h4>
         <p className="text-xs text-slate-500 mt-0.5 leading-5">
-          لا يسري على مناديب المتاجر. البقشيش يذهب كاملًا للمندوب.
+          لا يسري على مناديب المتاجر. الإكرامية تذهب كاملة للمندوب. تقدر تحدد نسبة خاصة لأي مندوب من صفحة حسابات المناديب.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className="block text-xs font-bold text-slate-500 mb-1">عمولة سنجوب من التوصيل (%)</span>
+          <span className="block text-xs font-bold text-slate-500 mb-1">النسبة العامة لسنجوب من التوصيل (%)</span>
           <input
             type="number" min={0} max={50} step={1} dir="ltr"
             value={commissionPercent}

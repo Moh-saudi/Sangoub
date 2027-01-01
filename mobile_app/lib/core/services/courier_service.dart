@@ -38,12 +38,11 @@ class CourierDispatchRequest {
   final CourierTripPay? pay;
 }
 
-/// What the courier earns from the trip, as his account will record it.
+/// What the courier earns from the trip. Sangoub's share is already off it and
+/// is shown in his account only.
 class CourierTripPay {
   const CourierTripPay({
     required this.net,
-    required this.fee,
-    required this.commission,
     required this.tip,
   });
 
@@ -51,15 +50,11 @@ class CourierTripPay {
     double read(String key) => (map[key] as num?)?.toDouble() ?? 0;
     return CourierTripPay(
       net: read('net'),
-      fee: read('fee'),
-      commission: read('commission'),
       tip: read('tip'),
     );
   }
 
   final double net;
-  final double fee;
-  final double commission;
   final double tip;
 }
 

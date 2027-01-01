@@ -161,29 +161,25 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
   }
 }
 
-/// What the courier keeps from this trip, and how it adds up.
+/// What the courier keeps from this trip. Sangoub's share is not mentioned here:
+/// it belongs to his account with Sangoub.
 class _OfferPay extends StatelessWidget {
   const _OfferPay({required this.pay});
   final CourierTripPay pay;
 
   @override
   Widget build(BuildContext context) {
-    final parts = [
-      'توصيل ${courierAmount(pay.fee)}',
-      if (pay.commission > 0) 'ناقص عمولة ${courierAmount(pay.commission)}',
-      if (pay.tip > 0) 'زائد إكرامية ${courierAmount(pay.tip)}',
-    ];
     return Column(
       key: const ValueKey('courier-request-pay'),
       children: [
-        Text('صافي ربحك', style: context.type.body(color: Palette.muted)),
+        Text('هتكسب', style: context.type.body(color: Palette.muted)),
         Text(
           courierShortMoney(pay.net),
           style: context.type.number(color: Palette.success),
         ),
-        if (parts.length > 1)
+        if (pay.tip > 0)
           Text(
-            parts.join('، '),
+            'منهم ${courierShortMoney(pay.tip)} إكرامية من العميل',
             textAlign: TextAlign.center,
             style: context.type.note(),
           ),

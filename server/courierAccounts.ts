@@ -28,6 +28,50 @@ export async function courierAccountSettings(client: Client): Promise<CourierAcc
   };
 }
 
+/** The couriers who have a percentage of their own; the others follow the general one. */
+async function ownCommissions(client: Client): Promise<Map<string, number>> {
+  const { data, error } = await client.from('courier_commissions').select('courier_id,percent');
+  if (error) throw new AdminError(503, 'تعذر تحميل نسب المناديب.');
+  return new Map((data || []).map((row: any) => [row.courier_id as string, Number(row.percent)]));
+}
+
+/** One courier's own percentage, or null when they follow the general one. */
+async function ownCommission(client: Client, courierId: string): Promise<number | null> {
+  const { data, error } = await client.from('courier_commissions').select('percent').eq('courier_id', courierId).maybeSingle();
+  if (error) throw new AdminError(503, 'تعذر تحميل نسبة المندوب.');
+  return data ? Number(data.percent) : null;
+}
+
+/** An empty value returns the courier to the general percentage. */
+export function readCommissionPercent(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 50) {
+    throw new AdminError(400, 'نسبة سنجوب لازم تكون بين 0 و50%.');
+  }
+  return money(value);
+}
+
+export async function setCourierCommission(client: Client, actor: { uid: string; email?: string | null }, input: any) {
+  if (typeof input?.courierId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.courierId)) throw new AdminError(400, 'المندوب غير صالح.');
+  const percent = readCommissionPercent(input.percent);
+  const { data: courier, error: courierError } = await client.from('profiles').select('id,role').eq('id', input.courierId).maybeSingle();
+  if (courierError) throw new AdminError(503, 'تعذر قراءة بيانات المندوب.');
+  if (!courier || !['courier', 'store_courier'].includes(courier.role)) throw new AdminError(404, 'حساب المندوب غير موجود.');
+  const before = await ownCommission(client, courier.id);
+  const { error } = percent === null
+    ? await client.from('courier_commissions').delete().eq('courier_id', courier.id)
+    : await client.from('courier_commissions').upsert({
+      courier_id: courier.id, percent, updated_at: new Date().toISOString(), updated_by: actor.uid,
+    });
+  if (error) throw new AdminError(503, 'تعذر حفظ نسبة المندوب.');
+  const { error: auditError } = await client.from('audit_logs').insert({
+    actor_id: actor.uid, actor_email: actor.email || '', action: 'courier.commission', entity_type: 'profiles', entity_id: courier.id,
+    before_state: { percent: before }, after_state: { percent }, source: 'admin-data-api',
+  });
+  if (auditError) console.warn('Commission change not audited:', auditError.message);
+  return { courierId: courier.id, ownCommissionPercent: percent };
+}
+
 export interface TripPay {
   net: number;
   fee: number;
@@ -51,22 +95,36 @@ export function tripPay(
   return { net: money(fee - commission + tip), fee, commission, tip };
 }
 
-/** Adds the courier's pay to each waiting request. Without it the request is still shown. */
-export async function withTripPay<T extends { id: string }>(client: Client, requests: T[], courierStoreId?: string | null): Promise<Array<T & { pay?: TripPay }>> {
+/**
+ * Adds what the courier earns to each waiting request. Without it the request
+ * is still shown. Sangoub's share belongs to the settlement only, so it is
+ * already taken off the fee here and never sent: 'commission' stays, as 0, for
+ * the installed apps that print it.
+ */
+export async function withTripPay<T extends { id: string }>(
+  client: Client, requests: T[], courierId: string, courierStoreId?: string | null,
+): Promise<Array<T & { pay?: TripPay }>> {
   if (!requests.length) return requests;
-  const [{ data, error }, settings] = await Promise.all([
-    client.from('nearby_dispatch_requests').select('id,orders(delivery_fee,tip,store_id,store_ids)').in('id', requests.map(request => request.id)),
-    courierAccountSettings(client),
-  ]);
-  if (error) {
-    console.warn('Offer pay not loaded:', error.message);
+  let data: any[] | null;
+  let percent: number;
+  try {
+    const [orders, settings, own] = await Promise.all([
+      client.from('nearby_dispatch_requests').select('id,orders(delivery_fee,tip,store_id,store_ids)').in('id', requests.map(request => request.id)),
+      courierAccountSettings(client),
+      ownCommission(client, courierId),
+    ]);
+    if (orders.error) throw orders.error;
+    data = orders.data;
+    percent = own ?? settings.commissionPercent;
+  } catch (cause) {
+    console.warn('Offer pay not loaded:', (cause as Error)?.message);
     return requests;
   }
   const orders = new Map((data || []).map((row: any) => [row.id as string, row.orders]));
   return requests.map(request => {
     const order = orders.get(request.id);
-    const pay = order ? tripPay(order, settings.commissionPercent, courierStoreId) : null;
-    return pay ? { ...request, pay } : request;
+    const pay = order ? tripPay(order, percent, courierStoreId) : null;
+    return pay ? { ...request, pay: { net: pay.net, fee: money(pay.net - pay.tip), commission: 0, tip: pay.tip } } : request;
   });
 }
 
@@ -140,11 +198,11 @@ export async function courierLedger(client: Client, courierId: string, before?: 
 
 /** The courier's own screen: balance, limit and latest entries. */
 export async function courierAccount(client: Client, courierId: string) {
-  const [settings, balances, ledger] = await Promise.all([
-    courierAccountSettings(client), courierBalances(client, courierId), courierLedger(client, courierId),
+  const [settings, balances, ledger, own] = await Promise.all([
+    courierAccountSettings(client), courierBalances(client, courierId), courierLedger(client, courierId), ownCommission(client, courierId),
   ]);
   const balance = balances[0] ?? { courierId, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
-  return { ...balance, ...settings, blocked: overCashLimit(balance, settings), ...ledger };
+  return { ...balance, ...settings, commissionPercent: own ?? settings.commissionPercent, blocked: overCashLimit(balance, settings), ...ledger };
 }
 
 export const SETTLEMENT_METHODS = ['cash', 'vodafone_cash', 'instapay', 'bank_transfer'] as const;
@@ -183,16 +241,17 @@ export async function recordCourierSettlement(client: Client, actorId: string, i
  * delivered for other stores, with their balances.
  */
 export async function courierAccountsList(client: Client) {
-  const [settings, balances, couriers] = await Promise.all([
+  const [settings, balances, couriers, own] = await Promise.all([
     courierAccountSettings(client),
     courierBalances(client),
     client.from('profiles').select('id,full_name,phone,courier_status,store_id').in('role', ['courier', 'store_courier']),
+    ownCommissions(client),
   ]);
   if (couriers.error) throw new AdminError(503, 'تعذر تحميل المناديب.');
   const byId = new Map(balances.map((b) => [b.courierId, b]));
   const accounts = (couriers.data || []).filter((c: any) => !c.store_id || byId.has(c.id)).map((c: any) => {
     const balance = byId.get(c.id) ?? { courierId: c.id, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
-    return { ...balance, name: c.full_name || '', phone: c.phone || '', status: c.courier_status || '', blocked: overCashLimit(balance, settings) };
+    return { ...balance, name: c.full_name || '', phone: c.phone || '', status: c.courier_status || '', ownCommissionPercent: own.get(c.id) ?? null, blocked: overCashLimit(balance, settings) };
   }).sort((a, b) => a.balance - b.balance);
   return { ...settings, accounts };
 }

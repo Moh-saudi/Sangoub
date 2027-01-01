@@ -450,7 +450,7 @@ void main() {
               .add(const Duration(seconds: 48))
               .toUtc()
               .toIso8601String(),
-          'pay': {'net': 31.25, 'fee': 25, 'commission': 3.75, 'tip': 10},
+          'pay': {'net': 31.25, 'fee': 21.25, 'commission': 0, 'tip': 10},
         },
       ];
     await tester.runAsync(() async {

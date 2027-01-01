@@ -127,7 +127,8 @@ void main() {
     await open(tester, controller);
     expect(accept, findsOneWidget);
     expect(find.text('39 ج.م'), findsOneWidget);
-    expect(find.text('توصيل 40، ناقص عمولة 6، زائد إكرامية 5'), findsOneWidget);
+    expect(find.text('منهم 5 ج.م إكرامية من العميل'), findsOneWidget);
+    expect(find.textContaining('عمولة'), findsNothing);
     if (_shots) {
       await expectLater(
         find.byType(MaterialApp),

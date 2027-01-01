@@ -18,6 +18,8 @@ interface Account {
   cashHeld: number;
   lastSettlementAt: string | null;
   blocked: boolean;
+  /** Null when the courier follows the general percentage. */
+  ownCommissionPercent: number | null;
 }
 
 interface Entry {
@@ -97,8 +99,8 @@ export const AdminCourierAccounts: React.FC = () => {
         <div className="space-y-1">
           <h2 className="text-lg font-black text-slate-900">حسابات المناديب</h2>
           <p className="text-sm text-slate-600 leading-6 max-w-[62ch]">
-            كل توصيلة تُسجل تلقائيًا عند التسليم: طلبات الكاش يحتفظ فيها المندوب بفلوس سنجوب، والطلبات المدفوعة أونلاين يكون له فيها صافي التوصيل والبقشيش.
-            عمولة سنجوب الحالية {terms.commissionPercent}%{terms.cashLimit > 0 ? `، وأقصى كاش مع المندوب ${egp(terms.cashLimit)}` : '، بدون حد للكاش'}.
+            كل توصيلة تُسجل تلقائيًا عند التسليم: طلبات الكاش يحتفظ فيها المندوب بفلوس سنجوب، والطلبات المدفوعة أونلاين يكون له فيها صافي التوصيل والإكرامية.
+            النسبة العامة لسنجوب {terms.commissionPercent}%، وتقدر تحدد نسبة خاصة لأي مندوب{terms.cashLimit > 0 ? `، وأقصى كاش مع المندوب ${egp(terms.cashLimit)}` : '، بدون حد للكاش'}.
           </p>
         </div>
         <button
@@ -154,6 +156,7 @@ export const AdminCourierAccounts: React.FC = () => {
                   <tr className="text-xs text-slate-500">
                     <th scope="col" className="px-4 py-2 text-start font-bold">المندوب</th>
                     <th scope="col" className="px-2 py-2 text-start font-bold">التوصيلات</th>
+                    <th scope="col" className="px-2 py-2 text-start font-bold">نسبة سنجوب</th>
                     <th scope="col" className="px-2 py-2 text-start font-bold">الرصيد</th>
                     <th scope="col" className="px-4 py-2 text-start font-bold">آخر تسوية</th>
                   </tr>
@@ -175,6 +178,10 @@ export const AdminCourierAccounts: React.FC = () => {
                         </button>
                       </td>
                       <td className="px-2 py-2.5 tabular-nums text-slate-700">{a.trips}</td>
+                      <td className="px-2 py-2.5 tabular-nums">
+                        <span className="block font-bold text-slate-900">{a.ownCommissionPercent ?? terms.commissionPercent}%</span>
+                        <span className="block text-xs text-slate-500">{a.ownCommissionPercent == null ? 'عامة' : 'خاصة'}</span>
+                      </td>
                       <td className="px-2 py-2.5">
                         <BalanceLabel balance={a.balance} />
                         {a.blocked && (
@@ -195,6 +202,10 @@ export const AdminCourierAccounts: React.FC = () => {
             <CourierAccountPanel
               key={selected.courierId}
               account={selected}
+              generalPercent={terms.commissionPercent}
+              onCommission={(percent) =>
+                setAccounts((prev) => prev.map((a) => (a.courierId === selected.courierId ? { ...a, ownCommissionPercent: percent } : a)))
+              }
               onClose={() => setSelectedId(null)}
               onSettled={(next) =>
                 setAccounts((prev) => prev.map((a) => (a.courierId === next.courierId ? { ...a, ...next, blocked: terms.cashLimit > 0 && next.cashHeld > terms.cashLimit } : a)))
@@ -211,11 +222,93 @@ export const AdminCourierAccounts: React.FC = () => {
   );
 };
 
+/** Sangoub's percentage for one courier. Trips already recorded keep theirs. */
+const CommissionForm: React.FC<{
+  account: Account;
+  generalPercent: number;
+  onSaved: (percent: number | null) => void;
+}> = ({ account, generalPercent, onSaved }) => {
+  const own = account.ownCommissionPercent;
+  const [value, setValue] = useState(String(own ?? generalPercent));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const percent = Number(value);
+  const valid = value.trim() !== '' && percent >= 0 && percent <= 50;
+  const example = 25;
+  const cut = Math.round(example * percent) / 100;
+
+  const save = async (next: number | null) => {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    setSaved('');
+    try {
+      const data = await authenticatedApi('/api/admin-data', { action: 'set-courier-commission', courierId: account.courierId, percent: next });
+      onSaved(data.ownCommissionPercent);
+      setValue(String(data.ownCommissionPercent ?? generalPercent));
+      setSaved(data.ownCommissionPercent == null
+        ? `رجع للنسبة العامة ${generalPercent}%.`
+        : `نسبة سنجوب من المندوب ده بقت ${data.ownCommissionPercent}%.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر حفظ نسبة المندوب.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={(event) => { event.preventDefault(); if (valid) void save(percent); }}
+      className="p-4 space-y-2 border-b border-slate-100"
+    >
+      <label htmlFor="courier-commission" className="block text-xs font-black text-slate-900">
+        نسبة سنجوب من التوصيل (%)
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="courier-commission"
+          type="number" min={0} max={50} step={0.5} dir="ltr" required
+          value={value}
+          onChange={(e) => { setValue(e.target.value); setSaved(''); }}
+          className="w-24 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007d92]"
+        />
+        <button
+          type="submit"
+          disabled={saving || !valid || percent === own}
+          className="px-4 py-2 rounded-xl text-sm font-black bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007d92]"
+        >
+          احفظ النسبة
+        </button>
+        {own != null && (
+          <button
+            type="button"
+            onClick={() => void save(null)}
+            disabled={saving}
+            className="px-3 py-2 rounded-xl text-sm font-bold border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#007d92]"
+          >
+            ارجع للعامة ({generalPercent}%)
+          </button>
+        )}
+      </div>
+      <p className="text-xs text-slate-600 leading-5 tabular-nums">
+        {valid
+          ? `توصيلة بـ ${example} ج: سنجوب ${cut} ج، والمندوب ${Math.round((example - cut) * 100) / 100} ج. التغيير يسري على التوصيلات الجاية بس.`
+          : 'النسبة بين 0 و50%.'}
+      </p>
+      {error && <p className="text-sm font-bold text-red-700">{error}</p>}
+      {saved && <p className="text-sm font-bold text-[#08766b]">{saved}</p>}
+    </form>
+  );
+};
+
 const CourierAccountPanel: React.FC<{
   account: Account;
+  generalPercent: number;
+  onCommission: (percent: number | null) => void;
   onClose: () => void;
   onSettled: (balance: Pick<Account, 'courierId' | 'balance' | 'trips' | 'cashHeld' | 'lastSettlementAt'>) => void;
-}> = ({ account, onClose, onSettled }) => {
+}> = ({ account, generalPercent, onCommission, onClose, onSettled }) => {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -282,6 +375,8 @@ const CourierAccountPanel: React.FC<{
           <X size={16} />
         </button>
       </header>
+
+      <CommissionForm account={account} generalPercent={generalPercent} onSaved={onCommission} />
 
       <form onSubmit={settle} className="p-4 space-y-3 border-b border-slate-100">
         <fieldset className="grid grid-cols-2 gap-2">
@@ -360,7 +455,7 @@ const CourierAccountPanel: React.FC<{
                       ? [
                         `توصيل ${egp(e.deliveryFee)}`,
                         e.commission ? `عمولة ${egp(e.commission)} (${e.commissionRate}%)` : '',
-                        e.tip ? `بقشيش ${egp(e.tip)}` : '',
+                        e.tip ? `إكرامية ${egp(e.tip)}` : '',
                         e.cashCollected ? `حصّل كاش ${egp(e.cashCollected)}` : 'مدفوع أونلاين',
                       ].filter(Boolean).join('، ')
                       : e.note || ''}

@@ -199,7 +199,7 @@ class _AccountSummary extends StatelessWidget {
 
   static String _explain(CourierAccount account) {
     final commission = account.commissionPercent > 0
-        ? 'سنجوب بتاخد ${account.commissionPercent.toStringAsFixed(0)}% من رسوم التوصيل، والإكرامية كلها ليك. '
+        ? 'سنجوب بتاخد ${courierAmount(account.commissionPercent)}% من رسوم التوصيل، والإكرامية كلها ليك. '
         : 'رسوم التوصيل والإكرامية كلهم ليك. ';
     return '$commission'
         'طلبات الكاش بتحصّل فيها فلوس سنجوب، والطلبات المدفوعة أونلاين سنجوب بتديك فيها حقك.';
