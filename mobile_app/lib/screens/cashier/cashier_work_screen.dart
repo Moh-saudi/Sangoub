@@ -1,22 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/services/cashier_service.dart';
+import '../../design/design.dart';
 import 'cashier_style.dart';
-
-const _ink = CashierColors.ink;
-const _muted = CashierColors.muted;
-const _orange = CashierColors.orange;
-const _green = CashierColors.green;
-const _line = CashierColors.line;
-
-TextStyle _text(
-  double size, {
-  Color color = _ink,
-  FontWeight weight = FontWeight.w700,
-}) => GoogleFonts.cairo(fontSize: size, color: color, fontWeight: weight);
 
 String _money(num value) =>
     '${value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(2)} ج.م';
@@ -121,24 +109,15 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: CashierColors.canvas,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('شغلي', style: _text(17, weight: FontWeight.w800)),
-              Text(widget.storeName, style: _text(12, color: _muted)),
-            ],
-          ),
-        ),
+        backgroundColor: Palette.canvas,
         body: RefreshIndicator(
-          color: _orange,
+          color: Palette.primary,
           onRefresh: _load,
           child: ListView(
             padding: cashierListPadding(context),
             children: [
+              Text('شغلي', style: AppType.work.page()),
+              const SizedBox(height: Gap.s),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -150,18 +129,17 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
                           key: ValueKey('work-${period.name}'),
                           label: Text(
                             period.label,
-                            style: _text(
-                              13,
+                            style: AppType.work.note(
                               color: period == _period
-                                  ? CashierColors.orangeText
-                                  : _ink,
+                                  ? Palette.primaryText
+                                  : Palette.ink,
                             ),
                           ),
                           selected: period == _period,
-                          selectedColor: CashierColors.orangeSoft,
-                          backgroundColor: Colors.white,
+                          selectedColor: Palette.primarySoft,
+                          backgroundColor: Palette.surface,
                           showCheckmark: false,
-                          side: const BorderSide(color: _line),
+                          side: const BorderSide(color: Palette.line),
                           onSelected: (_) => _pick(period),
                         ),
                       ),
@@ -170,25 +148,20 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
               ),
               const SizedBox(height: 12),
               if (_loading && report == null)
-                const Padding(
-                  padding: EdgeInsets.only(top: 80),
-                  child: Center(
-                    child: CircularProgressIndicator(color: _orange),
-                  ),
-                )
+                const AppLoading()
               else if (_error != null && report == null)
-                _Notice(_error!)
+                AppNote.problem(_error!)
               else if (report != null) ...[
-                if (_error != null) _Notice(_error!),
+                if (_error != null) AppNote.problem(_error!),
                 _Summary(report),
                 const SizedBox(height: 16),
                 Text(
                   'الطلبات (${report.orders.length})',
-                  style: _text(15, weight: FontWeight.w800),
+                  style: AppType.work.body(strong: true),
                 ),
                 const SizedBox(height: 8),
                 if (report.orders.isEmpty)
-                  _Notice('مفيش طلبات اشتغلت عليها في ${_period.label}.')
+                  AppNote('مفيش طلبات اشتغلت عليها في ${_period.label}.')
                 else
                   for (final order in report.orders) _OrderCard(order),
               ],
@@ -200,27 +173,6 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
   }
 }
 
-class _Notice extends StatelessWidget {
-  const _Notice(this.message);
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: _line),
-    ),
-    child: Text(
-      message,
-      textAlign: TextAlign.center,
-      style: _text(14, color: _muted, weight: FontWeight.w600),
-    ),
-  );
-}
-
 class _Summary extends StatelessWidget {
   const _Summary(this.report);
   final WorkReport report;
@@ -228,28 +180,22 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prep = report.avgPrepMinutes;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _line),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('قيمة الطلبات', style: _text(13, color: _muted)),
+          Text('قيمة الطلبات', style: AppType.work.note()),
           Text(
             _money(report.amount),
             key: const ValueKey('work-amount'),
-            style: _text(28, weight: FontWeight.w900),
+            style: AppType.work.number(),
           ),
           Text(
             '${report.orders.length} طلب'
             '${prep == null ? '' : ' - متوسط التجهيز ${prep.round()} دقيقة'}',
-            style: _text(13, color: _muted, weight: FontWeight.w600),
+            style: AppType.work.note(),
           ),
-          const Divider(height: 24, color: _line),
+          const Divider(height: 24, color: Palette.line),
           Row(
             children: [
               _Count('استلمت', report.accepted),
@@ -273,11 +219,8 @@ class _Count extends StatelessWidget {
   Widget build(BuildContext context) => Expanded(
     child: Column(
       children: [
-        Text('$value', style: _text(20, weight: FontWeight.w900)),
-        Text(
-          label,
-          style: _text(12, color: _muted, weight: FontWeight.w600),
-        ),
+        Text('$value', style: AppType.work.number()),
+        Text(label, style: AppType.work.note()),
       ],
     ),
   );
@@ -294,57 +237,58 @@ class _OrderCard extends StatelessWidget {
       ('جاهز', order.readyBy),
       ('تسليم للمندوب', order.handedOverBy),
     ];
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                '#${order.orderNumber}',
-                textDirection: TextDirection.ltr,
-                style: _text(15, weight: FontWeight.w800),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${_date(order.createdAt)} ${_time(order.createdAt)}',
-                style: _text(12, color: _muted, weight: FontWeight.w600),
-              ),
-              const Spacer(),
-              Text(_money(order.amount), style: _text(15, color: _green)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (final (label, step) in steps)
-            if (step != null)
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Gap.s),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '#${order.orderNumber}',
+                  textDirection: TextDirection.ltr,
+                  style: AppType.work.body(strong: true),
+                ),
+                const Spacer(),
+                Text(
+                  _money(order.amount),
+                  style: AppType.work.body(
+                    color: Palette.success,
+                    strong: true,
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              '${_date(order.createdAt)} ${_time(order.createdAt)}',
+              style: AppType.work.note(),
+            ),
+            const SizedBox(height: Gap.s),
+            for (final (label, step) in steps)
+              if (step != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    '$label: ${step.name} - ${_time(step.at)}',
+                    style: AppType.work.note(color: Palette.ink),
+                  ),
+                ),
+            if (order.prepMinutes != null || order.courierName.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(bottom: 2),
+                padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  '$label: ${step.name} - ${_time(step.at)}',
-                  style: _text(13, weight: FontWeight.w600),
+                  [
+                    if (order.prepMinutes != null)
+                      'التجهيز ${order.prepMinutes!.round()} دقيقة',
+                    if (order.courierName.isNotEmpty)
+                      'المندوب ${order.courierName}',
+                  ].join(' - '),
+                  style: AppType.work.note(),
                 ),
               ),
-          if (order.prepMinutes != null || order.courierName.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                [
-                  if (order.prepMinutes != null)
-                    'التجهيز ${order.prepMinutes!.round()} دقيقة',
-                  if (order.courierName.isNotEmpty)
-                    'المندوب ${order.courierName}',
-                ].join(' - '),
-                style: _text(12, color: _muted, weight: FontWeight.w600),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

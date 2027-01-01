@@ -1,25 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/cloudflare_r2_service.dart';
 import '../../models/egyptian_mobile.dart';
 import '../../widgets/complete_order_details_sheet.dart'
     show normalizeOrderPhone;
-import 'cashier_style.dart';
-
-const _ink = CashierColors.ink;
-const _muted = CashierColors.muted;
-const _orange = CashierColors.orange;
-const _red = CashierColors.red;
-
-TextStyle _text(
-  double size, {
-  Color color = _ink,
-  FontWeight weight = FontWeight.w700,
-}) => GoogleFonts.cairo(fontSize: size, color: color, fontWeight: weight);
+import '../../design/design.dart';
 
 /// What a cashier may change about themselves. The email, the store and the
 /// permissions stay with the administration.
@@ -64,14 +52,8 @@ Future<CashierDetails?> showCashierProfileSheet(
   required CashierDetails details,
   required Future<void> Function(CashierDetails) onSave,
   CashierPhotoSource photos = const CashierPhotoSource(),
-}) => showModalBottomSheet<CashierDetails>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  backgroundColor: Colors.white,
-  shape: const RoundedRectangleBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-  ),
+}) => showAppSheet<CashierDetails>(
+  context,
   builder: (_) => _CashierProfileSheet(
     userId: userId,
     details: details,
@@ -174,192 +156,116 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
     }
   }
 
-  InputDecoration _field(String label, IconData icon, String? error) =>
-      InputDecoration(
-        labelText: label,
-        labelStyle: _text(13, color: _muted),
-        errorText: error,
-        errorMaxLines: 2,
-        errorStyle: _text(12, color: _red),
-        prefixIcon: Icon(icon, size: 20, color: _muted),
-        filled: true,
-        fillColor: CashierColors.canvas,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _orange, width: 1.5),
-        ),
-      );
-
   Widget _source(String label, IconData icon, ImageSource source) =>
-      OutlinedButton.icon(
+      AppButton.outlined(
+        label,
         key: ValueKey('cashier-photo-${source.name}'),
+        icon: icon,
         onPressed: _saving ? null : () => _pick(source),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: _ink,
-          minimumSize: const Size(0, 44),
-          side: const BorderSide(color: Color(0xFFE5E7EB)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        icon: Icon(icon, size: 18, color: _orange),
-        label: Text(label, style: _text(13)),
       );
 
   @override
   Widget build(BuildContext context) {
     final photo = _photo;
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          16 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'تعديل بياناتي',
-                    style: _text(17, weight: FontWeight.w800),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'إغلاق',
-                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                photo == null
-                    ? CashierAvatar(
-                        name: widget.details.name,
-                        url: widget.details.avatarUrl,
-                        radius: 38,
-                      )
-                    : CircleAvatar(
-                        radius: 38,
-                        backgroundColor: const Color(0xFFFFEDD5),
-                        foregroundImage: MemoryImage(photo.bytes),
-                      ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'صورتك انت، مش لوجو المتجر.',
-                        style: _text(
-                          12,
-                          color: _muted,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _source(
-                            'الكاميرا',
-                            Icons.photo_camera_rounded,
-                            ImageSource.camera,
-                          ),
-                          _source(
-                            'الصور',
-                            Icons.photo_library_rounded,
-                            ImageSource.gallery,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              key: const ValueKey('cashier-edit-name'),
-              controller: _name,
-              enabled: !_saving,
-              maxLength: 120,
-              textInputAction: TextInputAction.next,
-              style: _text(14),
-              onChanged: (_) {
-                if (_nameError != null) setState(() => _nameError = null);
-              },
-              decoration: _field(
-                'الاسم',
-                Icons.person_rounded,
-                _nameError,
-              ).copyWith(counterText: ''),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('cashier-edit-phone'),
-              controller: _phone,
-              enabled: !_saving,
-              keyboardType: TextInputType.phone,
-              textDirection: TextDirection.ltr,
-              style: _text(14),
-              onChanged: (_) {
-                if (_phoneError != null) setState(() => _phoneError = null);
-              },
-              decoration: _field(
-                'رقم الموبايل',
-                Icons.phone_rounded,
-                _phoneError,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'اسمك بيظهر في سجل الشغل. لتغيير الإيميل أو المتجر كلّم الإدارة.',
-              style: _text(12, color: _muted, weight: FontWeight.w600),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(_error!, style: _text(12, color: _red)),
-                ),
-              ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const ValueKey('cashier-edit-save'),
-              onPressed: _saving ? null : _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: _orange,
-                minimumSize: const Size.fromHeight(50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: _saving
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Colors.white,
-                      ),
+    void close() => Navigator.of(context).pop();
+    return AppSheet(
+      title: 'تعديل بياناتي',
+      onClose: _saving ? null : close,
+      first: AppButton(
+        'حفظ',
+        key: const ValueKey('cashier-edit-save'),
+        busy: _saving,
+        onPressed: _save,
+      ),
+      second: AppButton.outlined('إلغاء', onPressed: _saving ? null : close),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              photo == null
+                  ? CashierAvatar(
+                      name: widget.details.name,
+                      url: widget.details.avatarUrl,
+                      radius: 32,
                     )
-                  : Text('حفظ', style: _text(15, color: Colors.white)),
+                  : CircleAvatar(
+                      radius: 32,
+                      backgroundColor: Palette.primarySoft,
+                      foregroundImage: MemoryImage(photo.bytes),
+                    ),
+              const SizedBox(width: Gap.m),
+              Expanded(
+                child: Text(
+                  'صورتك انت، مش لوجو المتجر.',
+                  style: AppType.work.note(),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Gap.m),
+          AppButtonRow(
+            first: _source(
+              'الكاميرا',
+              Icons.photo_camera_rounded,
+              ImageSource.camera,
             ),
-          ],
-        ),
+            second: _source(
+              'الصور',
+              Icons.photo_library_rounded,
+              ImageSource.gallery,
+            ),
+          ),
+          const SizedBox(height: Gap.l),
+          TextField(
+            key: const ValueKey('cashier-edit-name'),
+            controller: _name,
+            enabled: !_saving,
+            maxLength: 120,
+            textInputAction: TextInputAction.next,
+            style: AppType.work.body(),
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+            decoration: appField(
+              context,
+              label: 'الاسم',
+              icon: Icons.person_rounded,
+              error: _nameError,
+            ),
+          ),
+          const SizedBox(height: Gap.m),
+          TextField(
+            key: const ValueKey('cashier-edit-phone'),
+            controller: _phone,
+            enabled: !_saving,
+            keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr,
+            style: AppType.work.body(),
+            onChanged: (_) {
+              if (_phoneError != null) setState(() => _phoneError = null);
+            },
+            decoration: appField(
+              context,
+              label: 'رقم الموبايل',
+              icon: Icons.phone_rounded,
+              error: _phoneError,
+            ),
+          ),
+          const SizedBox(height: Gap.s),
+          Text(
+            'اسمك بيظهر في سجل الشغل. لتغيير الإيميل أو المتجر كلّم الإدارة.',
+            style: AppType.work.note(),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.s),
+              child: Semantics(
+                liveRegion: true,
+                child: AppNote.problem(_error!),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -385,7 +291,7 @@ class CashierAvatar extends StatelessWidget {
     final shown = name.trim().isEmpty ? 'الكاشير' : name.trim();
     return CircleAvatar(
       radius: radius,
-      backgroundColor: const Color(0xFFFFEDD5),
+      backgroundColor: Palette.primarySoft,
       foregroundImage: address.isEmpty
           ? null
           : NetworkImage(CloudflareR2Service.getMediaUrl(address)),
@@ -393,7 +299,9 @@ class CashierAvatar extends StatelessWidget {
       onForegroundImageError: address.isEmpty ? null : (_, _) {},
       child: Text(
         shown.characters.first,
-        style: _text(radius * .8, color: _orange, weight: FontWeight.w900),
+        style: radius < 24
+            ? AppType.work.title(color: Palette.primaryText)
+            : AppType.work.number(color: Palette.primaryText),
       ),
     );
   }

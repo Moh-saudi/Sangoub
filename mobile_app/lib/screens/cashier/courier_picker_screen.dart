@@ -2,27 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_service.dart';
 import '../../providers/courier_picker_controller.dart';
 import '../../widgets/courier_photo.dart';
-import 'cashier_style.dart';
-
-const _ink = CashierColors.ink;
-const _muted = CashierColors.muted;
-const _orange = CashierColors.orange;
-const _own = CashierColors.green;
-const _sangoub = Color(0xFF1D4ED8);
-const _line = CashierColors.line;
-
-TextStyle _text(
-  double size, {
-  Color color = _ink,
-  FontWeight weight = FontWeight.w700,
-}) => GoogleFonts.cairo(fontSize: size, color: color, fontWeight: weight);
+import '../../design/design.dart';
 
 /// The cashier chooses who delivers a ready order: the store's own couriers
 /// or the nearby Sangoub couriers, on a map and in a list. The courier asked
@@ -35,6 +21,7 @@ class CourierPickerScreen extends StatefulWidget {
     required this.order,
     required this.controller,
     this.showMap = true,
+    this.storeLogo,
   });
 
   final CashierOrder order;
@@ -42,6 +29,9 @@ class CourierPickerScreen extends StatefulWidget {
 
   /// Tests leave out the map, which loads tiles from the network.
   final bool showMap;
+
+  /// The picture that marks the store on the map.
+  final String? storeLogo;
 
   @override
   State<CourierPickerScreen> createState() => _CourierPickerScreenState();
@@ -69,14 +59,10 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
     if (_controller.assigned && !_closed) {
       _closed = true;
       final name = _controller.state?.assignedName ?? '';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: _own,
-          content: Text(
-            '${name.isEmpty ? 'المندوب' : name} قبل الطلب وجاي يستلم.',
-            style: _text(13, color: Colors.white),
-          ),
-        ),
+      showAppMessage(
+        context,
+        '${name.isEmpty ? 'المندوب' : name} قبل الطلب وجاي يستلم.',
+        type: AppType.work,
       );
     }
   }
@@ -92,113 +78,120 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
   @override
   Widget build(BuildContext context) {
     final state = _controller.state;
-    final couriers = state?.couriers ?? const <DispatchCourier>[];
-    final own = couriers.where((c) => c.own).toList();
-    final nearby = couriers.where((c) => !c.own).toList();
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: CashierColors.canvas,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          title: Text(
-            state != null && state.assigned
-                ? 'متابعة مندوب الطلب #${widget.order.orderNumber}'
-                : 'اختيار مندوب للطلب #${widget.order.orderNumber}',
-            style: _text(16, weight: FontWeight.w800),
+    void back() => Navigator.of(context).maybePop(true);
+    final number = '\u2066#${widget.order.shortNumber}\u2069';
+    return DesignScope(
+      type: AppType.work,
+      child: ColoredBox(
+        color: Palette.canvas,
+        child: AppSwipe(
+          leavesRoute: true,
+          onBack: back,
+          child: Scaffold(
+            backgroundColor: Palette.canvas,
+            appBar: AppBar(
+              backgroundColor: Palette.surface,
+              surfaceTintColor: Palette.surface,
+              titleSpacing: 0,
+              leading: AppIconButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: 'رجوع',
+                onPressed: back,
+              ),
+              title: Text(
+                state != null && state.assigned
+                    ? 'مندوب الطلب $number'
+                    : 'اختار مندوب للطلب $number',
+                style: AppType.work.title(),
+              ),
+            ),
+            body: state == null
+                ? _controller.error == null
+                      ? const AppLoading()
+                      : Center(
+                          child: AppNotice(
+                            icon: Icons.wifi_off_rounded,
+                            title: _controller.error!,
+                            action: 'حاول تاني',
+                            onAction: _controller.refresh,
+                          ),
+                        )
+                : ListView(
+                    padding: const EdgeInsets.only(bottom: Gap.xl),
+                    children: state.assigned
+                        ? [
+                            if (widget.showMap && state.storeLatitude != null)
+                              AppSwipeShield(
+                                child: _TrackingMap(
+                                  state: state,
+                                  storeLogo: widget.storeLogo,
+                                ),
+                              ),
+                            _Tracking(state: state, onBack: back),
+                          ]
+                        : _choices(state),
+                  ),
           ),
         ),
-        body: state != null && state.assigned
-            ? ListView(
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  if (widget.showMap && state.storeLatitude != null)
-                    _TrackingMap(state: state),
-                  _Tracking(state: state),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                    child: OutlinedButton(
-                      key: const ValueKey('picker-tracking-done'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                        side: const BorderSide(color: _line),
-                      ),
-                      onPressed: () => Navigator.of(context).maybePop(true),
-                      child: Text('رجوع للطلبات', style: _text(14)),
-                    ),
-                  ),
-                ],
-              )
-            : state == null
-            ? Center(
-                child: _controller.error == null
-                    ? const CircularProgressIndicator(color: _orange)
-                    : Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          _controller.error!,
-                          textAlign: TextAlign.center,
-                          style: _text(14, color: _muted),
-                        ),
-                      ),
-              )
-            : ListView(
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  if (widget.showMap && state.storeLatitude != null)
-                    _CourierMap(state: state, asking: _controller.askingId),
-                  if (_controller.askingId != null)
-                    _Waiting(
-                      name: _controller.askingName,
-                      count: _controller.askingCount,
-                      remaining: _controller.remaining,
-                      total: _controller.askingTime,
-                    ),
-                  if (_controller.notice != null)
-                    _Banner(
-                      _controller.notice!,
-                      color: const Color(0xFFB45309),
-                    ),
-                  if (_controller.error != null)
-                    _Banner(_controller.error!, color: const Color(0xFFB91C1C)),
-                  if (!state.ready)
-                    const _Banner(
-                      'الطلب لازم يكون جاهز ومدفوع قبل إرساله للمندوب.',
-                      color: _muted,
-                    ),
-                  SwitchListTile(
-                    key: const ValueKey('picker-auto-next'),
-                    value: _controller.autoNext,
-                    activeThumbColor: _orange,
-                    onChanged: (value) => _controller.autoNext = value,
-                    title: Text(
-                      'لو المندوب مقبلش، ابعت للي بعده تلقائيًا',
-                      style: _text(13),
-                    ),
-                  ),
-                  _Section(
-                    title: 'مناديب المتجر',
-                    empty: 'مفيش مندوب من مناديب المتجر فاضي دلوقتي.',
-                    couriers: own,
-                    color: _own,
-                    controller: _controller,
-                    canAsk: state.ready,
-                  ),
-                  _Section(
-                    title: 'مناديب سنجوب القريبين',
-                    empty:
-                        'مفيش مندوب سنجوب قريب متاح دلوقتي. القائمة بتتحدث كل 3 ثواني.',
-                    couriers: nearby,
-                    color: _sangoub,
-                    controller: _controller,
-                    canAsk: state.ready,
-                  ),
-                ],
-              ),
       ),
     );
   }
+
+  List<Widget> _choices(DispatchState state) => [
+    if (widget.showMap && state.storeLatitude != null)
+      AppSwipeShield(
+        child: _CourierMap(
+          state: state,
+          asking: _controller.askingId,
+          storeLogo: widget.storeLogo,
+        ),
+      ),
+    if (_controller.askingId != null)
+      _Waiting(
+        name: _controller.askingName,
+        count: _controller.askingCount,
+        remaining: _controller.remaining,
+        total: _controller.askingTime,
+      ),
+    for (final note in [
+      if (_controller.notice != null) AppNote.warning(_controller.notice!),
+      if (_controller.error != null) AppNote.problem(_controller.error!),
+      if (!state.ready)
+        const AppNote('الطلب لازم يكون جاهز ومدفوع قبل إرساله للمندوب.'),
+    ])
+      Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, 0),
+        child: note,
+      ),
+    AppSwitchRow(
+      key: const ValueKey('picker-auto-next'),
+      value: _controller.autoNext,
+      onChanged: (value) => _controller.autoNext = value,
+      title: 'لو المندوب مقبلش، ابعت للي بعده تلقائيًا',
+    ),
+    _Section(
+      title: 'مناديب المتجر',
+      empty: 'مفيش مندوب من مناديب المتجر فاضي دلوقتي.',
+      couriers: [
+        for (final courier in state.couriers)
+          if (courier.own) courier,
+      ],
+      color: Palette.success,
+      controller: _controller,
+      canAsk: state.ready,
+    ),
+    _Section(
+      title: 'مناديب سنجوب القريبين',
+      empty: 'مفيش مندوب سنجوب قريب متاح دلوقتي. القائمة بتتحدث كل 3 ثواني.',
+      couriers: [
+        for (final courier in state.couriers)
+          if (!courier.own) courier,
+      ],
+      color: Palette.info,
+      controller: _controller,
+      canAsk: state.ready,
+    ),
+  ];
 }
 
 class _Waiting extends StatelessWidget {
@@ -222,9 +215,8 @@ class _Waiting extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFED7AA)),
+        color: Palette.primarySoft,
+        borderRadius: Corner.large,
       ),
       child: Row(
         children: [
@@ -238,11 +230,11 @@ class _Waiting extends StatelessWidget {
                   child: CircularProgressIndicator(
                     value: seconds / total.inSeconds,
                     strokeWidth: 6,
-                    color: _orange,
-                    backgroundColor: const Color(0xFFFFEDD5),
+                    color: Palette.primary,
+                    backgroundColor: Palette.surface,
                   ),
                 ),
-                Text('$seconds', style: _text(20, weight: FontWeight.w900)),
+                Text('$seconds', style: AppType.work.page()),
               ],
             ),
           ),
@@ -255,13 +247,13 @@ class _Waiting extends StatelessWidget {
                   count > 1
                       ? 'بنسأل ${couriersCount(count)}'
                       : 'بانتظار موافقة المندوب',
-                  style: _text(15, weight: FontWeight.w800),
+                  style: AppType.work.body(strong: true),
                 ),
                 Text(
                   count > 1
                       ? 'أول واحد يوافق هياخد الطلب.'
                       : '${name.isEmpty ? 'المندوب' : name} عنده $seconds ثانية يقبل الطلب.',
-                  style: _text(13, color: _muted, weight: FontWeight.w600),
+                  style: AppType.work.note(),
                 ),
               ],
             ),
@@ -270,19 +262,6 @@ class _Waiting extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Banner extends StatelessWidget {
-  const _Banner(this.text, {required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-    child: Text(text, style: _text(13, color: color)),
-  );
 }
 
 class _Section extends StatelessWidget {
@@ -307,11 +286,11 @@ class _Section extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       child: Material(
-        color: Colors.white,
+        color: Palette.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: _line),
+          borderRadius: Corner.large,
+          side: const BorderSide(color: Palette.line),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -320,16 +299,13 @@ class _Section extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
               child: Text(
                 '$title (${couriers.length})',
-                style: _text(14, color: color, weight: FontWeight.w800),
+                style: AppType.work.body(color: color, strong: true),
               ),
             ),
             if (couriers.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                child: Text(
-                  empty,
-                  style: _text(13, color: _muted, weight: FontWeight.w600),
-                ),
+                child: Text(empty, style: AppType.work.note()),
               ),
             for (final courier in couriers) _tile(courier),
           ],
@@ -354,23 +330,23 @@ class _Section extends StatelessWidget {
       leading: CourierPhoto(url: courier.avatarUrl),
       title: Text(
         courier.name.isEmpty ? 'مندوب' : courier.name,
-        style: _text(14),
+        style: AppType.work.body(),
       ),
       subtitle: details.isEmpty
           ? null
-          : Text(
-              details,
-              style: _text(12, color: _muted, weight: FontWeight.w600),
-            ),
+          : Text(details, style: AppType.work.note()),
       trailing: asking
-          ? Text('بانتظار الرد', style: _text(12, color: _orange))
-          : FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: color),
+          ? Text(
+              'بانتظار الرد',
+              style: AppType.work.note(color: Palette.primary),
+            )
+          : AppButton(
+              'اطلبه',
+              color: color,
               onPressed:
                   canAsk && controller.askingId == null && !controller.sending
                   ? () => controller.ask(courier)
                   : null,
-              child: Text('اطلبه', style: _text(13, color: Colors.white)),
             ),
     );
   }
@@ -390,7 +366,13 @@ List<LatLng> aroundStore(LatLng store, List<LatLng> couriers) => [
 ];
 
 class _CourierMap extends StatelessWidget {
-  const _CourierMap({required this.state, required this.asking});
+  const _CourierMap({
+    required this.state,
+    required this.asking,
+    this.storeLogo,
+  });
+
+  final String? storeLogo;
 
   final DispatchState state;
   final String? asking;
@@ -431,13 +413,9 @@ class _CourierMap extends StatelessWidget {
             markers: [
               Marker(
                 point: store,
-                width: 40,
-                height: 40,
-                child: const Icon(
-                  Icons.storefront_rounded,
-                  color: _orange,
-                  size: 34,
-                ),
+                width: 48,
+                height: 48,
+                child: StoreLogo.pin(url: storeLogo),
               ),
               for (final (courier, point) in points)
                 Marker(
@@ -449,10 +427,10 @@ class _CourierMap extends StatelessWidget {
                     url: courier.avatarUrl,
                     size: courier.id == asking ? 50 : 40,
                     color: courier.id == asking
-                        ? _orange
+                        ? Palette.primary
                         : courier.own
-                        ? _own
-                        : _sangoub,
+                        ? Palette.success
+                        : Palette.info,
                   ),
                 ),
             ],
@@ -466,9 +444,10 @@ class _CourierMap extends StatelessWidget {
 /// The accepted courier on his way to the store: how far, how long, and
 /// whether he arrived or collected the order.
 class _Tracking extends StatelessWidget {
-  const _Tracking({required this.state});
+  const _Tracking({required this.state, required this.onBack});
 
   final DispatchState state;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -481,15 +460,15 @@ class _Tracking extends StatelessWidget {
     if (state.collected) {
       headline = 'استلم الطلب';
       detail = '$name استلم الطلب ومشي للعميل.';
-      color = _own;
+      color = Palette.success;
     } else if (state.courierAtStore) {
       headline = 'وصل المحل';
       detail = '$name عند المحل دلوقتي. سلّمه الطلب بالكود.';
-      color = _own;
+      color = Palette.success;
     } else if (distance == null || eta == null) {
       headline = 'في الطريق للمحل';
       detail = 'مستنيين موقع $name. هيظهر على الخريطة أول ما تطبيقه يبعته.';
-      color = _orange;
+      color = Palette.primary;
     } else {
       final minutes = switch (eta) {
         <= 1 => 'دقيقة',
@@ -499,7 +478,7 @@ class _Tracking extends StatelessWidget {
       };
       headline = 'يوصل خلال $minutes تقريبًا';
       detail = '$name على بعد ${_distanceText(distance)} من المحل.';
-      color = _orange;
+      color = Palette.primary;
     }
     final seen = state.assignedLocationAt;
     final age = seen == null ? null : DateTime.now().difference(seen);
@@ -508,9 +487,9 @@ class _Tracking extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _line),
+        color: Palette.surface,
+        borderRadius: Corner.large,
+        border: Border.all(color: Palette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -526,12 +505,9 @@ class _Tracking extends StatelessWidget {
                     Text(
                       headline,
                       key: const ValueKey('picker-tracking-headline'),
-                      style: _text(16, color: color, weight: FontWeight.w800),
+                      style: AppType.work.body(color: color, strong: true),
                     ),
-                    Text(
-                      detail,
-                      style: _text(13, color: _muted, weight: FontWeight.w600),
-                    ),
+                    Text(detail, style: AppType.work.note()),
                   ],
                 ),
               ),
@@ -543,26 +519,28 @@ class _Tracking extends StatelessWidget {
               age.inSeconds < 60
                   ? 'آخر تحديث للموقع من ${age.inSeconds} ثانية'
                   : 'آخر تحديث للموقع من ${age.inMinutes} دقيقة',
-              style: _text(12, color: _muted, weight: FontWeight.w600),
+              style: AppType.work.note(),
             ),
           ],
-          if (state.assignedPhone.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            FilledButton.icon(
+          const SizedBox(height: Gap.m),
+          AppButtonRow(
+            first: AppButton(
+              'اتصل بالمندوب',
               key: const ValueKey('picker-tracking-call'),
-              style: FilledButton.styleFrom(
-                backgroundColor: _ink,
-                minimumSize: const Size.fromHeight(44),
-              ),
-              onPressed: () =>
-                  launchUrl(Uri(scheme: 'tel', path: state.assignedPhone)),
-              icon: const Icon(Icons.call_rounded, color: Colors.white),
-              label: Text(
-                'اتصل بـ $name',
-                style: _text(14, color: Colors.white),
-              ),
+              icon: Icons.call_rounded,
+              color: Palette.ink,
+              onPressed: state.assignedPhone.isEmpty
+                  ? null
+                  : () => launchUrl(
+                      Uri(scheme: 'tel', path: state.assignedPhone),
+                    ),
             ),
-          ],
+            second: AppButton.outlined(
+              'رجوع للطلبات',
+              key: const ValueKey('picker-tracking-done'),
+              onPressed: onBack,
+            ),
+          ),
         ],
       ),
     );
@@ -573,7 +551,9 @@ String _distanceText(int meters) =>
     meters < 1000 ? '$meters م' : '${(meters / 1000).toStringAsFixed(1)} كم';
 
 class _TrackingMap extends StatelessWidget {
-  const _TrackingMap({required this.state});
+  const _TrackingMap({required this.state, this.storeLogo});
+
+  final String? storeLogo;
 
   final DispatchState state;
 
@@ -611,7 +591,7 @@ class _TrackingMap extends StatelessWidget {
                 Polyline(
                   points: [courier, store],
                   strokeWidth: 3,
-                  color: _orange.withValues(alpha: 0.6),
+                  color: Palette.primary.withValues(alpha: 0.6),
                   pattern: StrokePattern.dashed(segments: const [10, 8]),
                 ),
               ],
@@ -620,13 +600,9 @@ class _TrackingMap extends StatelessWidget {
             markers: [
               Marker(
                 point: store,
-                width: 40,
-                height: 40,
-                child: const Icon(
-                  Icons.storefront_rounded,
-                  color: _ink,
-                  size: 34,
-                ),
+                width: 48,
+                height: 48,
+                child: StoreLogo.pin(url: storeLogo),
               ),
               if (courier != null)
                 Marker(
@@ -635,7 +611,7 @@ class _TrackingMap extends StatelessWidget {
                   height: 48,
                   child: CourierPhoto.pin(
                     url: state.assignedAvatarUrl,
-                    color: _orange,
+                    color: Palette.info,
                     size: 48,
                   ),
                 ),

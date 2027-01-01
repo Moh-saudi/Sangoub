@@ -15,6 +15,7 @@ class CashierProfile {
     required this.duty,
     required this.storeId,
     required this.storeName,
+    this.storeLogo,
   });
 
   factory CashierProfile.fromMap(Map<String, dynamic> map) {
@@ -25,12 +26,16 @@ class CashierProfile {
       duty: '${map['duty'] ?? ''}'.trim().toLowerCase(),
       storeId: '${map['storeId'] ?? store['id'] ?? ''}',
       storeName: '${store['name'] ?? 'المتجر'}',
+      storeLogo: store['logoUrl']?.toString(),
     );
   }
 
   final String duty;
   final String storeId;
   final String storeName;
+
+  /// The store's own picture; null until it adds one.
+  final String? storeLogo;
 
   bool get isCashier => duty == 'cashier';
 }

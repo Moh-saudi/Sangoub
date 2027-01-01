@@ -119,7 +119,7 @@ export default async function handler(req: any, res: any) {
     ? (Array.isArray(staff?.storeIds) && staff.storeIds.length > 0 ? staff.storeIds : (staff?.storeId ? [staff.storeId] : []))
     : [];
    if (role === 'restaurant' && allowedStoreIds.length > 0) {
-    const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status').in('id',allowedStoreIds);
+    const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status,logo_url,logo_key,logo').in('id',allowedStoreIds);
     if (error) throw new AdminError(503,'تعذر قراءة المتجر.');
     const fetched = Array.isArray(data) ? data : [];
     const orderMap = new Map(fetched.map((row: any) => [row.id, row]));
@@ -127,7 +127,7 @@ export default async function handler(req: any, res: any) {
     store = stores[0] || fetched[0] || null;
    }
    return res.status(200).json({uid:actor.uid,role,duty:role==='restaurant'?staff?.duty||'manager':null,storeId:staff?.storeId||null,storeIds:allowedStoreIds,
-    store:store?{id:store.id,name:store.name,category:store.category,status:store.status,preparationType:store.category==='supermarket'?'picking':'kitchen'}:null,
+    store:store?{id:store.id,name:store.name,logoUrl:store.logo_url||store.logo_key||store.logo||null,category:store.category,status:store.status,preparationType:store.category==='supermarket'?'picking':'kitchen'}:null,
     stores:stores.map((s: any)=>({id:s.id,name:s.name,category:s.category,status:s.status,preparationType:s.category==='supermarket'?'picking':'kitchen'})),
     courierStatus:role==='courier'?staff?.courierStatus||null:null,courierApprovalError:role==='courier'?courierApprovalError(staff,context.profile):null,
     displayName:context.profile?.full_name||actor.name||'',needsVerification:!context.verified,

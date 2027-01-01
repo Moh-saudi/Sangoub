@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../design/design.dart';
 import '../../widgets/courier_photo.dart';
 
 /// Where the courier who took an order is, as the server reports it to the
@@ -70,6 +70,7 @@ class CashierCourierTracker extends StatefulWidget {
     required this.locate,
     this.every = const Duration(seconds: 10),
     this.showMap = true,
+    this.storeLogo,
   });
 
   final Future<CourierOnTheWay?> Function() locate;
@@ -77,6 +78,9 @@ class CashierCourierTracker extends StatefulWidget {
 
   /// Tests leave the map tiles out.
   final bool showMap;
+
+  /// The picture that marks the store on the map.
+  final String? storeLogo;
 
   @override
   State<CashierCourierTracker> createState() => _CashierCourierTrackerState();
@@ -113,12 +117,6 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
     }
   }
 
-  static TextStyle _text(
-    double size, {
-    Color color = const Color(0xFF0F172A),
-    FontWeight weight = FontWeight.w600,
-  }) => GoogleFonts.cairo(fontSize: size, color: color, fontWeight: weight);
-
   static String distance(int meters) =>
       meters < 1000 ? '$meters م' : '${(meters / 1000).toStringAsFixed(1)} كم';
 
@@ -138,7 +136,7 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
       return Text(
         'لسه موقع المندوب ماوصلش. لو اتأخر كلّمه.',
         key: const ValueKey('cashier-courier-no-position'),
-        style: _text(12.5, color: const Color(0xFF64748B)),
+        style: AppType.work.note(color: Palette.muted),
       );
     }
     final stale =
@@ -164,16 +162,13 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
               child: Text(
                 headline,
                 key: const ValueKey('cashier-courier-distance'),
-                style: _text(14, weight: FontWeight.w800),
+                style: AppType.work.body(strong: true),
               ),
             ),
             Text(
               freshness(position.updatedAt, DateTime.now()),
-              style: _text(
-                12,
-                color: stale
-                    ? const Color(0xFFB45309)
-                    : const Color(0xFF64748B),
+              style: AppType.work.note(
+                color: stale ? Palette.warning : Palette.muted,
               ),
             ),
           ],
@@ -181,55 +176,57 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
         if (widget.showMap) ...[
           const SizedBox(height: 8),
           ClipRRect(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: Corner.large,
             child: SizedBox(
               height: 170,
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCameraFit: store == null
-                      ? null
-                      : CameraFit.coordinates(
-                          coordinates: [courier, store],
-                          padding: const EdgeInsets.all(36),
-                          maxZoom: 17,
-                        ),
-                  initialCenter: courier,
-                  initialZoom: 15,
-                  interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag,
+              child: AppSwipeShield(
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCameraFit: store == null
+                        ? null
+                        : CameraFit.coordinates(
+                            coordinates: [courier, store],
+                            padding: const EdgeInsets.all(36),
+                            maxZoom: 17,
+                          ),
+                    initialCenter: courier,
+                    initialZoom: 15,
+                    interactionOptions: const InteractionOptions(
+                      flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag,
+                    ),
                   ),
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.el7lm.sangoub',
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      if (store != null)
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.el7lm.sangoub',
+                    ),
+                    MarkerLayer(
+                      markers: [
+                        if (store != null)
+                          Marker(
+                            point: store,
+                            width: 46,
+                            height: 46,
+                            child: StoreLogo.pin(
+                              url: widget.storeLogo,
+                              size: 46,
+                            ),
+                          ),
                         Marker(
-                          point: store,
-                          width: 34,
-                          height: 34,
-                          child: const _Pin(
-                            icon: Icons.storefront_rounded,
-                            color: Color(0xFF0F172A),
+                          point: courier,
+                          width: 46,
+                          height: 46,
+                          child: CourierPhoto.pin(
+                            url: position.avatarUrl,
+                            color: Palette.info,
+                            size: 46,
                           ),
                         ),
-                      Marker(
-                        point: courier,
-                        width: 46,
-                        height: 46,
-                        child: CourierPhoto.pin(
-                          url: position.avatarUrl,
-                          color: const Color(0xFFFF5900),
-                          size: 46,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -237,28 +234,4 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
       ],
     );
   }
-}
-
-class _Pin extends StatelessWidget {
-  const _Pin({required this.icon, required this.color});
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: color,
-      shape: BoxShape.circle,
-      border: Border.all(color: Colors.white, width: 2.5),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x33000000),
-          blurRadius: 6,
-          offset: Offset(0, 2),
-        ),
-      ],
-    ),
-    child: Icon(icon, color: Colors.white, size: 18),
-  );
 }

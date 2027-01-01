@@ -197,7 +197,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('متابعة مندوب الطلب #77'), findsOneWidget);
+    expect(find.textContaining('مندوب الطلب'), findsOneWidget);
     expect(find.text('يوصل خلال 5 دقايق تقريبًا'), findsOneWidget);
     expect(find.text('كريم على بعد 1.5 كم من المحل.'), findsOneWidget);
     expect(find.byKey(const ValueKey('picker-tracking-call')), findsOneWidget);
