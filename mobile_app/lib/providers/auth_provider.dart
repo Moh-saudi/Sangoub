@@ -471,6 +471,28 @@ class AuthProvider with ChangeNotifier {
     unawaited(NotificationService.instance.rejoinGuestAfterSignOut());
   }
 
+  /// Saves a store worker's own name, number and photo, without the loading
+  /// state that a full reload shows over the orders.
+  Future<void> saveOwnDetails(
+    ({String name, String phone, String? avatarUrl}) details,
+  ) async {
+    final user = _supabase.currentUser;
+    if (user == null) throw const AuthException('سجّل الدخول أولاً.');
+    await _supabase.updateProfile(user.id, {
+      'full_name': details.name,
+      'phone': details.phone,
+      if (details.avatarUrl != null) 'avatar_url': details.avatarUrl,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    if (_currentUser?.id != user.id) return;
+    _currentUser = _currentUser!.copyWith(
+      name: details.name,
+      phone: details.phone,
+      avatarUrl: details.avatarUrl,
+    );
+    notifyListeners();
+  }
+
   void updateAvatarUrl(String url) {
     if (_currentUser == null) return;
     _currentUser = _currentUser!.copyWith(avatarUrl: url);

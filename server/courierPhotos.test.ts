@@ -15,7 +15,8 @@ function client(rows: any[], error: unknown = null) {
 
 test('only a web address is a photo; inline and plain http images are left out', () => {
   assert.equal(photoUrl('https://x.test/a.jpg'), 'https://x.test/a.jpg');
-  for (const value of ['data:image/png;base64,AA', 'http://x.test/a.jpg', 'javascript:alert(1)', '', null, undefined, 5]) {
+  assert.equal(photoUrl('/api/catalog-images?key=avatars%2Fa.jpg'), 'https://sangoub.el7lm.com/api/catalog-images?key=avatars%2Fa.jpg');
+  for (const value of ['//evil.test/a.jpg', '/admin', 'data:image/png;base64,AA', 'http://x.test/a.jpg', 'javascript:alert(1)', '', null, undefined, 5]) {
     assert.equal(photoUrl(value), null);
   }
 });

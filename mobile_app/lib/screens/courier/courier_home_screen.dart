@@ -64,6 +64,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   static final bool _underTest =
       !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
   int _tab = 0;
+  bool _photoReminderClosed = false;
 
   /// Tabs are built the first time they are opened, then kept.
   final Set<int> _opened = {0};
@@ -433,6 +434,13 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
                             ? _PushBanner(
                                 checking: _checkingPush,
                                 onEnable: _enablePush,
+                              )
+                            : !_photoReminderClosed &&
+                                  _controller.profile != null &&
+                                  (_controller.profile!.avatarUrl ?? '').isEmpty
+                            ? _PhotoReminder(
+                                onAdd: () => _select(3),
+                                onClose: () => setState(() => _photoReminderClosed = true),
                               )
                             : null,
                       ),
@@ -831,6 +839,48 @@ class _PushBanner extends StatelessWidget {
             onPressed: checking ? null : onEnable,
             icon: const Icon(Icons.notifications_active_rounded, size: 18),
             label: const Text('تفعيل الإشعارات'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Shown to a courier without a photo, once the notifications are in order.
+class _PhotoReminder extends StatelessWidget {
+  const _PhotoReminder({required this.onAdd, required this.onClose});
+
+  final VoidCallback onAdd;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: CourierPanel(
+      key: const ValueKey('courier-no-photo'),
+      color: const Color(0xFFFFF7ED),
+      borderColor: const Color(0xFFFED7AA),
+      child: Row(
+        children: [
+          const Icon(Icons.photo_camera_rounded, color: CourierColors.orange),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('أضف صورتك', style: courierText(14, weight: FontWeight.w800)),
+                Text(
+                  'يراها الكاشير والعميل ليتعرفا عليك.',
+                  style: courierText(12, color: CourierColors.body, height: 1.5),
+                ),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onAdd, child: const Text('إضافة')),
+          IconButton(
+            tooltip: 'لاحقًا',
+            onPressed: onClose,
+            icon: const Icon(Icons.close_rounded, size: 18, color: CourierColors.muted),
           ),
         ],
       ),

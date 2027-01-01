@@ -142,3 +142,7 @@ When preparing the next iOS / TestFlight release:
 14. **One window for a new customer's missing details (added after `1.0.14+47`, needs the next build):**
     - Checkout now says what is missing and opens one window for it: name (when the sign-in gave none), mobile number and delivery address. It opens on the order button, and by itself right after signing in from the cart.
     - The order is not sent from that window: the delivery fee follows the address, so the customer returns to the cart and confirms the new total. Nothing missing, nothing asked.
+15. **Cashiers edit their own photo, name and number (added after `1.0.14+47`, needs the next build):**
+    - «حسابي» in cashier mode has «تعديل بياناتي». The email, the store and the permissions stay with the administration. The photo is the account owner's, never the store's logo.
+    - A courier without a photo sees a reminder he can close, and changes his picture straight from the camera badge.
+    - On the site: the accounts table no longer shows the store's logo as the person's photo, and a photo uploaded there is stored properly instead of being cut. No SQL migration is needed.
