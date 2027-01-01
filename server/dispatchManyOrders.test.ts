@@ -33,6 +33,7 @@ async function database(t: { after(fn: () => unknown): void }) {
     ${file('20261231133000_broadcast_include_closed_app_couriers.sql')}
     ${file('20261231143000_dispatch_push_metrics.sql')}
     ${file('20270101090000_dispatch_many_orders.sql')}
+    ${file('20270102120000_picker_present_couriers.sql')}
     insert into delivery_service_coverage values (true, '{"pricing":{"courierCommissionPercent":15,"courierCashLimit":500}}');
     insert into stores values ('${STORE}', 'محل', 30, 31), ('${OTHER_STORE}', 'محل تاني', 30, 31);
     insert into profiles(id, role, courier_status, store_id, full_name) values
@@ -158,11 +159,34 @@ test('a store courier owes Sangoub its commission only for other stores', async 
 });
 
 test('the cashier app says how many couriers were asked, and may still pick one', async t => {
-  const { near, store } = await database(t);
+  const { near, store, db } = await database(t);
+  await db.exec(`insert into courier_presence select id, true, 30.001, 31.001, now(), now() from profiles`);
   await near('broadcast-nearby-order', broadcast(20));
   await near('broadcast-nearby-order', broadcast(21));
   const state = await store('state', broadcast(20));
   assert.equal(state.pending.name, 'أقرب 3 مناديب');
   assert.equal(state.couriers.length, 3, 'couriers with other offers stay in the list');
   assert.equal((await store('request', { ...broadcast(20), courier_id: A })).pending, true);
+});
+
+test('the cashier list shows only couriers who are there now, and who was asked', async t => {
+  const { near, store, db } = await database(t);
+  await db.exec(`insert into courier_presence values
+    ('${A}', true, 30.001, 31.001, now() - interval '2 minutes', now()),
+    ('${B}', true, 30.001, 31.001, now() - interval '36 hours', now() - interval '36 hours');`);
+  const names = async () => (await store('state', broadcast(20))).couriers.map((c: any) => [c.id, c.asked, c.latitude]);
+  assert.deepEqual(await names(), [[A, false, 30.001]], 'an old position or none is not a courier nearby');
+
+  assert.equal((await near('broadcast-nearby-order', broadcast(20))).count, 3, 'everyone approved is still notified');
+  assert.deepEqual(await names(), [[A, true, 30.001]]);
+
+  await db.exec(`update courier_presence set receiving = false where courier_id = '${A}'`);
+  assert.deepEqual(await names(), [], 'who stopped receiving leaves the list');
+});
+
+test('the repeat runs on the worker that can send notifications', () => {
+  const config = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+  assert.match(config('wrangler.mobile-checkout.jsonc'), /"crons": \["\* \* \* \* \*"\]/);
+  assert.match(config('wrangler.jsonc'), /"crons": \[\]/);
+  assert.match(config('worker.mobile-checkout.ts'), /runDispatchSweep\(/);
 });

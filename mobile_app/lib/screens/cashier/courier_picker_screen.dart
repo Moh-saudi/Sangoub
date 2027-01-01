@@ -339,7 +339,7 @@ class _Section extends StatelessWidget {
   }
 
   Widget _tile(DispatchCourier courier) {
-    final asking = controller.askingId == courier.id;
+    final asking = controller.askingId == courier.id || courier.asked;
     final passed = controller.passed.contains(courier.id);
     final distance = courier.distanceMeters;
     final details = [
@@ -376,6 +376,19 @@ class _Section extends StatelessWidget {
   }
 }
 
+/// The couriers and their mirror images across the store: a map that fits
+/// them all has the store exactly in its middle.
+List<LatLng> aroundStore(LatLng store, List<LatLng> couriers) => [
+  store,
+  for (final point in couriers) ...[
+    point,
+    LatLng(
+      2 * store.latitude - point.latitude,
+      2 * store.longitude - point.longitude,
+    ),
+  ],
+];
+
 class _CourierMap extends StatelessWidget {
   const _CourierMap({required this.state, required this.asking});
 
@@ -397,8 +410,13 @@ class _CourierMap extends StatelessWidget {
           initialCameraFit: points.isEmpty
               ? null
               : CameraFit.coordinates(
-                  coordinates: [store, for (final p in points) p.$2],
-                  padding: const EdgeInsets.all(40),
+                  coordinates: aroundStore(store, [
+                    for (final p in points) p.$2,
+                  ]),
+                  padding: const EdgeInsets.all(32),
+                  // A courier far away stays in the list instead of shrinking
+                  // the streets around the store.
+                  minZoom: 13,
                   maxZoom: 17,
                 ),
           initialCenter: store,

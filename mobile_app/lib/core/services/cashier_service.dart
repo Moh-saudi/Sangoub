@@ -243,6 +243,7 @@ class DispatchCourier {
     required this.id,
     required this.name,
     required this.own,
+    this.asked = false,
     this.avatarUrl,
     this.distanceMeters,
     this.latitude,
@@ -253,6 +254,7 @@ class DispatchCourier {
     id: '${map['id'] ?? ''}',
     name: '${map['name'] ?? ''}'.trim(),
     own: map['own'] == true,
+    asked: map['asked'] == true,
     avatarUrl: _photo(map['avatarUrl']),
     distanceMeters: (map['distanceMeters'] as num?)?.toInt(),
     latitude: (map['latitude'] as num?)?.toDouble(),
@@ -264,6 +266,9 @@ class DispatchCourier {
 
   /// One of the store's own couriers, rather than a nearby Sangoub courier.
   final bool own;
+
+  /// The order is waiting for this courier's answer.
+  final bool asked;
 
   /// The courier's own photo, when he added one.
   final String? avatarUrl;

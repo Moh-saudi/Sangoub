@@ -59,8 +59,10 @@
       "/event"
     ]
   },
+  // The schedule runs on sangoub-mobile-checkout, the worker that sends notifications.
+  // The empty list removes the one this worker had.
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": []
   },
   "vars": {
     "APP_URL": "https://sangoub.el7lm.com",
