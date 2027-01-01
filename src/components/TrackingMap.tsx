@@ -1,6 +1,6 @@
 import {useEffect,useRef} from 'react';
 import L from 'leaflet';import 'leaflet/dist/leaflet.css';
-import {courierPin} from '../lib/courierPin';
+import {courierPhotoOrDefault,courierPin} from '../lib/courierPin';
 import {OSM_CONFIG,type Coordinates,type RouteResult} from '../services/osmRouting';
 
 const valid=(p?:Coordinates|null)=>p&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180&&(p.latitude!==0||p.longitude!==0);
@@ -32,7 +32,7 @@ export function TrackingMap({
   onSelectPeer,
   live=true,
   height=280,
-  courierPhoto,
+  courierPhoto:ownPhoto,
 }:{
   mapKey:string;
   point?:Coordinates|null;
@@ -47,6 +47,7 @@ export function TrackingMap({
   courierPhoto?:string|null;
 }){
  const container=useRef<HTMLDivElement>(null),map=useRef<L.Map|null>(null),courier=useRef<L.Marker|null>(null),customer=useRef<L.Marker|null>(null),storeMarker=useRef<L.Marker|null>(null),line=useRef<L.Polyline|null>(null),frame=useRef<number>(0),fitted=useRef(false);
+ const courierPhoto=courierPhotoOrDefault(ownPhoto);
  const shownPhoto=useRef<string|null|undefined>(undefined);
  const peerMarkers=useRef(new Map<string,L.Marker>());
  const hasCenter=!!(valid(destination)||valid(point)||valid(store)||peers.some(p=>valid(p.point)));
@@ -97,9 +98,9 @@ export function TrackingMap({
   if(!route&&line.current){line.current.remove();line.current=null;}
   if(valid(point)){
    const target=L.latLng(point!.latitude,point!.longitude);
-   if(courier.current&&shownPhoto.current!==courierPhoto)courier.current.setIcon(svgPin('courier','#FF5900',courierPhoto?40:34,courierPhoto));
+   if(courier.current&&shownPhoto.current!==courierPhoto)courier.current.setIcon(svgPin('courier','#FF5900',40,courierPhoto));
    shownPhoto.current=courierPhoto;
-   if(!courier.current) courier.current=L.marker(target,{icon:svgPin('courier','#FF5900',courierPhoto?40:34,courierPhoto),title:'موقع المندوب'}).addTo(instance);
+   if(!courier.current) courier.current=L.marker(target,{icon:svgPin('courier','#FF5900',40,courierPhoto),title:'موقع المندوب'}).addTo(instance);
    else{
     cancelAnimationFrame(frame.current);
     const marker=courier.current,start=marker.getLatLng(),at=performance.now();

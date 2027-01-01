@@ -350,7 +350,7 @@ class _Section extends StatelessWidget {
     ].join(' - ');
     return ListTile(
       key: ValueKey('picker-courier-${courier.id}'),
-      leading: CourierPhoto(url: courier.avatarUrl, color: color),
+      leading: CourierPhoto(url: courier.avatarUrl),
       title: Text(
         courier.name.isEmpty ? 'مندوب' : courier.name,
         style: _text(14),
@@ -498,11 +498,7 @@ class _Tracking extends StatelessWidget {
         children: [
           Row(
             children: [
-              CourierPhoto(
-                url: state.assignedAvatarUrl,
-                color: color,
-                size: 52,
-              ),
+              CourierPhoto(url: state.assignedAvatarUrl, size: 52),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

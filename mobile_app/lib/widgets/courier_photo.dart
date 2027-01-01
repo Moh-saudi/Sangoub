@@ -2,45 +2,37 @@ import 'package:flutter/material.dart';
 
 import 'app_image.dart';
 
-/// The courier's own photo in a circle. The scooter icon takes its place
-/// when the courier has no photo or it does not load.
+/// The courier's own photo in a circle. The Sangoub courier takes its place
+/// when he has no photo or it does not load.
 class CourierPhoto extends StatelessWidget {
-  const CourierPhoto({
-    super.key,
-    required this.url,
-    required this.color,
-    this.size = 44,
-    this.icon = Icons.delivery_dining_rounded,
-  }) : _pin = false;
+  const CourierPhoto({super.key, required this.url, this.size = 44})
+    : ring = null;
 
-  /// On a map: a coloured ring that stands out from the streets, and the icon
-  /// on a filled circle when there is no photo.
+  /// On a map: a coloured ring that stands out from the streets.
   const CourierPhoto.pin({
     super.key,
     required this.url,
-    required this.color,
+    required Color color,
     this.size = 44,
-    this.icon = Icons.delivery_dining_rounded,
-  }) : _pin = true;
+  }) : ring = color;
+
+  static const defaultAsset = 'assets/images/courier_default.webp';
 
   final String? url;
-  final Color color;
   final double size;
-  final IconData icon;
-  final bool _pin;
+
+  /// The map pin's ring; null outside a map.
+  final Color? ring;
 
   @override
   Widget build(BuildContext context) {
-    final inner = _pin ? size - 6 : size;
-    final placeholder = ColoredBox(
-      color: _pin ? color : color.withValues(alpha: 0.12),
-      child: Center(
-        child: Icon(
-          icon,
-          size: inner * 0.6,
-          color: _pin ? Colors.white : color,
-        ),
-      ),
+    final inner = ring == null ? size : size - 6;
+    final placeholder = Image.asset(
+      defaultAsset,
+      width: inner,
+      height: inner,
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
     );
     final address = url;
     final photo = SizedBox.square(
@@ -56,13 +48,13 @@ class CourierPhoto extends StatelessWidget {
               ),
       ),
     );
-    if (!_pin) return photo;
+    if (ring == null) return photo;
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: color,
+        color: ring,
         shape: BoxShape.circle,
         boxShadow: const [
           BoxShadow(

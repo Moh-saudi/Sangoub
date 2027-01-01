@@ -672,7 +672,7 @@ class _CourierLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        CourierPhoto(url: order.courierAvatarUrl, color: _orange, size: 40),
+        CourierPhoto(url: order.courierAvatarUrl, size: 40),
         const SizedBox(width: 10),
         Expanded(
           child: Text(

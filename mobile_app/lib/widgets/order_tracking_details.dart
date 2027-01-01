@@ -8,6 +8,7 @@ import '../models/order_tracking_state.dart';
 import 'app_image.dart';
 import 'checkout_payment_methods.dart';
 import 'checkout_totals.dart';
+import 'courier_photo.dart';
 import 'order_invoice_card.dart';
 import 'storefront_icon.dart';
 import 'customer_skeleton.dart';
@@ -695,12 +696,9 @@ class OrderTrackingDetails extends StatelessWidget {
                 _card(
                   Row(
                     children: [
-                      AppImage(
-                        urlOrPath: order.courierAvatarUrl,
-                        width: 40,
-                        height: 40,
-                        borderRadius: BorderRadius.circular(20),
-                        fallbackIcon: Icons.person_outline,
+                      CourierPhoto(
+                        url: order.courierAvatarUrl,
+                        size: 40,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
