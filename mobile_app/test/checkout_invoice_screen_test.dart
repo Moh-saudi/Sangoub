@@ -520,17 +520,126 @@ void main() {
 
     await tester.tap(bannerPhoneBtn);
     await tester.pumpAndSettle();
-    expect(find.text('حفظ رقم الهاتف'), findsOneWidget);
+    expect(find.text('أكمل بياناتك لإرسال الطلب'), findsWidgets);
+    // The address is already chosen, so only the number is asked for.
+    expect(
+      find.byKey(const ValueKey('complete-details-address')),
+      findsNothing,
+    );
 
-    await tester.enterText(find.byType(TextField).last, '12345');
-    await tester.tap(find.byKey(const ValueKey('checkout-save-phone-btn')));
+    final phoneField = find.byKey(const ValueKey('complete-details-phone'));
+    final save = find.byKey(const ValueKey('complete-details-save'));
+    await tester.enterText(phoneField, '12345');
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
       find.text('أدخل رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).'),
       findsOneWidget,
     );
-    expect(find.text('حفظ رقم الهاتف'), findsOneWidget);
+    expect(save, findsOneWidget);
+
+    await tester.enterText(phoneField, '٠١٠١٢٣٤٥٦٧٨');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(save, findsNothing);
+    expect(find.text('تأكيد وإرسال الطلب'), findsOneWidget);
+    final auth = tester
+        .element(find.byType(CheckoutInvoiceScreen))
+        .read<AuthProvider>();
+    expect((auth as _SignedInAuth).lastSavedPhone, '01012345678');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a new customer registers the phone and the address in one window',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      savedAddresses = [];
+      final cart = CartProvider()..addProduct(_product);
+      addTearDown(cart.dispose);
+      await tester.pumpWidget(
+        _signedInCheckout(cart, ministryName: '', phone: ''),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('سجّل رقم موبايلك وعنوان التوصيل لإرسال الطلب.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('أكمل بياناتك لإرسال الطلب'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'لا يمكن إرسال الطلب قبل تسجيل رقم موبايلك وعنوان التوصيل، '
+          'ليصل إليك المندوب ويتواصل معك.',
+        ),
+        findsOneWidget,
+      );
+      if (const bool.fromEnvironment('VOLT_SHOTS')) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('volt_shots/details_empty.png'),
+        );
+      }
+
+      final save = find.byKey(const ValueKey('complete-details-save'));
+      await tester.enterText(
+        find.byKey(const ValueKey('complete-details-phone')),
+        '01012345678',
+      );
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('حدد مكان التوصيل على الخريطة.'), findsOneWidget);
+      if (const bool.fromEnvironment('VOLT_SHOTS')) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('volt_shots/details_no_address.png'),
+        );
+      }
+
+      // What the map window does once the customer confirms the pin.
+      cart.setDeliveryLocation(
+        address: 'شارع الاختبار، الحي الثالث',
+        latitude: 30.02,
+        longitude: 31.72,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('حدد مكان التوصيل على الخريطة.'), findsNothing);
+      if (const bool.fromEnvironment('VOLT_SHOTS')) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('volt_shots/details_done.png'),
+        );
+      }
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(save, findsNothing);
+      expect(
+        find.text('تم حفظ بياناتك. راجع الإجمالي ثم أكّد الطلب.'),
+        findsOneWidget,
+      );
+      expect(find.text('تأكيد وإرسال الطلب'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('the address row opens the map over the details window', (
+    tester,
+  ) async {
+    savedAddresses = [];
+    final cart = CartProvider()..addProduct(_product);
+    addTearDown(cart.dispose);
+    await tester.pumpWidget(
+      _signedInCheckout(cart, ministryName: '', phone: ''),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('checkout-banner-details-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('complete-details-address')));
+    await tester.pumpAndSettle();
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
   });
 
   testWidgets('cart quantities and payment options fit at large text size', (
