@@ -221,31 +221,5 @@ begin
 end;
 $function$;
 
--- Offers a ready order to every courier who can take it and has no offer for
--- it still open. Returns the couriers to notify. The caller holds the order.
-create or replace function public.sangoub_offer_order(
-  p_order_id uuid, p_store_id uuid, p_radius integer, p_include_declined boolean
-)
-returns table (courier_id uuid)
-language sql
-set search_path = ''
-as $$
-  insert into public.nearby_dispatch_requests as q (order_id, store_id, courier_id, status, expires_at)
-  select p_order_id, p_store_id, c.courier_id, 'pending', now() + interval '180 seconds'
-  from (
-    select n.courier_id from public.sangoub_available_nearby_couriers(p_store_id, p_radius) n limit 50
-  ) c
-  where not exists (
-    select 1 from public.nearby_dispatch_requests r
-    where r.order_id = p_order_id and r.courier_id = c.courier_id
-      and ((r.status = 'pending' and r.expires_at > now())
-        or (r.status = 'declined' and not p_include_declined))
-  )
-  on conflict (order_id, courier_id) do update
-    set id = gen_random_uuid(), store_id = excluded.store_id, status = 'pending',
-        responded_at = null, push_status = null, expires_at = excluded.expires_at
-  returning q.courier_id
-$$;
-
 revoke all on function public.sangoub_store_dispatch(text, uuid, uuid, uuid, uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.sangoub_store_dispatch(text, uuid, uuid, uuid, uuid, uuid, boolean) to service_role;
