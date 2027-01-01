@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sangoub_customer_app/core/services/courier_service.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_account_card.dart';
+
+import 'bundled_fonts.dart';
 
 CourierService _service(int status, Map<String, dynamic> reply) =>
     CourierService(
@@ -33,7 +34,8 @@ Future<void> _show(WidgetTester tester, CourierService service) async {
 }
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+  // Fonts that finish loading after a test ends would fail it.
+  setUpAll(loadBundledTestFonts);
 
   testWidgets('a courier holding cash over the limit sees what he owes and why '
       'requests stopped', (tester) async {

@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../core/constants/colors.dart';
 import '../core/services/api_service.dart';
 import '../models/order_model.dart';
+import 'courier_photo.dart';
 
 class OrderRouteMap extends StatefulWidget {
   const OrderRouteMap({
@@ -123,29 +124,34 @@ class _OrderRouteMapState extends State<OrderRouteMap> {
     }
   }
 
-  Widget _pin(IconData icon, String label, Color color) => Semantics(
-    label: label,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          child: Icon(icon, size: 20, color: Colors.white),
+  Widget _pin(IconData icon, String label, Color color, {Widget? picture}) =>
+      Semantics(
+        label: label,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            picture ??
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 20, color: Colors.white),
+                ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              color: Colors.white,
+              child: Text(
+                label,
+                style: GoogleFonts.cairo(fontSize: 9),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-          color: Colors.white,
-          child: Text(
-            label,
-            style: GoogleFonts.cairo(fontSize: 9),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -218,6 +224,12 @@ class _OrderRouteMapState extends State<OrderRouteMap> {
                             Icons.two_wheeler_outlined,
                             'المندوب',
                             const Color(0xFF059669),
+                            picture: CourierPhoto.pin(
+                              url: order.courierAvatarUrl,
+                              color: const Color(0xFF059669),
+                              size: 42,
+                              icon: Icons.two_wheeler_outlined,
+                            ),
                           ),
                         ),
                     ],

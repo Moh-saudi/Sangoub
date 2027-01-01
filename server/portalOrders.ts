@@ -1,5 +1,6 @@
 import { courierApprovalError } from '../src/validation/accounts.ts';
 import { courierAccount } from './courierAccounts.ts';
+import { courierPhotos } from './courierPhotos.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { canPrepareOrder, requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
@@ -137,6 +138,9 @@ export async function portalOrders(input: any, context: OperationIdentity) {
       }
     }
 
+    const photos = role !== 'courier' && !history
+      ? await courierPhotos(client, orders.map((order: any) => order.courier_id)) : new Map<string, string>();
+
     const items = orders.flatMap((order: any) => {
       const status = appStatus(order.status);
       const common = { id: order.id, orderNumber: order.order_number || order.id, orderStatus: status, createdAt: order.created_at, updatedAt: order.updated_at, paymentMethod: order.payment_method, paymentStatus: order.payment_status };
@@ -168,6 +172,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
             courierId: order.courier_id || undefined,
             courierName: order.courier_name || '',
             courierPhone: order.courier_phone || '',
+            courierAvatarUrl: photos.get(order.courier_id) || '',
             customerBill: customerBill(order, storeId!),
           }];
         }
@@ -183,6 +188,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
           deliveryAddress: order.delivery_address || order.address || '',
           notes: order.notes || '',
           courierId: order.courier_id || undefined,
+          courierAvatarUrl: photos.get(order.courier_id) || '',
           issueOpen: ticket.issue_open === true,
           customerBill: customerBill(order, storeId!),
         }];

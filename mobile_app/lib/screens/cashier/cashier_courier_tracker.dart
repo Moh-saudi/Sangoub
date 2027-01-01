@@ -5,6 +5,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../widgets/courier_photo.dart';
+
 /// Where the courier who took an order is, as the server reports it to the
 /// store.
 class CourierOnTheWay {
@@ -13,6 +15,7 @@ class CourierOnTheWay {
     required this.longitude,
     required this.updatedAt,
     this.comingToStore = true,
+    this.avatarUrl,
     this.storeLatitude,
     this.storeLongitude,
     this.storeDistanceMeters,
@@ -27,11 +30,13 @@ class CourierOnTheWay {
     final longitude = (point['longitude'] as num?)?.toDouble();
     if (latitude == null || longitude == null) return null;
     final store = value['store'];
+    final photo = '${value['avatarUrl'] ?? ''}';
     return CourierOnTheWay(
       latitude: latitude,
       longitude: longitude,
       updatedAt: DateTime.tryParse('${value['updatedAt']}')?.toLocal(),
       comingToStore: value['comingToStore'] != false,
+      avatarUrl: photo.startsWith('https://') ? photo : null,
       storeLatitude: store is Map
           ? (store['latitude'] as num?)?.toDouble()
           : null,
@@ -46,6 +51,9 @@ class CourierOnTheWay {
   final double longitude;
   final DateTime? updatedAt;
   final bool comingToStore;
+
+  /// The courier's own photo, when he added one.
+  final String? avatarUrl;
   final double? storeLatitude;
   final double? storeLongitude;
   final int? storeDistanceMeters;
@@ -211,11 +219,12 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
                         ),
                       Marker(
                         point: courier,
-                        width: 38,
-                        height: 38,
-                        child: const _Pin(
-                          icon: Icons.delivery_dining_rounded,
-                          color: Color(0xFFFF5900),
+                        width: 46,
+                        height: 46,
+                        child: CourierPhoto.pin(
+                          url: position.avatarUrl,
+                          color: const Color(0xFFFF5900),
+                          size: 46,
                         ),
                       ),
                     ],

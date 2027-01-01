@@ -19,6 +19,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { authenticatedApi } from '../lib/authenticatedApi';
+import { courierPin } from '../lib/courierPin';
 import { supabase } from '../lib/supabase';
 import { OSM_CONFIG, type Coordinates } from '../services/osmRouting';
 import { subscribeCourierLocation } from '../services/subscribeCourierLocation';
@@ -247,7 +248,7 @@ const validPoint = (lat: unknown, lng: unknown): lat is number =>
   Math.abs(lat) <= 90 &&
   Math.abs(lng) <= 180;
 
-function makeCourierMarkerIcon(status: FleetStatus, vehicleType: string, selected: boolean) {
+function makeCourierMarkerIcon(status: FleetStatus, vehicleType: string, selected: boolean, photo?: string | null) {
   const bg = STATUS_META[status].color;
   const faded = status === 'offline' ? 'opacity:0.78;' : '';
   const carSvg =
@@ -259,7 +260,7 @@ function makeCourierMarkerIcon(status: FleetStatus, vehicleType: string, selecte
   const border = selected ? '3px solid #0F172A' : '2.5px solid #FFFFFF';
   return L.divIcon({
     className: 'sangoub-fleet-marker',
-    html: `<div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:#FFFFFF;border:${border};box-shadow:0 3px 8px rgba(15,23,42,0.28);${faded}display:flex;align-items:center;justify-content:center;transform:${scale};transition:transform .15s ease;">${svg}</div>`,
+    html: courierPin(`<div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:#FFFFFF;border:${border};box-shadow:0 3px 8px rgba(15,23,42,0.28);${faded}display:flex;align-items:center;justify-content:center;transform:${scale};transition:transform .15s ease;">${svg}</div>`, photo, bg, selected),
     iconSize: [36, 36],
     iconAnchor: [18, 18],
   });
@@ -833,7 +834,7 @@ export function CouriersLiveMap({
         const status = statusOf(c);
         const marker = L.marker([cluster.lat, cluster.lng], {
           zIndexOffset: c.id === selectedCourierId ? 500 : 400 - STATUS_ORDER.indexOf(status) * 40,
-          icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId),
+          icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId, c.avatarUrl),
         });
 
         const tooltipEl = document.createElement('div');
