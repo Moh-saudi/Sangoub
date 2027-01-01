@@ -156,6 +156,6 @@ When preparing the next iOS / TestFlight release:
     - A wrong handover code is said inside the dialog.
 17. **Kitchen ticket printing fixed, and printing again (dashboard: on deploy; phone: needs the next build):**
     - Sangoub Printer now prints the kitchen ticket of an order accepted while the dashboard was closed, reloading, hidden or busy printing. A failed ticket is tried three times, then shown in the dashboard with «اطبع تاني».
-    - The kitchen ticket prints on acceptance and the invoice when ready. The receipt window has a button for each.
+    - The kitchen ticket prints on acceptance and the invoice when ready. The receipt window has a button for each, and none that prints both.
     - The cashier's phone shows how each paper printed and asks the store computer to print it again. A repeated kitchen ticket is marked «نسخة تانية من نفس الطلب».
     - Needs `supabase/migrations/20270102090000_store_print_jobs.sql`. Until it is applied, the phone hides the papers and automatic printing still works.
