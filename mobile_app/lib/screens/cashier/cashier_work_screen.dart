@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/services/cashier_service.dart';
+import 'cashier_style.dart';
 
-const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
-const _orange = Color(0xFFFF5900);
-const _green = Color(0xFF047857);
-const _line = Color(0xFFE5E7EB);
+const _ink = CashierColors.ink;
+const _muted = CashierColors.muted;
+const _orange = CashierColors.orange;
+const _green = CashierColors.green;
+const _line = CashierColors.line;
 
 TextStyle _text(
   double size, {
@@ -120,7 +121,7 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF6F7F9),
+        backgroundColor: CashierColors.canvas,
         appBar: AppBar(
           backgroundColor: Colors.white,
           surfaceTintColor: Colors.white,
@@ -136,7 +137,7 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
           color: _orange,
           onRefresh: _load,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            padding: cashierListPadding(context),
             children: [
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -151,11 +152,13 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
                             period.label,
                             style: _text(
                               13,
-                              color: period == _period ? Colors.white : _ink,
+                              color: period == _period
+                                  ? CashierColors.orangeText
+                                  : _ink,
                             ),
                           ),
                           selected: period == _period,
-                          selectedColor: _orange,
+                          selectedColor: CashierColors.orangeSoft,
                           backgroundColor: Colors.white,
                           showCheckmark: false,
                           side: const BorderSide(color: _line),

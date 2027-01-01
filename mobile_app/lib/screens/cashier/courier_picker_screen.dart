@@ -9,13 +9,14 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/cashier_service.dart';
 import '../../providers/courier_picker_controller.dart';
 import '../../widgets/courier_photo.dart';
+import 'cashier_style.dart';
 
-const _ink = Color(0xFF111827);
-const _muted = Color(0xFF6B7280);
-const _orange = Color(0xFFFF5900);
-const _own = Color(0xFF047857);
+const _ink = CashierColors.ink;
+const _muted = CashierColors.muted;
+const _orange = CashierColors.orange;
+const _own = CashierColors.green;
 const _sangoub = Color(0xFF1D4ED8);
-const _line = Color(0xFFE5E7EB);
+const _line = CashierColors.line;
 
 TextStyle _text(
   double size, {
@@ -97,7 +98,7 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF7F7F8),
+        backgroundColor: CashierColors.canvas,
         appBar: AppBar(
           backgroundColor: Colors.white,
           surfaceTintColor: Colors.white,

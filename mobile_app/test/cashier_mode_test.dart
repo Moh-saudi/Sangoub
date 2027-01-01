@@ -9,6 +9,7 @@ import 'package:sangoub_customer_app/core/services/cashier_alerts.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/providers/cashier_controller.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_home_screen.dart';
+import 'package:sangoub_customer_app/screens/cashier/cashier_order_card.dart';
 
 import 'bundled_fonts.dart';
 
@@ -182,10 +183,10 @@ void main() {
       ),
     );
     expect(find.text('ساندوتش فول'), findsOneWidget);
-    expect(find.text('- طحينة'), findsOneWidget);
+    expect(find.text('طحينة، سلطة، فينو'), findsOneWidget);
     expect(find.text('ملاحظة: زيادة شطة'), findsOneWidget);
     expect(find.text('ملاحظات الطلب: من غير بصل'), findsOneWidget);
-    expect(find.text('من 5 دقيقة'), findsOneWidget);
+    expect(find.text('من 5 دقايق'), findsOneWidget);
     await tester.tap(find.text('قبول وبدء التحضير'));
     expect(pressed, CashierStage.preparing);
   });
@@ -232,8 +233,13 @@ void main() {
     );
     await tester.runAsync(() => controller.refresh());
     await tester.pump();
-    expect(find.text('جديدة (1)'), findsOneWidget);
-    expect(find.text('قيد التحضير (1)'), findsOneWidget);
+    String count(String stage) =>
+        tester.widget<Text>(find.byKey(ValueKey('cashier-count-$stage'))).data!;
+    expect(count('received'), '1');
+    expect(count('preparing'), '1');
+    expect(count('ready'), '0');
+    // Every stage is on screen without scrolling the bar.
+    expect(find.text('مع المندوب').hitTestable(), findsOneWidget);
     expect(find.text('#Na'), findsOneWidget);
     if (_shots) {
       tester.view.physicalSize = const Size(1170, 2532);
@@ -292,16 +298,25 @@ void main() {
     expect(asked, isTrue);
   });
 
-  testWidgets('the code dialog accepts only four digits', (tester) async {
-    String? result = 'none';
+  testWidgets('a wrong handover code is said in the dialog and retried', (
+    tester,
+  ) async {
+    bool? result;
+    final sent = <String>[];
     final order = CashierOrder.fromMap(_order('a', 'ready'), _store);
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () async => result = await showDialog<String>(
+            onPressed: () async => result = await showDialog<bool>(
               context: context,
-              builder: (_) => HandoverCodeDialog(order: order),
+              builder: (_) => HandoverCodeDialog(
+                order: order,
+                onConfirm: (code) async {
+                  sent.add(code);
+                  return code == '1234' ? null : 'الكود غير صحيح.';
+                },
+              ),
             ),
             child: const Text('open'),
           ),
@@ -314,12 +329,237 @@ void main() {
     await tester.pump();
     final confirm = find.widgetWithText(FilledButton, 'تأكيد التسليم');
     expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), '9999');
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('الكود غير صحيح.'), findsOneWidget);
+    expect(result, isNull);
     await tester.enterText(find.byType(TextField), '1234');
     await tester.pump();
     await tester.tap(confirm);
     await tester.pumpAndSettle();
-    expect(result, '1234');
+    expect(sent, ['9999', '1234']);
+    expect(result, isTrue);
   });
+
+  test('an order warns, then alarms, by how long it has waited', () {
+    OrderWait wait(String ticket, int minutes, {bool paid = true}) {
+      final order = CashierOrder.fromMap(
+        _order('a', ticket, paid: paid),
+        _store,
+      );
+      return OrderWait.of(
+        order,
+        order.createdAt.add(Duration(minutes: minutes)),
+      );
+    }
+
+    expect(wait('received', 4), OrderWait.fine);
+    expect(wait('received', 5), OrderWait.slow);
+    expect(wait('received', 10), OrderWait.late);
+    expect(wait('received', 60, paid: false), OrderWait.fine);
+    expect(wait('preparing', 19), OrderWait.fine);
+    expect(wait('preparing', 35), OrderWait.late);
+    expect(wait('picked_up', 90), OrderWait.fine);
+  });
+
+  Map<String, dynamic> busyOrder(
+    String id,
+    String ticket,
+    int minutes,
+    int items, {
+    String courier = '',
+  }) => {
+    ..._order(id, ticket),
+    'orderNumber': '10$id',
+    'notes': '',
+    'courierName': courier,
+    'createdAt': DateTime.now()
+        .toUtc()
+        .subtract(Duration(minutes: minutes))
+        .toIso8601String(),
+    'items': [
+      for (var i = 0; i < items; i++)
+        {
+          'quantity': i + 1,
+          'selectedOptions': i == 0 ? {'الحجم': 'كبير'} : null,
+          'notes': i == 1 ? 'من غير بصل' : '',
+          'product': {
+            'name': [
+              'فرخة مشوية',
+              'أرز بسمتي',
+              'سلطة خضرا',
+              'بيبسي لتر',
+              'عيش بلدي',
+              'طحينة',
+              'مخلل',
+            ][i % 7],
+          },
+        },
+    ],
+  };
+
+  Future<(_Server, CashierController)> openScreen(
+    WidgetTester tester,
+    List<Map<String, dynamic>> rows,
+    Size size, {
+    double text = 1,
+  }) async {
+    tester.view.physicalSize = size * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final server = _Server(rows);
+    final controller = CashierController(
+      storeId: _store,
+      service: server.service(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(text)),
+          child: child!,
+        ),
+        home: CashierHomeScreen(
+          profile: const CashierProfile(
+            duty: 'cashier',
+            storeId: _store,
+            storeName: 'الشبراوي',
+          ),
+          controller: controller,
+          ring: () async {},
+          alerts: _Alerts(),
+        ),
+      ),
+    );
+    await tester.runAsync(() => controller.refresh());
+    await tester.pumpAndSettle();
+    return (server, controller);
+  }
+
+  Future<void> shot(WidgetTester tester, String name) async {
+    if (!_shots) return;
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('volt_shots/$name.png'),
+    );
+  }
+
+  final busyStore = [
+    busyOrder('41', 'received', 12, 7),
+    busyOrder('42', 'received', 1, 2),
+    busyOrder('38', 'preparing', 22, 4),
+    busyOrder('36', 'ready', 18, 2),
+  ];
+
+  testWidgets('a long new order is shortened and opens in full', (
+    tester,
+  ) async {
+    final (_, controller) = await openScreen(
+      tester,
+      busyStore,
+      const Size(390, 844),
+    );
+    await shot(tester, 'cashier_new');
+    expect(find.text('مخلل'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('cashier-more-items')));
+    await tester.pump();
+    expect(find.text('مخلل'), findsOneWidget);
+    controller.stop();
+  });
+
+  testWidgets('ticking items shows progress and asks about the missed ones', (
+    tester,
+  ) async {
+    final (server, controller) = await openScreen(
+      tester,
+      busyStore,
+      const Size(390, 844),
+    );
+    await tester.tap(find.text('بتتحضّر'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('فرخة مشوية'));
+    await tester.tap(find.text('أرز بسمتي'));
+    await tester.pumpAndSettle();
+    expect(find.text('جهّزت 2 من 4'), findsOneWidget);
+    await shot(tester, 'cashier_preparing');
+
+    await tester.tap(find.text('الطلب جاهز للتسليم'));
+    await tester.pumpAndSettle();
+    expect(find.text('لسه صنفين من غير علامة'), findsOneWidget);
+    await tester.tap(find.text('أكمّل التحضير'));
+    await tester.pumpAndSettle();
+    expect(server.calls.where((c) => c['action'] == 'store-stage'), isEmpty);
+    await tester.tap(find.text('سلطة خضرا'));
+    await tester.tap(find.text('بيبسي لتر'));
+    await tester.pump();
+    await tester.tap(find.text('الطلب جاهز للتسليم'));
+    await tester.pumpAndSettle();
+    expect(
+      server.calls.where((c) => c['action'] == 'store-stage'),
+      hasLength(1),
+    );
+    expect(find.text('شوفه'), findsOneWidget);
+    controller.stop();
+  });
+
+  testWidgets('the work log is one tap away and back returns to the orders', (
+    tester,
+  ) async {
+    final (_, controller) = await openScreen(
+      tester,
+      busyStore,
+      const Size(390, 844),
+    );
+    await tester.tap(find.byKey(const ValueKey('cashier-section-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('#1041'), findsNothing);
+    // New orders stay in sight.
+    expect(
+      find.descendant(of: find.byType(NavigationBar), matching: find.text('2')),
+      findsWidgets,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('#1041'), findsOneWidget);
+    controller.stop();
+  });
+
+  testWidgets('a tablet shows the four stages side by side', (tester) async {
+    final (_, controller) = await openScreen(
+      tester,
+      busyStore,
+      const Size(1280, 800),
+    );
+    expect(find.byType(NavigationRail), findsOneWidget);
+    for (final number in ['#1041', '#1042', '#1038', '#1036']) {
+      expect(find.text(number), findsOneWidget);
+    }
+    await shot(tester, 'cashier_tablet');
+    controller.stop();
+  });
+
+  for (final (name, size, text) in [
+    ('small_phone', const Size(320, 640), 1.0),
+    ('big_text', const Size(360, 740), 1.6),
+    ('landscape', const Size(800, 360), 1.0),
+    ('small_tablet', const Size(800, 1280), 1.0),
+  ]) {
+    testWidgets('nothing overflows: $name', (tester) async {
+      final (_, controller) = await openScreen(
+        tester,
+        busyStore,
+        size,
+        text: text,
+      );
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'cashier_$name');
+      controller.stop();
+    });
+  }
 
   for (final (vibrateOn, soundOn) in [
     (true, true),

@@ -146,3 +146,9 @@ When preparing the next iOS / TestFlight release:
     - «حسابي» in cashier mode has «تعديل بياناتي». The email, the store and the permissions stay with the administration. The photo is the account owner's, never the store's logo.
     - A courier without a photo sees a reminder he can close, and changes his picture straight from the camera badge.
     - On the site: the accounts table no longer shows the store's logo as the person's photo, and a photo uploaded there is stored properly instead of being cut. No SQL migration is needed.
+16. **Cashier screens redesigned (added after `1.0.14+47`, needs the next build):**
+    - «الطلبات», «شغلي» and «حسابي» are labelled sections (bottom bar on a phone, side rail from 600 px), with the number of new orders always in sight.
+    - The four stages fit any phone width. A tablet shows two columns of orders, and from 960 px of room all four stages side by side.
+    - An order warns in amber, then red, by its age: new 5/10 minutes, preparing 20/35, ready 30/45 (`OrderWait` in `cashier_order_card.dart`).
+    - While preparing, the cashier can tick each item. If some were ticked and others missed, the app asks before couriers are called. Ticks stay on that phone until the app closes.
+    - A wrong handover code is said inside the dialog. No server change and no SQL migration is needed.

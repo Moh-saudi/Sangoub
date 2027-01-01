@@ -94,6 +94,7 @@ class CashierController extends ChangeNotifier {
               customerName: item.customerName,
               courierName: item.courierName,
               courierPhone: item.courierPhone,
+              courierAvatarUrl: item.courierAvatarUrl,
               paymentReady: item.paymentReady,
               issueOpen: item.issueOpen,
               total: item.total,

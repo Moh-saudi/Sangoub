@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/core/services/courier_ring_notification.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_courier_tracker.dart';
-import 'package:sangoub_customer_app/screens/cashier/cashier_home_screen.dart';
+import 'package:sangoub_customer_app/screens/cashier/cashier_order_card.dart';
 
 import 'bundled_fonts.dart';
 
