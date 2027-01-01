@@ -18,7 +18,7 @@ export interface CustomerPOSReceiptProps {
   reprint?: boolean;
 }
 
-type PrintTarget = 'both' | 'customer' | 'kitchen';
+type PrintTarget = 'customer' | 'kitchen';
 export const CUSTOMER_PAPER_ID = 'sangoub-pos-thermal-paper';
 export const KITCHEN_PAPER_ID = 'sangoub-pos-kitchen-ticket';
 
@@ -144,28 +144,20 @@ export function CustomerPOSReceipt({
 
   // Clean 1-page printing isolating the receipt completely from background DOM
   const handlePrint = (target: PrintTarget = 'customer') => {
-    const ids = target === 'both'
-      ? [KITCHEN_PAPER_ID, CUSTOMER_PAPER_ID]
-      : [target === 'kitchen' ? KITCHEN_PAPER_ID : CUSTOMER_PAPER_ID];
+    const paperId = target === 'kitchen' ? KITCHEN_PAPER_ID : CUSTOMER_PAPER_ID;
     const root: ParentNode = rootRef.current ?? document;
+    const sheets = collectSheets(root, [paperId]);
 
     // Inside the Sangoub print agent each sheet goes to its own printer.
     const agent = printAgent();
-    if (agent) {
-      const jobs = ids.map((id) => ({ id, sheets: collectSheets(root, [id]) })).filter((job) => job.sheets.length);
+    if (agent && sheets.length) {
       setAgentNote('جارٍ الطباعة…');
-      void Promise.all(jobs.map((job) => agent.print({
-        html: printDocument(printTitle, job.sheets),
-        role: job.id === KITCHEN_PAPER_ID ? 'kitchen' : 'customer',
-        title: printTitle,
-      }))).then((results) => {
-        const failed = results.find((result) => !result.ok);
-        setAgentNote(failed ? (failed.error || 'تعذرت الطباعة.') : 'اتبعت للطابعة.');
+      void agent.print({ html: printDocument(printTitle, sheets), role: target, title: printTitle }).then((result) => {
+        setAgentNote(result.ok ? 'اتبعت للطابعة.' : (result.error || 'تعذرت الطباعة.'));
       }).catch(() => setAgentNote('تعذرت الطباعة.'));
       return;
     }
 
-    const sheets = collectSheets(root, ids);
     if (!sheets.length) {
       window.print();
       return;
@@ -300,14 +292,6 @@ export function CustomerPOSReceipt({
                 <span>{label}</span>
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => handlePrint('both')}
-              title="بون المطبخ ثم فاتورة العميل في ورقتين"
-              className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer active:scale-95"
-            >
-              الاتنين
-            </button>
           </div>
         ) : (
           <button
