@@ -3,7 +3,8 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking, merchantTrackingOverview } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
-import { inspectTickets, notifyIssueReported, notifyIssueResolved } from '../storeIssues.ts';
+import { inspectTickets, notifyIssueReported, notifyIssueResolved, notifyItemsRemoved } from '../storeIssues.ts';
+import { removeMissingItems } from '../missingItems.ts';
 import { storePrint, storePrintActions } from '../storePrint.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
@@ -463,6 +464,20 @@ export default async function handler(req: any, res: any) {
    if (role!=='admin') throw new AdminError(403,'المتابعة الشاملة للإدارة فقط.');
    if (input.orderId!==undefined && !/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
    return res.status(200).json({tickets:await inspectTickets(input.orderId)});
+  }
+  if (input.action==='remove-missing-items') {
+   requireOperationalAccess(context);
+   if (role!=='admin') throw new AdminError(403,'تعديل الطلب للإدارة فقط.');
+   validId(input.orderId);
+   validId(input.storeId);
+   const change = await removeMissingItems(input, actor.uid);
+   if (input.preview !== true) {
+    const notice = notifyItemsRemoved(input.orderId, input.storeId, change)
+      .catch(error => console.warn('Removed items notification failed:', error));
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
+   }
+   return res.status(200).json({ok:true,oldTotal:change.oldTotal,total:change.total,names:change.names});
   }
   if (['prepare','report-issue','resolve-issue'].includes(input.action)) {
    requireOperationalAccess(context);

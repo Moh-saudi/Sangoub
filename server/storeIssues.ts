@@ -7,8 +7,8 @@ import { sendPushToUsers } from './handlers/notifications.ts';
 export const ticketView = (row: any) => ({
   orderId: row.order_id, orderNumber: row.orders?.order_number || '', storeId: row.store_id,
   storeName: row.stores?.name || 'المتجر', status: row.status,
-  items: (Array.isArray(row.items) ? row.items : []).map((item: any) => ({
-    id: item?.id, quantity: Number(item?.quantity) || 1,
+  items: (Array.isArray(row.items) ? row.items : []).map((item: any, index: number) => ({
+    id: String(item?.id ?? index), quantity: Number(item?.quantity) || 1,
     product: { name: item?.product?.name || item?.product_name || item?.name || 'صنف' },
     selectedOptions: item?.selectedOptions || item?.selected_options || {}, notes: item?.notes || '',
   })),
@@ -52,5 +52,19 @@ export async function notifyIssueResolved(orderId: string, storeId: string, answ
   await sendPushToUsers(await storeTeamIds(supabaseAdminClient(), [storeId]), {
     title: `رد الإدارة على الطلب #${number}`, body: answer,
     type: 'operational', targetScreen: 'merchant-orders', targetId: orderId, data: { orderId }, urgent: true,
+  });
+}
+
+/** Items were taken off: the store goes on, and the customer sees the new total. */
+export async function notifyItemsRemoved(
+  orderId: string, storeId: string,
+  change: { names: string; total: number; orderNumber: string; customerId: string | null },
+) {
+  await notifyIssueResolved(orderId, storeId, `اتحذف من الطلب: ${change.names}. كمّل الباقي.`);
+  if (!change.customerId) return;
+  await sendPushToUsers([change.customerId], {
+    title: `اتعدّل طلبك #${change.orderNumber}`,
+    body: `شلنا اللي مش موجود: ${change.names}. الإجمالي الجديد ${change.total} ج.م.`,
+    type: 'operational', targetScreen: 'track', targetId: orderId, data: { orderId },
   });
 }

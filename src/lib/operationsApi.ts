@@ -89,7 +89,7 @@ const serverOrderActions = new Set([
 ]);
 
 export async function operationsApi(endpoint: 'operations' | 'app-content', body: any) {
-  if (endpoint === 'operations' && ['prepare', 'report-issue', 'inspect', 'resolve-issue'].includes(body.action)) {
+  if (endpoint === 'operations' && ['prepare', 'report-issue', 'inspect', 'resolve-issue', 'remove-missing-items'].includes(body.action)) {
     return authenticatedApi('/api/operations', body);
   }
   if (endpoint === 'operations' && body.action === 'profile') {
