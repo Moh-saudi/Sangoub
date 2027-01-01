@@ -1,5 +1,5 @@
 import { catalogDefinition, publishCatalogProduct } from '../sharedCatalog.ts';
-import { courierAccountsList, courierLedger, recordCourierSettlement } from '../courierAccounts.ts';
+import { courierAccountsList, courierLedger, recordCourierSettlement, setCourierCommission } from '../courierAccounts.ts';
 import { courierApprovalError } from '../../src/validation/accounts.ts';
 import {settlementAction} from '../settlements.ts';
 import { adminSangoubRequests } from '../sangoubRequests.ts';
@@ -530,6 +530,9 @@ export default async function handler(req:any,res:any){
     }
     if (input.action === 'record-courier-settlement') {
       return res.status(200).json(await recordCourierSettlement(client, actor.uid, input));
+    }
+    if (input.action === 'set-courier-commission') {
+      return res.status(200).json(await setCourierCommission(client, actor, input));
     }
     if (input.action === 'view-transfer-receipt') {
       validId(input.orderId);

@@ -2,6 +2,7 @@ import { supabase, signInWithSupabaseGoogle, signOutFromSupabase, getSupabaseSto
 import { useActivePortalOrders } from './lib/useActivePortalOrders';
 import { useAutoPrint } from './lib/useAutoPrint';
 import { normalizeOrder } from './utils/orderIntegration';
+import { withoutTip } from './utils/tipPrivacy';
 import { matchStoreId } from './utils/storeAssets';
 import { PreparationTasks } from './components/PreparationTasks';
 import { LoadingState, ErrorState, EmptyState, ConnectionState } from './components/ui/DataStates';
@@ -136,7 +137,7 @@ export default function MerchantApp() {
           ...(historyCursor ? { cursor: historyCursor } : {}),
         });
         if (Array.isArray(result?.items)) {
-          loadedHistory = result.items.map(normalizeOrder);
+          loadedHistory = result.items.map((item: any) => normalizeOrder(withoutTip(item)));
         }
         nextCursor = result?.nextCursor ?? null;
       } catch {
@@ -162,6 +163,7 @@ export default function MerchantApp() {
         if (sbErr) throw sbErr;
         if (Array.isArray(sbRows)) {
           loadedHistory = sbRows
+            .map(withoutTip)
             .map((row: any) => normalizeOrder({
               ...row,
               orderNumber: row.order_number || row.orderNumber,

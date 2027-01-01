@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/cashier_service.dart';
 import '../../design/design.dart';
-import 'cashier_style.dart';
 
 String _money(num value) =>
     '${value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(2)} ج.م';
@@ -114,7 +113,7 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
           color: Palette.primary,
           onRefresh: _load,
           child: ListView(
-            padding: cashierListPadding(context),
+            padding: appListPadding(context),
             children: [
               Text('شغلي', style: AppType.work.page()),
               const SizedBox(height: Gap.s),

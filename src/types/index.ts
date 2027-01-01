@@ -310,7 +310,7 @@ export interface CourierChecklist {
 export interface StoreOrderSnapshot { id:string;name:string;logoUrl:string;taxRate:number;taxRegistrationNumber:string;pricesIncludeTax:boolean;subtotal:number;discount:number;deliveryFee:number;taxTotal:number;includedTax:number;additionalTax:number;total:number;serviceFee?:number; }
 
 /** What the customer pays, sent to a store with its own view of the order. */
-export interface CustomerBill { deliveryFee:number;serviceFee:number;discount:number;tip:number;total:number;couponCode?:string; }
+export interface CustomerBill { deliveryFee:number;serviceFee:number;discount:number;total:number;couponCode?:string; }
 
 export interface Order {
   storeSnapshots?: StoreOrderSnapshot[];

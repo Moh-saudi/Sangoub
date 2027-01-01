@@ -9,7 +9,6 @@ import '../../core/services/sangoub_support.dart';
 import '../courier/courier_profile_tab.dart' show CourierNotificationSettings;
 import 'cashier_profile_sheet.dart';
 import '../../design/design.dart';
-import 'cashier_style.dart';
 
 /// The phone's location permission; tests replace it.
 class CashierLocationAccess {
@@ -238,7 +237,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
       child: Scaffold(
         backgroundColor: Palette.canvas,
         body: ListView(
-          padding: cashierListPadding(context),
+          padding: appListPadding(context),
           children: [
             _header(),
             const SizedBox(height: 16),

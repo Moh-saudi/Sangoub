@@ -36,7 +36,7 @@ export function CustomerPOSReceipt({
   const bill = givenOrder.customerBill;
   const order: Order = bill
     ? { ...givenOrder, deliveryFee: bill.deliveryFee, serviceFee: bill.serviceFee, discount: bill.discount,
-        tip: bill.tip, total: bill.total, couponCode: bill.couponCode ?? givenOrder.couponCode }
+        tip: 0, total: bill.total, couponCode: bill.couponCode ?? givenOrder.couponCode }
     : givenOrder;
   // Extract distinct store IDs from order items
   const storeIdsInOrder = Array.from(

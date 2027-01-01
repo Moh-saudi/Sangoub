@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/services/courier_service.dart';
+import '../../design/design.dart';
 import 'courier_ui.dart';
 
 /// One movement on the courier's account with Sangoub: a delivered trip or
@@ -128,7 +129,7 @@ class _CourierAccountCardState extends State<CourierAccountCard> {
       final account = snapshot.data;
       if (account == null) return const SizedBox.shrink();
       return Padding(
-        padding: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.only(bottom: Gap.l),
         child: _AccountSummary(account: account),
       );
     },
@@ -150,93 +151,43 @@ class _AccountSummary extends StatelessWidget {
         ? 'لك عند سنجوب ${courierMoney(account.balance)}'
         : 'حسابك متسوّي';
     final color = owes
-        ? CourierColors.amber
+        ? Palette.warning
         : owed
-        ? CourierColors.green
-        : CourierColors.ink;
-    return CourierPanel(
-      padding: const EdgeInsets.all(16),
+        ? Palette.success
+        : Palette.ink;
+    return CourierSection(
+      title: 'حسابي مع سنجوب',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'حسابي مع سنجوب',
-            style: courierText(
-              13,
-              weight: FontWeight.w700,
-              color: CourierColors.muted,
-            ),
-          ),
-          const SizedBox(height: 4),
           Text(
             headline,
             key: const ValueKey('courier-account-balance'),
-            style: courierText(20, weight: FontWeight.w900, color: color),
+            style: context.type.page(color: color),
           ),
-          const SizedBox(height: 6),
-          Text(
-            _explain(account),
-            style: courierText(12, color: CourierColors.body, height: 1.6),
-          ),
+          const SizedBox(height: Gap.xs),
+          Text(_explain(account), style: context.type.note()),
           if (account.blocked) ...[
-            const SizedBox(height: 10),
-            Container(
+            const SizedBox(height: Gap.m),
+            AppNote.warning(
+              'الطلبات الجديدة واقفة عنك لأن الكاش اللي معاك عدّى '
+              '${courierMoney(account.cashLimit)}. سدّد لسنجوب بفودافون كاش '
+              'أو إنستاباي وكلّم الدعم، وهترجعلك الطلبات.',
               key: const ValueKey('courier-account-blocked'),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: CourierColors.amberSoft,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: CourierColors.amber.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.pause_circle_rounded,
-                    color: CourierColors.amber,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'الطلبات الجديدة موقوفة عنك لأن الكاش اللي معاك عدّى ${courierMoney(account.cashLimit)}. '
-                      'سدّد لسنجوب بفودافون كاش أو إنستاباي وكلّم الدعم، وهترجعلك الطلبات.',
-                      style: courierText(
-                        12,
-                        weight: FontWeight.w700,
-                        color: CourierColors.amber,
-                        height: 1.6,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
           if (account.entries.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Divider(height: 1, color: CourierColors.line),
-            for (final entry in account.entries.take(5))
+            const SizedBox(height: Gap.m),
+            const Divider(height: 1, color: Palette.line),
+            for (final entry in account.entries.take(3))
               _EntryRow(entry: entry),
-            if (account.entries.length > 5)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          _AccountEntriesScreen(entries: account.entries),
-                    ),
-                  ),
-                  child: Text(
-                    'كل الحركات',
-                    style: courierText(
-                      13,
-                      weight: FontWeight.w800,
-                      color: CourierColors.blue,
-                    ),
+            if (account.entries.length > 3)
+              AppButton.quiet(
+                'كل الحركات',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        _AccountEntriesScreen(entries: account.entries),
                   ),
                 ),
               ),
@@ -248,8 +199,8 @@ class _AccountSummary extends StatelessWidget {
 
   static String _explain(CourierAccount account) {
     final commission = account.commissionPercent > 0
-        ? 'سنجوب بتاخد ${account.commissionPercent.toStringAsFixed(0)}% من رسوم التوصيل، والبقشيش كله ليك. '
-        : 'رسوم التوصيل والبقشيش كلهم ليك. ';
+        ? 'سنجوب بتاخد ${courierAmount(account.commissionPercent)}% من رسوم التوصيل، والإكرامية كلها ليك. '
+        : 'رسوم التوصيل والإكرامية كلهم ليك. ';
     return '$commission'
         'طلبات الكاش بتحصّل فيها فلوس سنجوب، والطلبات المدفوعة أونلاين سنجوب بتديك فيها حقك.';
   }
@@ -264,14 +215,14 @@ class _EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final trip = entry.kind == 'trip';
     final title = trip
-        ? 'طلب #${entry.orderNumber ?? '-'}'
+        ? 'طلب ${courierOrderNumber(entry.orderNumber ?? '-')}'
         : 'تسوية ${_methods[entry.method] ?? ''}'.trim();
     final details = trip
         ? [
             'توصيل ${courierAmount(entry.deliveryFee)}',
             if (entry.commission > 0)
               'عمولة ${courierAmount(entry.commission)}',
-            if (entry.tip > 0) 'بقشيش ${courierAmount(entry.tip)}',
+            if (entry.tip > 0) 'إكرامية ${courierAmount(entry.tip)}',
             entry.cashCollected > 0
                 ? 'حصّلت ${courierAmount(entry.cashCollected)} كاش'
                 : 'مدفوع أونلاين',
@@ -279,7 +230,7 @@ class _EntryRow extends StatelessWidget {
         : (entry.note ?? '');
     final positive = entry.amount >= 0;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: Gap.m),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -287,27 +238,18 @@ class _EntryRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: courierText(13, weight: FontWeight.w800)),
+                Text(title, style: context.type.body(strong: true)),
                 if (details.isNotEmpty)
-                  Text(
-                    details,
-                    style: courierText(
-                      11.5,
-                      color: CourierColors.muted,
-                      height: 1.5,
-                    ),
-                  ),
+                  Text(details, style: context.type.note()),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Gap.s),
           Text(
             '${positive ? '+' : '-'}${courierAmount(entry.amount.abs())}',
             textDirection: TextDirection.ltr,
-            style: courierText(
-              14,
-              weight: FontWeight.w900,
-              color: positive ? CourierColors.green : CourierColors.amber,
+            style: context.type.title(
+              color: positive ? Palette.success : Palette.warning,
             ),
           ),
         ],
@@ -322,20 +264,39 @@ class _AccountEntriesScreen extends StatelessWidget {
   final List<CourierLedgerEntry> entries;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: CourierColors.canvas,
-    appBar: AppBar(
-      title: Text(
-        'حركات حسابي',
-        style: courierText(16, weight: FontWeight.w800),
+  Widget build(BuildContext context) => DesignScope(
+    type: AppType.work,
+    child: ColoredBox(
+      color: Palette.canvas,
+      child: AppSwipe(
+        leavesRoute: true,
+        onBack: () => Navigator.of(context).pop(),
+        child: Scaffold(
+          backgroundColor: Palette.canvas,
+          appBar: AppBar(
+            backgroundColor: Palette.surface,
+            surfaceTintColor: Palette.surface,
+            automaticallyImplyLeading: false,
+            centerTitle: false,
+            titleSpacing: 0,
+            leading: AppIconButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'رجوع',
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            title: Text('حركات حسابي', style: AppType.work.page()),
+          ),
+          body: Builder(
+            builder: (context) => ListView.separated(
+              padding: appListPadding(context),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) =>
+                  const Divider(height: 1, color: Palette.line),
+              itemBuilder: (_, index) => _EntryRow(entry: entries[index]),
+            ),
+          ),
+        ),
       ),
-    ),
-    body: ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: entries.length,
-      separatorBuilder: (_, _) =>
-          const Divider(height: 1, color: CourierColors.line),
-      itemBuilder: (_, index) => _EntryRow(entry: entries[index]),
     ),
   );
 }

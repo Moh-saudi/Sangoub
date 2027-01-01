@@ -38,12 +38,11 @@ class CourierDispatchRequest {
   final CourierTripPay? pay;
 }
 
-/// What the courier earns from the trip, as his account will record it.
+/// What the courier earns from the trip. Sangoub's share is already off it and
+/// is shown in his account only.
 class CourierTripPay {
   const CourierTripPay({
     required this.net,
-    required this.fee,
-    required this.commission,
     required this.tip,
   });
 
@@ -51,15 +50,11 @@ class CourierTripPay {
     double read(String key) => (map[key] as num?)?.toDouble() ?? 0;
     return CourierTripPay(
       net: read('net'),
-      fee: read('fee'),
-      commission: read('commission'),
       tip: read('tip'),
     );
   }
 
   final double net;
-  final double fee;
-  final double commission;
   final double tip;
 }
 
@@ -72,9 +67,13 @@ class CourierPickupPoint {
     required this.pickedUp,
     this.latitude,
     this.longitude,
+    this.logoUrl,
   });
 
   final String storeId;
+
+  /// The store's own picture, which marks it on the map.
+  final String? logoUrl;
   final double? latitude;
   final double? longitude;
   final String name;
@@ -125,6 +124,7 @@ class CourierTask {
     required this.pickupPoints,
     required this.received,
     this.total = 0,
+    this.tip = 0,
     this.paymentStatus = '',
     this.createdAt,
     this.needsTransferConfirmation = false,
@@ -151,6 +151,7 @@ class CourierTask {
               (status == 'ready' && stop?['issueOpen'] != true) ||
               status == 'picked_up',
           pickedUp: status == 'picked_up',
+          logoUrl: point['logoUrl']?.toString(),
           latitude: point['coordinates'] is Map
               ? ((point['coordinates'] as Map)['latitude'] as num?)?.toDouble()
               : null,
@@ -201,6 +202,7 @@ class CourierTask {
       pickupPoints: points,
       received: map['received'] == true,
       total: _number(map['total']),
+      tip: _number(map['tip']),
       paymentStatus: '${map['paymentStatus'] ?? ''}',
       createdAt: _time(map['createdAt']),
       needsTransferConfirmation: map['needsTransferConfirmation'] == true,
@@ -227,6 +229,10 @@ class CourierTask {
   /// Every pickup point handed its part to the courier.
   final bool received;
   final double total;
+
+  /// What the customer added for the courier; [total] holds it. Only the
+  /// courier is told.
+  final double tip;
   final String paymentStatus;
   final DateTime? createdAt;
 
@@ -359,6 +365,7 @@ class CourierTrip {
     required this.total,
     required this.cash,
     required this.paymentMethod,
+    this.tip = 0,
     this.deliveredAt,
     this.minutes,
   });
@@ -370,6 +377,7 @@ class CourierTrip {
     day: '${map['day'] ?? ''}',
     total: _number(map['total']),
     cash: _number(map['cash']),
+    tip: _number(map['tip']),
     paymentMethod: '${map['paymentMethod'] ?? ''}',
     deliveredAt: _time(map['deliveredAt']),
     minutes: (map['minutes'] as num?)?.toInt(),
@@ -383,6 +391,7 @@ class CourierTrip {
   final String day;
   final double total;
   final double cash;
+  final double tip;
   final String paymentMethod;
   final DateTime? deliveredAt;
   final int? minutes;

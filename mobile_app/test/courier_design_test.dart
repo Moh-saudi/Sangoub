@@ -1,0 +1,596 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:sangoub_customer_app/core/services/courier_profile.dart';
+import 'package:sangoub_customer_app/core/services/courier_service.dart';
+import 'package:sangoub_customer_app/core/theme/app_theme.dart';
+import 'package:sangoub_customer_app/models/customer_notification.dart';
+import 'package:sangoub_customer_app/models/user_model.dart';
+import 'package:sangoub_customer_app/providers/auth_provider.dart';
+import 'package:sangoub_customer_app/providers/courier_controller.dart';
+import 'package:sangoub_customer_app/providers/notification_inbox_provider.dart';
+import 'package:sangoub_customer_app/screens/courier/courier_home_screen.dart';
+import 'package:sangoub_customer_app/screens/courier/courier_order_screen.dart';
+
+import 'bundled_fonts.dart';
+
+const _shots = bool.fromEnvironment('VOLT_SHOTS');
+
+class _Courier extends Fake with ChangeNotifier implements AuthProvider {
+  @override
+  bool get isCourierMode => true;
+  @override
+  String? get authenticatedUserId => 'c1';
+  @override
+  UserModel? get currentUser =>
+      UserModel(id: 'c1', name: 'أيمن', email: 'c@x.test', phone: '');
+}
+
+String? _avatar;
+
+class _Profiles extends CourierProfileStore {
+  @override
+  Future<CourierProfile?> load() async => CourierProfile(
+    fullName: 'أيمن سعيد',
+    phone: '01012345678',
+    courierStatus: 'active',
+    avatarUrl: _avatar,
+    vehiclePlate: 'س ع ق 194',
+  );
+}
+
+class _Inbox extends Fake
+    with ChangeNotifier
+    implements NotificationInboxProvider {
+  @override
+  List<CustomerNotification> notifications = [
+    CustomerNotification.fromMap({
+      'id': 'n1',
+      'title': 'طلب جديد معاك',
+      'body': 'كشري التحرير جهّز الطلب. روح استلمه.',
+      'target_screen': 'courier-tasks',
+      'targetId': 'o1',
+      'is_read': false,
+      'created_at': DateTime.now()
+          .subtract(const Duration(minutes: 4))
+          .toUtc()
+          .toIso8601String(),
+    }),
+    CustomerNotification.fromMap({
+      'id': 'n2',
+      'title': 'رسالة من الإدارة',
+      'body': 'اتسجلت تسوية 250 ج.م في حسابك.',
+      'is_read': true,
+      'created_at': DateTime.now()
+          .subtract(const Duration(hours: 5))
+          .toUtc()
+          .toIso8601String(),
+    }),
+  ];
+  @override
+  int get unreadCount => notifications.where((item) => !item.isRead).length;
+  @override
+  bool get isLoading => false;
+  @override
+  String? get errorMessage => null;
+  @override
+  Future<void> refresh() async {}
+  @override
+  Future<void> markRead(String id, {bool all = false}) async {}
+}
+
+/// A drawn sign, standing in for a store's picture.
+Future<String> _sign() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 0, 200, 200),
+    Paint()..color = const Color(0xFF8B1E1E),
+  );
+  canvas.drawCircle(
+    const Offset(100, 110),
+    62,
+    Paint()..color = const Color(0xFFF7D9A0),
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(38, 48, 124, 26),
+    Paint()..color = const Color(0xFFFFFFFF),
+  );
+  final image = await recorder.endRecording().toImage(200, 200);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  return 'data:image/png;base64,${base64Encode(bytes!.buffer.asUint8List())}';
+}
+
+Map<String, dynamic> _order(
+  String id,
+  String number, {
+  String status = 'ready',
+  String store = 'كشري التحرير',
+  String stop = 'ready',
+  double tip = 0,
+  String payment = 'cash',
+  int minutes = 2,
+  String? logo,
+}) => {
+  'id': id,
+  'orderNumber': number,
+  'orderStatus': status,
+  'profileName': 'منى عبد الله',
+  'phone': '01098765432',
+  'ministry': 'وزارة الإسكان',
+  'floorNumber': '3',
+  'roomNumber': '12',
+  'coordinates': {'latitude': 30.016, 'longitude': 31.738},
+  'paymentMethod': payment,
+  'paymentStatus': payment == 'card' ? 'paid' : 'pending',
+  'total': 145 + tip,
+  'tip': tip,
+  'amountToCollect': payment == 'cash' ? 145 + tip : 0,
+  'createdAt': DateTime.now()
+      .subtract(Duration(minutes: minutes))
+      .toUtc()
+      .toIso8601String(),
+  'items': [
+    {
+      'quantity': 2,
+      'selectedOptions': {'size': 'كبير'},
+      'product': {'name': 'كشري باللحمة', 'price': 45},
+    },
+    {
+      'quantity': 1,
+      'product': {'name': 'أرز باللبن', 'price': 25},
+    },
+  ],
+  'pickupPoints': [
+    {
+      'storeId': 's1',
+      'name': store,
+      'address': 'الحي الحكومي، مبنى 4',
+      'coordinates': {'latitude': 30.010, 'longitude': 31.730},
+      'logoUrl': ?logo,
+    },
+  ],
+  'stops': [
+    {'storeId': 's1', 'status': stop, 'issueOpen': false},
+  ],
+  'received': stop == 'picked_up',
+};
+
+class _Server {
+  List<Map<String, dynamic>> tasks = [];
+  List<Map<String, dynamic>> requests = [];
+  Map<String, dynamic>? delivered;
+
+  CourierService service() => CourierService(
+    token: () async => 'token',
+    client: MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (body['action'] == 'deliver') delivered = body;
+      final Object reply = switch (body['action']) {
+        'portal-active' => {'items': tasks},
+        'courier-dispatch-inbox' => {'enabled': true, 'requests': requests},
+        'portal-history' => {
+          'items': [
+            for (final (index, store) in [
+              'كشري التحرير',
+              'صيدلية النور',
+              'سوبر ماركت هايبر',
+            ].indexed)
+              {
+                'id': 'h$index',
+                'orderNumber': 'SG-10$index',
+                'orderStatus': index == 2 ? 'cancelled' : 'delivered',
+                'storeName': store,
+                'total': 130 + index * 15,
+                'deliveryFee': 25,
+                'tip': index == 0 ? 10 : 0,
+                'paymentMethod': index == 0 ? 'cash' : 'card',
+                'createdAt': '2026-12-31T10:00:00Z',
+                'readyAt': '2026-12-31T10:12:00Z',
+                'pickedUpAt': '2026-12-31T10:15:00Z',
+                'deliveredAt': '2026-12-31T10:33:00Z',
+              },
+          ],
+          'nextCursor': null,
+        },
+        'courier-handover-code' => {'code': '4821'},
+        'courier-account' => {
+          'balance': -85.5,
+          'cashHeld': 120,
+          'commissionPercent': 15,
+          'cashLimit': 1500,
+          'blocked': false,
+          'offDuty': false,
+          'nationalId': '29501011234567',
+          'drugTestStatus': 'passed',
+          'entries': [
+            {
+              'kind': 'trip',
+              'orderNumber': 'SG-100',
+              'deliveryFee': 25,
+              'commission': 3.75,
+              'tip': 10,
+              'cashCollected': 130,
+              'amount': -98.75,
+              'createdAt': '2026-12-31T10:33:00Z',
+            },
+            {
+              'kind': 'settlement',
+              'method': 'vodafone_cash',
+              'amount': 50,
+              'createdAt': '2026-12-31T12:00:00Z',
+            },
+          ],
+        },
+        'courier-earnings' => {
+          'today': {
+            'count': 6,
+            'cash': 420,
+            'fees': 150,
+            'tips': 25,
+            'averageMinutes': 18,
+          },
+          'yesterday': {'count': 4, 'cash': 300, 'fees': 100, 'tips': 0},
+          'week': {'count': 31, 'cash': 2100, 'fees': 775, 'tips': 60},
+          'month': {
+            'count': 96,
+            'cash': 7800,
+            'fees': 2400,
+            'tips': 185,
+            'averageMinutes': 21,
+          },
+          'days': {'today': '2026-12-31', 'yesterday': '2026-12-30'},
+          'trips': [
+            {
+              'id': 't1',
+              'orderNumber': 'SG-100',
+              'storeName': 'كشري التحرير',
+              'day': '2026-12-31',
+              'total': 130,
+              'cash': 130,
+              'tip': 10,
+              'paymentMethod': 'cash',
+              'minutes': 18,
+            },
+            {
+              'id': 't2',
+              'orderNumber': 'SG-101',
+              'storeName': 'صيدلية النور',
+              'day': '2026-12-31',
+              'total': 145,
+              'cash': 0,
+              'paymentMethod': 'card',
+              'minutes': 15,
+            },
+          ],
+        },
+        _ => {'ok': true},
+      };
+      return http.Response.bytes(
+        utf8.encode(jsonEncode(reply)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }),
+  );
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (!_shots) return;
+  // Pictures are read outside the test's own clock.
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 150)),
+  );
+  await tester.pump();
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('volt_shots/courier_$name.png'),
+  );
+}
+
+void main() {
+  setUpAll(loadBundledTestFonts);
+
+  final home = GlobalKey<CourierHomeScreenState>();
+
+  Future<CourierController> open(
+    WidgetTester tester,
+    _Server server, {
+    double textScale = 1,
+    Size size = const Size(390, 844),
+  }) async {
+    tester.view.physicalSize = size * 2;
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    final controller = CourierController(
+      service: server.service(),
+      profiles: _Profiles(),
+      wantedAvailable: () async => false,
+      rememberAvailable: (_) async {},
+    );
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>(create: (_) => _Courier()),
+          ChangeNotifierProvider<NotificationInboxProvider>(
+            create: (_) => _Inbox(),
+          ),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: CourierHomeScreen(
+            key: home,
+            controller: controller,
+            pushStatus: (_) async => true,
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await controller.refreshProfile();
+      await controller.refreshRecord();
+      await controller.refreshEarnings();
+      await controller.refreshTasks();
+      await controller.checkInbox();
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    return controller;
+  }
+
+  Future<void> close(WidgetTester tester, CourierController controller) async {
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  testWidgets('pictures of every courier page', (tester) async {
+    final logo = await tester.runAsync(_sign);
+    _avatar = logo;
+    final server = _Server();
+    final controller = await open(tester, server);
+    await _shot(tester, '1_home_empty');
+    server.tasks = [
+      _order('o1', 'SG-2041', tip: 10, logo: logo),
+      _order(
+        'o2',
+        'SG-2044',
+        store: 'صيدلية النور',
+        stop: 'preparing',
+        status: 'preparing',
+        payment: 'card',
+        minutes: 6,
+      ),
+    ];
+    await tester.runAsync(controller.refreshTasks);
+    await tester.pump();
+    await _shot(tester, '2_home_orders');
+    for (final (name, label) in [
+      ('3_history', 'طلباتي'),
+      ('4_earnings', 'أرباحي'),
+      ('5_account', 'حسابي'),
+    ]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(label),
+        ),
+      );
+      await settle(tester);
+      await _shot(tester, name);
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('الرئيسية'),
+      ),
+    );
+    await settle(tester);
+    final bell = find.byTooltip('الإشعارات');
+    await tester.tap(bell);
+    await settle(tester);
+    await _shot(tester, '6_notifications');
+    await tester.tapAt(const Offset(190, 800));
+    Navigator.of(home.currentContext!).popUntil((route) => route.isFirst);
+    await settle(tester);
+
+    Future<void> order(String name) async {
+      await tester.ensureVisible(find.byKey(const ValueKey('courier-open-o1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('courier-open-o1')));
+      await settle(tester);
+      await _shot(tester, name);
+      await tester.dragFrom(const Offset(6, 740), const Offset(0, -600));
+      await settle(tester);
+      await _shot(tester, '${name}_more');
+      Navigator.of(home.currentContext!).popUntil((route) => route.isFirst);
+      await settle(tester);
+    }
+
+    await order('7_pickup');
+    server.tasks = [
+      _order(
+        'o1',
+        'SG-2041',
+        tip: 10,
+        logo: logo,
+        status: 'with_courier',
+        stop: 'picked_up',
+      ),
+    ];
+    await tester.runAsync(controller.refreshTasks);
+    await tester.pump();
+    await order('8_deliver');
+
+    server
+      ..tasks = []
+      ..requests = [
+        {
+          'id': 'r1',
+          'storeName': 'كشري التحرير',
+          'orderNumber': 'SG-2050',
+          'expiresAt': DateTime.now()
+              .add(const Duration(seconds: 48))
+              .toUtc()
+              .toIso8601String(),
+          'pay': {'net': 31.25, 'fee': 21.25, 'commission': 0, 'tip': 10},
+        },
+      ];
+    await tester.runAsync(() async {
+      await controller.refreshTasks();
+      await controller.checkInbox();
+    });
+    await settle(tester);
+    await _shot(tester, '9_offer');
+    expect(tester.takeException(), isNull);
+    Navigator.of(home.currentContext!).popUntil((route) => route.isFirst);
+    await tester.pump(const Duration(seconds: 2));
+    await close(tester, controller);
+  }, skip: !_shots);
+
+  testWidgets('the pages turn under the finger and the bar follows', (
+    tester,
+  ) async {
+    final controller = await open(tester, _Server());
+    NavigationBar bar() => tester.widget(find.byType(NavigationBar));
+    // In Arabic the next page lies on the left, so the finger goes right.
+    for (var page = 1; page < 4; page++) {
+      await tester.fling(find.byType(PageView), const Offset(300, 0), 1200);
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(bar().selectedIndex, page);
+    }
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(bar().selectedIndex, 2);
+    await close(tester, controller);
+  });
+
+  testWidgets('the tip is shown to the courier apart from the cash', (
+    tester,
+  ) async {
+    final server = _Server()..tasks = [_order('o1', 'SG-1', tip: 10)];
+    final controller = await open(tester, server);
+    final tip = find.byKey(const ValueKey('courier-tip'));
+    expect(
+      find.descendant(of: tip, matching: find.text('10 ج.م')),
+      findsOneWidget,
+    );
+    expect(find.text('155 ج.م'), findsOneWidget);
+    server.tasks = [_order('o1', 'SG-1')];
+    await tester.runAsync(controller.refreshTasks);
+    await tester.pump();
+    expect(tip, findsNothing);
+    await close(tester, controller);
+  });
+
+  testWidgets('a swipe leaves the order page', (tester) async {
+    final server = _Server()..tasks = [_order('o1', 'SG-1')];
+    final controller = await open(tester, server);
+    final button = find.byKey(const ValueKey('courier-open-o1'));
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await settle(tester);
+    expect(find.byType(CourierOrderScreen), findsOneWidget);
+    await tester.flingFrom(const Offset(320, 130), const Offset(-280, 0), 1200);
+    await settle(tester);
+    await settle(tester);
+    expect(find.byType(CourierOrderScreen), findsNothing);
+    await close(tester, controller);
+  });
+
+  testWidgets('the bell opens the order it is about', (tester) async {
+    final server = _Server()..tasks = [_order('o1', 'SG-1')];
+    final controller = await open(tester, server);
+    await tester.tap(find.byTooltip('الإشعارات'));
+    await settle(tester);
+    await tester.tap(find.text('طلب جديد معاك'));
+    await settle(tester);
+    expect(find.byType(CourierOrderScreen), findsOneWidget);
+    Navigator.of(home.currentContext!).popUntil((route) => route.isFirst);
+    await settle(tester);
+    await close(tester, controller);
+  });
+
+  for (final (name, size, scale) in [
+    ('small phone', const Size(320, 568), 1.0),
+    ('big text', const Size(360, 740), 2.0),
+    ('landscape', const Size(740, 360), 1.0),
+    ('tablet', const Size(820, 1180), 1.0),
+  ]) {
+    testWidgets('nothing overflows on a $name', (tester) async {
+      final server = _Server()
+        ..tasks = [
+          _order('o1', 'SG-2041', tip: 10),
+          _order(
+            'o2',
+            'SG-2044',
+            tip: 5,
+            status: 'with_courier',
+            stop: 'picked_up',
+          ),
+        ];
+      final controller = await open(
+        tester,
+        server,
+        size: size,
+        textScale: scale,
+      );
+      Future<void> through(Finder scope) async {
+        final list = find
+            .descendant(of: scope, matching: find.byType(ListView))
+            .first;
+        for (var i = 0; i < 12; i++) {
+          final box = tester.getRect(list);
+          // The edge of the list, clear of the map.
+          await tester.dragFrom(
+            Offset(box.left + 6, box.bottom - 20),
+            Offset(0, -box.height * 0.7),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(tester.takeException(), isNull);
+      }
+
+      await through(find.byType(CourierHomeScreen));
+      for (var page = 1; page < 4; page++) {
+        await tester.tap(find.byKey(ValueKey('courier-section-$page')));
+        await settle(tester);
+        await through(find.byType(CourierHomeScreen));
+      }
+      for (final id in ['o1', 'o2']) {
+        unawaited(
+          Navigator.of(home.currentContext!).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  CourierOrderScreen(orderId: id, controller: controller),
+            ),
+          ),
+        );
+        await settle(tester);
+        await through(find.byType(CourierOrderScreen));
+        Navigator.of(home.currentContext!).pop();
+        await settle(tester);
+      }
+      await close(tester, controller);
+    });
+  }
+}

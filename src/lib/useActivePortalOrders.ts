@@ -3,6 +3,7 @@ import { operationsApi } from './operationsApi';
 import { supabase, resolveSupabaseStoreUuid } from './supabase';
 import { matchStoreId } from '../utils/storeAssets';
 import { printAgent } from './printAgent';
+import { withoutTip } from '../utils/tipPrivacy';
 
 function mapSupabaseOrder(row: any) {
   const rawItems = Array.isArray(row.items) && row.items.length > 0
@@ -102,7 +103,7 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
             ...(uid && !storeId ? { courierId: uid } : {})
           });
           if (Array.isArray(result?.items)) {
-            loadedItems = result.items;
+            loadedItems = storeId ? result.items.map(withoutTip) : result.items;
           }
           if (active) setTruncated(result?.truncated === true);
         } catch (apiErr: any) {
@@ -132,7 +133,7 @@ export function useActivePortalOrders(uid: string | undefined, storeId?: string)
           sbErr = retry.error;
         }
         if (!sbErr && Array.isArray(sbRows)) {
-          const mapped = sbRows.map(mapSupabaseOrder).filter((o) => {
+          const mapped = sbRows.map((row: any) => mapSupabaseOrder(storeId ? withoutTip(row) : row)).filter((o) => {
             if (o.orderStatus === 'delivered' || o.orderStatus === 'cancelled') return false;
             if (!storeId) return true;
             const matchPrimary = o.storeId && (matchStoreId(o.storeId, storeId) || (targetStoreUuid && matchStoreId(o.storeId, targetStoreUuid)));

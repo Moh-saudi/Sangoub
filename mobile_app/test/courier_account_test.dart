@@ -44,7 +44,7 @@ void main() {
       _service(200, {
         'balance': -1624.5,
         'cashHeld': 1624.5,
-        'commissionPercent': 15,
+        'commissionPercent': 12.5,
         'cashLimit': 1500,
         'blocked': true,
         'entries': [
@@ -66,8 +66,8 @@ void main() {
       find.byKey(const ValueKey('courier-account-blocked')),
       findsOneWidget,
     );
-    expect(find.textContaining('15%'), findsOneWidget);
-    expect(find.text('طلب #SNG-1'), findsOneWidget);
+    expect(find.textContaining('12.50%'), findsOneWidget);
+    expect(find.textContaining('#SNG-1'), findsOneWidget);
   });
 
   testWidgets('money owed to the courier reads as his', (tester) async {

@@ -34,6 +34,7 @@ async function database(t: { after(fn: () => unknown): void }) {
     ${file('20261231143000_dispatch_push_metrics.sql')}
     ${file('20270101090000_dispatch_many_orders.sql')}
     ${file('20270102120000_picker_present_couriers.sql')}
+    ${file('20270104090000_courier_own_commission.sql')}
     insert into delivery_service_coverage values (true, '{"pricing":{"courierCommissionPercent":15,"courierCashLimit":500}}');
     insert into stores values ('${STORE}', 'محل', 30, 31), ('${OTHER_STORE}', 'محل تاني', 30, 31);
     insert into profiles(id, role, courier_status, store_id, full_name) values
@@ -156,6 +157,26 @@ test('a store courier owes Sangoub its commission only for other stores', async 
     update orders set status = 'delivered' where id in ('${id(20)}', '${id(22)}')`);
   const { rows } = await db.query<any>('select order_id, commission::float, amount::float from courier_ledger');
   assert.deepEqual(rows, [{ order_id: id(20), commission: 6, amount: 34 - 240 }]);
+});
+
+test('each courier pays their own percentage, and a recorded trip keeps the one it had', async t => {
+  const { db } = await database(t);
+  await db.exec(`insert into courier_commissions(courier_id, percent) values ('${A}', 10), ('${STORE_COURIER}', 0);
+    update orders set courier_id = '${A}', tip = 5 where id = '${id(20)}';
+    update orders set courier_id = '${B}' where id = '${id(21)}';
+    update orders set status = 'delivered' where id in ('${id(20)}', '${id(21)}');
+    update courier_commissions set percent = 30 where courier_id = '${A}'`);
+  const { rows } = await db.query<any>('select courier_id, commission_rate::float rate, commission::float, amount::float from courier_ledger order by courier_id');
+  assert.deepEqual(rows, [
+    { courier_id: A, rate: 10, commission: 4, amount: 36 + 5 - 240 },
+    { courier_id: B, rate: 15, commission: 6, amount: 34 - 240 },
+  ]);
+  await db.exec(`update orders set store_id = '${STORE}', courier_id = '${STORE_COURIER}', status = 'delivered' where id = '${id(22)}'`);
+  const zero = await db.query<any>(`select commission::float from courier_ledger where courier_id = '${STORE_COURIER}'`);
+  assert.deepEqual(zero.rows, [{ commission: 0 }], 'zero is a percentage, not a missing one');
+  await assert.rejects(db.exec(`insert into courier_commissions(courier_id, percent) values ('${B}', 51)`));
+  await assert.rejects(db.exec(`set role authenticated; select * from courier_commissions`), /permission denied/);
+  await db.exec('reset role');
 });
 
 test('the cashier app says how many couriers were asked, and may still pick one', async t => {

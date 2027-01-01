@@ -4,14 +4,17 @@ import 'buttons.dart';
 import 'scope.dart';
 import 'tokens.dart';
 
-/// Opens a dialog that keeps the text sizes of the screen it came from.
+/// Opens a dialog that keeps the text sizes of the screen it came from. One
+/// that is not [dismissible] stays until it is answered.
 Future<T?> showAppDialog<T>(
   BuildContext context, {
   required WidgetBuilder builder,
+  bool dismissible = true,
 }) {
   final type = context.type;
   return showDialog<T>(
     context: context,
+    barrierDismissible: dismissible,
     barrierColor: Palette.shade,
     builder: (_) => DesignScope(
       type: type,

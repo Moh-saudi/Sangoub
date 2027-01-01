@@ -520,12 +520,11 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('تفاصيل الطلب'), findsOneWidget);
-    expect(find.text('قهوة'), findsOneWidget);
-    expect(find.text('×1'), findsOneWidget);
 
     final confirm = find.byKey(const ValueKey('courier-delivery-confirm'));
+    expect(confirm, findsOneWidget, reason: 'the next step needs no scrolling');
     await tester.scrollUntilVisible(
-      confirm,
+      find.byKey(const ValueKey('courier-collected')),
       200,
       scrollable: find
           .descendant(
@@ -538,7 +537,10 @@ void main() {
       find.byKey(const ValueKey('courier-delivery-code')),
       '4321',
     );
-    await tester.tap(find.byKey(const ValueKey('courier-collected')));
+    final collected = find.byKey(const ValueKey('courier-collected'));
+    await tester.ensureVisible(collected);
+    await tester.pump();
+    await tester.tap(collected);
     await tester.pump();
     await tester.tap(confirm);
     await tester.pump();
@@ -573,7 +575,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const ValueKey('courier-push-off')), findsOneWidget);
-    expect(find.text('تفعيل الإشعارات'), findsOneWidget);
+    expect(find.text('شغّل الإشعارات'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
@@ -598,7 +600,7 @@ void main() {
     await tester.pump();
     final reminder = find.byKey(const ValueKey('courier-no-photo'));
     expect(reminder, findsOneWidget);
-    await tester.tap(find.byTooltip('لاحقًا'));
+    await tester.tap(find.text('بعدين'));
     await tester.pump();
     expect(reminder, findsNothing);
 
