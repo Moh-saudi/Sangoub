@@ -32,7 +32,9 @@ export function printAgent(): PrintAgentBridge | null {
 
 /** The page's stylesheets, with absolute links so they load outside the page too. */
 function pageStyles(): string {
-  return Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+  // The receipt's own on-screen print rules show one sheet on one page, so
+  // they are left out: a document here may hold two.
+  return Array.from(document.querySelectorAll('link[rel="stylesheet"], style:not([data-screen-print])'))
     .map((node) => {
       if (node instanceof HTMLLinkElement) return `<link rel="stylesheet" href="${node.href}">`;
       return node.outerHTML;
@@ -63,7 +65,7 @@ export function printDocument(title: string, sheets: string[]): string {
 ${pageStyles()}
 <style>
   @page { size: 80mm auto; margin: 0; }
-  html, body { background: #fff; margin: 0; }
+  html, body { background: #fff; margin: 0; height: auto !important; max-height: none !important; overflow: visible !important; }
   /* Many 80 mm printers print only 72 mm, from the left edge: keep the
      ticket in that width, against the left, with a clear edge on each side. */
   body { width: 72mm; box-sizing: border-box; margin: 0 auto 0 0; padding: 0 4mm 0 5mm; }
@@ -98,6 +100,15 @@ export class PrintedTickets {
     return this.read().includes(id);
   }
 
+  /** True on a computer that never printed a ticket here. */
+  isNew(): boolean {
+    try {
+      return localStorage.getItem(this.key) === null;
+    } catch {
+      return true;
+    }
+  }
+
   add(ids: string[]): void {
     const next = [...this.read().filter((item) => !ids.includes(item)), ...ids].slice(-this.limit);
     try {
@@ -127,4 +138,17 @@ export function dueTickets(orders: Order[], storeId: string, settings: Pick<Prin
     }
   }
   return jobs;
+}
+
+/**
+ * Tickets already due when the dashboard opens that are too old to print now.
+ * The others still print: an order accepted from the phone while the
+ * dashboard was closed or reloading must reach the kitchen.
+ */
+export function staleTickets(jobs: AutoPrintJob[], firstUse: boolean, now = Date.now()): AutoPrintJob[] {
+  const limit = (firstUse ? 10 : 180) * 60_000;
+  return jobs.filter(({ order }) => {
+    const moved = Date.parse(String((order as { updatedAt?: string }).updatedAt || order.createdAt || ''));
+    return !Number.isFinite(moved) || now - moved > limit;
+  });
 }

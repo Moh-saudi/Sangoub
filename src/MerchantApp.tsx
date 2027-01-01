@@ -106,7 +106,7 @@ export default function MerchantApp() {
   const [authorityStores, setAuthorityStores] = useState<Store[]>([]);
 
   const feed = useActivePortalOrders(access === 'merchant' ? (identity?.uid || profile?.id) : undefined, profile?.storeId);
-  useAutoPrint(feed.items, profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined, stores, access === 'merchant' && !feed.loading);
+  const printing = useAutoPrint(feed.items, profile?.storeId ? resolveSupabaseStoreUuid(profile.storeId) : undefined, stores, access === 'merchant' && !feed.loading);
   const [catalogLoading, setCatalogLoading] = useState(() => {
     try {
       const cached = localStorage.getItem('sangoub_merchant_cached_products_v1');
@@ -1400,6 +1400,20 @@ export default function MerchantApp() {
             </div>
           </div>
         </footer>
+
+        {/* Tickets that did not reach the printer */}
+        {printing.problems.length > 0 && (
+          <div role="alert" className="fixed bottom-4 inset-x-4 sm:start-auto sm:end-4 sm:w-96 z-50 bg-white border border-rose-300 rounded-2xl p-4 shadow-lg">
+            <p className="text-sm font-extrabold text-rose-800">فيه ورق ما اتطبعش</p>
+            <ul className="mt-1 space-y-1 text-xs font-bold text-slate-700">
+              {printing.problems.map((problem) => <li key={problem.key}>{problem.text}</li>)}
+            </ul>
+            <button type="button" onClick={printing.retry}
+              className="mt-3 h-10 px-4 bg-orange-600 hover:bg-orange-700 text-white text-sm font-extrabold rounded-xl cursor-pointer">
+              اطبع تاني
+            </button>
+          </div>
+        )}
 
         {/* Partner Support Modal */}
         {isHelpOpen && <SangoubHelpModal onClose={() => setIsHelpOpen(false)} />}

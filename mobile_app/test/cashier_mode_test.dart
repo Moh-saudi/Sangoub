@@ -9,7 +9,8 @@ import 'package:sangoub_customer_app/core/services/cashier_alerts.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/providers/cashier_controller.dart';
 import 'package:sangoub_customer_app/screens/cashier/cashier_home_screen.dart';
-import 'package:sangoub_customer_app/screens/cashier/cashier_order_card.dart';
+import 'package:sangoub_customer_app/screens/cashier/cashier_order_page.dart';
+import 'package:sangoub_customer_app/screens/cashier/cashier_order_parts.dart';
 
 import 'bundled_fonts.dart';
 
@@ -87,7 +88,12 @@ class _Server {
           return body['code'] == '1234'
               ? _json({'ok': true})
               : _json({'error': 'الكود غير صحيح.'}, 400);
+        case 'print-request':
+          return _json({'ok': true, 'id': 'j1'});
         case 'store-stage':
+          for (final row in rows.where((r) => r['id'] == body['orderId'])) {
+            row['kitchenStatus'] = {_store: body['next']};
+          }
           return _json(({'ticket': true, 'status': body['next']}), 200);
       }
       return _json(({'error': 'غير متاح'}), 400);
@@ -163,20 +169,22 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('the card shows what to prepare and the next step', (
+  testWidgets('an open order shows what to prepare and the next step', (
     tester,
   ) async {
-    CashierStage? pressed;
+    var pressed = false;
     final order = CashierOrder.fromMap(_order('a', 'received'), _store);
     await tester.pumpWidget(
       MaterialApp(
         home: Directionality(
           textDirection: TextDirection.rtl,
-          child: Scaffold(
-            body: CashierOrderCard(
-              order: order,
-              now: DateTime.parse('2026-12-27T10:05:00Z'),
-              onAdvance: (next) => pressed = next,
+          child: CashierOrderPage(
+            order: order,
+            now: DateTime.parse('2026-12-27T10:05:00Z'),
+            step: (
+              label: 'اقبل وابدأ التحضير',
+              color: Colors.orange,
+              run: () => pressed = true,
             ),
           ),
         ),
@@ -187,71 +195,8 @@ void main() {
     expect(find.text('ملاحظة: زيادة شطة'), findsOneWidget);
     expect(find.text('ملاحظات الطلب: من غير بصل'), findsOneWidget);
     expect(find.text('من 5 دقايق'), findsOneWidget);
-    await tester.tap(find.text('قبول وبدء التحضير'));
-    expect(pressed, CashierStage.preparing);
-  });
-
-  testWidgets('an unpaid online order waits instead of offering to prepare', (
-    tester,
-  ) async {
-    final order = CashierOrder.fromMap(
-      _order('a', 'received', paid: false),
-      _store,
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CashierOrderCard(order: order, onAdvance: (_) {}),
-        ),
-      ),
-    );
-    expect(find.text('قبول وبدء التحضير'), findsNothing);
-    expect(find.textContaining('تأكيد الدفع'), findsOneWidget);
-  });
-
-  testWidgets('the screen lists orders by stage with counts', (tester) async {
-    final server = _Server([_order('a', 'received'), _order('b', 'preparing')]);
-    final controller = CashierController(
-      storeId: _store,
-      service: server.service(),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) =>
-            Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: CashierHomeScreen(
-          profile: const CashierProfile(
-            duty: 'cashier',
-            storeId: _store,
-            storeName: 'الشبراوي',
-          ),
-          controller: controller,
-          ring: () async {},
-          alerts: _Alerts(),
-        ),
-      ),
-    );
-    await tester.runAsync(() => controller.refresh());
-    await tester.pump();
-    String count(String stage) =>
-        tester.widget<Text>(find.byKey(ValueKey('cashier-count-$stage'))).data!;
-    expect(count('received'), '1');
-    expect(count('preparing'), '1');
-    expect(count('ready'), '0');
-    // Every stage is on screen without scrolling the bar.
-    expect(find.text('مع المندوب').hitTestable(), findsOneWidget);
-    expect(find.text('#Na'), findsOneWidget);
-    if (_shots) {
-      tester.view.physicalSize = const Size(1170, 2532);
-      tester.view.devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      await tester.pump();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('volt_shots/cashier_home.png'),
-      );
-    }
-    controller.stop();
+    await tester.tap(find.text('اقبل وابدأ التحضير'));
+    expect(pressed, isTrue);
   });
 
   test('handing over sends the code and reports a wrong one', () async {
@@ -272,30 +217,6 @@ void main() {
       'code': '1234',
     });
     controller.dispose();
-  });
-
-  testWidgets('a ready order with a courier offers the handover', (
-    tester,
-  ) async {
-    var asked = false;
-    final row = _order('a', 'ready')..['courierName'] = 'أحمد';
-    final order = CashierOrder.fromMap(row, _store);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: CashierOrderCard(
-              order: order,
-              onAdvance: (_) {},
-              onHandOver: () => asked = true,
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('المندوب جاي يستلم: أحمد'), findsOneWidget);
-    await tester.tap(find.text('تسليم للمندوب بالكود'));
-    expect(asked, isTrue);
   });
 
   testWidgets('a wrong handover code is said in the dialog and retried', (
@@ -448,96 +369,190 @@ void main() {
     );
   }
 
-  final busyStore = [
+  final ready = {
+    'ticket': 'kitchen',
+    'state': 'printed',
+    'at': '2027-01-01T10:05:00Z',
+  };
+  // Made for each test: a step changes the rows.
+  List<Map<String, dynamic>> busyStore() => [
     busyOrder('41', 'received', 12, 7),
     busyOrder('42', 'received', 1, 2),
-    busyOrder('38', 'preparing', 22, 4),
+    {
+      ...busyOrder('38', 'preparing', 22, 4),
+      'prints': [ready],
+    },
     busyOrder('36', 'ready', 18, 2),
+    busyOrder('35', 'ready', 20, 1, courier: 'أحمد'),
+    {
+      ...busyOrder('30', 'picked_up', 50, 1, courier: 'سيد'),
+      'orderStatus': 'with_courier',
+    },
   ];
+  const phone = Size(390, 844);
+  Finder tile(String id) => find.byKey(ValueKey('cashier-order-$id'));
 
-  testWidgets('a long new order is shortened and opens in full', (
-    tester,
-  ) async {
+  testWidgets('one list puts what needs the cashier first', (tester) async {
     final (_, controller) = await openScreen(
       tester,
-      busyStore,
-      const Size(390, 844),
+      busyStore(),
+      const Size(390, 1800),
     );
-    await shot(tester, 'cashier_new');
-    expect(find.text('مخلل'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('cashier-more-items')));
-    await tester.pump();
-    expect(find.text('مخلل'), findsOneWidget);
+    final tops = [
+      for (final id in ['41', '42', '36', '38', '35'])
+        tester.getTopLeft(tile(id)).dy,
+    ];
+    expect(tops, [...tops]..sort());
+    // Orders that left stay folded until asked for.
+    expect(tile('30'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('cashier-group-out')));
+    await tester.pumpAndSettle();
+    expect(tile('30'), findsOneWidget);
     controller.stop();
   });
 
-  testWidgets('ticking items shows progress and asks about the missed ones', (
+  testWidgets('accepting opens the order, which moves on in its own page', (
     tester,
   ) async {
-    final (server, controller) = await openScreen(
-      tester,
-      busyStore,
-      const Size(390, 844),
-    );
-    await tester.tap(find.text('بتتحضّر'));
+    final (server, controller) = await openScreen(tester, busyStore(), phone);
+    await shot(tester, 'cashier_queue');
+    await tester.tap(find.text('اقبل وابدأ التحضير').first);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cashier-page-41')), findsOneWidget);
+    await shot(tester, 'cashier_order');
+
     await tester.tap(find.text('فرخة مشوية'));
     await tester.tap(find.text('أرز بسمتي'));
     await tester.pumpAndSettle();
-    expect(find.text('جهّزت 2 من 4'), findsOneWidget);
-    await shot(tester, 'cashier_preparing');
-
-    await tester.tap(find.text('الطلب جاهز للتسليم'));
+    expect(find.text('جهّزت 2 من 7'), findsOneWidget);
+    await tester.tap(find.text('الطلب جاهز'));
     await tester.pumpAndSettle();
-    expect(find.text('لسه صنفين من غير علامة'), findsOneWidget);
+    expect(find.text('لسه 5 أصناف من غير علامة'), findsOneWidget);
     await tester.tap(find.text('أكمّل التحضير'));
-    await tester.pumpAndSettle();
-    expect(server.calls.where((c) => c['action'] == 'store-stage'), isEmpty);
-    await tester.tap(find.text('سلطة خضرا'));
-    await tester.tap(find.text('بيبسي لتر'));
-    await tester.pump();
-    await tester.tap(find.text('الطلب جاهز للتسليم'));
     await tester.pumpAndSettle();
     expect(
       server.calls.where((c) => c['action'] == 'store-stage'),
       hasLength(1),
     );
-    expect(find.text('شوفه'), findsOneWidget);
+
+    // The next order is one tap away, and back returns to the list.
+    await tester.tap(find.byKey(const ValueKey('cashier-next-order')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cashier-page-42')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tile('42'), findsOneWidget);
+    controller.stop();
+  });
+
+  testWidgets('a printed kitchen ticket can be printed again', (tester) async {
+    final (server, controller) = await openScreen(tester, busyStore(), phone);
+    await tester.ensureVisible(tile('38'));
+    await tester.pumpAndSettle();
+    await tester.tap(tile('38'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('cashier-print-customer')),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await shot(tester, 'cashier_print');
+    expect(find.text('لسه ما اتطبعتش'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('cashier-print-kitchen')));
+    await tester.pumpAndSettle();
+    expect(server.calls.singleWhere((c) => c['action'] == 'print-request'), {
+      'action': 'print-request',
+      'orderId': '38',
+      'storeId': _store,
+      'ticket': 'kitchen',
+    });
+    controller.stop();
+  });
+
+  testWidgets('a failed kitchen ticket is said on the list', (tester) async {
+    final rows = busyStore();
+    rows[2]['prints'] = [
+      {...ready, 'state': 'failed', 'error': 'الطابعة مقفولة'},
+    ];
+    final (_, controller) = await openScreen(tester, rows, phone);
+    await tester.ensureVisible(tile('38'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('بون المطبخ ما اتطبعش'), findsOneWidget);
+    await tester.tap(tile('38'));
+    await tester.pumpAndSettle();
+    expect(find.text('الطابعة مقفولة'), findsOneWidget);
+    await shot(tester, 'cashier_print_failed');
+    controller.stop();
+  });
+
+  testWidgets('an unpaid online order waits and a courier takes by code', (
+    tester,
+  ) async {
+    final (_, controller) = await openScreen(tester, [
+      _order('a', 'received', paid: false),
+      _order('b', 'ready')..['courierName'] = 'أحمد',
+    ], phone);
+    expect(find.text('اقبل وابدأ التحضير'), findsNothing);
+    await tester.tap(tile('a'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('تأكيد الدفع'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('سلّم للمندوب بالكود'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HandoverCodeDialog), findsOneWidget);
+    controller.stop();
+  });
+
+  testWidgets('a new order is said above the open one', (tester) async {
+    final (server, controller) = await openScreen(tester, busyStore(), phone);
+    await tester.ensureVisible(tile('38'));
+    await tester.pumpAndSettle();
+    await tester.tap(tile('38'));
+    await tester.pumpAndSettle();
+    server.rows = [...server.rows, busyOrder('50', 'received', 0, 3)];
+    await tester.runAsync(() => controller.refresh());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cashier-arrival')), findsOneWidget);
+    await shot(tester, 'cashier_arrival');
+    await tester.tap(find.byKey(const ValueKey('cashier-arrival-open')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cashier-page-50')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cashier-arrival')), findsNothing);
     controller.stop();
   });
 
   testWidgets('the work log is one tap away and back returns to the orders', (
     tester,
   ) async {
-    final (_, controller) = await openScreen(
-      tester,
-      busyStore,
-      const Size(390, 844),
-    );
+    final (_, controller) = await openScreen(tester, busyStore(), phone);
     await tester.tap(find.byKey(const ValueKey('cashier-section-1')));
     await tester.pumpAndSettle();
-    expect(find.text('#1041'), findsNothing);
-    // New orders stay in sight.
+    expect(tile('41'), findsNothing);
+    // What needs the cashier stays in sight.
     expect(
-      find.descendant(of: find.byType(NavigationBar), matching: find.text('2')),
+      find.descendant(of: find.byType(NavigationBar), matching: find.text('3')),
       findsWidgets,
     );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('#1041'), findsOneWidget);
+    expect(tile('41'), findsOneWidget);
     controller.stop();
   });
 
-  testWidgets('a tablet shows the four stages side by side', (tester) async {
+  testWidgets('a tablet keeps the list beside the open order', (tester) async {
     final (_, controller) = await openScreen(
       tester,
-      busyStore,
+      busyStore(),
       const Size(1280, 800),
     );
     expect(find.byType(NavigationRail), findsOneWidget);
-    for (final number in ['#1041', '#1042', '#1038', '#1036']) {
-      expect(find.text(number), findsOneWidget);
-    }
+    expect(find.byKey(const ValueKey('cashier-page-41')), findsOneWidget);
+    await tester.tap(find.text('#1042'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cashier-page-42')), findsOneWidget);
+    expect(tile('41'), findsOneWidget);
     await shot(tester, 'cashier_tablet');
     controller.stop();
   });
@@ -551,12 +566,18 @@ void main() {
     testWidgets('nothing overflows: $name', (tester) async {
       final (_, controller) = await openScreen(
         tester,
-        busyStore,
+        busyStore(),
         size,
         text: text,
       );
       expect(tester.takeException(), isNull);
       await shot(tester, 'cashier_$name');
+      // The open order too.
+      await tester.ensureVisible(tile('41'));
+      await tester.tap(find.text('#1041').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'cashier_${name}_order');
       controller.stop();
     });
   }

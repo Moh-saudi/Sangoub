@@ -12,14 +12,16 @@ import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
 import '../merchant/merchant_account_screen.dart';
 import 'cashier_account_screen.dart';
-import 'cashier_courier_tracker.dart';
-import 'cashier_order_card.dart';
+import 'cashier_order_page.dart';
+import 'cashier_order_parts.dart';
+import 'cashier_queue.dart';
 import 'cashier_style.dart';
 import 'cashier_work_screen.dart';
 import 'courier_picker_screen.dart';
 
-/// The store's orders for a cashier: new ones ring, then each moves from
-/// "new" to "preparing" to "ready" until a courier takes it.
+/// The store's orders for a cashier: one list, what needs them first. An
+/// order opens in its own page, where every step happens in place, and a new
+/// order says so above whatever is open.
 class CashierHomeScreen extends StatefulWidget {
   const CashierHomeScreen({
     super.key,
@@ -43,9 +45,8 @@ class CashierHomeScreen extends StatefulWidget {
 }
 
 class _CashierHomeScreenState extends State<CashierHomeScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver {
   late final CashierController _controller;
-  late final TabController _stages;
   AudioPlayer? _player;
 
   /// 0 the orders, 1 the work log, 2 the account.
@@ -54,22 +55,22 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   /// Items ticked while preparing, for each order, until the app closes.
   final Map<String, Set<int>> _collected = {};
 
-  static const _tabs = [
-    (CashierStage.received, 'جديدة'),
-    (CashierStage.preparing, 'بتتحضّر'),
-    (CashierStage.ready, 'جاهزة'),
-    (CashierStage.withCourier, 'مع المندوب'),
-  ];
+  /// The open order; null shows the list alone.
+  String? _openId;
+
+  /// New orders not opened, accepted or put aside yet.
+  final Set<String> _arrived = {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Made here, not on first use: the tablet board never uses it.
-    _stages = TabController(length: _tabs.length, vsync: this);
     _controller =
         widget.controller ?? CashierController(storeId: widget.profile.storeId);
-    _controller.onNewOrder = (_) => unawaited(_ring());
+    _controller.onNewOrder = (order) {
+      if (mounted) setState(() => _arrived.add(order.id));
+      unawaited(_ring());
+    };
     _controller.start();
   }
 
@@ -105,30 +106,71 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     if (!items.remove(index)) items.add(index);
   });
 
-  /// Says how a step ended. [stage] offers to go where the order went.
-  void _say(String message, {bool done = true, CashierStage? stage}) {
-    final tab = _tabs.indexWhere((tab) => tab.$1 == stage);
+  /// Says how a step ended.
+  void _say(String message, {bool done = true}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          persist: false,
           backgroundColor: done ? CashierColors.green : CashierColors.red,
           content: Text(message, style: cashierText(14, color: Colors.white)),
-          action: tab < 0
-              ? null
-              : SnackBarAction(
-                  label: 'شوفه',
-                  textColor: Colors.white,
-                  onPressed: () {
-                    if (!mounted) return;
-                    setState(() => _page = 0);
-                    _stages.animateTo(tab);
-                  },
-                ),
         ),
       );
+  }
+
+  void _open(CashierOrder? order) => setState(() {
+    _page = 0;
+    _openId = order?.id;
+    _arrived.remove(order?.id);
+  });
+
+  /// What the cashier does next with [order]; null while others act.
+  OrderStep? _stepOf(CashierOrder order) => switch (order.stage) {
+    CashierStage.received when order.paymentReady => (
+      label: 'اقبل وابدأ التحضير',
+      color: CashierColors.orange,
+      run: () => _advance(order, CashierStage.preparing),
+    ),
+    CashierStage.preparing => (
+      label: 'الطلب جاهز',
+      color: CashierColors.green,
+      run: () => _advance(order, CashierStage.ready),
+    ),
+    CashierStage.ready when order.courierName.isNotEmpty => (
+      label: 'سلّم للمندوب بالكود',
+      color: CashierColors.ink,
+      run: () => _handOver(order),
+    ),
+    CashierStage.ready when order.paymentReady => (
+      label: 'اختار مندوب',
+      color: CashierColors.orange,
+      run: () => _pickCourier(order),
+    ),
+    _ => null,
+  };
+
+  /// The order to go to after [order]: the first that needs the cashier,
+  /// then the first being prepared.
+  CashierOrder? _after(CashierOrder order) =>
+      QueueGroup.sorted(_controller.orders)
+          .where(
+            (next) =>
+                next.id != order.id &&
+                (QueueGroup.of(next) == QueueGroup.yours ||
+                    QueueGroup.of(next) == QueueGroup.preparing),
+          )
+          .firstOrNull;
+
+  Future<void> _print(CashierOrder order, StoreTicket ticket) async {
+    final problem = await _controller.requestPrint(order, ticket);
+    if (!mounted) return;
+    if (problem != null) return _say(problem, done: false);
+    _say(
+      ticket == StoreTicket.kitchen
+          ? 'طلبنا البون من كمبيوتر المحل.'
+          : 'طلبنا الفاتورة من كمبيوتر المحل.',
+    );
   }
 
   /// A cashier who ticks items may have missed one: ask before couriers are
@@ -172,16 +214,17 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
 
   Future<void> _advance(CashierOrder order, CashierStage next) async {
     if (next == CashierStage.ready && !await _confirmReady(order)) return;
+    setState(() => _arrived.remove(order.id));
     final problem = await _controller.advance(order, next);
     if (!mounted) return;
     if (problem != null) return _say(problem, done: false);
     if (next == CashierStage.ready) _collected.remove(order.id);
-    _say(
-      next == CashierStage.ready
-          ? 'الطلب #${order.orderNumber} جاهز، وبلّغنا المناديب.'
-          : 'بدأ تحضير الطلب #${order.orderNumber}.',
-      stage: next,
-    );
+    if (next == CashierStage.ready) {
+      _say('الطلب جاهز، وبلّغنا المناديب.');
+    } else {
+      // Straight to what has to be prepared.
+      _open(order);
+    }
   }
 
   Future<void> _pickCourier(CashierOrder order) async {
@@ -209,10 +252,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
       ),
     );
     if (done != true || !mounted) return;
-    _say(
-      'اتسلّم الطلب #${order.orderNumber} للمندوب.',
-      stage: CashierStage.withCourier,
-    );
+    _say('اتسلّم الطلب للمندوب.');
   }
 
   Future<void> _openDashboard() async {
@@ -259,13 +299,12 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (widget.controller == null) _controller.dispose();
-    _stages.dispose();
     _player?.dispose();
     super.dispose();
   }
 
-  /// From this width the four stages stand side by side.
-  static const _boardWidth = 960.0;
+  /// From this width an open order stands beside the list.
+  static const _splitWidth = 840.0;
 
   /// From this width the sections move from the bottom to the side.
   static const _railWidth = 600.0;
@@ -276,18 +315,30 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     return Directionality(
       textDirection: TextDirection.rtl,
       child: PopScope(
-        canPop: _page == 0,
+        canPop: _page == 0 && (_openId == null || _split(context)),
         onPopInvokedWithResult: (popped, _) {
-          if (!popped) setState(() => _page = 0);
+          if (popped) return;
+          setState(() => _page == 0 ? _openId = null : _page = 0);
         },
         child: ListenableBuilder(
           listenable: _controller,
           builder: (context, _) {
-            final page = switch (_page) {
-              1 => _work(),
-              2 => _account(),
-              _ => _orders(),
-            };
+            final page = Column(
+              children: [
+                _arrival(),
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: _arrivedOrder != null,
+                    child: switch (_page) {
+                      1 => _work(),
+                      2 => _account(),
+                      _ => _orders(),
+                    },
+                  ),
+                ),
+              ],
+            );
             return Scaffold(
               backgroundColor: CashierColors.canvas,
               body: wide
@@ -302,7 +353,10 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                       ],
                     )
                   : page,
-              bottomNavigationBar: wide ? null : _bar(),
+              // An order on a phone takes the screen: its own step is there.
+              bottomNavigationBar: wide || (_page == 0 && _openOrder != null)
+                  ? null
+                  : _bar(),
             );
           },
         ),
@@ -320,9 +374,11 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     (Icons.account_circle_outlined, Icons.account_circle_rounded, 'حسابي'),
   ];
 
-  /// New orders stay in sight from every section.
+  /// What needs the cashier stays in sight from every section.
   Widget _sectionIcon(int index, IconData icon) {
-    final waiting = _controller.ordersIn(CashierStage.received).length;
+    final waiting = _controller.orders
+        .where((order) => QueueGroup.of(order) == QueueGroup.yours)
+        .length;
     return Badge(
       isLabelVisible: index == 0 && waiting > 0,
       backgroundColor: CashierColors.red,
@@ -383,100 +439,151 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     ],
   );
 
-  Widget _list(CashierStage stage) => _OrderList(
-    orders: _controller.ordersIn(stage),
-    stage: stage,
-    busy: _controller.isBusy,
-    collected: _collected,
-    onToggleItem: _toggleItem,
-    onAdvance: _advance,
-    onHandOver: _handOver,
-    onPickCourier: _pickCourier,
-    onLocateCourier: (order) => _controller.service.courierPosition(order.id),
-    onRefresh: _controller.refresh,
-  );
+  bool _split(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= _splitWidth;
 
-  Widget _orders() => LayoutBuilder(
-    builder: (context, size) {
-      final board = size.maxWidth >= _boardWidth;
-      return Scaffold(
-        backgroundColor: CashierColors.canvas,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          titleSpacing: 16,
-          title: Text(
-            widget.profile.storeName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: cashierText(18, weight: FontWeight.w800),
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'تحديث',
-              onPressed: _controller.refresh,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-            const SizedBox(width: 4),
-          ],
-          bottom: board
-              ? null
-              : TabBar(
-                  controller: _stages,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  indicatorColor: CashierColors.orange,
-                  indicatorSize: TabBarIndicatorSize.tab,
-                  dividerColor: CashierColors.line,
-                  labelColor: CashierColors.orangeText,
-                  unselectedLabelColor: CashierColors.muted,
-                  tabs: [
-                    for (final (stage, label) in _tabs)
-                      Tab(height: 64, child: _stageLabel(stage, label)),
-                  ],
+  CashierOrder? get _openOrder =>
+      _controller.orders.where((order) => order.id == _openId).firstOrNull;
+
+  /// The oldest new order that is not already open.
+  CashierOrder? get _arrivedOrder => _controller
+      .ordersIn(CashierStage.received)
+      .where((order) => _arrived.contains(order.id) && order.id != _openId)
+      .firstOrNull;
+
+  /// A new order, above whatever the cashier is doing. On the list itself it
+  /// is already in sight.
+  Widget _arrival() {
+    final order = _arrivedOrder;
+    if (order == null) return const SizedBox.shrink();
+    return Material(
+      key: const ValueKey('cashier-arrival'),
+      color: CashierColors.ink,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'طلب جديد \u2066#${order.shortNumber}\u2069',
+                        style: cashierText(
+                          16,
+                          color: Colors.white,
+                          weight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        orderSummary(order),
+                        style: cashierText(13, color: const Color(0xFFCBD5E1)),
+                      ),
+                    ],
+                  ),
                 ),
-        ),
-        body: _ordersBody(board),
-      );
-    },
-  );
-
-  /// The count over the name, so the four stages always fit the width.
-  Widget _stageLabel(CashierStage stage, String label) {
-    final count = _controller.ordersIn(stage).length;
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // The colour comes from the bar: selected or not.
-          Text(
-            _controller.loaded ? '$count' : ' ',
-            key: ValueKey('cashier-count-${stage.name}'),
-            style: cashierText(
-              20,
-              weight: FontWeight.w900,
-              color: count == 0
-                  ? const Color(0xFF94A3B8)
-                  : stage == CashierStage.received
-                  ? CashierColors.orangeText
-                  : CashierColors.ink,
-            ).copyWith(height: 1.2),
-          ),
-          Builder(
-            builder: (context) => Text(
-              label,
-              style: cashierText(
-                14,
-                color: DefaultTextStyle.of(context).style.color!,
               ),
-            ),
+              FilledButton(
+                key: const ValueKey('cashier-arrival-open'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: CashierColors.orange,
+                  minimumSize: const Size(72, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () => _open(order),
+                child: Text(
+                  'افتحه',
+                  style: cashierText(
+                    16,
+                    color: Colors.white,
+                    weight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'بعدين',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => setState(() => _arrived.remove(order.id)),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _ordersBody(bool board) {
+  Widget _order(CashierOrder order, {required bool beside}) {
+    final next = _after(order);
+    return CashierOrderPage(
+      // A new page for each order, so it opens at its top.
+      key: ValueKey('cashier-page-${order.id}'),
+      order: order,
+      step: _stepOf(order),
+      busy: _controller.isBusy(order.id),
+      collected: _collected[order.id] ?? const {},
+      onToggleItem: (index) => _toggleItem(order, index),
+      onPrint: order.stage == CashierStage.received
+          ? null
+          : (ticket) => _print(order, ticket),
+      locateCourier: () => _controller.service.courierPosition(order.id),
+      next: beside ? null : next,
+      onNext: next == null ? null : () => _open(next),
+      onClose: beside ? null : () => _open(null),
+    );
+  }
+
+  Widget _orders() {
+    final open = _openOrder;
+    if (!_split(context)) {
+      return open == null ? _queue() : _order(open, beside: false);
+    }
+    final shown = open ?? QueueGroup.sorted(_controller.orders).firstOrNull;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: 380, child: _queue(openId: shown?.id)),
+        const VerticalDivider(width: 1, color: CashierColors.line),
+        Expanded(
+          child: shown == null
+              ? const SizedBox.shrink()
+              : _order(shown, beside: true),
+        ),
+      ],
+    );
+  }
+
+  Widget _queue({String? openId}) => Scaffold(
+    backgroundColor: CashierColors.canvas,
+    appBar: AppBar(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      titleSpacing: 16,
+      title: Text(
+        widget.profile.storeName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: cashierText(18, weight: FontWeight.w800),
+      ),
+      actions: [
+        IconButton(
+          tooltip: 'تحديث',
+          onPressed: _controller.refresh,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+        const SizedBox(width: 4),
+      ],
+    ),
+    body: _ordersBody(openId),
+  );
+
+  Widget _ordersBody(String? openId) {
     if (!_controller.loaded) {
       if (_controller.error != null) {
         return Center(
@@ -496,32 +603,15 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
         if (_controller.error != null)
           _Outdated(problem: _controller.error!, onRetry: _controller.refresh),
         Expanded(
-          child: board
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (stage, label) in _tabs)
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-                              child: Text(
-                                '$label (${_controller.ordersIn(stage).length})',
-                                style: cashierText(16, weight: FontWeight.w800),
-                              ),
-                            ),
-                            Expanded(child: _list(stage)),
-                          ],
-                        ),
-                      ),
-                  ],
-                )
-              : TabBarView(
-                  controller: _stages,
-                  children: [for (final (stage, _) in _tabs) _list(stage)],
-                ),
+          child: CashierQueue(
+            orders: _controller.orders,
+            stepOf: _stepOf,
+            isBusy: _controller.isBusy,
+            onOpen: _open,
+            onRefresh: _controller.refresh,
+            openId: openId,
+            collected: _collected,
+          ),
         ),
       ],
     );
@@ -565,101 +655,6 @@ class _Outdated extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _OrderList extends StatelessWidget {
-  const _OrderList({
-    required this.orders,
-    required this.stage,
-    required this.busy,
-    required this.onAdvance,
-    required this.onHandOver,
-    required this.onPickCourier,
-    required this.onRefresh,
-    required this.collected,
-    required this.onToggleItem,
-    this.onLocateCourier,
-  });
-
-  final List<CashierOrder> orders;
-  final CashierStage stage;
-  final bool Function(String orderId) busy;
-  final Future<void> Function(CashierOrder, CashierStage) onAdvance;
-  final Future<void> Function(CashierOrder) onHandOver;
-  final Future<void> Function(CashierOrder) onPickCourier;
-  final Future<CourierOnTheWay?> Function(CashierOrder)? onLocateCourier;
-  final Future<void> Function() onRefresh;
-  final Map<String, Set<int>> collected;
-  final void Function(CashierOrder, int) onToggleItem;
-
-  static const _empty = {
-    CashierStage.received:
-        'مفيش طلبات جديدة دلوقتي. أول ما يوصل طلب هتسمع تنبيه.',
-    CashierStage.preparing: 'مفيش طلبات بتتحضّر.',
-    CashierStage.ready: 'مفيش طلبات مستنية مندوب.',
-    CashierStage.withCourier: 'مفيش طلبات مع المناديب دلوقتي.',
-  };
-
-  Widget _card(CashierOrder order) => Padding(
-    key: ValueKey('cashier-order-${order.id}'),
-    padding: const EdgeInsets.only(bottom: 12),
-    child: CashierOrderCard(
-      order: order,
-      busy: busy(order.id),
-      collected: collected[order.id] ?? const {},
-      onToggleItem: (index) => onToggleItem(order, index),
-      onAdvance: (next) => onAdvance(order, next),
-      onHandOver: () => onHandOver(order),
-      onPickCourier: () => onPickCourier(order),
-      locateCourier: onLocateCourier == null
-          ? null
-          : () => onLocateCourier!(order),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return RefreshIndicator(
-      color: CashierColors.orange,
-      onRefresh: onRefresh,
-      child: LayoutBuilder(
-        builder: (context, size) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-          children: [
-            if (orders.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 80),
-                child: _Message(
-                  icon: Icons.receipt_long_rounded,
-                  text: _empty[stage]!,
-                ),
-              )
-            else if (size.maxWidth >= 600)
-              // Two columns on a tablet; the longest waiting comes first.
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var column = 0; column < 2; column++) ...[
-                    if (column > 0) const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          for (var i = column; i < orders.length; i += 2)
-                            _card(orders[i]),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              )
-            else
-              for (final order in orders) _card(order),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _Message extends StatelessWidget {

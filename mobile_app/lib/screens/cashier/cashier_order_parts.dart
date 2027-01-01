@@ -4,7 +4,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_service.dart';
 import '../../widgets/courier_photo.dart';
-import 'cashier_courier_tracker.dart';
 import 'cashier_style.dart';
 
 /// How long an order may wait before the card warns, then alarms, counted
@@ -28,279 +27,137 @@ enum OrderWait {
   }
 }
 
-/// One order as the cashier handles it: what to prepare, and the next step.
-class CashierOrderCard extends StatefulWidget {
-  const CashierOrderCard({
-    super.key,
-    required this.order,
-    required this.onAdvance,
-    this.onHandOver,
-    this.onPickCourier,
-    this.locateCourier,
-    this.collected = const {},
-    this.onToggleItem,
-    this.busy = false,
-    this.now,
-  });
-
-  final CashierOrder order;
-  final bool busy;
-  final void Function(CashierStage next) onAdvance;
-
-  /// Asks for the courier's code; null hides the button.
-  final VoidCallback? onHandOver;
-
-  /// Opens the courier choice; null hides the button.
-  final VoidCallback? onPickCourier;
-
-  /// Where the courier coming for the order is; null hides the map.
-  final Future<CourierOnTheWay?> Function()? locateCourier;
-
-  /// Items already put in the bag, by their place in the order.
-  final Set<int> collected;
-
-  /// Ticks an item while preparing; null leaves a plain list.
-  final void Function(int index)? onToggleItem;
-
-  /// Tests fix the clock.
-  final DateTime? now;
-
-  @override
-  State<CashierOrderCard> createState() => _CashierOrderCardState();
+/// "من 12 دقيقة": how long ago the customer ordered.
+String orderAge(Duration wait) {
+  final minutes = wait.inMinutes;
+  if (minutes < 1) return 'دلوقتي';
+  if (minutes < 60) {
+    return 'من ${arabicCount(minutes, one: 'دقيقة', two: 'دقيقتين', few: 'دقايق', many: 'دقيقة')}';
+  }
+  if (wait.inHours < 24) {
+    return 'من ${arabicCount(wait.inHours, one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة')}';
+  }
+  return 'من ${arabicCount(wait.inDays, one: 'يوم', two: 'يومين', few: 'أيام', many: 'يوم')}';
 }
 
-class _CashierOrderCardState extends State<CashierOrderCard> {
-  /// A long order is shortened unless it is being prepared.
-  static const _shown = 4;
-  bool _expanded = false;
+String orderSummary(CashierOrder order) {
+  final items = arabicCount(
+    order.items.length,
+    one: 'صنف واحد',
+    two: 'صنفين',
+    few: 'أصناف',
+    many: 'صنف',
+  );
+  final pieces = arabicCount(
+    order.pieces,
+    one: 'قطعة واحدة',
+    two: 'قطعتين',
+    few: 'قطع',
+    many: 'قطعة',
+  );
+  return '$items، $pieces';
+}
 
-  CashierOrder get order => widget.order;
-  bool get _ticking =>
-      widget.onToggleItem != null && order.stage == CashierStage.preparing;
+/// What the cashier does next with an order; null while others act.
+typedef OrderStep = ({String label, Color color, VoidCallback run});
 
-  static String _age(Duration wait) {
-    final minutes = wait.inMinutes;
-    if (minutes < 1) return 'دلوقتي';
-    if (minutes < 60) {
-      return 'من ${arabicCount(minutes, one: 'دقيقة', two: 'دقيقتين', few: 'دقايق', many: 'دقيقة')}';
-    }
-    if (wait.inHours < 24) {
-      return 'من ${arabicCount(wait.inHours, one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة')}';
-    }
-    return 'من ${arabicCount(wait.inDays, one: 'يوم', two: 'يومين', few: 'أيام', many: 'يوم')}';
-  }
-
-  String _summary() {
-    final items = arabicCount(
-      order.items.length,
-      one: 'صنف واحد',
-      two: 'صنفين',
-      few: 'أصناف',
-      many: 'صنف',
-    );
-    final pieces = arabicCount(
-      order.pieces,
-      one: 'قطعة واحدة',
-      two: 'قطعتين',
-      few: 'قطع',
-      many: 'قطعة',
-    );
-    return '$items، $pieces';
-  }
+/// The age of an order, louder the longer it waits.
+class OrderAgeChip extends StatelessWidget {
+  const OrderAgeChip({super.key, required this.order, required this.now});
+  final CashierOrder order;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final now = widget.now ?? DateTime.now();
     final wait = OrderWait.of(order, now);
     final (tone, soft) = switch (wait) {
       OrderWait.fine => (CashierColors.muted, CashierColors.subtle),
       OrderWait.slow => (CashierColors.amber, CashierColors.amberSoft),
       OrderWait.late => (CashierColors.red, CashierColors.redSoft),
     };
-    final shorten = !_expanded && !_ticking && order.items.length > _shown + 1;
-    final visible = shorten ? _shown : order.items.length;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: wait == OrderWait.late
-              ? CashierColors.red
-              : order.stage == CashierStage.received
-              ? CashierColors.orange
-              : CashierColors.line,
-          width: wait == OrderWait.late || order.stage == CashierStage.received
-              ? 1.5
-              : 1,
-        ),
+        color: soft,
+        borderRadius: BorderRadius.circular(8),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Text(
+        orderAge(now.difference(order.createdAt)),
+        style: cashierText(13, color: tone),
+      ),
+    );
+  }
+}
+
+/// The order's road in four steps, the one it is at named.
+class OrderRoad extends StatelessWidget {
+  const OrderRoad({super.key, required this.stage, this.named = false});
+  final CashierStage stage;
+
+  /// Writes every step's name under it.
+  final bool named;
+
+  static const names = ['جديد', 'بيتحضّر', 'جاهز', 'مع المندوب'];
+
+  @override
+  Widget build(BuildContext context) {
+    final at = stage.index.clamp(0, names.length - 1);
+    return Semantics(
+      label: 'المرحلة: ${names[at]}',
+      excludeSemantics: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '#${order.orderNumber}',
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.right,
-                  style: cashierText(20, weight: FontWeight.w900),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: soft,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      wait == OrderWait.late
-                          ? Icons.priority_high_rounded
-                          : Icons.schedule_rounded,
-                      size: 15,
-                      color: tone,
+          for (var i = 0; i < names.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                children: [
+                  Container(
+                    height: named ? 6 : 4,
+                    decoration: BoxDecoration(
+                      color: i < at
+                          ? CashierColors.green
+                          : i == at
+                          ? CashierColors.orange
+                          : CashierColors.line,
+                      borderRadius: BorderRadius.circular(3),
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _age(now.difference(order.createdAt)),
-                      style: cashierText(13, color: tone),
+                  ),
+                  if (named) ...[
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        names[i],
+                        style: cashierText(
+                          13,
+                          weight: i == at ? FontWeight.w800 : FontWeight.w600,
+                          color: i == at
+                              ? CashierColors.orangeText
+                              : CashierColors.muted,
+                        ),
+                      ),
                     ),
                   ],
-                ),
-              ),
-            ],
-          ),
-          Text(
-            _ticking && widget.collected.isNotEmpty
-                ? 'جهّزت ${widget.collected.length} من ${order.items.length}'
-                : _summary(),
-            key: const ValueKey('cashier-order-summary'),
-            style: cashierText(
-              13,
-              color: _ticking && widget.collected.isNotEmpty
-                  ? CashierColors.green
-                  : CashierColors.muted,
-            ),
-          ),
-          if (order.notes.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: CashierColors.amberSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                'ملاحظات الطلب: ${order.notes}',
-                style: cashierText(
-                  14,
-                  color: CashierColors.amber,
-                  weight: FontWeight.w800,
-                ),
+                ],
               ),
             ),
-          const Divider(height: 18, color: CashierColors.line),
-          for (var index = 0; index < visible; index++)
-            _ItemRow(
-              item: order.items[index],
-              ticked: widget.collected.contains(index),
-              onTap: _ticking ? () => widget.onToggleItem!(index) : null,
-            ),
-          if (shorten)
-            TextButton(
-              key: const ValueKey('cashier-more-items'),
-              style: TextButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                foregroundColor: CashierColors.orangeText,
-              ),
-              onPressed: () => setState(() => _expanded = true),
-              child: Text(
-                'عرض كل الأصناف (${order.items.length})',
-                style: cashierText(14, color: CashierColors.orangeText),
-              ),
-            ),
-          if (order.issueOpen)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'فيه مشكلة مفتوحة على الطلب ده. راجعها من لوحة المتجر.',
-                style: cashierText(13, color: CashierColors.red),
-              ),
-            ),
-          const SizedBox(height: 8),
-          _footer(),
+          ],
         ],
       ),
     );
   }
-
-  Widget _footer() {
-    switch (order.stage) {
-      case CashierStage.received:
-        if (!order.paymentReady) {
-          return const _Note('مستني تأكيد الدفع الإلكتروني قبل التحضير.');
-        }
-        return CashierActionButton(
-          label: 'قبول وبدء التحضير',
-          busy: widget.busy,
-          onPressed: () => widget.onAdvance(CashierStage.preparing),
-        );
-      case CashierStage.preparing:
-        return CashierActionButton(
-          label: 'الطلب جاهز للتسليم',
-          busy: widget.busy,
-          color: CashierColors.green,
-          onPressed: () => widget.onAdvance(CashierStage.ready),
-        );
-      case CashierStage.ready:
-        if (order.courierName.isEmpty) {
-          if (widget.onPickCourier == null || !order.paymentReady) {
-            return const _Note('جاهز، ومستني مندوب يقبل الطلب.');
-          }
-          return CashierActionButton(
-            label: 'اختيار مندوب',
-            busy: widget.busy,
-            onPressed: widget.onPickCourier!,
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _CourierLine(order: order, text: 'المندوب جاي يستلم'),
-            if (widget.locateCourier != null) ...[
-              const SizedBox(height: 8),
-              CashierCourierTracker(
-                key: ValueKey('cashier-tracker-${order.id}'),
-                locate: widget.locateCourier!,
-              ),
-            ],
-            if (widget.onHandOver != null) ...[
-              const SizedBox(height: 8),
-              CashierActionButton(
-                label: 'تسليم للمندوب بالكود',
-                busy: widget.busy,
-                color: CashierColors.ink,
-                onPressed: widget.onHandOver!,
-              ),
-            ],
-          ],
-        );
-      case CashierStage.withCourier:
-        return _CourierLine(order: order, text: 'استلمه المندوب');
-      case CashierStage.done:
-        return const SizedBox.shrink();
-    }
-  }
 }
 
 /// One item: how many, what, and its choices. While preparing, a tap ticks it.
-class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item, required this.ticked, this.onTap});
+class OrderItemRow extends StatelessWidget {
+  const OrderItemRow({
+    super.key,
+    required this.item,
+    required this.ticked,
+    this.onTap,
+  });
 
   final CashierItem item;
   final bool ticked;
@@ -439,8 +296,8 @@ class CashierActionButton extends StatelessWidget {
   }
 }
 
-class _Note extends StatelessWidget {
-  const _Note(this.text);
+class CashierNote extends StatelessWidget {
+  const CashierNote(this.text, {super.key});
   final String text;
 
   @override
@@ -454,8 +311,8 @@ class _Note extends StatelessWidget {
   );
 }
 
-class _CourierLine extends StatelessWidget {
-  const _CourierLine({required this.order, required this.text});
+class OrderCourierLine extends StatelessWidget {
+  const OrderCourierLine({super.key, required this.order, required this.text});
   final CashierOrder order;
   final String text;
 

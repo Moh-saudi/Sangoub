@@ -83,24 +83,7 @@ class CashierController extends ChangeNotifier {
       await _service.advance(order.id, storeId, next);
       _orders = [
         for (final item in _orders)
-          if (item.id == order.id)
-            CashierOrder(
-              id: item.id,
-              orderNumber: item.orderNumber,
-              stage: next,
-              createdAt: item.createdAt,
-              items: item.items,
-              notes: item.notes,
-              customerName: item.customerName,
-              courierName: item.courierName,
-              courierPhone: item.courierPhone,
-              courierAvatarUrl: item.courierAvatarUrl,
-              paymentReady: item.paymentReady,
-              issueOpen: item.issueOpen,
-              total: item.total,
-            )
-          else
-            item,
+          if (item.id == order.id) item.atStage(next) else item,
       ];
       return null;
     } catch (error) {
@@ -130,6 +113,18 @@ class CashierController extends ChangeNotifier {
         notifyListeners();
         unawaited(refresh());
       }
+    }
+  }
+
+  /// Asks the store computer for a ticket. Returns an error message, or null.
+  Future<String?> requestPrint(CashierOrder order, StoreTicket ticket) async {
+    try {
+      await _service.requestPrint(order.id, storeId, ticket);
+      return null;
+    } catch (error) {
+      return '$error';
+    } finally {
+      if (!_disposed) unawaited(refresh());
     }
   }
 

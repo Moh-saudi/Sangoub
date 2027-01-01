@@ -1,3 +1,4 @@
+import { printStates } from './storePrint.ts';
 import { courierApprovalError } from '../src/validation/accounts.ts';
 import { courierAccount } from './courierAccounts.ts';
 import { courierPhotos } from './courierPhotos.ts';
@@ -141,6 +142,8 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     const photos = role !== 'courier' && !history
       ? await courierPhotos(client, orders.map((order: any) => order.courier_id)) : new Map<string, string>();
 
+    // How each ticket printed; left out when it cannot be read.
+    const prints = role !== 'courier' && !history ? await printStates(client, storeId!, ids) : null;
     const items = orders.flatMap((order: any) => {
       const status = appStatus(order.status);
       const common = { id: order.id, orderNumber: order.order_number || order.id, orderStatus: status, createdAt: order.created_at, updatedAt: order.updated_at, paymentMethod: order.payment_method, paymentStatus: order.payment_status };
@@ -173,7 +176,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
             courierName: order.courier_name || '',
             courierPhone: order.courier_phone || '',
             courierAvatarUrl: photos.get(order.courier_id) || '',
-            customerBill: customerBill(order, storeId!),
+            customerBill: customerBill(order, storeId!), ...(prints ? { prints: prints.get(order.id) || [] } : {}),
           }];
         }
         return [{
@@ -190,7 +193,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
           courierId: order.courier_id || undefined,
           courierAvatarUrl: photos.get(order.courier_id) || '',
           issueOpen: ticket.issue_open === true,
-          customerBill: customerBill(order, storeId!),
+          customerBill: customerBill(order, storeId!), ...(prints ? { prints: prints.get(order.id) || [] } : {}),
         }];
       }
       const storeIds: string[] = order.store_ids || [order.store_id];
