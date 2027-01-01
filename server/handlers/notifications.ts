@@ -6,7 +6,7 @@ import { describePushFailures, pushFailureRecord, type PushFailure } from '../pu
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
-import { appRingsUntilAnswered, canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered } from '../customerNotificationDelivery.ts';
+import { appRingsUntilAnswered, canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered, withCollapseId } from '../customerNotificationDelivery.ts';
 import { unsubscribeHeaders, unsubscribeSecret, unsubscribeUrl, withoutUnsubscribed } from '../emailUnsubscribe.ts';
 import {
   buildSangoubNotificationEmailHtml,
@@ -365,6 +365,8 @@ export interface PushOptions {
   urgent?: boolean;
   /** Rings an Android phone until answered; only for apps that can show it. */
   ring?: boolean;
+  /** A later message with the same id takes this one's place on an iPhone. */
+  collapseId?: string;
 }
 
 export async function sendCustomerOrderStage(
@@ -482,7 +484,7 @@ export async function sendPushToUsers(
           ...(cleanImageUrl ? { imageUrl: cleanImageUrl } : {}),
         },
         data: recipientNotificationData(dataPayload, device.user_id),
-        ...customerNotificationDelivery(type, targetScreen, device.muted === true),
+        ...withCollapseId(customerNotificationDelivery(type, targetScreen, device.muted === true), options.collapseId),
         webpush: {
           headers: { Urgency: 'high' },
           notification: {

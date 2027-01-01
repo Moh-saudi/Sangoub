@@ -139,6 +139,11 @@ class CourierController extends ChangeNotifier {
   List<CourierTask> _tasks = const [];
   List<CourierDispatchRequest> _requests = const [];
   final Set<String> _announced = {};
+
+  /// Why each request ended, for the ones the server told us about.
+  final Map<String, String> _closed = {};
+  int _inboxAsked = 0;
+  int _inboxShown = 0;
   bool _nearbyEnabled = false;
   bool _available = false;
   bool _switching = false;
@@ -174,6 +179,25 @@ class CourierController extends ChangeNotifier {
   List<CourierDispatchRequest> get requests => _requests
       .where((request) => request.expiresAt.isAfter(DateTime.now()))
       .toList();
+
+  /// Whether the last inbox still has this request.
+  bool isWaiting(String requestId) =>
+      _requests.any((request) => request.id == requestId);
+
+  /// 'taken' or 'cancelled' when the server said so, else null.
+  String? closedReason(String requestId) => _closed[requestId];
+
+  /// Another courier took these orders, or they were cancelled.
+  void closeRequests(Iterable<String> requestIds, String reason) {
+    for (final id in requestIds) {
+      _closed[id] = reason;
+    }
+    _requests = _requests
+        .where((request) => !_closed.containsKey(request.id))
+        .toList();
+    if (!_disposed) notifyListeners();
+  }
+
   bool get nearbyEnabled => _nearbyEnabled;
   bool get available => _available;
   bool get switching => _switching;
@@ -400,12 +424,18 @@ class CourierController extends ChangeNotifier {
   Future<void> checkInbox() => _checkInbox();
 
   Future<void> _checkInbox() async {
+    final asked = ++_inboxAsked;
     try {
       final inbox = await _service.dispatchInbox();
-      if (_disposed) return;
+      // A slow answer must not undo a newer one: a request missing from it
+      // would look as if another courier had taken it.
+      if (_disposed || asked < _inboxShown) return;
+      _inboxShown = asked;
       _nearbyEnabled = inbox.enabled;
-      _requests = inbox.requests;
-      for (final request in inbox.requests) {
+      _requests = inbox.requests
+          .where((request) => !_closed.containsKey(request.id))
+          .toList();
+      for (final request in _requests) {
         if (_announced.add(request.id)) onNewRequest?.call(request);
       }
       notifyListeners();
@@ -418,7 +448,10 @@ class CourierController extends ChangeNotifier {
   Future<bool> respond(CourierDispatchRequest request, bool accept) async {
     try {
       final assigned = await _service.respond(request.id, accept: accept);
-      _requests = _requests.where((item) => item.id != request.id).toList();
+      // With an order in hand the others wait until it is delivered.
+      _requests = assigned
+          ? const []
+          : _requests.where((item) => item.id != request.id).toList();
       _error = null;
       notifyListeners();
       if (assigned) await refreshTasks();

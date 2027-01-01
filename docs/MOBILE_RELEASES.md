@@ -125,3 +125,10 @@ When preparing the next iOS / TestFlight release:
     - `DeliveryLocationDialog` now handles Web browsers safely (skips unsupported `Geolocator.getLocationAccuracy()` / `openAppSettings()` calls, catches `UnsupportedError`/`UnimplementedError`, and uses `getCurrentPosition` with a medium-accuracy retry fallback).
     - `_outsideCoverage` and `_confirm()` now fall back to the visible map pin (`_point ?? _center`) so confirming without dragging always saves valid coordinates to `customer_addresses`.
     - Polished the address text field (`44px` height, soft neutral border, orange focus border, comfortable vertical padding) so text is no longer clipped.
+11. **Courier offers end at once (added after `1.0.14+47`, needs build `48` or later):**
+    - The next build number must be `48` or later: the server sends the Android "offer is over" message only to builds `48`+ (`FIRST_CLOSING_BUILD` in `server/customerNotificationDelivery.ts`).
+    - Android: when another courier takes the order, or the administration assigns or cancels it, the ring stops and a silent notification takes its place. The ring continues if another order still waits for that courier.
+    - iPhone: the server replaces a single-order offer with a silent notification through `apns-collapse-id`, also on already installed builds. Check on a real iPhone that the sound stops too.
+    - The open offer closes by itself and says why, and shows the courier's net pay (fee, commission, tip).
+    - The cashier's courier screen shows how many couriers are asked («بنسأل 8 مناديب»), counts down the real time, and no longer asks couriers one by one during a broadcast.
+    - No SQL migration is needed.

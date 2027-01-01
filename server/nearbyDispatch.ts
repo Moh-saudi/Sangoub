@@ -5,7 +5,8 @@ import { requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdent
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { notifyDispatchOffers } from './dispatchNotices.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
-import { assertUnderCashLimit, CASH_LIMIT_MESSAGE } from './courierAccounts.ts';
+import { assertUnderCashLimit, CASH_LIMIT_MESSAGE, withTripPay } from './courierAccounts.ts';
+import { notifyOfferClosed } from './dispatchClosed.ts';
 
 const BUSY_COURIER_MESSAGE = 'المندوب ده معاه كاش لسنجوب فوق الحد المسموح ومش متاح لطلبات جديدة. اختار مندوب تاني.';
 
@@ -92,7 +93,10 @@ function uuid(value: unknown): string {
   return value;
 }
 
-export async function nearbyDispatch(input: any, context: OperationIdentity) {
+/** Runs work after the answer is sent, where the host allows it. */
+export type Defer = (task: Promise<unknown>) => void;
+
+export async function nearbyDispatch(input: any, context: OperationIdentity, defer?: Defer) {
   requireOperationalAccess(context);
   const { role, staff, actor, profile } = context;
   const client = supabaseAdminClient();
@@ -142,7 +146,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
     if (storeCourier && !dispatchSettings.includeStoreCouriers && profile?.courier_status === 'active'
         && (action === 'courier-dispatch-inbox' || action === 'respond-to-dispatch')) {
       // A store's own courier answers requests from that store's cashier.
-      return storeCourierRequests(client, action, actor.uid, input);
+      return storeCourierRequests(client, action, actor.uid, input, profile?.store_id, defer);
     }
     if ((storeCourier && !dispatchSettings.includeStoreCouriers) || profile?.courier_status !== 'active') {
       if (action === 'courier-dispatch-inbox') return { enabled: false, requests: [] };
@@ -182,6 +186,10 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
       appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
     });
   }
+  if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
+    return { ...data, requests: await withTripPay(client, data.requests, profile?.store_id) };
+  }
+  if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, actor.uid, defer);
   if (action === 'broadcast-nearby-order' && Array.isArray(data?.requestedCourierIds) && data.requestedCourierIds.length > 0) {
     const requestedIds: string[] = data.requestedCourierIds;
     const orderId = args.p_order_id as string;
@@ -201,7 +209,18 @@ export async function nearbyDispatch(input: any, context: OperationIdentity) {
   return data;
 }
 
-async function storeCourierRequests(client: ReturnType<typeof supabaseAdminClient>, action: string, courierId: string, input: any) {
+/** The order has its courier: the phones of the others stop ringing. */
+async function endOtherOffers(client: ReturnType<typeof supabaseAdminClient>, requestId: string, winnerId: string, defer?: Defer) {
+  const task = (async () => {
+    const { data, error } = await client.from('nearby_dispatch_requests').select('order_id').eq('id', requestId).maybeSingle();
+    if (error) throw error;
+    if (data) await notifyOfferClosed(client, data.order_id, 'taken', winnerId);
+  })().catch(cause => console.warn('Ending the other offers failed:', cause));
+  if (defer) defer(task);
+  else await task;
+}
+
+async function storeCourierRequests(client: ReturnType<typeof supabaseAdminClient>, action: string, courierId: string, input: any, courierStoreId?: string | null, defer?: Defer) {
   const args: Record<string, unknown> = { p_action: action === 'courier-dispatch-inbox' ? 'own-inbox' : 'own-respond', p_actor_id: courierId };
   if (action === 'respond-to-dispatch') {
     if (typeof input.accept !== 'boolean') throw new AdminError(400, 'حدد قبول الطلب أو رفضه.');
@@ -214,6 +233,10 @@ async function storeCourierRequests(client: ReturnType<typeof supabaseAdminClien
     const [status, message] = errors[data.error] ?? [409, 'الإسناد غير متاح حاليًا.'];
     throw new AdminError(status, message);
   }
+  if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
+    return { ...data, requests: await withTripPay(client, data.requests, courierStoreId) };
+  }
+  if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, courierId, defer);
   return data;
 }
 

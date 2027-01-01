@@ -4,6 +4,14 @@ import 'package:flutter/foundation.dart';
 
 import '../core/services/cashier_service.dart';
 
+/// «مندوبين», «8 مناديب», «12 مندوب».
+String couriersCount(int count) => switch (count) {
+  1 => 'مندوب واحد',
+  2 => 'مندوبين',
+  >= 3 && <= 10 => '$count مناديب',
+  _ => '$count مندوب',
+};
+
 /// Sending a ready order to a courier from the cashier screen: one courier
 /// at a time, each with 60 seconds to accept. When one declines or lets the
 /// time run out, the next nearest courier is asked, unless the cashier
@@ -21,6 +29,9 @@ class CourierPickerController extends ChangeNotifier {
 
   static const answerTime = Duration(seconds: 60);
 
+  /// How long an order stays offered when many couriers are asked at once.
+  static const broadcastTime = Duration(seconds: 180);
+
   final String orderId;
   final String storeId;
   final Duration refreshEvery;
@@ -32,6 +43,7 @@ class CourierPickerController extends ChangeNotifier {
   String? _notice;
   String? _asking;
   String _askingName = '';
+  int _askingCount = 1;
   DateTime? _deadline;
   bool _autoNext = true;
   bool _sending = false;
@@ -52,6 +64,12 @@ class CourierPickerController extends ChangeNotifier {
   String? get askingId => _asking;
   String get askingName => _askingName;
 
+  /// How many couriers are being asked at the same time.
+  int get askingCount => _askingCount;
+
+  /// The whole time they have, for the countdown.
+  Duration get askingTime => _askingCount > 1 ? broadcastTime : answerTime;
+
   /// Couriers who declined or did not answer this order.
   Set<String> get passed => Set.unmodifiable(_passed);
 
@@ -60,7 +78,7 @@ class CourierPickerController extends ChangeNotifier {
     if (deadline == null || _asking == null) return Duration.zero;
     final left = deadline.difference(_clock());
     if (left.isNegative) return Duration.zero;
-    return left > answerTime ? answerTime : left;
+    return left > askingTime ? askingTime : left;
   }
 
   set autoNext(bool value) {
@@ -90,12 +108,23 @@ class CourierPickerController extends ChangeNotifier {
         _asking = null;
         if (next.collected) stop();
       } else if (next.pendingCourierId != null) {
-        if (_asking != next.pendingCourierId) {
-          // A request sent before this screen was opened.
+        if (_asking != next.pendingCourierId ||
+            _askingCount != next.pendingCount ||
+            next.pendingCount > 1) {
+          // A request sent before this screen was opened, or an order offered
+          // to many couriers, whose time the server renews.
           _asking = next.pendingCourierId;
           _deadline = next.pendingExpiresAt;
         }
         _askingName = next.pendingName;
+        _askingCount = next.pendingCount;
+      } else if (_asking != null && _askingCount > 1) {
+        // Sangoub asks them all again by itself: asking one more from here
+        // would only ring the same phones twice.
+        _notice =
+            'محدش من ${couriersCount(_askingCount)} قبل لسه. تقدر تختار مندوب بنفسك.';
+        _asking = null;
+        _askingCount = 1;
       } else if (_asking != null) {
         _passed.add(_asking!);
         _notice =
@@ -136,6 +165,7 @@ class CourierPickerController extends ChangeNotifier {
       if (_disposed) return;
       _asking = courier.id;
       _askingName = courier.name;
+      _askingCount = 1;
       _deadline = _clock().add(answerTime);
       _notice = null;
     } catch (error) {

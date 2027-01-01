@@ -1,6 +1,6 @@
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
-import { appRingsUntilAnswered } from './customerNotificationDelivery.ts';
+import { appRingsUntilAnswered, offerCollapseId } from './customerNotificationDelivery.ts';
 
 type Client = ReturnType<typeof supabaseAdminClient>;
 
@@ -74,7 +74,8 @@ export async function notifyDispatchOffers(client: Client, offers: DispatchOffer
     const result = await sendPushToUsers(group.courierIds, {
       ...offerMessage(details),
       type: 'operational', targetScreen: 'courier-tasks', targetId: single,
-      data: { nearbyRequest: 'true', ...(single ? { orderId: single } : {}) },
+      data: { nearbyRequest: 'true', orderIds: group.orderIds.slice(0, 20).join(','), ...(single ? { orderId: single } : {}) },
+      ...(single ? { collapseId: offerCollapseId(single) } : {}),
       urgent: true,
       ring: group.ring,
     }, { inboxAlreadyRecorded: reminder }).catch(cause => {

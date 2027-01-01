@@ -73,8 +73,24 @@ export function ringingMessage(title: string, body: string, data: Record<string,
 /** The first app build that shows a ringing data message. */
 export const FIRST_RINGING_BUILD = 47;
 
-/** Whether the app version a courier last reported ("1.0.14+46") can ring. */
-export function appRingsUntilAnswered(appVersion: unknown): boolean {
+/** The first app build that stops ringing when the order is taken. */
+export const FIRST_CLOSING_BUILD = 48;
+
+function buildAtLeast(appVersion: unknown, first: number): boolean {
   const build = typeof appVersion === 'string' ? /\+(\d+)\s*$/.exec(appVersion)?.[1] : undefined;
-  return build !== undefined && Number(build) >= FIRST_RINGING_BUILD;
+  return build !== undefined && Number(build) >= first;
+}
+
+/** Whether the app version a courier last reported ("1.0.14+46") can ring. */
+export const appRingsUntilAnswered = (appVersion: unknown) => buildAtLeast(appVersion, FIRST_RINGING_BUILD);
+
+/** Whether that app understands that an offer is over. */
+export const appClosesOffers = (appVersion: unknown) => buildAtLeast(appVersion, FIRST_CLOSING_BUILD);
+
+/** On an iPhone, a later message about the same offer takes the place of the earlier one. */
+export const offerCollapseId = (orderId: string) => `offer-${orderId}`;
+
+export function withCollapseId<T extends { apns: ApnsConfig }>(delivery: T, collapseId?: string): T {
+  if (!collapseId) return delivery;
+  return { ...delivery, apns: { ...delivery.apns, headers: { ...delivery.apns.headers, 'apns-collapse-id': collapseId } } };
 }

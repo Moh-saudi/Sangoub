@@ -9,6 +9,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { instapayPaymentLink, isTransferPayment, readTransferReceipt, walletPaymentNumber } from '../transferPayments.ts';
 import { readServiceZonesConfig } from '../../src/utils/serviceZones.ts';
 import { sendCustomerOrderStage } from './notifications.ts';
+import { notifyOfferClosed } from '../dispatchClosed.ts';
 
 const fields:Record<string,string[]>={
   products:['id','storeId','storeName','name','nameEn','description','price','merchantPrice','originalPrice','category','categoryId','barcode','merchantPosSku','verticalId','imageType','imageUrl','imageKey','inStock','archived','badge','isPopular','optionGroups','stockQuantity','minStockAlert','maxPerOrder','catalogProductId','offerTitle','isOccasion','occasionName','offerStartDate','offerEndDate'],
@@ -367,6 +368,13 @@ async function supabaseOrderMutation(req:any,input:any,actor:any){
       .catch(err=>console.warn('Admin cancellation notification failed:',err));
     if(req.waitUntil)req.waitUntil(notice);
     else await notice;
+  }
+  if(courierId||patch.orderStatus==='cancelled'){
+    // The couriers still being asked about this order stop ringing.
+    const ended=notifyOfferClosed(client,input.id,patch.orderStatus==='cancelled'?'cancelled':'taken',courierId||undefined)
+      .catch(err=>console.warn('Ending the offers failed:',err));
+    if(req.waitUntil)req.waitUntil(ended);
+    else await ended;
   }
   return {ok:true,order:data};
 }
