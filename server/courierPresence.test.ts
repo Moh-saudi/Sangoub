@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyPresence, isCourierVisibleOnLiveMap, nextPresenceRow, readLocationStatus, readPresencePoint, summarizeCourierDispatchStats } from './courierPresence.ts';
+import { classifyPresence, isCourierVisibleOnLiveMap, nextPresenceRow, readLocationStatus, readPresencePoint, summarizeCourierDispatchStats, summarizeDispatchSearches } from './courierPresence.ts';
 
 const t0 = '2026-12-22T10:00:00.000Z';
 const at = (seconds: number) => new Date(Date.parse(t0) + seconds * 1000).toISOString();
@@ -155,4 +155,13 @@ test('summarizeCourierDispatchStats aggregates reachability and explicit/legacy 
   assert.equal(nodev.pushReachability, 'no_device');
   assert.equal(nodev.dispatchStats.notReached, 1);
   assert.equal(nodev.dispatchStats.reached, 0);
+});
+
+test('the map knows each waiting order round and how many phones still show it', () => {
+  const summary = summarizeDispatchSearches(
+    [{ order_id: 'a', status: 'searching', step: 4, started_at: 't' }, { order_id: 'b', status: 'exhausted', step: 9, started_at: 't' }],
+    [{ order_id: 'a' }, { order_id: 'a' }, { order_id: 'c' }],
+  );
+  assert.deepEqual(summary.map(s => [s.orderId, s.status, s.round, s.asked]),
+    [['a', 'searching', 2, 2], ['b', 'exhausted', 3, 0], ['c', null, 1, 1]]);
 });

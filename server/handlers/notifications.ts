@@ -462,6 +462,7 @@ export async function sendPushToUsers(
   let successCount = 0;
   let failureCount = 0;
   let fcmError: string | null = null;
+  const reachedUserIds = new Set<string>();
   const invalidDeviceIds: string[] = [];
   const failures: PushFailure[] = [];
 
@@ -498,6 +499,7 @@ export async function sendPushToUsers(
       failureCount += response.failureCount;
       response.responses.forEach((result, index) => {
         const code = result.error?.code || '';
+        if (result.success) reachedUserIds.add(batch[index].user_id);
         if (!result.success) failures.push({ platform: batch[index].platform, code, detail: result.error?.message });
         if (!result.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(code))
           invalidDeviceIds.push(batch[index].id);
@@ -528,7 +530,9 @@ export async function sendPushToUsers(
         ? 'partial'
         : 'failed';
 
-  return { successCount, failureCount, recipientCount: userIds.length, deviceCount: devices.length, fcmDeliveryStatus, fcmError, failureText: describePushFailures(failures) };
+  return { successCount, failureCount, recipientCount: userIds.length, deviceCount: devices.length, fcmDeliveryStatus, fcmError, failureText: describePushFailures(failures),
+    // Who has a phone registered, and whose phone the message reached.
+    deviceUserIds: [...new Set(devices.map(device => device.user_id))], reachedUserIds: [...reachedUserIds] };
 }
 
 export default async function handler(req: any, res: any) {

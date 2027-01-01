@@ -125,9 +125,9 @@ export function settlementAmount(input: any): { amount: number; method: string; 
 export async function recordCourierSettlement(client: Client, actorId: string, input: any) {
   if (typeof input?.courierId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.courierId)) throw new AdminError(400, 'المندوب غير صالح.');
   const { amount, method, note } = settlementAmount(input);
-  const { data: courier, error: courierError } = await client.from('profiles').select('id,role,store_id').eq('id', input.courierId).maybeSingle();
+  const { data: courier, error: courierError } = await client.from('profiles').select('id,role').eq('id', input.courierId).maybeSingle();
   if (courierError) throw new AdminError(503, 'تعذر قراءة بيانات المندوب.');
-  if (!courier || courier.role !== 'courier' || courier.store_id) throw new AdminError(404, 'التسوية متاحة لمناديب سنجوب المستقلين فقط.');
+  if (!courier || !['courier', 'store_courier'].includes(courier.role)) throw new AdminError(404, 'حساب المندوب غير موجود.');
   const { error } = await client.from('courier_ledger').insert({
     courier_id: courier.id, kind: 'settlement', amount, method, note: note || null, actor_id: actorId,
   });
@@ -136,16 +136,19 @@ export async function recordCourierSettlement(client: Client, actorId: string, i
   return balance ?? { courierId: courier.id, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
 }
 
-/** The admin's list: every independent courier with their balance. */
+/**
+ * The admin's list: every independent courier, and the store couriers who have
+ * delivered for other stores, with their balances.
+ */
 export async function courierAccountsList(client: Client) {
   const [settings, balances, couriers] = await Promise.all([
     courierAccountSettings(client),
     courierBalances(client),
-    client.from('profiles').select('id,full_name,phone,courier_status').eq('role', 'courier').is('store_id', null),
+    client.from('profiles').select('id,full_name,phone,courier_status,store_id').in('role', ['courier', 'store_courier']),
   ]);
   if (couriers.error) throw new AdminError(503, 'تعذر تحميل المناديب.');
   const byId = new Map(balances.map((b) => [b.courierId, b]));
-  const accounts = (couriers.data || []).map((c: any) => {
+  const accounts = (couriers.data || []).filter((c: any) => !c.store_id || byId.has(c.id)).map((c: any) => {
     const balance = byId.get(c.id) ?? { courierId: c.id, balance: 0, trips: 0, cashHeld: 0, lastSettlementAt: null };
     return { ...balance, name: c.full_name || '', phone: c.phone || '', status: c.courier_status || '', blocked: overCashLimit(balance, settings) };
   }).sort((a, b) => a.balance - b.balance);

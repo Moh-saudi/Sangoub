@@ -59,6 +59,9 @@
       "/event"
     ]
   },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "vars": {
     "APP_URL": "https://sangoub.el7lm.com",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",

@@ -1,3 +1,4 @@
+import { storeTeamIds } from '../dispatchNotices.ts';
 import { createClient } from '@supabase/supabase-js';
 import { randomInt } from 'node:crypto';
 import { checkoutQuoteHash } from '../checkoutQuote.ts';
@@ -416,18 +417,7 @@ export default async function handler(req: any, res: any) {
         // (trg_notify_store_new_order); this only pushes them to devices.
         // The lookups run one after the other: parallel subrequests next to
         // the customer push can be cut by the Worker connection limit.
-        const { data: storeProfiles, error: profileError } = await admin.from('profiles')
-          .select('id').eq('role', 'restaurant').in('store_id', order.storeIds);
-        if (profileError) throw profileError;
-        const { data: staff, error } = await admin.from('user_roles')
-          .select('user_id,roles!inner(name_en)')
-          .in('store_id', order.storeIds)
-          .in('roles.name_en', ['Store Owner', 'Store Manager', 'Kitchen & Prep Staff']);
-        if (error) throw error;
-        const staffUids = [...new Set([
-          ...(storeProfiles || []).map(profile => profile.id),
-          ...(staff || []).map(member => member.user_id),
-        ])];
+        const staffUids = await storeTeamIds(admin, order.storeIds);
         await sendPushToUsers(staffUids, {
           title: `طلب جديد #${publicOrder.orderNumber}`,
           body: 'وصلك طلب جديد. افتح شاشة الطلبات للمراجعة.',

@@ -3,7 +3,10 @@ import test from 'node:test';
 import {
   clusterMapMarkers,
   groupCouriersForRoster,
+  courierStatusGroup,
   matchesCourierScope,
+  metersBetween,
+  ordersWaitingForCourier,
   shouldPlotCourierOnMap,
   type CourierFleetStatus,
 } from './couriersMapHelpers.ts';
@@ -142,4 +145,27 @@ test('clusterMapMarkers splits all points at zoom >= 16 and spreads coincident c
       assert.equal(sameLat && sameLng, false, `points ${i} and ${j} must not overlap`);
     }
   }
+});
+
+test('orders waiting for a courier put the stuck ones first, then the longest wait', () => {
+  const order = (id: string, minute: number, extra = {}) => ({
+    id, orderStatus: 'ready', createdAt: '2027-01-01T09:00:00Z', readyAt: `2027-01-01T10:0${minute}:00Z`, ...extra,
+  });
+  const search = (orderId: string, status: 'searching' | 'exhausted') =>
+    ({ orderId, status, round: 1, startedAt: '2027-01-01T10:00:00Z', asked: 3 });
+  const waiting = ordersWaitingForCourier(
+    [order('new', 5), order('old', 1), order('stuck', 7), order('taken', 0, { courierId: 'c' }), order('cooking', 0, { orderStatus: 'preparing' })],
+    [search('new', 'searching'), search('stuck', 'exhausted')]
+  );
+  assert.deepEqual(waiting.map((entry) => entry.order.id), ['stuck', 'old', 'new']);
+  assert.equal(waiting[1].search, null);
+});
+
+test('status groups and distances', () => {
+  assert.deepEqual(
+    (['in_trip', 'moving', 'stopped', 'gps_off', 'lost', 'off', 'offline'] as const).map(courierStatusGroup),
+    ['in_trip', 'available', 'available', 'attention', 'attention', 'off', 'off']
+  );
+  const meters = metersBetween({ latitude: 30, longitude: 31 }, { latitude: 30.01, longitude: 31 });
+  assert.ok(Math.abs(meters - 1112) < 2);
 });

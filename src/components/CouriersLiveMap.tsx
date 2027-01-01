@@ -2,32 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
-  Bell,
+  ArrowRight,
   BellOff,
   BellRing,
-  Bike,
-  Building2,
-  Car,
   ChevronDown,
-  ChevronLeft,
-  Compass,
   Eye,
   EyeOff,
   Loader2,
-  MapPinOff,
-  Navigation,
+  Maximize,
   PanelRightClose,
   PanelRightOpen,
   Phone,
-  Radar,
-  Radio,
   RefreshCw,
-  Route,
   Search,
-  Smartphone,
+  Store as StoreIcon,
   VolumeX,
-  WifiOff,
-  X,
 } from 'lucide-react';
 import { authenticatedApi } from '../lib/authenticatedApi';
 import { supabase } from '../lib/supabase';
@@ -37,10 +26,15 @@ import { useOsmRoute } from '../services/useOsmRoute';
 import type { Order, Store } from '../types';
 import {
   clusterMapMarkers,
+  courierStatusGroup,
   groupCouriersForRoster,
   matchesCourierScope,
+  metersBetween,
+  ordersWaitingForCourier,
   shouldPlotCourierOnMap,
   type CourierScopeFilter,
+  type CourierStatusGroup,
+  type DispatchSearch,
   type RosterSectionKey,
 } from '../utils/couriersMapHelpers';
 import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
@@ -54,7 +48,8 @@ import type { OperationsCourier } from './OperationsDashboard';
 type CourierLocationStatus = 'ok' | 'gps_off' | 'permission_denied' | 'unknown';
 type PresenceState = 'moving' | 'stopped' | 'gps_off' | 'off' | 'lost' | 'offline';
 type FleetStatus = 'in_trip' | PresenceState;
-type FleetFilter = 'all' | 'available' | 'attention' | FleetStatus;
+type FleetFilter = 'all' | CourierStatusGroup;
+type PanelTab = 'orders' | 'couriers';
 
 type LiveCourierEntry = {
   id: string;
@@ -95,43 +90,28 @@ type LiveCourierEntry = {
   };
 };
 
-const STATUS_META: Record<FleetStatus, { label: string; color: string; chip: string }> = {
-  in_trip: {
-    label: 'في توصيلة',
-    color: '#FF5900',
-    chip: 'bg-[#fff0e7] text-[#b83f00] border-orange-200',
-  },
-  moving: {
-    label: 'متاح ويتحرك',
-    color: '#08766b',
-    chip: 'bg-emerald-50 text-[#08766b] border-emerald-200',
-  },
-  stopped: {
-    label: 'متاح وواقف',
-    color: '#B45309',
-    chip: 'bg-amber-50 text-amber-800 border-amber-200',
-  },
-  gps_off: {
-    label: 'اللوكيشن مقفول',
-    color: '#DC2626',
-    chip: 'bg-rose-50 text-rose-800 border-rose-200',
-  },
-  lost: {
-    label: 'انقطع الاتصال',
-    color: '#BE123C',
-    chip: 'bg-rose-50 text-rose-700 border-rose-200',
-  },
-  off: {
-    label: 'قافل الاستقبال',
-    color: '#475569',
-    chip: 'bg-slate-100 text-slate-700 border-slate-300',
-  },
-  offline: {
-    label: 'التطبيق مقفول',
-    color: '#94A3B8',
-    chip: 'bg-slate-50 text-slate-600 border-slate-200',
-  },
+/** `color` fills map markers; `text` is its readable shade on white. */
+const STATUS_META: Record<FleetStatus, { label: string; color: string; text: string }> = {
+  in_trip: { label: 'في توصيلة', color: '#FF5900', text: '#b83f00' },
+  moving: { label: 'متاح ويتحرك', color: '#08766b', text: '#08766b' },
+  stopped: { label: 'متاح وواقف', color: '#08766b', text: '#08766b' },
+  gps_off: { label: 'الموقع مقفول', color: '#DC2626', text: '#B91C1C' },
+  lost: { label: 'انقطع الاتصال', color: '#DC2626', text: '#B91C1C' },
+  off: { label: 'لا يستقبل', color: '#475569', text: '#475569' },
+  offline: { label: 'التطبيق مقفول', color: '#94A3B8', text: '#64748B' },
 };
+
+const FILTERS: Array<[FleetFilter, string]> = [
+  ['all', 'الكل'],
+  ['in_trip', 'في توصيلة'],
+  ['available', 'متاح'],
+  ['attention', 'يحتاج متابعة'],
+  ['off', 'مقفول'],
+];
+
+const focusRing =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007d92]';
+const quietButton = `inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#F8FAFC] disabled:cursor-default disabled:opacity-60 ${focusRing}`;
 
 const STATUS_ORDER: FleetStatus[] = [
   'in_trip',
@@ -259,46 +239,6 @@ function diagnosisLine(
   }
 }
 
-function diagnosticBadge(c: LiveCourierEntry, status: FleetStatus): {
-  label: string;
-  tone: string;
-  icon: 'gps_off' | 'offline' | 'lost' | 'ok';
-} {
-  if (status === 'gps_off') {
-    return {
-      label: c.locationStatus === 'permission_denied' ? 'إذن الموقع مرفوض' : 'زر اللوكيشن مقفول',
-      tone: 'bg-rose-50 text-rose-800 border-rose-200',
-      icon: 'gps_off',
-    };
-  }
-  if (status === 'offline') {
-    return {
-      label: c.lastSeenAt ? 'التطبيق مقفول' : 'لم يفتح التطبيق',
-      tone: 'bg-slate-100 text-slate-700 border-slate-200',
-      icon: 'offline',
-    };
-  }
-  if (status === 'lost') {
-    return {
-      label: 'انقطاع الإشارة',
-      tone: 'bg-rose-50 text-rose-700 border-rose-200',
-      icon: 'lost',
-    };
-  }
-  if (status === 'off') {
-    return {
-      label: c.offDuty ? 'متوقف عن العمل' : 'التطبيق شغال · غير متاح',
-      tone: 'bg-slate-100 text-slate-700 border-slate-300',
-      icon: 'offline',
-    };
-  }
-  return {
-    label: c.accuracyMeters ? `GPS نشط ±${fmtInt(c.accuracyMeters)} م` : 'GPS نشط',
-    tone: 'bg-emerald-50 text-[#08766b] border-emerald-200',
-    icon: 'ok',
-  };
-}
-
 const validPoint = (lat: unknown, lng: unknown): lat is number =>
   typeof lat === 'number' &&
   typeof lng === 'number' &&
@@ -309,7 +249,6 @@ const validPoint = (lat: unknown, lng: unknown): lat is number =>
 
 function makeCourierMarkerIcon(status: FleetStatus, vehicleType: string, selected: boolean) {
   const bg = STATUS_META[status].color;
-  const ring = `${bg}33`;
   const faded = status === 'offline' ? 'opacity:0.78;' : '';
   const carSvg =
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>';
@@ -320,29 +259,32 @@ function makeCourierMarkerIcon(status: FleetStatus, vehicleType: string, selecte
   const border = selected ? '3px solid #0F172A' : '2.5px solid #FFFFFF';
   return L.divIcon({
     className: 'sangoub-fleet-marker',
-    html: `<div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:#FFFFFF;border:${border};box-shadow:0 0 0 5px ${ring},0 4px 12px rgba(15,23,42,0.2);${faded}display:flex;align-items:center;justify-content:center;transform:${scale};transition:transform .15s ease;">${svg}</div>`,
+    html: `<div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:#FFFFFF;border:${border};box-shadow:0 3px 8px rgba(15,23,42,0.28);${faded}display:flex;align-items:center;justify-content:center;transform:${scale};transition:transform .15s ease;">${svg}</div>`,
     iconSize: [36, 36],
     iconAnchor: [18, 18],
   });
 }
 
 function makeClusterMarkerIcon(count: number, color: string, hasSelected: boolean) {
-  const ring = `${color}33`;
   const border = hasSelected ? '3px solid #0F172A' : '2.5px solid #FFFFFF';
   const scale = hasSelected ? 'scale(1.12)' : 'scale(1)';
   return L.divIcon({
     className: 'sangoub-fleet-cluster',
-    html: `<div style="width:38px;height:38px;border-radius:9999px;background:${color};color:#FFFFFF;border:${border};box-shadow:0 0 0 6px ${ring},0 4px 12px rgba(15,23,42,0.24);display:flex;align-items:center;justify-content:center;font-family:Tajawal,sans-serif;font-weight:900;font-size:13px;font-variant-numeric:tabular-nums;transform:${scale};transition:transform .15s ease;">${fmtInt(count)}</div>`,
+    html: `<div style="width:38px;height:38px;border-radius:9999px;background:${color};color:#FFFFFF;border:${border};box-shadow:0 3px 8px rgba(15,23,42,0.28);display:flex;align-items:center;justify-content:center;font-family:Tajawal,sans-serif;font-weight:900;font-size:13px;font-variant-numeric:tabular-nums;transform:${scale};transition:transform .15s ease;">${fmtInt(count)}</div>`,
     iconSize: [38, 38],
     iconAnchor: [19, 19],
   });
 }
 
-function makeStoreMarkerIcon(open: boolean) {
-  const bg = open ? '#0F172A' : '#94A3B8';
+function makeStoreMarkerIcon(open: boolean, waiting: number, selected: boolean) {
+  const bg = open || waiting ? '#0F172A' : '#94A3B8';
+  const scale = selected ? 'transform:scale(1.25);' : '';
+  const badge = waiting
+    ? `<span style="position:absolute;top:-10px;inset-inline-start:13px;min-width:20px;height:20px;padding:0 5px;border-radius:9999px;background:#b83f00;color:#FFFFFF;border:2px solid #FFFFFF;display:flex;align-items:center;justify-content:center;font-family:Tajawal,sans-serif;font-weight:800;font-size:12px;line-height:1;">${fmtInt(waiting)}</span>`
+    : '';
   return L.divIcon({
     className: 'sangoub-store-marker',
-    html: `<div style="width:24px;height:24px;border-radius:7px;background:${bg};color:#FFFFFF;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(15,23,42,0.22);display:flex;align-items:center;justify-content:center;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.4-4.4A2 2 0 0 1 7.8 2h8.4a2 2 0 0 1 1.4.6L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M2 7h20v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-2-1 2.7 2.7 0 0 1-4 0 2.7 2.7 0 0 1-4 0 2.7 2.7 0 0 1-2 1 2 2 0 0 1-2-2z"/></svg></div>`,
+    html: `<div style="position:relative;${scale}width:24px;height:24px;border-radius:7px;background:${bg};color:#FFFFFF;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(15,23,42,0.22);display:flex;align-items:center;justify-content:center;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.4-4.4A2 2 0 0 1 7.8 2h8.4a2 2 0 0 1 1.4.6L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M2 7h20v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-2-1 2.7 2.7 0 0 1-4 0 2.7 2.7 0 0 1-4 0 2.7 2.7 0 0 1-2 1 2 2 0 0 1-2-2z"/></svg>${badge}</div>`,
     iconSize: [24, 24],
     iconAnchor: [12, 12],
   });
@@ -362,11 +304,13 @@ export function CouriersLiveMap({
   stores,
   couriers: rosterFallback,
   connected,
+  onNavigate,
 }: {
   orders: Order[];
   stores: Store[];
   couriers: OperationsCourier[];
   connected: boolean;
+  onNavigate: (section: string) => void;
 }) {
   const [liveCouriers, setLiveCouriers] = useState<LiveCourierEntry[] | null>(null);
   const [dispatchRadiusMeters, setDispatchRadiusMeters] = useState<number>(5000);
@@ -387,7 +331,10 @@ export function CouriersLiveMap({
   const [rosterOpen, setRosterOpen] = useState(true);
   const [showStores, setShowStores] = useState(true);
   const [showOfflineOnMap, setShowOfflineOnMap] = useState(false);
-  const [showDispatchRadius, setShowDispatchRadius] = useState(true);
+  const [dispatchSearches, setDispatchSearches] = useState<DispatchSearch[]>([]);
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  // Until the admin picks a tab, the orders open whenever one is waiting.
+  const [pickedTab, setPickedTab] = useState<PanelTab | null>(null);
   const [zonesConfig, setZonesConfig] = useState<ServiceZonesConfig>({
     strictMode: true,
     outsideMessage: 'خارج النطاق',
@@ -450,6 +397,7 @@ export function CouriersLiveMap({
         if (typeof res?.dispatchRadiusMeters === 'number' && res.dispatchRadiusMeters > 0) {
           setDispatchRadiusMeters(res.dispatchRadiusMeters);
         }
+        setDispatchSearches(Array.isArray(res.dispatchSearches) ? res.dispatchSearches : []);
         setLoadError('');
       }
     } catch (err) {
@@ -637,8 +585,9 @@ export function CouriersLiveMap({
     return {
       total: scopedCouriers.length,
       available: byStatus.moving + byStatus.stopped,
-      attention: byStatus.gps_off + byStatus.lost + byStatus.offline,
-      byStatus,
+      in_trip: byStatus.in_trip,
+      attention: byStatus.gps_off + byStatus.lost,
+      off: byStatus.off + byStatus.offline,
       mapped: scopedCouriers.filter((c) => validPoint(c.latitude, c.longitude)).length,
     };
   }, [scopedCouriers, statusOf]);
@@ -647,16 +596,7 @@ export function CouriersLiveMap({
     const q = search.trim().toLowerCase();
     return scopedCouriers.filter((c) => {
       const st = statusOf(c);
-      if (filter === 'available' && st !== 'moving' && st !== 'stopped') return false;
-      if (filter === 'attention' && st !== 'gps_off' && st !== 'lost' && st !== 'offline') return false;
-      if (
-        filter !== 'all' &&
-        filter !== 'available' &&
-        filter !== 'attention' &&
-        st !== filter
-      ) {
-        return false;
-      }
+      if (filter !== 'all' && courierStatusGroup(st) !== filter) return false;
       if (!q) return true;
       const ord = activeOrderByCourier.get(c.id);
       const stName = c.storeId ? storeNameById.get(c.storeId) || '' : '';
@@ -672,7 +612,51 @@ export function CouriersLiveMap({
   );
 
   const forceInactiveOpen =
-    search.trim().length > 0 || filter === 'off' || filter === 'offline';
+    search.trim().length > 0 || filter === 'off';
+
+  const waitingOrders = useMemo(
+    () => ordersWaitingForCourier(orders, dispatchSearches),
+    [orders, dispatchSearches]
+  );
+
+  const storePointById = useMemo(() => {
+    const map = new Map<string, Coordinates>();
+    for (const store of stores) {
+      const latitude = store.coordinates?.latitude ?? store.latitude;
+      const longitude = store.coordinates?.longitude ?? store.longitude;
+      if (validPoint(latitude, longitude)) map.set(store.id, { latitude, longitude: Number(longitude) });
+    }
+    return map;
+  }, [stores]);
+
+  const waitingByStore = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const { order } of waitingOrders) {
+      if (order.storeId) map.set(order.storeId, (map.get(order.storeId) ?? 0) + 1);
+    }
+    return map;
+  }, [waitingOrders]);
+
+  const selectedWaiting = waitingOrders.find(({ order }) => order.id === selectedOrderId);
+  const selectedStoreId = selectedWaiting?.order.storeId ?? '';
+  const selectedStorePoint = storePointById.get(selectedStoreId);
+
+  const nearestToOrder = useMemo(() => {
+    if (!selectedStorePoint) return [];
+    return mergedCouriers
+      .filter((c) => courierStatusGroup(statusOf(c)) === 'available' && validPoint(c.latitude, c.longitude))
+      .map((courier) => ({
+        courier,
+        meters: metersBetween(selectedStorePoint, {
+          latitude: courier.latitude!,
+          longitude: courier.longitude!,
+        }),
+      }))
+      .filter(({ meters }) => meters <= dispatchRadiusMeters)
+      .sort((a, b) => a.meters - b.meters);
+  }, [selectedStorePoint, mergedCouriers, statusOf, dispatchRadiusMeters]);
+
+  const tab: PanelTab = pickedTab ?? (waitingOrders.length ? 'orders' : 'couriers');
 
   const selectedCourier = useMemo(
     () => mergedCouriers.find((c) => c.id === selectedCourierId) || null,
@@ -744,8 +728,10 @@ export function CouriersLiveMap({
     const group = storesLayerRef.current;
     if (!group) return;
     group.clearLayers();
-    if (!showStores) return;
     for (const store of stores) {
+      const waiting = waitingByStore.get(store.id) ?? 0;
+      // A store with a waiting order is never hidden.
+      if (!showStores && !waiting) continue;
       const lat = store.coordinates?.latitude ?? store.latitude;
       const lng = store.coordinates?.longitude ?? store.longitude;
       if (!validPoint(lat, lng)) continue;
@@ -753,15 +739,19 @@ export function CouriersLiveMap({
       label.className = 'text-right font-bold text-xs';
       label.textContent = `${store.name} · ${
         store.status === 'closed' ? 'مغلق' : store.status === 'busy' ? 'مشغول' : 'مفتوح'
-      }`;
+      }${waiting ? ` · ${fmtInt(waiting)} ينتظر مندوبًا` : ''}`;
       L.marker([lat, Number(lng)], {
-        zIndexOffset: 50,
-        icon: makeStoreMarkerIcon(store.status !== 'closed'),
+        zIndexOffset: waiting ? 450 : 50,
+        icon: makeStoreMarkerIcon(store.status !== 'closed', waiting, store.id === selectedStoreId),
       })
         .bindTooltip(label, { direction: 'top', offset: [0, -12] })
+        .on('click', () => {
+          const first = waitingOrders.find(({ order }) => order.storeId === store.id);
+          if (first) handleSelectOrder(first.order);
+        })
         .addTo(group);
     }
-  }, [stores, showStores]);
+  }, [stores, showStores, waitingOrders, waitingByStore, selectedStoreId]);
 
   // Service coverage zones
   useEffect(() => {
@@ -771,11 +761,10 @@ export function CouriersLiveMap({
     for (const z of zonesConfig.zones) {
       if (!z.active) continue;
       const opts: L.PathOptions = {
-        color: '#FF5900',
-        weight: 1.5,
-        opacity: 0.35,
-        fillColor: '#FF5900',
-        fillOpacity: 0.035,
+        color: '#64748B',
+        weight: 1,
+        opacity: 0.45,
+        fill: false,
         interactive: false,
       };
       if (z.type === 'polygon' && z.polygon) {
@@ -786,44 +775,24 @@ export function CouriersLiveMap({
     }
   }, [zonesConfig]);
 
-  // Dispatch radius overlay (5 km default from server nearby_dispatch_settings)
+  // How far couriers are asked, around the selected order's store or courier
   useEffect(() => {
     const group = dispatchRadiusLayerRef.current;
     if (!group) return;
     group.clearLayers();
-    if (!showDispatchRadius || dispatchRadiusMeters <= 0) return;
-
-    if (selectedCourier && validPoint(selectedCourier.latitude, selectedCourier.longitude) && selectedCourier.longitude != null) {
-      L.circle([selectedCourier.latitude, selectedCourier.longitude], {
-        radius: dispatchRadiusMeters,
-        color: '#08766b',
-        weight: 2,
-        opacity: 0.72,
-        dashArray: '6 6',
-        fillColor: '#08766b',
-        fillOpacity: 0.05,
-        interactive: false,
-      }).addTo(group);
-      return;
-    }
-
-    for (const store of stores) {
-      if (store.status === 'closed') continue;
-      const lat = store.coordinates?.latitude ?? store.latitude;
-      const lng = store.coordinates?.longitude ?? store.longitude;
-      if (!validPoint(lat, lng)) continue;
-      L.circle([lat, Number(lng)], {
-        radius: dispatchRadiusMeters,
-        color: '#08766b',
-        weight: 1.2,
-        opacity: 0.32,
-        dashArray: '6 6',
-        fillColor: '#08766b',
-        fillOpacity: 0.02,
-        interactive: false,
-      }).addTo(group);
-    }
-  }, [showDispatchRadius, dispatchRadiusMeters, selectedCourier, stores]);
+    const center = selectedStorePoint ?? selectedPoint;
+    if (!center || dispatchRadiusMeters <= 0) return;
+    L.circle([center.latitude, center.longitude], {
+      radius: dispatchRadiusMeters,
+      color: '#08766b',
+      weight: 2,
+      opacity: 0.7,
+      dashArray: '6 6',
+      fillColor: '#08766b',
+      fillOpacity: 0.05,
+      interactive: false,
+    }).addTo(group);
+  }, [dispatchRadiusMeters, selectedStorePoint, selectedPoint]);
 
   // Courier markers (clustered by screen proximity) + auto-fit on first data load
   useEffect(() => {
@@ -881,6 +850,8 @@ export function CouriersLiveMap({
         marker.bindTooltip(tooltipEl, { direction: 'top', offset: [0, -14] });
         marker.on('click', () => {
           setSelectedCourierId(c.id);
+          setSelectedOrderId('');
+          setRosterOpen(true);
           instance.flyTo([cluster.lat, cluster.lng], Math.max(15, instance.getZoom()), {
             animate: true,
             duration: 0.55,
@@ -1035,739 +1006,543 @@ export function CouriersLiveMap({
     }
   };
 
+  const showRange = (point: Coordinates) => {
+    mapRef.current?.flyToBounds(
+      L.latLng(point.latitude, point.longitude).toBounds(dispatchRadiusMeters * 2),
+      { padding: [12, 12], duration: 0.25 }
+    );
+  };
+
   const handleSelectCourier = (courier: LiveCourierEntry) => {
     setSelectedCourierId(courier.id);
+    setSelectedOrderId('');
     if (mapRef.current && validPoint(courier.latitude, courier.longitude) && courier.longitude != null) {
-      mapRef.current.flyTo([courier.latitude, courier.longitude], showDispatchRadius ? 13 : 15, {
-        animate: true,
-        duration: 0.55,
-      });
+      showRange({ latitude: courier.latitude, longitude: courier.longitude });
     }
   };
 
-  const radiusKmLabel = fmtKm(dispatchRadiusMeters);
+  const handleSelectOrder = (order: Order) => {
+    setPickedTab('orders');
+    setRosterOpen(true);
+    setSelectedCourierId('');
+    setSelectedOrderId(order.id);
+    const point = order.storeId ? storePointById.get(order.storeId) : undefined;
+    if (point) showRange(point);
+  };
+
+  const openTab = (next: PanelTab) => {
+    setPickedTab(next);
+    setSelectedCourierId('');
+    setSelectedOrderId('');
+  };
+
+  const tabButton = (key: PanelTab, label: string, count: number, urgent: boolean) => (
+    <button
+      type="button"
+      role="tab"
+      id={`fleet-tab-${key}`}
+      aria-selected={tab === key}
+      aria-controls="fleet-panel"
+      onClick={() => openTab(key)}
+      className={`flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 border-b-2 text-sm font-bold transition-colors ${focusRing} ${
+        tab === key
+          ? 'border-[#0F172A] text-[#0F172A]'
+          : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+      }`}
+    >
+      {label}
+      <span
+        className={`min-w-6 rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
+          urgent ? 'bg-[#b83f00] text-white' : 'bg-[#edf2f3] text-[#475569]'
+        }`}
+      >
+        {fmtInt(count)}
+      </span>
+    </button>
+  );
+
+  const ordersList = waitingOrders.length === 0 ? (
+    <div className="px-6 py-12 text-center">
+      <p className="m-0 text-sm font-bold text-[#0F172A]">لا توجد طلبات تنتظر مندوبًا</p>
+      <p className="m-0 mt-1 text-xs leading-relaxed text-[#64748B]">
+        أي طلب يجهز ولم يأخذه مندوب يظهر هنا، مع عدد المناديب الذين وصلهم.
+      </p>
+    </div>
+  ) : (
+    <ul className="m-0 list-none divide-y divide-[#E2E8F0] p-0">
+      {waitingOrders.map(({ order, search: dispatch, since }) => {
+        const isSelected = order.id === selectedOrderId;
+        const stuck = dispatch?.status === 'exhausted';
+        return (
+          <li key={order.id} className={isSelected ? 'bg-[#F8FAFC]' : ''}>
+            <button
+              type="button"
+              aria-expanded={isSelected}
+              onClick={() => (isSelected ? setSelectedOrderId('') : handleSelectOrder(order))}
+              className={`block w-full cursor-pointer px-4 py-3 text-right transition-colors hover:bg-[#F8FAFC] ${focusRing}`}
+            >
+              <span className="flex items-baseline justify-between gap-3">
+                <strong className="truncate text-sm font-bold text-[#0F172A]">
+                  {(order.storeId && storeNameById.get(order.storeId)) || order.storeName || 'متجر'}
+                </strong>
+                <span className="shrink-0 text-xs font-bold text-[#0F172A] tabular-nums">
+                  {formatSince(since)}
+                </span>
+              </span>
+              <span className="mt-0.5 flex items-baseline justify-between gap-3 text-xs">
+                <span className={`font-bold ${stuck ? 'text-[#B91C1C]' : 'text-[#475569]'}`}>
+                  {stuck
+                    ? 'لم يقبل أحد، عيّن مندوبًا'
+                    : dispatch?.status === 'searching'
+                    ? `البحث جارٍ، الجولة ${fmtInt(dispatch.round)} من 3`
+                    : dispatch
+                    ? 'أُرسل للمناديب'
+                    : 'لم يبدأ البحث'}
+                </span>
+                <span className="shrink-0 text-[#64748B] tabular-nums" dir="ltr">
+                  #{order.orderNumber}
+                </span>
+              </span>
+            </button>
+
+            {isSelected && (
+              <div className="px-4 pb-4">
+                <p className="m-0 text-xs text-[#64748B] tabular-nums">
+                  {dispatch?.asked
+                    ? `وصل إلى ${fmtInt(dispatch.asked)} من المناديب ولم يردوا بعد.`
+                    : 'لا يوجد عرض مفتوح عند أي مندوب الآن.'}
+                </p>
+                <h3 className="m-0 mt-3 text-xs font-bold text-[#0F172A]">
+                  المتاحون في نطاق {fmtKm(dispatchRadiusMeters)} كم
+                </h3>
+                {nearestToOrder.length ? (
+                  <ul className="m-0 mt-1 list-none p-0">
+                    {nearestToOrder.slice(0, 4).map(({ courier, meters }) => (
+                      <li key={courier.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCourier(courier)}
+                          className={`flex h-9 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2 text-xs text-[#0F172A] hover:bg-[#edf2f3] ${focusRing}`}
+                        >
+                          <span className="truncate font-bold">
+                            {cleanCourierName(courier.name, courier.phone)}
+                          </span>
+                          <span className="shrink-0 text-[#64748B] tabular-nums">
+                            {decFmt.format(meters / 1000)} كم
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="m-0 mt-1 text-xs text-[#64748B]">
+                    {selectedStorePoint
+                      ? 'لا يوجد مندوب متاح قريب من المتجر الآن.'
+                      : 'موقع المتجر غير مسجّل، فلا يمكن حساب القرب.'}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('orders')}
+                  className={`mt-3 h-10 w-full cursor-pointer rounded-xl bg-[#b83f00] px-4 text-sm font-bold text-white transition-colors hover:bg-[#983400] ${focusRing}`}
+                >
+                  عيّن مندوبًا من صفحة الطلبات
+                </button>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const courierRow = (c: LiveCourierEntry) => {
+    const cName = cleanCourierName(c.name, c.phone);
+    const status = statusOf(c);
+    const storeName = c.storeId ? storeNameById.get(c.storeId) : undefined;
+    return (
+      <li key={c.id}>
+        <button
+          type="button"
+          onClick={() => handleSelectCourier(c)}
+          className={`flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-right transition-colors hover:bg-[#F8FAFC] ${focusRing}`}
+        >
+          {c.avatarUrl ? (
+            <img src={c.avatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#edf2f3] text-sm font-bold text-[#0F172A]"
+            >
+              {cName.charAt(0)}
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <strong className="truncate text-sm font-bold text-[#0F172A]">{cName}</strong>
+              <span className="max-w-[45%] shrink-0 truncate text-xs text-[#64748B]">
+                {storeName || 'أسطول سنجوب'}
+              </span>
+            </span>
+            <span className="mt-0.5 flex items-center justify-between gap-3 text-xs">
+              <span className="truncate font-medium" style={{ color: STATUS_META[status].text }}>
+                {diagnosisLine(c, status, activeOrderByCourier.get(c.id), lastDeliveredAtByCourier.get(c.id))}
+              </span>
+              {c.pushReachability === 'no_device' && (
+                <span className="inline-flex shrink-0 items-center gap-1 font-bold text-[#B91C1C]">
+                  <BellOff size={12} aria-hidden="true" />
+                  لا تصله إشعارات
+                </span>
+              )}
+              {c.pushReachability === 'muted' && (
+                <span className="inline-flex shrink-0 items-center gap-1 font-bold text-[#92400E]">
+                  <VolumeX size={12} aria-hidden="true" />
+                  صامت
+                </span>
+              )}
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+
+  const couriersList = (
+    <>
+      <div className="space-y-3 border-b border-[#E2E8F0] p-4">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              size={16}
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B]"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="ابحث عن مندوب"
+              placeholder="اسم أو هاتف أو طلب"
+              className={`h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] pl-3 pr-9 text-sm text-[#0F172A] placeholder:text-[#64748B] ${focusRing}`}
+            />
+          </div>
+          <select
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value as CourierScopeFilter)}
+            aria-label="نوع المندوب"
+            className={`h-10 w-32 shrink-0 cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2 text-xs font-bold text-[#0F172A] ${focusRing}`}
+          >
+            <option value="all">كل الأنواع ({fmtInt(scopeCounts.all)})</option>
+            <option value="fleet">سنجوب ({fmtInt(scopeCounts.fleet)})</option>
+            <option value="store">المتاجر ({fmtInt(scopeCounts.store)})</option>
+          </select>
+        </div>
+        <div role="group" aria-label="حالة المندوب" className="flex flex-wrap gap-1">
+          {FILTERS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+              className={`h-9 cursor-pointer rounded-lg px-2 text-xs font-bold tabular-nums transition-colors ${focusRing} ${
+                filter === key
+                  ? 'bg-[#0F172A] text-white'
+                  : 'bg-[#edf2f3] text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              {label} {fmtInt(key === 'all' ? counts.total : counts[key])}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading && mergedCouriers.length === 0 ? (
+        <div className="space-y-4 p-4" aria-label="جارٍ تحميل المناديب">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="flex animate-pulse items-center gap-3">
+              <div className="h-9 w-9 rounded-full bg-[#edf2f3]" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3.5 w-32 rounded bg-[#edf2f3]" />
+                <div className="h-3 w-48 rounded bg-[#edf2f3]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredCouriers.length === 0 ? (
+        <div className="px-6 py-12 text-center">
+          <p className="m-0 text-sm font-bold text-[#0F172A]">
+            {mergedCouriers.length
+              ? 'لا يوجد مندوب بهذه التصفية'
+              : loadError
+              ? 'لم تصل بيانات المناديب'
+              : 'لا يوجد مناديب مفعّلون بعد'}
+          </p>
+          {mergedCouriers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilter('all');
+                setScopeFilter('all');
+                setSearch('');
+              }}
+              className={`${quietButton} mt-3`}
+            >
+              عرض كل المناديب
+            </button>
+          )}
+        </div>
+      ) : (
+        rosterSections.map((section) => {
+          const isOpen = (section.key === 'inactive' && forceInactiveOpen) || openSections[section.key];
+          return (
+            <section key={section.key} className="border-b border-[#E2E8F0] last:border-b-0">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() =>
+                  setOpenSections((prev) => ({ ...prev, [section.key]: !prev[section.key] }))
+                }
+                className={`flex h-10 w-full cursor-pointer items-center justify-between px-4 text-xs font-bold text-[#475569] hover:text-[#0F172A] ${focusRing}`}
+              >
+                <span className="tabular-nums">
+                  {section.label} ({fmtInt(section.items.length)})
+                </span>
+                <ChevronDown
+                  size={16}
+                  aria-hidden="true"
+                  className={`transition-transform ${isOpen ? '' : 'rotate-90'}`}
+                />
+              </button>
+              {isOpen && (
+                <ul className="m-0 list-none divide-y divide-[#edf2f3] p-0">
+                  {section.items.map(courierRow)}
+                </ul>
+              )}
+            </section>
+          );
+        })
+      )}
+    </>
+  );
+
+  const courierDetail = (c: LiveCourierEntry) => {
+    const status = statusOf(c);
+    const stats = c.dispatchStats;
+    const storeName = c.storeId ? storeNameById.get(c.storeId) : undefined;
+    const facts: Array<[string, string]> = [
+      ['تابع لـ', storeName || 'أسطول سنجوب'],
+      ['آخر موقع', formatRelativeTime(c.locationUpdatedAt)],
+      ...(c.lastSeenAt ? [['آخر فتح للتطبيق', formatRelativeTime(c.lastSeenAt)] as [string, string]] : []),
+      ...(c.accuracyMeters ? [['دقة الموقع', `${fmtInt(c.accuracyMeters)} متر`] as [string, string]] : []),
+      ...(c.vehiclePlate ? [['اللوحة', c.vehiclePlate] as [string, string]] : []),
+      ...(c.appVersion ? [['إصدار التطبيق', c.appVersion] as [string, string]] : []),
+    ];
+    const offers: Array<[string, number]> = stats
+      ? [
+          ['وصلته', stats.reached],
+          ['قبلها', stats.accepted],
+          ['رفضها', stats.declined],
+          ['لم يرد', stats.expired],
+          ['سبقه مندوب آخر', stats.takenByOther],
+          ['لم تصله', stats.notReached],
+        ]
+      : [];
+    const rows = (items: Array<[string, string | number]>) => (
+      <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
+        {items.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="font-medium text-[#64748B]">{label}</dt>
+            <dd className="m-0 text-left font-bold text-[#0F172A] tabular-nums">
+              <bdi>{typeof value === 'number' ? fmtInt(value) : value}</bdi>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
+
+    return (
+      <div className="p-4">
+        <button
+          type="button"
+          onClick={() => setSelectedCourierId('')}
+          className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg text-xs font-bold text-[#475569] hover:text-[#0F172A] ${focusRing}`}
+        >
+          <ArrowRight size={16} aria-hidden="true" />
+          رجوع للقائمة
+        </button>
+        <h2 className="m-0 mt-2 font-['Cairo'] text-lg font-extrabold text-[#0F172A]">
+          {cleanCourierName(c.name, c.phone)}
+        </h2>
+        <p className="m-0 mt-0.5 text-sm font-bold" style={{ color: STATUS_META[status].text }}>
+          {diagnosisLine(c, status, selectedActiveOrder, lastDeliveredAtByCourier.get(c.id))}
+        </p>
+
+        {selectedActiveOrder && (
+          <p className="m-0 mt-3 rounded-xl bg-[#fff0e7] px-3 py-2.5 text-xs font-bold leading-relaxed text-[#8a2f00]">
+            طلب <bdi>#{selectedActiveOrder.orderNumber}</bdi> إلى{' '}
+            {selectedActiveOrder.deliveryAddress || 'العميل'}
+            {remaining && `، باقي ${fmtInt(Math.ceil(remaining.durationSeconds / 60))} دقيقة تقريبًا`}
+          </p>
+        )}
+        {!validPoint(c.latitude, c.longitude) && (
+          <p className="m-0 mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-bold leading-relaxed text-amber-900">
+            لا يوجد موقع مسجّل له. اطلب منه فتح التطبيق وتشغيل الموقع (GPS).
+          </p>
+        )}
+
+        <div className="mt-4 flex gap-2">
+          {c.phone && (
+            <a href={`tel:${c.phone}`} className={`${quietButton} flex-1 no-underline`}>
+              <Phone size={16} aria-hidden="true" />
+              <bdi className="tabular-nums">{c.phone}</bdi>
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleTestCourierPush(c.id)}
+            disabled={testingPush}
+            className={`${quietButton} flex-1`}
+          >
+            {testingPush ? (
+              <Loader2 size={16} aria-hidden="true" className="animate-spin" />
+            ) : (
+              <BellRing size={16} aria-hidden="true" />
+            )}
+            جرّب إشعارًا
+          </button>
+        </div>
+        {pushTestResult?.courierId === c.id && (
+          <p
+            role="status"
+            className={`m-0 mt-2 text-xs font-bold leading-relaxed ${
+              pushTestResult.ok ? 'text-[#08766b]' : 'text-[#B91C1C]'
+            }`}
+          >
+            {pushTestResult.message}
+          </p>
+        )}
+
+        <div className="mt-5">{rows(facts)}</div>
+
+        <h3 className="m-0 mt-6 text-sm font-bold text-[#0F172A]">الطلبات المعروضة عليه</h3>
+        {c.pushReachability === 'no_device' && (
+          <p className="m-0 mt-1 text-xs font-bold leading-relaxed text-[#B91C1C]">
+            لا تصله إشعارات. اطلب منه فتح التطبيق والسماح بالإشعارات.
+          </p>
+        )}
+        {c.pushReachability === 'muted' && (
+          <p className="m-0 mt-1 text-xs font-bold leading-relaxed text-[#92400E]">
+            الإشعارات صامتة على هاتفه.
+          </p>
+        )}
+        {stats && stats.total > 0 ? (
+          rows(offers.filter(([, value]) => value > 0))
+        ) : (
+          <p className="m-0 mt-1 text-xs text-[#64748B]">لم يُعرض عليه أي طلب بعد.</p>
+        )}
+      </div>
+    );
+  };
+
+  const layerButton = (on: boolean, toggle: () => void, label: string, icon: React.ReactNode) => (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={toggle}
+      className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-bold shadow-[0_2px_6px_rgba(15,23,42,0.18)] transition-colors ${focusRing} ${
+        on ? 'bg-[#0F172A] text-white' : 'bg-white text-[#0F172A] hover:bg-[#F8FAFC]'
+      }`}
+    >
+      {icon}
+      {label}
+    </button>
+  );
 
   return (
-    <section
-      aria-label="خريطة المناديب والرحلات الحية"
-      className="space-y-3 text-[#0F172A] font-['Tajawal']"
-      dir="rtl"
-    >
-      {/* Compact Borderless Command Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#fff0e7] text-[#FF5900] border border-orange-200">
-            <Compass size={18} />
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-black text-[#0F172A] font-['Cairo'] m-0 leading-tight truncate">
-              خريطة المناديب والأسطول الحية
-            </h1>
-            <p className="text-xs text-[#64748B] m-0 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <Radio size={12} className={connected ? 'text-[#08766b]' : 'text-amber-600'} />
-                <span>{connected ? 'متصل' : 'جارٍ الاتصال'}</span>
-              </span>
-              {lastUpdatedAt && (
-                <span>· تحديث {formatRelativeTime(lastUpdatedAt)}</span>
-              )}
-              <span>· نطاق الإسناد: {radiusKmLabel} كم</span>
-            </p>
-          </div>
+    <section aria-label="خريطة المناديب" className="flex flex-col gap-3 font-['Tajawal'] text-[#0F172A]" dir="rtl">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="m-0 font-['Cairo'] text-xl font-extrabold leading-snug">خريطة المناديب</h1>
+          <p className="m-0 mt-0.5 text-xs text-[#64748B] tabular-nums" role="status">
+            {!connected
+              ? 'جارٍ الاتصال بالطلبات الحية'
+              : lastUpdatedAt
+              ? `آخر تحديث ${formatRelativeTime(lastUpdatedAt)}`
+              : loadError
+              ? 'لم تصل المواقع'
+              : 'جارٍ تحميل المواقع'}
+          </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex gap-2">
           <button
             type="button"
             onClick={() => setRosterOpen((v) => !v)}
-            aria-pressed={rosterOpen}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+            aria-expanded={rosterOpen}
+            className={quietButton}
           >
-            {rosterOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-            <span>{rosterOpen ? 'توسيع الخريطة' : `القائمة (${fmtInt(counts.total)})`}</span>
+            {rosterOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+            {rosterOpen ? 'إخفاء القائمة' : 'إظهار القائمة'}
           </button>
-
-          <button
-            type="button"
-            onClick={() => setShowDispatchRadius((v) => !v)}
-            aria-pressed={showDispatchRadius}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold cursor-pointer transition-colors ${
-              showDispatchRadius
-                ? 'border-[#08766b] bg-emerald-50 text-[#08766b]'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Radar size={14} />
-            <span className="tabular-nums">نطاق {radiusKmLabel} كم</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowStores((v) => !v)}
-            aria-pressed={showStores}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold cursor-pointer transition-colors ${
-              showStores
-                ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Building2 size={14} />
-            <span>المتاجر</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowOfflineOnMap((v) => !v)}
-            aria-pressed={showOfflineOnMap}
-            title="إظهار أو إخفاء المناديب المقفولين على الخريطة"
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold cursor-pointer transition-colors ${
-              showOfflineOnMap
-                ? 'border-slate-700 bg-slate-700 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {showOfflineOnMap ? <Eye size={14} /> : <EyeOff size={14} />}
-            <span className="tabular-nums">
-              المقفولون ({fmtInt(counts.byStatus.offline + counts.byStatus.off)})
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleFitAll}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F172A] hover:bg-slate-50 cursor-pointer"
-          >
-            <Navigation size={14} className="text-[#FF5900]" />
-            <span>إظهار الكل</span>
-          </button>
-
           <button
             type="button"
             onClick={() => void fetchLiveFleet(true)}
             disabled={refreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#FF5900] hover:bg-[#b83f00] px-3.5 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
+            className={quietButton}
           >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-            <span>تحديث</span>
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+            تحديث
           </button>
         </div>
       </header>
 
       {loadError && (
-        <p
-          role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 m-0"
-        >
-          {loadError}
+        <p role="alert" className="m-0 rounded-xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">
+          {loadError} {liveCouriers && 'المعروض الآن هو آخر بيانات وصلت. '}اضغط «تحديث» للمحاولة مرة أخرى.
         </p>
       )}
 
-      {/* Full-Viewport Split Map Workspace */}
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col lg:flex-row lg:h-[calc(100vh-165px)] min-h-[600px]">
-        {/* Collapsible RTL Side Roster */}
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white lg:h-[calc(100dvh-170px)] lg:min-h-[560px] lg:flex-row">
         {rosterOpen && (
-          <aside className="w-full lg:w-[360px] shrink-0 border-b lg:border-b-0 lg:border-l border-slate-200 bg-white flex flex-col max-h-[380px] lg:max-h-none">
-            {/* Compact 4-Column Ledger KPI Strip */}
-            <div className="grid grid-cols-4 divide-x divide-x-reverse divide-slate-200 border-b border-slate-200 bg-[#F8FAFC]/70">
-              {(
-                [
-                  ['all', 'الكل', counts.total, '#0F172A'],
-                  ['in_trip', 'توصيلة', counts.byStatus.in_trip, '#FF5900'],
-                  ['available', 'متاح', counts.available, '#08766b'],
-                  ['attention', 'GPS/مقفول', counts.attention, '#DC2626'],
-                ] as const
-              ).map(([key, label, value, color]) => {
-                const active = filter === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setFilter(key)}
-                    aria-pressed={active}
-                    className={`px-2 py-2.5 text-center transition-colors cursor-pointer ${
-                      active ? 'bg-white shadow-[inset_0_-2px_0_#0F172A]' : 'hover:bg-white/70'
-                    }`}
-                  >
-                    <span className="block text-[10px] font-bold text-[#64748B] truncate">
-                      {label}
-                    </span>
-                    <strong className="block text-base font-black tabular-nums leading-snug" style={{ color }}>
-                      {fmtInt(value)}
-                    </strong>
-                  </button>
-                );
-              })}
+          <aside className="order-2 flex min-h-0 w-full shrink-0 flex-col border-[#E2E8F0] lg:order-1 lg:w-[380px] lg:border-l">
+            <div role="tablist" aria-label="محتوى القائمة" className="flex shrink-0 border-b border-[#E2E8F0]">
+              {tabButton('orders', 'تنتظر مندوبًا', waitingOrders.length, waitingOrders.length > 0)}
+              {tabButton('couriers', 'المناديب', mergedCouriers.length, false)}
             </div>
-
-            {/* Search & Horizontal Status Strip */}
-            <div className="p-3 space-y-2 border-b border-slate-200 bg-white">
-              <div className="relative">
-                <Search
-                  size={14}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="ابحث بالاسم، الهاتف، المتجر، أو الطلب"
-                  className="w-full h-9 pr-8 pl-8 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-medium text-[#0F172A] focus:border-[#007d92] focus:bg-white focus:outline-none"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    aria-label="مسح البحث"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
-              <div
-                role="group"
-                aria-label="تصفية حسب نوع المندوب"
-                className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-0.5"
-              >
-                {(
-                  [
-                    ['all', 'الكل', scopeCounts.all],
-                    ['fleet', 'أسطول سنجوب', scopeCounts.fleet],
-                    ['store', 'مناديب المتاجر', scopeCounts.store],
-                  ] as const
-                ).map(([key, label, count]) => {
-                  const active = scopeFilter === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setScopeFilter(key)}
-                      aria-pressed={active}
-                      className={`h-7 rounded-lg px-1.5 text-[11px] font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 tabular-nums ${
-                        active
-                          ? 'bg-white text-[#0F172A] shadow-xs'
-                          : 'text-[#64748B] hover:text-[#0F172A]'
-                      }`}
-                    >
-                      <span className="truncate">{label}</span>
-                      <span className="text-[10px] opacity-75">{fmtInt(count)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                {(['all', ...STATUS_ORDER] as FleetFilter[]).map((key) => {
-                  const active = filter === key;
-                  const count = key === 'all' ? counts.total : counts.byStatus[key as FleetStatus];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setFilter(key)}
-                      className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer tabular-nums ${
-                        active
-                          ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {key !== 'all' && !active && (
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ background: STATUS_META[key as FleetStatus].color }}
-                        />
-                      )}
-                      <span>{key === 'all' ? 'الكل' : STATUS_META[key as FleetStatus].label}</span>
-                      <span className="opacity-80">{fmtInt(count)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Collapsible Grouped Roster List */}
-            <div className="flex-1 overflow-y-auto">
-              {loading && mergedCouriers.length === 0 ? (
-                <div className="p-4 space-y-3 animate-pulse">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="space-y-1.5">
-                      <div className="h-3.5 w-36 bg-slate-200 rounded" />
-                      <div className="h-3 w-52 bg-slate-100 rounded" />
-                    </div>
-                  ))}
-                </div>
-              ) : filteredCouriers.length === 0 ? (
-                <div className="px-4 py-10 text-center space-y-2">
-                  <p className="text-xs font-bold text-[#64748B] m-0">
-                    لا يوجد مناديب مطابقون للتصفية الحالية.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilter('all');
-                      setScopeFilter('all');
-                      setSearch('');
-                    }}
-                    className="text-[11px] font-bold text-[#FF5900] hover:underline cursor-pointer"
-                  >
-                    عرض كل المناديب
-                  </button>
-                </div>
-              ) : (
-                rosterSections.map((section) => {
-                  const isOpen =
-                    section.key === 'inactive' && forceInactiveOpen
-                      ? true
-                      : openSections[section.key];
-
-                  return (
-                    <div key={section.key} className="border-b border-slate-100 last:border-b-0">
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() =>
-                          setOpenSections((prev) => ({
-                            ...prev,
-                            [section.key]: !prev[section.key],
-                          }))
-                        }
-                        className="w-full px-3 py-1.5 bg-[#F8FAFC] hover:bg-slate-100/80 border-b border-slate-100 flex items-center justify-between gap-2 text-right cursor-pointer transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="h-2 w-2 rounded-full shrink-0"
-                            style={{ background: section.color }}
-                          />
-                          <span className="text-[11px] font-black text-[#0F172A] truncate">
-                            {section.label}
-                          </span>
-                          <span className="rounded-full bg-white border border-slate-200 px-1.5 py-0 text-[10px] font-bold text-[#64748B] tabular-nums">
-                            {fmtInt(section.items.length)}
-                          </span>
-                        </span>
-                        {isOpen ? (
-                          <ChevronDown size={14} className="text-[#64748B] shrink-0" />
-                        ) : (
-                          <ChevronLeft size={14} className="text-[#64748B] shrink-0" />
-                        )}
-                      </button>
-
-                      {isOpen && (
-                        <div className="divide-y divide-slate-100">
-                          {section.items.map((c) => {
-                            const cName = cleanCourierName(c.name, c.phone);
-                            const ord = activeOrderByCourier.get(c.id);
-                            const dedicatedStore = c.storeId
-                              ? storeNameById.get(c.storeId)
-                              : undefined;
-                            const status = statusOf(c);
-                            const line = diagnosisLine(
-                              c,
-                              status,
-                              ord,
-                              lastDeliveredAtByCourier.get(c.id)
-                            );
-                            const isSelected = selectedCourierId === c.id;
-                            const scopeLabel = dedicatedStore
-                              ? dedicatedStore
-                              : c.vehiclePlate || 'أسطول سنجوب';
-
-                            return (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => handleSelectCourier(c)}
-                                className={`w-full px-3 py-2 text-right transition-colors cursor-pointer flex items-center gap-2 ${
-                                  isSelected ? 'bg-[#fff0e7]/70' : 'bg-white hover:bg-slate-50/90'
-                                }`}
-                              >
-                                <div className="relative shrink-0">
-                                  {c.avatarUrl ? (
-                                    <img
-                                      src={c.avatarUrl}
-                                      alt={cName}
-                                      className="h-8 w-8 rounded-full object-cover border border-slate-200"
-                                    />
-                                  ) : (
-                                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 border border-slate-200 text-xs font-black text-[#0F172A]">
-                                      {cName.charAt(0)}
-                                    </span>
-                                  )}
-                                  <span
-                                    className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 border-white"
-                                    style={{ background: STATUS_META[status].color }}
-                                  />
-                                  {c.pushReachability && (
-                                    <span
-                                      title={
-                                        c.pushReachability === 'no_device'
-                                          ? 'لا تصله إشعارات (بدون جهاز مفعّل)'
-                                          : c.pushReachability === 'muted'
-                                          ? 'الإشعارات صامتة على جهاز المندوب'
-                                          : 'الإشعارات مفعّلة وتصله'
-                                      }
-                                      className={`absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-white ${
-                                        c.pushReachability === 'no_device'
-                                          ? 'bg-rose-600'
-                                          : c.pushReachability === 'muted'
-                                          ? 'bg-amber-500'
-                                          : 'bg-[#08766b]'
-                                      }`}
-                                    >
-                                      {c.pushReachability === 'no_device' ? (
-                                        <BellOff size={8} />
-                                      ) : c.pushReachability === 'muted' ? (
-                                        <VolumeX size={8} />
-                                      ) : (
-                                        <Bell size={8} />
-                                      )}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="min-w-0 flex-1 space-y-0.5">
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <strong className="truncate text-xs font-black text-[#0F172A]">
-                                        {cName}
-                                      </strong>
-                                      <span className="truncate text-[10px] font-medium text-[#64748B] shrink">
-                                        {scopeLabel}
-                                      </span>
-                                    </div>
-                                    <span
-                                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold border leading-none ${STATUS_META[status].chip}`}
-                                    >
-                                      {STATUS_META[status].label}
-                                    </span>
-                                  </div>
-
-                                  <div className="flex items-center justify-between gap-2">
-                                    <p
-                                      className="m-0 text-[11px] font-bold flex items-center gap-1 min-w-0 flex-1"
-                                      style={{ color: STATUS_META[status].color }}
-                                    >
-                                      {status === 'gps_off' && (
-                                        <MapPinOff size={11} className="shrink-0" />
-                                      )}
-                                      {status === 'lost' && (
-                                        <WifiOff size={11} className="shrink-0" />
-                                      )}
-                                      {status === 'offline' && (
-                                        <Smartphone size={11} className="shrink-0" />
-                                      )}
-                                      <span className="truncate">{line}</span>
-                                    </p>
-                                    <span className="shrink-0 text-[10px] text-[#64748B] tabular-nums">
-                                      {formatRelativeTime(c.locationUpdatedAt)}
-                                    </span>
-                                  </div>
-
-                                  {(c.pushReachability === 'no_device' ||
-                                    c.pushReachability === 'muted' ||
-                                    (c.dispatchStats && c.dispatchStats.total > 0)) && (
-                                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px] font-bold tabular-nums">
-                                      {c.pushReachability === 'no_device' && (
-                                        <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 border border-rose-200 leading-none">
-                                          <BellOff size={9} />
-                                          <span>بدون إشعارات</span>
-                                        </span>
-                                      )}
-                                      {c.pushReachability === 'muted' && (
-                                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 border border-amber-200 leading-none">
-                                          <VolumeX size={9} />
-                                          <span>صامت</span>
-                                        </span>
-                                      )}
-                                      {c.dispatchStats && c.dispatchStats.total > 0 && (
-                                        <>
-                                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700 leading-none">
-                                            وصل {fmtInt(c.dispatchStats.reached)}
-                                          </span>
-                                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[#08766b] leading-none">
-                                            قبل {fmtInt(c.dispatchStats.accepted)}
-                                          </span>
-                                          {c.dispatchStats.declined > 0 && (
-                                            <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 leading-none">
-                                              رفض {fmtInt(c.dispatchStats.declined)}
-                                            </span>
-                                          )}
-                                          {c.dispatchStats.notReached > 0 && (
-                                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 leading-none">
-                                              لم يصل {fmtInt(c.dispatchStats.notReached)}
-                                            </span>
-                                          )}
-                                        </>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
+            <div
+              id="fleet-panel"
+              role="tabpanel"
+              aria-labelledby={`fleet-tab-${tab}`}
+              className="min-h-0 flex-1 lg:overflow-y-auto"
+            >
+              {selectedCourier ? courierDetail(selectedCourier) : tab === 'orders' ? ordersList : couriersList}
             </div>
           </aside>
         )}
 
-        {/* Full-Bleed Map Canvas */}
-        <div className="flex-1 relative bg-slate-100 min-h-[420px]">
-          <div
-            ref={mapContainerRef}
-            className="h-full w-full isolate"
-            aria-label="خريطة انتشار المناديب ومواقعهم الحية"
-          />
-
-          {/* Minimal Floating Corner Controls */}
-          <div className="pointer-events-none absolute top-3 right-3 z-[500] flex flex-wrap items-center gap-2">
-            {!rosterOpen && (
-              <button
-                type="button"
-                onClick={() => setRosterOpen(true)}
-                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-bold text-[#0F172A] shadow-sm hover:bg-white cursor-pointer tabular-nums"
-              >
-                <PanelRightOpen size={14} className="text-[#FF5900]" />
-                <span>القائمة ({fmtInt(counts.total)})</span>
-              </button>
+        <div className="relative order-1 h-[46dvh] min-h-[320px] bg-[#edf2f3] lg:order-2 lg:h-auto lg:flex-1">
+          <div ref={mapContainerRef} className="isolate h-full w-full" aria-label="مواقع المناديب والمتاجر" />
+          <div className="absolute right-3 top-3 z-[500] flex flex-wrap gap-2">
+            {layerButton(showStores, () => setShowStores((v) => !v), 'المتاجر', <StoreIcon size={16} />)}
+            {layerButton(
+              showOfflineOnMap,
+              () => setShowOfflineOnMap((v) => !v),
+              'المقفولون',
+              showOfflineOnMap ? <Eye size={16} /> : <EyeOff size={16} />
             )}
-            {showDispatchRadius && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#08766b] shadow-sm tabular-nums">
-                <Radar size={12} />
-                <span>
-                  {selectedCourier && validPoint(selectedCourier.latitude, selectedCourier.longitude)
-                    ? `نطاق المندوب ${radiusKmLabel} كم`
-                    : `نطاق المتاجر ${radiusKmLabel} كم`}
-                </span>
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={handleFitAll}
+              className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-white px-3 text-xs font-bold text-[#0F172A] shadow-[0_2px_6px_rgba(15,23,42,0.18)] transition-colors hover:bg-[#F8FAFC] ${focusRing}`}
+            >
+              <Maximize size={16} />
+              كل المناديب
+            </button>
           </div>
-
-          {!selectedCourier && counts.mapped === 0 && !loading && (
-            <div className="pointer-events-none absolute bottom-4 right-4 z-[500] rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#64748B] shadow-sm">
-              لا توجد مواقع نشطة حالياً — تظهر مواقع المناديب فور تفعيل الاستقبال أو بدء توصيلة.
-            </div>
+          {counts.mapped === 0 && !loading && !loadError && (
+            <p className="pointer-events-none absolute bottom-4 right-4 z-[500] m-0 max-w-[260px] rounded-xl bg-white px-3 py-2 text-xs font-bold leading-relaxed text-[#475569] shadow-[0_2px_6px_rgba(15,23,42,0.18)]">
+              لا توجد مواقع الآن. يظهر المندوب عندما يفتح التطبيق ويبدأ الاستقبال.
+            </p>
           )}
-
-          {/* Floating Selected Courier Telemetry Dock */}
-          {selectedCourier && (() => {
-            const st = statusOf(selectedCourier);
-            const diag = diagnosticBadge(selectedCourier, st);
-            const hasCoords = validPoint(selectedCourier.latitude, selectedCourier.longitude);
-            const cName = cleanCourierName(selectedCourier.name, selectedCourier.phone);
-            const dedicatedStore = selectedCourier.storeId
-              ? storeNameById.get(selectedCourier.storeId)
-              : undefined;
-
-            return (
-              <div className="absolute bottom-3 right-3 left-3 sm:left-auto sm:w-[440px] z-[500] rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-xs p-3.5 shadow-lg space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="relative shrink-0">
-                      <span
-                        className="flex h-9 w-9 items-center justify-center rounded-xl text-white"
-                        style={{ background: STATUS_META[st].color }}
-                      >
-                        {selectedCourier.vehicleType === 'car' ? <Car size={18} /> : <Bike size={18} />}
-                      </span>
-                      {selectedCourier.pushReachability && (
-                        <span
-                          title={
-                            selectedCourier.pushReachability === 'no_device'
-                              ? 'لا تصله إشعارات (بدون جهاز مفعّل)'
-                              : selectedCourier.pushReachability === 'muted'
-                              ? 'الإشعارات صامتة على جهاز المندوب'
-                              : 'الإشعارات مفعّلة وتصله'
-                          }
-                          className={`absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-white ${
-                            selectedCourier.pushReachability === 'no_device'
-                              ? 'bg-rose-600'
-                              : selectedCourier.pushReachability === 'muted'
-                              ? 'bg-amber-500'
-                              : 'bg-[#08766b]'
-                          }`}
-                        >
-                          {selectedCourier.pushReachability === 'no_device' ? (
-                            <BellOff size={8} />
-                          ) : selectedCourier.pushReachability === 'muted' ? (
-                            <VolumeX size={8} />
-                          ) : (
-                            <Bell size={8} />
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <strong className="block truncate text-sm font-black text-[#0F172A] font-['Cairo']">
-                        {cName}
-                      </strong>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#64748B] tabular-nums">
-                        <span>{dedicatedStore ? `متجر: ${dedicatedStore}` : 'أسطول سنجوب'}</span>
-                        {selectedCourier.vehiclePlate && <span>· {selectedCourier.vehiclePlate}</span>}
-                        {selectedCourier.appVersion && <span>· v{selectedCourier.appVersion}</span>}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCourierId('')}
-                    aria-label="إغلاق تفاصيل المندوب"
-                    className="h-7 w-7 shrink-0 rounded-lg border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold border ${diag.tone}`}>
-                    {diag.icon === 'gps_off' && <MapPinOff size={12} />}
-                    {diag.icon === 'lost' && <WifiOff size={12} />}
-                    {diag.icon === 'offline' && <Smartphone size={12} />}
-                    <span>{diag.label}</span>
-                  </span>
-
-                  {selectedCourier.phone && (
-                    <a
-                      href={`tel:${selectedCourier.phone}`}
-                      dir="ltr"
-                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-0.5 font-bold text-[#0F172A] tabular-nums"
-                    >
-                      <Phone size={11} />
-                      <span>{selectedCourier.phone}</span>
-                    </a>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => void handleTestCourierPush(selectedCourier.id)}
-                    disabled={testingPush}
-                    className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-[#fff0e7] hover:bg-orange-100 px-2.5 py-0.5 font-bold text-[#b83f00] cursor-pointer disabled:opacity-60"
-                  >
-                    {testingPush ? <Loader2 size={11} className="animate-spin" /> : <BellRing size={11} />}
-                    <span>تجربة إشعار</span>
-                  </button>
-
-                  {selectedCourier.lastSeenAt && (
-                    <span className="text-[#64748B] tabular-nums">
-                      آخر فتح: {formatRelativeTime(selectedCourier.lastSeenAt)}
-                    </span>
-                  )}
-                </div>
-
-                {pushTestResult && pushTestResult.courierId === selectedCourier.id && (
-                  <p
-                    role="status"
-                    className={`m-0 rounded-xl border px-3 py-2 text-[11px] font-bold ${
-                      pushTestResult.ok
-                        ? 'border-emerald-200 bg-emerald-50 text-[#08766b]'
-                        : 'border-rose-200 bg-rose-50 text-rose-800'
-                    }`}
-                  >
-                    {pushTestResult.message}
-                  </p>
-                )}
-
-                <p className="m-0 text-xs font-bold text-slate-700">
-                  {diagnosisLine(
-                    selectedCourier,
-                    st,
-                    selectedActiveOrder,
-                    lastDeliveredAtByCourier.get(selectedCourier.id)
-                  )}
-                </p>
-
-                {selectedActiveOrder && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#08766b]">
-                    <span className="truncate">
-                      طلب #{selectedActiveOrder.orderNumber} · {selectedActiveOrder.deliveryAddress || 'وجهة العميل'}
-                    </span>
-                    {remaining && (
-                      <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
-                        <Route size={13} />
-                        <span>{fmtInt(Math.ceil(remaining.durationSeconds / 60))} د</span>
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {!hasCoords && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
-                    لا يوجد موقع جغرافي مسجّل لهذا المندوب حالياً. تأكد أنه فاتح التطبيق ومفعّل زر اللوكيشن (GPS).
-                  </div>
-                )}
-
-                {selectedCourier.pushReachability && (
-                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-black text-[#0F172A]">إشعارات الطلبات</span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold border ${
-                          selectedCourier.pushReachability === 'no_device'
-                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : selectedCourier.pushReachability === 'muted'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-emerald-50 text-[#08766b] border-emerald-200'
-                        }`}
-                      >
-                        {selectedCourier.pushReachability === 'no_device' ? (
-                          <>
-                            <BellOff size={10} />
-                            <span>لا تصله إشعارات</span>
-                          </>
-                        ) : selectedCourier.pushReachability === 'muted' ? (
-                          <>
-                            <VolumeX size={10} />
-                            <span>الإشعارات صامتة</span>
-                          </>
-                        ) : (
-                          <>
-                            <Bell size={10} />
-                            <span>الإشعارات مفعّلة</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-
-                    {selectedCourier.dispatchStats && (
-                      <div className="grid grid-cols-5 gap-1.5 text-center tabular-nums">
-                        <div className="rounded-lg border border-slate-200 bg-white py-1">
-                          <div className="text-xs font-black text-[#0F172A]">{fmtInt(selectedCourier.dispatchStats.reached)}</div>
-                          <div className="text-[9px] font-bold text-[#64748B]">وصل له</div>
-                        </div>
-                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 py-1">
-                          <div className="text-xs font-black text-[#08766b]">{fmtInt(selectedCourier.dispatchStats.accepted)}</div>
-                          <div className="text-[9px] font-bold text-[#08766b]">قَبِل</div>
-                        </div>
-                        <div className="rounded-lg border border-rose-200 bg-rose-50/70 py-1">
-                          <div className="text-xs font-black text-rose-700">{fmtInt(selectedCourier.dispatchStats.declined)}</div>
-                          <div className="text-[9px] font-bold text-rose-700">رفض</div>
-                        </div>
-                        <div className="rounded-lg border border-amber-200 bg-amber-50/70 py-1">
-                          <div className="text-xs font-black text-amber-800">{fmtInt(selectedCourier.dispatchStats.notReached)}</div>
-                          <div className="text-[9px] font-bold text-amber-800">لم يصل</div>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 bg-white py-1">
-                          <div className="text-xs font-black text-slate-700">{fmtInt(selectedCourier.dispatchStats.expired)}</div>
-                          <div className="text-[9px] font-bold text-[#64748B]">بدون رد</div>
-                        </div>
-                      </div>
-                    )}
-
-                    {selectedCourier.dispatchStats && selectedCourier.dispatchStats.takenByOther > 0 && (
-                      <p className="m-0 text-[10px] font-bold text-[#64748B] tabular-nums">
-                        سبقه مندوب آخر على {fmtInt(selectedCourier.dispatchStats.takenByOther)} طلب (لا يُحسب رفضاً).
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
         </div>
       </div>
     </section>

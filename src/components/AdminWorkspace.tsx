@@ -286,7 +286,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
             onOrderRefresh={onProductsRefresh}
           />
         )}
-        {tab === "couriers-map" && <CouriersLiveMap orders={orders} stores={stores} couriers={couriers} connected={connected} />}
+        {tab === "couriers-map" && <CouriersLiveMap orders={orders} stores={stores} couriers={couriers} connected={connected} onNavigate={navigate} />}
         {tab === "fleet-intelligence" && (
           <FleetIntelligence orders={orders} stores={stores} couriers={couriers} onNavigate={navigate} />
         )}

@@ -40,6 +40,7 @@ import {
 } from './server/handlers/google-oauth.ts';
 import { handleUnsubscribe, unsubscribeSecret } from './server/emailUnsubscribe.ts';
 import { supabaseAdminClient } from './server/supabaseAdmin.ts';
+import { runDispatchSweep } from './server/dispatchSweep.ts';
 
 type Env = {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -231,5 +232,13 @@ export default {
     }
 
     return withSecurityHeaders(assetResponse);
+  },
+
+  // Every minute: keep looking for couriers for the orders still waiting.
+  async scheduled(_event: unknown, _env: Env, execution?: Execution): Promise<void> {
+    const sweep = runDispatchSweep(supabaseAdminClient())
+      .catch(error => console.warn('Dispatch sweep failed:', error?.message || error));
+    if (execution) execution.waitUntil(sweep);
+    await sweep;
   },
 };
