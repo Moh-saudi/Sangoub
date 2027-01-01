@@ -28,6 +28,48 @@ export async function courierAccountSettings(client: Client): Promise<CourierAcc
   };
 }
 
+export interface TripPay {
+  net: number;
+  fee: number;
+  commission: number;
+  tip: number;
+}
+
+/**
+ * What the courier earns from a trip, by the same rule the database uses when
+ * it records the delivered trip. Null for a store's own courier on that
+ * store's order: they settle with the store.
+ */
+export function tripPay(
+  order: { delivery_fee: unknown; tip: unknown; store_id: string | null; store_ids?: string[] | null },
+  commissionPercent: number, courierStoreId?: string | null,
+): TripPay | null {
+  if (courierStoreId && (!order.store_id || order.store_id === courierStoreId || order.store_ids?.includes(courierStoreId))) return null;
+  const fee = Math.max(0, money(order.delivery_fee));
+  const tip = Math.max(0, money(order.tip));
+  const commission = money(fee * commissionPercent / 100);
+  return { net: money(fee - commission + tip), fee, commission, tip };
+}
+
+/** Adds the courier's pay to each waiting request. Without it the request is still shown. */
+export async function withTripPay<T extends { id: string }>(client: Client, requests: T[], courierStoreId?: string | null): Promise<Array<T & { pay?: TripPay }>> {
+  if (!requests.length) return requests;
+  const [{ data, error }, settings] = await Promise.all([
+    client.from('nearby_dispatch_requests').select('id,orders(delivery_fee,tip,store_id,store_ids)').in('id', requests.map(request => request.id)),
+    courierAccountSettings(client),
+  ]);
+  if (error) {
+    console.warn('Offer pay not loaded:', error.message);
+    return requests;
+  }
+  const orders = new Map((data || []).map((row: any) => [row.id as string, row.orders]));
+  return requests.map(request => {
+    const order = orders.get(request.id);
+    const pay = order ? tripPay(order, settings.commissionPercent, courierStoreId) : null;
+    return pay ? { ...request, pay } : request;
+  });
+}
+
 export interface CourierBalance {
   courierId: string;
   balance: number;

@@ -149,7 +149,9 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
                   if (_controller.askingId != null)
                     _Waiting(
                       name: _controller.askingName,
+                      count: _controller.askingCount,
                       remaining: _controller.remaining,
+                      total: _controller.askingTime,
                     ),
                   if (_controller.notice != null)
                     _Banner(
@@ -198,10 +200,17 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
 }
 
 class _Waiting extends StatelessWidget {
-  const _Waiting({required this.name, required this.remaining});
+  const _Waiting({
+    required this.name,
+    required this.count,
+    required this.remaining,
+    required this.total,
+  });
 
   final String name;
+  final int count;
   final Duration remaining;
+  final Duration total;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +234,7 @@ class _Waiting extends StatelessWidget {
               children: [
                 SizedBox.expand(
                   child: CircularProgressIndicator(
-                    value: seconds / 60,
+                    value: seconds / total.inSeconds,
                     strokeWidth: 6,
                     color: _orange,
                     backgroundColor: const Color(0xFFFFEDD5),
@@ -241,11 +250,15 @@ class _Waiting extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'بانتظار موافقة المندوب',
+                  count > 1
+                      ? 'بنسأل ${couriersCount(count)}'
+                      : 'بانتظار موافقة المندوب',
                   style: _text(15, weight: FontWeight.w800),
                 ),
                 Text(
-                  '${name.isEmpty ? 'المندوب' : name} عنده $seconds ثانية يقبل الطلب.',
+                  count > 1
+                      ? 'أول واحد يوافق هياخد الطلب.'
+                      : '${name.isEmpty ? 'المندوب' : name} عنده $seconds ثانية يقبل الطلب.',
                   style: _text(13, color: _muted, weight: FontWeight.w600),
                 ),
               ],

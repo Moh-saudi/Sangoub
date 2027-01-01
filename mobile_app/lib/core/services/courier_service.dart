@@ -15,6 +15,7 @@ class CourierDispatchRequest {
     required this.storeName,
     required this.orderNumber,
     required this.expiresAt,
+    this.pay,
   });
 
   factory CourierDispatchRequest.fromMap(Map<String, dynamic> map) =>
@@ -25,12 +26,41 @@ class CourierDispatchRequest {
         expiresAt:
             DateTime.tryParse('${map['expiresAt'] ?? ''}')?.toLocal() ??
             DateTime.now(),
+        pay: map['pay'] is Map ? CourierTripPay.fromMap(map['pay'] as Map) : null,
       );
 
   final String id;
   final String storeName;
   final String orderNumber;
   final DateTime expiresAt;
+
+  /// Null when the store pays its own courier, or an older server.
+  final CourierTripPay? pay;
+}
+
+/// What the courier earns from the trip, as his account will record it.
+class CourierTripPay {
+  const CourierTripPay({
+    required this.net,
+    required this.fee,
+    required this.commission,
+    required this.tip,
+  });
+
+  factory CourierTripPay.fromMap(Map<dynamic, dynamic> map) {
+    double read(String key) => (map[key] as num?)?.toDouble() ?? 0;
+    return CourierTripPay(
+      net: read('net'),
+      fee: read('fee'),
+      commission: read('commission'),
+      tip: read('tip'),
+    );
+  }
+
+  final double net;
+  final double fee;
+  final double commission;
+  final double tip;
 }
 
 class CourierPickupPoint {

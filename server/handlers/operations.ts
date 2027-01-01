@@ -95,7 +95,7 @@ export default async function handler(req: any, res: any) {
    return res.status(200).json(await voltDelivery(input, context, req.geideaEnabled !== false));
   }
   if (nearbyDispatchActions.includes(input.action)) {
-   return res.status(200).json(await nearbyDispatch(input, context));
+   return res.status(200).json(await nearbyDispatch(input, context, req.waitUntil));
   }
   if (storeDispatchActions.includes(input.action)) {
    return res.status(200).json(await storeDispatch(input, context));

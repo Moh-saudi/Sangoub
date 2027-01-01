@@ -195,6 +195,7 @@ class DispatchState {
     this.storeLongitude,
     this.pendingCourierId,
     this.pendingName = '',
+    this.pendingCount = 1,
     this.pendingExpiresAt,
     this.assignedName = '',
     this.assignedPhone = '',
@@ -220,6 +221,7 @@ class DispatchState {
       storeLongitude: (store['longitude'] as num?)?.toDouble(),
       pendingCourierId: pending == null ? null : '${pending['courierId']}',
       pendingName: '${pending?['name'] ?? ''}'.trim(),
+      pendingCount: (pending?['count'] as num?)?.toInt() ?? 1,
       pendingExpiresAt: DateTime.tryParse('${pending?['expiresAt'] ?? ''}'),
       assignedName: '${assigned?['name'] ?? ''}'.trim(),
       assignedPhone: '${assigned?['phone'] ?? ''}'.trim(),
@@ -240,6 +242,9 @@ class DispatchState {
   final double? storeLongitude;
   final String? pendingCourierId;
   final String pendingName;
+
+  /// How many couriers are asked at once; the first to accept takes it.
+  final int pendingCount;
   final DateTime? pendingExpiresAt;
   final String assignedName;
   final String assignedPhone;

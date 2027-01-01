@@ -23,8 +23,15 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   // Notification payloads are displayed by the OS in the background. A
   // request a courier must answer comes as data and rings until answered.
   // No UI, account data or notification text is logged from this isolate.
-  if (!CourierRingNotification.isRing(message.data)) return;
   try {
+    if (CourierRingNotification.isClosed(message.data)) {
+      // An iPhone shows this message itself, in place of the offer.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await CourierRingNotification.closeInBackground(message.data);
+      }
+      return;
+    }
+    if (!CourierRingNotification.isRing(message.data)) return;
     await CourierRingNotification.showInBackground(message.data);
   } catch (_) {
     // The request still waits in the courier's app.
@@ -41,6 +48,12 @@ class NotificationService with WidgetsBindingObserver {
   static final NotificationService instance = NotificationService._();
   static final _inboxUpdates = StreamController<void>.broadcast();
   static Stream<void> get inboxUpdates => _inboxUpdates.stream;
+  static final _closedOffers =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Offers that are over while the app is open: another courier took the
+  /// order, or it was cancelled.
+  static Stream<Map<String, dynamic>> get closedOffers => _closedOffers.stream;
   static final _foregroundBanners =
       StreamController<ForegroundNotification>.broadcast();
   static Stream<ForegroundNotification> get foregroundBanners =>
@@ -195,6 +208,10 @@ class NotificationService with WidgetsBindingObserver {
       );
       await _foregroundSubscription?.cancel();
       _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
+        if (CourierRingNotification.isClosed(message.data) &&
+            message.data['userId'] == SupabaseService().currentUser?.id) {
+          _closedOffers.add(message.data);
+        }
         _inboxUpdates.add(null);
         unawaited(_showForeground(message));
       });

@@ -56,6 +56,11 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   StreamSubscription<void>? _pushes;
   Set<String>? _knownTasks;
   bool _requestOpen = false;
+
+  /// The request on the screen, and how to close it when it is over.
+  CourierDispatchRequest? _openRequest;
+  VoidCallback? _closeRequest;
+  StreamSubscription<Map<String, dynamic>>? _closedOffers;
   static final bool _underTest =
       !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
   int _tab = 0;
@@ -75,9 +80,16 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
         );
     _controller.onNewRequest = _showRequest;
     _controller.addListener(_watchTasks);
+    _controller.addListener(_watchOpenRequest);
     // A courier push in the foreground means work changed: fetch it now
     // instead of waiting for the next poll.
-    _pushes = NotificationService.inboxUpdates.listen((_) => unawaited(_controller.refreshTasks()));
+    _pushes = NotificationService.inboxUpdates.listen((_) {
+      unawaited(_controller.refreshTasks());
+      unawaited(_controller.checkInbox());
+    });
+    _closedOffers = NotificationService.closedOffers.listen(
+      (data) => _controller.closeRequests('${data['requestIds'] ?? ''}'.split(','), '${data['dispatchClosed']}'),
+    );
     _controller.start();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPush());
   }
@@ -129,6 +141,8 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_watchTasks);
+    _controller.removeListener(_watchOpenRequest);
+    unawaited(_closedOffers?.cancel());
     unawaited(_pushes?.cancel());
     _ringWatchdog?.cancel();
     _ringWatchdog = null;
@@ -216,18 +230,24 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   Future<void> _showRequest(CourierDispatchRequest request) async {
     if (!mounted || _requestOpen) return;
     _requestOpen = true;
+    _openRequest = request;
     unawaited(_startRinging());
     final accept = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _NearbyRequestDialog(request: request),
+      builder: (dialog) {
+        _closeRequest = () => Navigator.of(dialog).pop();
+        return _NearbyRequestDialog(request: request);
+      },
     );
+    _openRequest = null;
+    _closeRequest = null;
     await _stopRinging();
     _requestOpen = false;
-    if (!mounted || accept == null) return;
-    final assigned = await _controller.respond(request, accept);
     if (!mounted) return;
-    if (accept) {
+    final assigned = accept != null && await _controller.respond(request, accept);
+    if (!mounted) return;
+    if (accept == true) {
       showCourierToast(
         courierOverlay(context),
         assigned ? 'الطلب أصبح معك. توجّه إلى ${request.storeName}.' : _controller.error ?? 'لم يعد الطلب متاحًا.',
@@ -235,11 +255,38 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
       );
       if (assigned) _select(0);
     }
+    if (accept == null) {
+      // The request closed by itself. Without a pause, a press meant for it
+      // would accept the next one that takes its place.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (!mounted) return;
+    }
     // Another request may have arrived while this one was open.
     final next = _controller.requests
         .where((item) => item.id != request.id)
         .firstOrNull;
     if (next != null) unawaited(_showRequest(next));
+  }
+
+  /// Closes the request on the screen as soon as it is no longer waiting, and
+  /// says why, so no courier presses accept on an order that is gone.
+  void _watchOpenRequest() {
+    final request = _openRequest;
+    final close = _closeRequest;
+    if (request == null || close == null || _controller.isWaiting(request.id)) return;
+    _openRequest = null;
+    _closeRequest = null;
+    close();
+    if (_controller.hasActiveTask) return;
+    showCourierToast(
+      courierOverlay(context),
+      switch (_controller.closedReason(request.id)) {
+        'taken' => 'الطلب اتاخد. مندوب تاني سبقك.',
+        'cancelled' => 'الطلب ده اتلغى.',
+        _ => 'الطلب ده مبقاش متاح.',
+      },
+      kind: CourierToastKind.info,
+    );
   }
 
   Future<void> _signOut() async {
@@ -1917,6 +1964,10 @@ class _NearbyRequestDialogState extends State<_NearbyRequestDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (request.pay != null) ...[
+                    _OfferPay(pay: request.pay!),
+                    const SizedBox(height: 14),
+                  ],
                   Text(
                     'اقبل خلال $left ثانية، وإلا يذهب الطلب لمندوب آخر.',
                     textAlign: TextAlign.center,
@@ -1943,6 +1994,36 @@ class _NearbyRequestDialogState extends State<_NearbyRequestDialog> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// What the courier keeps from this trip, and how it adds up.
+class _OfferPay extends StatelessWidget {
+  const _OfferPay({required this.pay});
+  final CourierTripPay pay;
+
+  static String _amount(double value) =>
+      value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(2);
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = [
+      'توصيل ${_amount(pay.fee)}',
+      if (pay.commission > 0) 'ناقص عمولة ${_amount(pay.commission)}',
+      if (pay.tip > 0) 'زائد إكرامية ${_amount(pay.tip)}',
+    ];
+    return Column(
+      key: const ValueKey('courier-request-pay'),
+      children: [
+        Text('صافي ربحك', style: courierText(13, weight: FontWeight.w700, color: CourierColors.muted)),
+        Text(
+          '${_amount(pay.net)} ج.م',
+          style: courierText(30, weight: FontWeight.w900, color: const Color(0xFF047857), height: 1.3),
+        ),
+        if (parts.length > 1)
+          Text(parts.join('، '), textAlign: TextAlign.center, style: courierText(12, color: CourierColors.muted)),
+      ],
     );
   }
 }
