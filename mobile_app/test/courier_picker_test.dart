@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
 import 'package:sangoub_customer_app/providers/courier_picker_controller.dart';
 import 'package:sangoub_customer_app/screens/cashier/courier_picker_screen.dart';
@@ -64,6 +65,21 @@ class _FakeService extends CashierService {
 void main() {
   setUpAll(loadBundledTestFonts);
   setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
+
+  test('the store stays in the middle of the map', () {
+    const store = LatLng(30.0106, 31.7399);
+    final points = aroundStore(store, const [
+      LatLng(30.05, 31.70),
+      LatLng(30.02, 31.741),
+    ]);
+    double middle(double Function(LatLng) of) {
+      final values = points.map(of).toList()..sort();
+      return (values.first + values.last) / 2;
+    }
+
+    expect(middle((p) => p.latitude), closeTo(store.latitude, 1e-9));
+    expect(middle((p) => p.longitude), closeTo(store.longitude, 1e-9));
+  });
 
   test('the next courier is asked when one does not answer', () async {
     var now = DateTime(2026, 12, 28, 12);

@@ -6,6 +6,9 @@
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "workers_dev": false,
   "preview_urls": false,
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "ratelimits": [
     {
       "name": "AUTH_EMAIL_LIMITER",

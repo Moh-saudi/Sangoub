@@ -18,6 +18,8 @@ import { onRequest as customerEmails } from './functions/api/customer-emails.ts'
 import { onRequest as userAvatar } from './functions/api/user-avatar.ts';
 import type { PagesRequestContext } from './functions/api/_express.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
+import { supabaseAdminClient } from './server/supabaseAdmin.ts';
+import { runDispatchSweep } from './server/dispatchSweep.ts';
 
 type Env = NonNullable<PagesRequestContext['env']> & {
   CATALOG_IMAGES: Parameters<typeof catalogImages>[0]['env']['CATALOG_IMAGES'];
@@ -62,5 +64,15 @@ export default {
     const handler = routes.get(new URL(request.url).pathname);
     if (!handler) return new Response(null, { status: 404 });
     return withSecurityHeaders(await handler({ request, env, waitUntil: execution.waitUntil.bind(execution) }));
+  },
+
+  // Every minute: keep looking for couriers for the orders still waiting.
+  // It lives here because this worker holds the Firebase keys; on `sangoub`
+  // every repeated notification failed.
+  async scheduled(_event: unknown, _env: Env, execution?: { waitUntil(task: Promise<unknown>): void }): Promise<void> {
+    const sweep = runDispatchSweep(supabaseAdminClient())
+      .catch(error => console.warn('Dispatch sweep failed:', error?.message || error));
+    if (execution) execution.waitUntil(sweep);
+    await sweep;
   },
 };
