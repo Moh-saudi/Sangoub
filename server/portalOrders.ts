@@ -192,7 +192,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
           notes: order.notes || '',
           courierId: order.courier_id || undefined,
           courierAvatarUrl: photos.get(order.courier_id) || '',
-          issueOpen: ticket.issue_open === true,
+          issueOpen: ticket.issue_open === true, issue: ticket.issue || '', issueAnswer: ticket.resolution || '',
           customerBill: customerBill(order, storeId!), ...(prints ? { prints: prints.get(order.id) || [] } : {}),
         }];
       }

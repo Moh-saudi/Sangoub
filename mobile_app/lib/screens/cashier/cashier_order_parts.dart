@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_service.dart';
+import '../../core/utils/arabic_time.dart';
 import '../../widgets/courier_photo.dart';
-import 'cashier_style.dart';
+import '../../design/design.dart';
 
 /// How long an order may wait before the card warns, then alarms, counted
 /// from when the customer placed it.
@@ -15,6 +16,7 @@ enum OrderWait {
 
   static OrderWait of(CashierOrder order, DateTime now) {
     final limits = switch (order.stage) {
+      _ when order.issueOpen => null,
       CashierStage.received when order.paymentReady => (5, 10),
       CashierStage.preparing => (20, 35),
       CashierStage.ready => (30, 45),
@@ -25,19 +27,6 @@ enum OrderWait {
     if (minutes >= limits.$2) return late;
     return minutes >= limits.$1 ? slow : fine;
   }
-}
-
-/// "من 12 دقيقة": how long ago the customer ordered.
-String orderAge(Duration wait) {
-  final minutes = wait.inMinutes;
-  if (minutes < 1) return 'دلوقتي';
-  if (minutes < 60) {
-    return 'من ${arabicCount(minutes, one: 'دقيقة', two: 'دقيقتين', few: 'دقايق', many: 'دقيقة')}';
-  }
-  if (wait.inHours < 24) {
-    return 'من ${arabicCount(wait.inHours, one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة')}';
-  }
-  return 'من ${arabicCount(wait.inDays, one: 'يوم', two: 'يومين', few: 'أيام', many: 'يوم')}';
 }
 
 String orderSummary(CashierOrder order) {
@@ -61,6 +50,21 @@ String orderSummary(CashierOrder order) {
 /// What the cashier does next with an order; null while others act.
 typedef OrderStep = ({String label, Color color, VoidCallback run});
 
+/// The paper that belongs to a stage: the kitchen's while it prepares, the
+/// customer's once the order is ready to leave. Null before that.
+StoreTicket? paperOf(CashierStage stage) => switch (stage) {
+  CashierStage.preparing => StoreTicket.kitchen,
+  CashierStage.ready || CashierStage.withCourier => StoreTicket.customer,
+  _ => null,
+};
+
+/// The stage's paper did not come out of the printer.
+bool paperFailed(CashierOrder order) {
+  final paper = paperOf(order.stage);
+  final outcome = paper == null ? null : order.printOf(paper)?.outcome;
+  return outcome == PrintOutcome.failed || outcome == PrintOutcome.missed;
+}
+
 /// The age of an order, louder the longer it waits.
 class OrderAgeChip extends StatelessWidget {
   const OrderAgeChip({super.key, required this.order, required this.now});
@@ -71,19 +75,16 @@ class OrderAgeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final wait = OrderWait.of(order, now);
     final (tone, soft) = switch (wait) {
-      OrderWait.fine => (CashierColors.muted, CashierColors.subtle),
-      OrderWait.slow => (CashierColors.amber, CashierColors.amberSoft),
-      OrderWait.late => (CashierColors.red, CashierColors.redSoft),
+      OrderWait.fine => (Palette.muted, Palette.subtle),
+      OrderWait.slow => (Palette.warning, Palette.warningSoft),
+      OrderWait.late => (Palette.danger, Palette.dangerSoft),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: soft,
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: BoxDecoration(color: soft, borderRadius: Corner.small),
       child: Text(
-        orderAge(now.difference(order.createdAt)),
-        style: cashierText(13, color: tone),
+        timeAgo(now.difference(order.createdAt)),
+        style: AppType.work.note(color: tone),
       ),
     );
   }
@@ -117,11 +118,11 @@ class OrderRoad extends StatelessWidget {
                     height: named ? 6 : 4,
                     decoration: BoxDecoration(
                       color: i < at
-                          ? CashierColors.green
+                          ? Palette.success
                           : i == at
-                          ? CashierColors.orange
-                          : CashierColors.line,
-                      borderRadius: BorderRadius.circular(3),
+                          ? Palette.primary
+                          : Palette.line,
+                      borderRadius: Corner.small,
                     ),
                   ),
                   if (named) ...[
@@ -130,12 +131,9 @@ class OrderRoad extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text(
                         names[i],
-                        style: cashierText(
-                          13,
-                          weight: i == at ? FontWeight.w800 : FontWeight.w600,
-                          color: i == at
-                              ? CashierColors.orangeText
-                              : CashierColors.muted,
+                        style: AppType.work.note(
+                          strong: i == at,
+                          color: i == at ? Palette.primaryText : Palette.muted,
                         ),
                       ),
                     ),
@@ -150,17 +148,18 @@ class OrderRoad extends StatelessWidget {
   }
 }
 
-/// One item: how many, what, and its choices. While preparing, a tap ticks it.
+/// One item: how many, what, and its choices. Where the cashier is asked, a
+/// tap says whether the store has it.
 class OrderItemRow extends StatelessWidget {
   const OrderItemRow({
     super.key,
     required this.item,
-    required this.ticked,
+    this.missing = false,
     this.onTap,
   });
 
   final CashierItem item;
-  final bool ticked;
+  final bool missing;
   final VoidCallback? onTap;
 
   @override
@@ -175,16 +174,14 @@ class OrderItemRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: ticked ? CashierColors.greenSoft : CashierColors.subtle,
-              borderRadius: BorderRadius.circular(8),
+              color: missing ? Palette.dangerSoft : Palette.subtle,
+              borderRadius: Corner.small,
             ),
             child: Text(
               '${item.quantity}×',
               textDirection: TextDirection.ltr,
-              style: cashierText(
-                17,
-                weight: FontWeight.w900,
-                color: ticked ? CashierColors.green : CashierColors.ink,
+              style: AppType.work.title(
+                color: missing ? Palette.danger : Palette.ink,
               ),
             ),
           ),
@@ -193,50 +190,43 @@ class OrderItemRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Level with the count beside it.
+                const SizedBox(height: 5),
                 Text(
                   item.name,
-                  style: cashierText(
-                    16,
-                    weight: FontWeight.w800,
-                    color: ticked ? CashierColors.muted : CashierColors.ink,
-                    decoration: ticked ? TextDecoration.lineThrough : null,
+                  style: AppType.work.body(
+                    strong: true,
+                    color: missing ? Palette.danger : Palette.ink,
                   ),
                 ),
                 if (item.options.isNotEmpty)
                   Text(
                     item.options.join('، '),
-                    style: cashierText(14, color: CashierColors.muted),
+                    style: AppType.work.body(color: Palette.muted),
                   ),
                 if (item.notes.isNotEmpty)
                   Text(
                     'ملاحظة: ${item.notes}',
-                    style: cashierText(
-                      14,
-                      color: CashierColors.amber,
-                      weight: FontWeight.w800,
+                    style: AppType.work.body(
+                      color: Palette.warning,
+                      strong: true,
                     ),
                   ),
               ],
             ),
           ),
           if (onTap != null) ...[
-            const SizedBox(width: 8),
-            Icon(
-              ticked
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              size: 28,
-              color: ticked ? CashierColors.green : const Color(0xFF94A3B8),
-            ),
+            const SizedBox(width: Gap.s),
+            _Stock(missing: missing),
           ],
         ],
       ),
     );
     if (onTap == null) return row;
     return Semantics(
-      checked: ticked,
+      button: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Corner.medium,
         onTap: () {
           HapticFeedback.selectionClick();
           onTap!();
@@ -250,65 +240,38 @@ class OrderItemRow extends StatelessWidget {
   }
 }
 
-class CashierActionButton extends StatelessWidget {
-  const CashierActionButton({
-    super.key,
-    required this.label,
-    required this.onPressed,
-    this.busy = false,
-    this.color = CashierColors.orange,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-  final bool busy;
-  final Color color;
+/// Whether the store has an item, in words and not by colour alone.
+class _Stock extends StatelessWidget {
+  const _Stock({required this.missing});
+  final bool missing;
 
   @override
   Widget build(BuildContext context) {
-    return FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundColor: color,
-        disabledBackgroundColor: color.withValues(alpha: 0.7),
-        minimumSize: const Size.fromHeight(56),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    final tone = missing ? Palette.danger : Palette.success;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 34),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+      decoration: BoxDecoration(
+        color: missing ? Palette.dangerSoft : Palette.successSoft,
+        borderRadius: Corner.small,
       ),
-      onPressed: busy ? null : onPressed,
-      child: busy
-          ? const SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: Colors.white,
-              ),
-            )
-          : Text(
-              label,
-              textAlign: TextAlign.center,
-              style: cashierText(
-                18,
-                color: Colors.white,
-                weight: FontWeight.w800,
-              ),
-            ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            missing ? Icons.close_rounded : Icons.check_rounded,
+            size: 18,
+            color: tone,
+          ),
+          const SizedBox(width: Gap.xs),
+          Text(
+            missing ? 'مش موجود' : 'موجود',
+            style: AppType.work.note(color: tone, strong: true),
+          ),
+        ],
+      ),
     );
   }
-}
-
-class CashierNote extends StatelessWidget {
-  const CashierNote(this.text, {super.key});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: CashierColors.subtle,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Text(text, style: cashierText(14, color: const Color(0xFF475569))),
-  );
 }
 
 class OrderCourierLine extends StatelessWidget {
@@ -325,16 +288,15 @@ class OrderCourierLine extends StatelessWidget {
         Expanded(
           child: Text(
             order.courierName.isEmpty ? text : '$text: ${order.courierName}',
-            style: cashierText(15, weight: FontWeight.w800),
+            style: AppType.work.body(strong: true),
           ),
         ),
         if (order.courierPhone.isNotEmpty)
-          IconButton.filledTonal(
-            tooltip: 'اتصال بالمندوب',
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          AppButton.outlined(
+            'اتصل',
+            icon: Icons.call_rounded,
             onPressed: () =>
                 launchUrl(Uri(scheme: 'tel', path: order.courierPhone)),
-            icon: const Icon(Icons.call_rounded),
           ),
       ],
     );
@@ -393,62 +355,32 @@ class _HandoverCodeDialogState extends State<HandoverCodeDialog> {
   @override
   Widget build(BuildContext context) {
     final courier = widget.order.courierName;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(
-        'كود التسليم',
-        style: cashierText(18, weight: FontWeight.w800),
+    return AppDialog(
+      title: 'كود التسليم',
+      text:
+          'اطلب من ${courier.isEmpty ? 'المندوب' : courier} الكود اللي ظاهر في تطبيقه للطلب \u2066#${widget.order.orderNumber}\u2069.',
+      first: AppButton(
+        'تأكيد التسليم',
+        busy: _sending,
+        onPressed: _ready || _sending ? _send : null,
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'اطلب من ${courier.isEmpty ? 'المندوب' : courier} الكود اللي ظاهر في تطبيقه للطلب #${widget.order.orderNumber}.',
-            style: cashierText(14, color: CashierColors.muted),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _code,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            textAlign: TextAlign.center,
-            textDirection: TextDirection.ltr,
-            maxLength: 4,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            style: cashierText(30, weight: FontWeight.w900),
-            decoration: InputDecoration(
-              counterText: '',
-              hintText: '----',
-              errorText: _problem,
-              errorMaxLines: 3,
-              errorStyle: cashierText(13, color: CashierColors.red),
-            ),
-            onChanged: (_) => setState(() => _problem = null),
-            onSubmitted: (_) => _send(),
-          ),
-        ],
+      second: AppButton.outlined(
+        'إلغاء',
+        onPressed: _sending ? null : () => Navigator.of(context).pop(false),
       ),
-      actions: [
-        TextButton(
-          onPressed: _sending ? null : () => Navigator.of(context).pop(false),
-          child: Text('إلغاء', style: cashierText(15)),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: CashierColors.orange,
-            minimumSize: const Size(0, 48),
-          ),
-          onPressed: _ready ? _send : null,
-          child: Text(
-            _sending ? 'جارٍ التأكيد…' : 'تأكيد التسليم',
-            style: cashierText(
-              15,
-              color: _ready ? Colors.white : CashierColors.muted,
-            ),
-          ),
-        ),
-      ],
+      child: TextField(
+        controller: _code,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+        maxLength: 4,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        style: AppType.work.number(),
+        decoration: appField(context, label: 'الكود: 4 أرقام', error: _problem),
+        onChanged: (_) => setState(() => _problem = null),
+        onSubmitted: (_) => _send(),
+      ),
     );
   }
 }

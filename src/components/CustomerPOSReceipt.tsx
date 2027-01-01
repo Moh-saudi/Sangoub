@@ -38,7 +38,6 @@ export function CustomerPOSReceipt({
     ? { ...givenOrder, deliveryFee: bill.deliveryFee, serviceFee: bill.serviceFee, discount: bill.discount,
         tip: bill.tip, total: bill.total, couponCode: bill.couponCode ?? givenOrder.couponCode }
     : givenOrder;
-  const [view, setView] = useState<'customer' | 'kitchen'>('customer');
   // Extract distinct store IDs from order items
   const storeIdsInOrder = Array.from(
     new Set(order.items.map((item) => item.product.storeId || '27d12743-8106-4ef0-ba3c-84abefdb75d6'))
@@ -49,6 +48,12 @@ export function CustomerPOSReceipt({
   );
 
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // One paper for each part of the road: the kitchen's while it prepares, the
+  // customer's once the order is ready to leave.
+  const storeStage = order.kitchenStatus?.[activeStoreId] || order.orderStatus;
+  const view: PrintTarget = kitchenTicket && !['ready', 'with_courier', 'picked_up', 'delivered', 'cancelled'].includes(storeStage)
+    ? 'kitchen' : 'customer';
 
   // Active Store Object with resilient fallback
   const fallbackStore = {
@@ -279,30 +284,14 @@ export function CustomerPOSReceipt({
     <div ref={rootRef} className="pos-receipt-wrapper flex flex-col items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200" dir="rtl">
       {/* 1. Header Toolbar (Hidden on Print - Only POS Print and Close) */}
       <div className="no-print w-full max-w-[360px] flex items-center justify-between gap-2 mb-3 bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-        {kitchenTicket ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {([['kitchen', 'اطبع البون'], ['customer', 'اطبع الفاتورة']] as const).map(([target, label]) => (
-              <button
-                key={target}
-                type="button"
-                onClick={() => { setView(target); handlePrint(target); }}
-                className="px-3 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
-              >
-                <Printer size={14} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => handlePrint('customer')}
-            className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-2 shadow-xs cursor-pointer active:scale-95"
-          >
-            <Printer size={15} />
-            <span>طباعة الفاتورة</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => handlePrint(view)}
+          className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-black transition flex items-center gap-2 shadow-xs cursor-pointer active:scale-95"
+        >
+          <Printer size={15} />
+          <span>{view === 'kitchen' ? 'اطبع بون المطبخ' : 'اطبع الفاتورة'}</span>
+        </button>
 
         {onClose && (
           <button
@@ -317,23 +306,6 @@ export function CustomerPOSReceipt({
 
       {agentNote && (
         <p role="status" className="no-print w-full max-w-[360px] mb-2 text-center text-xs font-bold text-slate-600">{agentNote}</p>
-      )}
-
-      {kitchenTicket && (
-        <div className="no-print w-full max-w-[360px] grid grid-cols-2 gap-1 p-1 mb-3 bg-slate-100 rounded-xl" role="tablist">
-          {([['customer', 'فاتورة العميل'], ['kitchen', 'بون المطبخ']] as const).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={view === key}
-              onClick={() => setView(key)}
-              className={`h-8 rounded-lg text-xs font-bold transition cursor-pointer ${view === key ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
       )}
 
       {/* 2. Multi-Store Switcher Tabs (Hidden on Print) */}

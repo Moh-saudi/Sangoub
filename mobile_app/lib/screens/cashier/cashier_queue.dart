@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import '../../core/services/cashier_service.dart';
 import '../../widgets/courier_photo.dart';
 import 'cashier_order_parts.dart';
-import 'cashier_style.dart';
+import '../../design/design.dart';
 
 /// The cashier's orders by who must act, not by a screen for each stage.
 enum QueueGroup {
   yours('محتاجة منك دلوقتي'),
+  issue('مستنية رد الإدارة'),
   preparing('بتتحضّر'),
   pickup('المندوب جاي يستلم'),
   payment('مستنية تأكيد الدفع'),
@@ -17,6 +18,9 @@ enum QueueGroup {
   final String title;
 
   static QueueGroup? of(CashierOrder order) => switch (order.stage) {
+    CashierStage.received ||
+    CashierStage.preparing ||
+    CashierStage.ready when order.issueOpen => issue,
     CashierStage.received => order.paymentReady ? yours : payment,
     CashierStage.preparing => preparing,
     CashierStage.ready => order.courierName.isEmpty ? yours : pickup,
@@ -36,7 +40,34 @@ enum QueueGroup {
   }
 }
 
-/// All the store's orders in one list.
+/// The pages the cashier swipes between: everything, then each stage of the
+/// road that is drawn on every order.
+enum QueuePage {
+  all('الكل', 'مفيش طلبات دلوقتي', 'أول ما يوصل طلب هتسمع تنبيه وهيظهر هنا.'),
+  received('جديد', 'مفيش طلبات جديدة', 'أول ما يوصل طلب هتسمع تنبيه.'),
+  preparing('بيتحضّر', 'مفيش طلبات بتتحضّر', 'اقبل طلب جديد وهيظهر هنا.'),
+  ready(
+    'جاهز',
+    'مفيش طلبات جاهزة',
+    'الطلب اللي خلص تحضيره بيستنى المندوب هنا.',
+  ),
+  out('مع المندوب', 'مفيش طلبات مع المناديب', 'الطلب بييجي هنا بعد ما تسلّمه.');
+
+  const QueuePage(this.title, this.empty, this.hint);
+  final String title;
+  final String empty;
+  final String hint;
+
+  bool has(CashierOrder order) => switch (this) {
+    all => QueueGroup.of(order) != null,
+    received => order.stage == CashierStage.received,
+    preparing => order.stage == CashierStage.preparing,
+    ready => order.stage == CashierStage.ready,
+    out => order.stage == CashierStage.withCourier,
+  };
+}
+
+/// The store's orders of one page.
 class CashierQueue extends StatefulWidget {
   const CashierQueue({
     super.key,
@@ -45,11 +76,12 @@ class CashierQueue extends StatefulWidget {
     required this.isBusy,
     required this.onOpen,
     required this.onRefresh,
+    this.page = QueuePage.all,
     this.openId,
-    this.collected = const {},
   });
 
   final List<CashierOrder> orders;
+  final QueuePage page;
   final OrderStep? Function(CashierOrder) stepOf;
   final bool Function(String orderId) isBusy;
   final void Function(CashierOrder) onOpen;
@@ -57,7 +89,6 @@ class CashierQueue extends StatefulWidget {
 
   /// The order open beside the list on a tablet.
   final String? openId;
-  final Map<String, Set<int>> collected;
 
   @override
   State<CashierQueue> createState() => _CashierQueueState();
@@ -68,7 +99,9 @@ class _CashierQueueState extends State<CashierQueue> {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = QueueGroup.sorted(widget.orders);
+    final sorted = QueueGroup.sorted(
+      widget.orders.where(widget.page.has).toList(),
+    );
     final now = DateTime.now();
     final children = <Widget>[];
     for (final group in QueueGroup.values) {
@@ -77,15 +110,18 @@ class _CashierQueueState extends State<CashierQueue> {
           .toList();
       if (orders.isEmpty) continue;
       // Orders that left need nothing: they stay folded.
-      final folds = group == QueueGroup.out;
-      children.add(
-        _GroupTitle(
-          group: group,
-          count: orders.length,
-          open: folds ? _showOut : null,
-          onTap: folds ? () => setState(() => _showOut = !_showOut) : null,
-        ),
-      );
+      final folds = group == QueueGroup.out && widget.page == QueuePage.all;
+      // A page of one group is named by its tab.
+      if (orders.length < sorted.length || widget.page == QueuePage.all) {
+        children.add(
+          _GroupTitle(
+            group: group,
+            count: orders.length,
+            open: folds ? _showOut : null,
+            onTap: folds ? () => setState(() => _showOut = !_showOut) : null,
+          ),
+        );
+      }
       if (folds && !_showOut) continue;
       for (final order in orders) {
         children.add(
@@ -95,7 +131,6 @@ class _CashierQueueState extends State<CashierQueue> {
             step: widget.stepOf(order),
             busy: widget.isBusy(order.id),
             selected: order.id == widget.openId,
-            collected: widget.collected[order.id]?.length ?? 0,
             now: now,
             onOpen: () => widget.onOpen(order),
           ),
@@ -103,33 +138,20 @@ class _CashierQueueState extends State<CashierQueue> {
       }
     }
     return RefreshIndicator(
-      color: CashierColors.orange,
+      color: Palette.primary,
       onRefresh: widget.onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
+        padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.xl),
         children: children.isEmpty
             ? [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 96, 24, 0),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.done_all_rounded,
-                        size: 44,
-                        color: CashierColors.green,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'مفيش طلبات دلوقتي',
-                        style: cashierText(18, weight: FontWeight.w800),
-                      ),
-                      Text(
-                        'أول ما يوصل طلب هتسمع تنبيه وهيظهر هنا.',
-                        textAlign: TextAlign.center,
-                        style: cashierText(14, color: CashierColors.muted),
-                      ),
-                    ],
+                  padding: const EdgeInsets.only(top: 64),
+                  child: AppNotice(
+                    icon: Icons.done_all_rounded,
+                    color: Palette.success,
+                    title: widget.page.empty,
+                    text: widget.page.hint,
                   ),
                 ),
               ]
@@ -159,7 +181,7 @@ class _GroupTitle extends StatelessWidget {
     final yours = group == QueueGroup.yours;
     return InkWell(
       key: ValueKey('cashier-group-${group.name}'),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: Corner.medium,
       onTap: onTap,
       child: Container(
         constraints: BoxConstraints(minHeight: onTap == null ? 0 : 48),
@@ -168,26 +190,22 @@ class _GroupTitle extends StatelessWidget {
           children: [
             Text(
               group.title,
-              style: cashierText(
-                yours ? 18 : 15,
-                weight: FontWeight.w800,
-                color: yours ? CashierColors.ink : CashierColors.muted,
-              ),
+              style: yours
+                  ? AppType.work.title()
+                  : AppType.work.body(color: Palette.muted, strong: true),
             ),
             const SizedBox(width: 8),
             Text(
               '$count',
-              style: cashierText(
-                yours ? 18 : 15,
-                weight: FontWeight.w800,
-                color: yours ? CashierColors.orangeText : CashierColors.muted,
-              ),
+              style: yours
+                  ? AppType.work.title(color: Palette.primaryText)
+                  : AppType.work.body(color: Palette.muted, strong: true),
             ),
             if (open != null) ...[
               const Spacer(),
               Icon(
                 open! ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                color: CashierColors.muted,
+                color: Palette.muted,
               ),
             ],
           ],
@@ -205,7 +223,6 @@ class _OrderTile extends StatelessWidget {
     required this.step,
     required this.busy,
     required this.selected,
-    required this.collected,
     required this.now,
     required this.onOpen,
   });
@@ -214,7 +231,6 @@ class _OrderTile extends StatelessWidget {
   final OrderStep? step;
   final bool busy;
   final bool selected;
-  final int collected;
   final DateTime now;
   final VoidCallback onOpen;
 
@@ -228,26 +244,20 @@ class _OrderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final late = OrderWait.of(order, now) == OrderWait.late;
-    final kitchen = order.printOf(StoreTicket.kitchen)?.outcome;
-    final failed =
-        kitchen == PrintOutcome.failed || kitchen == PrintOutcome.missed;
-    // The list offers the one-tap steps. A preparing order is opened first,
-    // where its items are, and one open beside the list has its step there.
-    final action = selected || order.stage == CashierStage.preparing
-        ? null
-        : step;
+    // An order open beside the list has its step there.
+    final action = selected ? null : step;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: selected ? CashierColors.orangeSoft : Colors.white,
+        color: selected ? Palette.primarySoft : Palette.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: Corner.large,
           side: BorderSide(
             color: late
-                ? CashierColors.red
+                ? Palette.danger
                 : selected
-                ? CashierColors.orange
-                : CashierColors.line,
+                ? Palette.primary
+                : Palette.line,
             width: late || selected ? 1.5 : 1,
           ),
         ),
@@ -264,7 +274,7 @@ class _OrderTile extends StatelessWidget {
                     Text(
                       '#${order.shortNumber}',
                       textDirection: TextDirection.ltr,
-                      style: cashierText(20, weight: FontWeight.w900),
+                      style: AppType.work.number(),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -272,7 +282,7 @@ class _OrderTile extends StatelessWidget {
                         order.customerName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: cashierText(14, color: CashierColors.muted),
+                        style: AppType.work.body(color: Palette.muted),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -282,19 +292,27 @@ class _OrderTile extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   _preview,
-                  maxLines: 2,
+                  // Accepting says all of it is there, so more of it is read.
+                  maxLines: order.stage == CashierStage.received ? 4 : 2,
                   overflow: TextOverflow.ellipsis,
-                  style: cashierText(15),
+                  style: AppType.work.body(),
                 ),
                 if (_hasNotes)
                   Text(
                     'فيه ملاحظات من العميل',
-                    style: cashierText(13, color: CashierColors.amber),
+                    style: AppType.work.note(color: Palette.warning),
                   ),
-                if (failed)
+                if (order.issueOpen && order.issue.isNotEmpty)
                   Text(
-                    'بون المطبخ ما اتطبعش. افتح الطلب واطبعه تاني.',
-                    style: cashierText(13, color: CashierColors.red),
+                    order.issue,
+                    style: AppType.work.note(color: Palette.danger),
+                  ),
+                if (paperFailed(order))
+                  Text(
+                    order.stage == CashierStage.preparing
+                        ? 'بون المطبخ ما اتطبعش. افتح الطلب واطبعه تاني.'
+                        : 'الفاتورة ما اتطبعتش. افتح الطلب واطبعها تاني.',
+                    style: AppType.work.note(color: Palette.danger),
                   ),
                 if (order.courierName.isNotEmpty) ...[
                   const SizedBox(height: 6),
@@ -307,31 +325,31 @@ class _OrderTile extends StatelessWidget {
                           order.courierName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: cashierText(14),
+                          style: AppType.work.body(),
                         ),
                       ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 10),
-                OrderRoad(stage: order.stage),
-                if (order.stage == CashierStage.preparing && collected > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'جهّزت $collected من ${order.items.length}',
-                      style: cashierText(13, color: CashierColors.green),
-                    ),
-                  ),
-                if (action != null) ...[
-                  const SizedBox(height: 12),
-                  CashierActionButton(
-                    label: action.label,
-                    color: action.color,
-                    busy: busy,
-                    onPressed: action.run,
-                  ),
-                ],
+                const SizedBox(height: Gap.m),
+                // The step sits beside the road, so more orders fit.
+                Row(
+                  children: [
+                    Expanded(child: OrderRoad(stage: order.stage)),
+                    if (action != null) ...[
+                      const SizedBox(width: Gap.l),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 200),
+                        child: AppButton(
+                          action.label,
+                          color: action.color,
+                          busy: busy,
+                          onPressed: action.run,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),

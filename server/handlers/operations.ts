@@ -3,6 +3,8 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { portalOrderActions, portalOrders } from '../portalOrders.ts';
 import { merchantTracking, merchantTrackingOverview } from '../merchantTracking.ts';
 import { advanceStoreTicket } from '../storeTicket.ts';
+import { inspectTickets, notifyIssueReported, notifyIssueResolved, notifyItemsRemoved } from '../storeIssues.ts';
+import { removeMissingItems } from '../missingItems.ts';
 import { storePrint, storePrintActions } from '../storePrint.ts';
 import { recordStaffEvent, staffLog, staffLogActions } from '../staffLog.ts';
 import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, readDispatchSettings, storeDispatch, storeDispatchActions } from '../nearbyDispatch.ts';
@@ -119,7 +121,7 @@ export default async function handler(req: any, res: any) {
     ? (Array.isArray(staff?.storeIds) && staff.storeIds.length > 0 ? staff.storeIds : (staff?.storeId ? [staff.storeId] : []))
     : [];
    if (role === 'restaurant' && allowedStoreIds.length > 0) {
-    const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status').in('id',allowedStoreIds);
+    const {data,error} = await supabaseAdminClient().from('stores').select('id,name,category,status,logo_url,logo_key,logo').in('id',allowedStoreIds);
     if (error) throw new AdminError(503,'تعذر قراءة المتجر.');
     const fetched = Array.isArray(data) ? data : [];
     const orderMap = new Map(fetched.map((row: any) => [row.id, row]));
@@ -127,7 +129,7 @@ export default async function handler(req: any, res: any) {
     store = stores[0] || fetched[0] || null;
    }
    return res.status(200).json({uid:actor.uid,role,duty:role==='restaurant'?staff?.duty||'manager':null,storeId:staff?.storeId||null,storeIds:allowedStoreIds,
-    store:store?{id:store.id,name:store.name,category:store.category,status:store.status,preparationType:store.category==='supermarket'?'picking':'kitchen'}:null,
+    store:store?{id:store.id,name:store.name,logoUrl:store.logo_url||store.logo_key||store.logo||null,category:store.category,status:store.status,preparationType:store.category==='supermarket'?'picking':'kitchen'}:null,
     stores:stores.map((s: any)=>({id:s.id,name:s.name,category:s.category,status:s.status,preparationType:s.category==='supermarket'?'picking':'kitchen'})),
     courierStatus:role==='courier'?staff?.courierStatus||null:null,courierApprovalError:role==='courier'?courierApprovalError(staff,context.profile):null,
     displayName:context.profile?.full_name||actor.name||'',needsVerification:!context.verified,
@@ -460,10 +462,22 @@ export default async function handler(req: any, res: any) {
   if (input.action==='inspect') {
    requireOperationalAccess(context);
    if (role!=='admin') throw new AdminError(403,'المتابعة الشاملة للإدارة فقط.');
-   if (!/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
-   const {data,error} = await supabaseAdminClient().from('order_fulfillments').select('*').eq('order_id',input.orderId);
-   if (error) throw new AdminError(503,'تعذر تحميل تذاكر الطلب.');
-   return res.status(200).json({tickets:data||[]});
+   if (input.orderId!==undefined && !/^[0-9a-f-]{36}$/i.test(input.orderId||'')) throw new AdminError(400,'معرّف الطلب غير صالح.');
+   return res.status(200).json({tickets:await inspectTickets(input.orderId)});
+  }
+  if (input.action==='remove-missing-items') {
+   requireOperationalAccess(context);
+   if (role!=='admin') throw new AdminError(403,'تعديل الطلب للإدارة فقط.');
+   validId(input.orderId);
+   validId(input.storeId);
+   const change = await removeMissingItems(input, actor.uid);
+   if (input.preview !== true) {
+    const notice = notifyItemsRemoved(input.orderId, input.storeId, change)
+      .catch(error => console.warn('Removed items notification failed:', error));
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
+   }
+   return res.status(200).json({ok:true,oldTotal:change.oldTotal,total:change.total,names:change.names});
   }
   if (['prepare','report-issue','resolve-issue'].includes(input.action)) {
    requireOperationalAccess(context);
@@ -494,6 +508,12 @@ export default async function handler(req: any, res: any) {
      if (req.waitUntil) req.waitUntil(notifyCouriers);
      else await notifyCouriers;
     }
+   } else {
+    const notify = input.action === 'report-issue' ? notifyIssueReported : notifyIssueResolved;
+    const notice = notify(input.orderId, input.storeId, input.reason.trim())
+      .catch(error => console.warn('Order issue notification failed:', error));
+    if (req.waitUntil) req.waitUntil(notice);
+    else await notice;
    }
 
    return res.status(200).json(data||{ok:true});

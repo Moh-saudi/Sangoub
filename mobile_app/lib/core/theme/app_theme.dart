@@ -31,9 +31,17 @@ class AppTheme {
     // does not enlarge it (a smaller one still applies).
     final platform = media.textScaler.clamp(maxScaleFactor: 1.0);
     return MediaQuery(
-      data: media.copyWith(textScaler: _CompactTextScaler(platform)),
+      data: media.copyWith(
+        textScaler: _CompactTextScaler(platform, media.textScaler),
+      ),
       child: child,
     );
+  }
+
+  /// The phone's own text setting, before [compactTypography] shrank it.
+  static TextScaler systemTextScaler(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return scaler is _CompactTextScaler ? scaler.system : scaler;
   }
 
   static ThemeData get lightTheme {
@@ -168,11 +176,14 @@ class AppTheme {
 }
 
 class _CompactTextScaler extends TextScaler {
-  const _CompactTextScaler(this.platform);
+  const _CompactTextScaler(this.platform, this.system);
 
   static const _appTextFactor = 0.88;
 
   final TextScaler platform;
+
+  /// What the phone asks for, larger sizes included.
+  final TextScaler system;
 
   @override
   double scale(double fontSize) {
@@ -192,8 +203,10 @@ class _CompactTextScaler extends TextScaler {
 
   @override
   bool operator ==(Object other) =>
-      other is _CompactTextScaler && other.platform == platform;
+      other is _CompactTextScaler &&
+      other.platform == platform &&
+      other.system == system;
 
   @override
-  int get hashCode => platform.hashCode;
+  int get hashCode => Object.hash(platform, system);
 }

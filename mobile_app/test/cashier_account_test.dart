@@ -128,9 +128,8 @@ void main() {
     _phone(tester);
     await tester.pumpWidget(_screen(_Notifications(), _Location()));
     await tester.pumpAndSettle();
-    expect(find.text('كاشير هايبر وان'), findsOneWidget);
-    expect(find.text('هايبر وان'), findsOneWidget);
-    expect(find.text('كاشير'), findsOneWidget);
+    // The name, and the role with the store under it.
+    expect(find.text('كاشير هايبر وان'), findsNWidgets(2));
     await tester.scrollUntilVisible(
       find.text('سنجوب - الإصدار 1.0.13 (40)'),
       200,
