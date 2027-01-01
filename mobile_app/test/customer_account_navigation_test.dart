@@ -208,7 +208,8 @@ void main() {
         }
         final payload = switch (request.url.path) {
           '/rest/v1/delivery_service_coverage' =>
-            '{"config":{"strictMode":true,"outsideMessage":"خارج النطاق","zones":[]}}',
+            '{"config":{"strictMode":true,"outsideMessage":"خارج النطاق","zones":['
+                '{"active":true,"name":"العاصمة","type":"circle","center":[30.025,31.725],"radiusMeters":3000}]}}',
           '/rest/v1/customer_addresses' => jsonEncode(savedAddressRows),
           _ => throw StateError('Unexpected account test request'),
         };
@@ -415,6 +416,9 @@ void main() {
       final save = find.text('تأكيد وحفظ عنوان التوصيل');
       await tester.ensureVisible(save);
       await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(auth.addressWrites, 0);
+      await tester.tap(find.text('أيوه، ده مكاني'));
       await tester.pumpAndSettle();
       expect(auth.addressWrites, 1);
       expect(find.text('تعذّر حفظ العنوان. حاول مرة أخرى.'), findsOneWidget);

@@ -473,19 +473,26 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
     if (!_canConfirm) return;
     final address = _uniqueAddress([_address.text]);
     final details = _details.text.trim();
-    final chosen = _point ?? _center;
-    final result = (
-      address: address,
-      details: details,
-      lat: chosen.latitude,
-      lng: chosen.longitude,
-    );
     if (address.length < 5) {
       setState(
         () => _addressError = 'اكتب اسم الشارع والمنطقة وتفاصيل التوصيل.',
       );
       return;
     }
+    // The map opens on a fixed spot. Until the customer picks a point, that
+    // spot is not where they live: the fee and the courier would follow it.
+    if (_point == null) {
+      final confirmed = await _askIfPinIsRight();
+      if (!mounted || !confirmed) return;
+      setState(() => _point ??= _center);
+    }
+    final chosen = _point!;
+    final result = (
+      address: address,
+      details: details,
+      lat: chosen.latitude,
+      lng: chosen.longitude,
+    );
     final save = widget.saveAccountAddress;
     if (save != null) {
       setState(() {
@@ -515,6 +522,33 @@ class _DeliveryLocationDialogState extends State<_DeliveryLocationDialog> {
       Navigator.of(context).pop(result);
     }
   }
+
+  Future<bool> _askIfPinIsRight() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('الدبوس على مكانك بالظبط؟'),
+            content: const Text(
+              'لسه ما حددتش مكانك على الخريطة. المندوب هيوصل لمكان الدبوس، '
+              'ورسوم التوصيل بتتحسب عليه.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('أيوه، ده مكاني'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _orange),
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('هحدد مكاني'),
+              ),
+            ],
+          ),
+        ),
+      ) ??
+      false;
 
   Future<void> _showMapLicense() async {
     if (_saving) return;
