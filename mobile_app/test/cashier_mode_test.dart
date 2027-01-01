@@ -373,6 +373,7 @@ void main() {
           duty: 'cashier',
           storeId: _store,
           storeName: 'الشبراوي',
+          storeLogo: 'assets/images/sangoub_market_logo.jpg',
         ),
         controller: controller,
         ring: () async {},
@@ -681,6 +682,10 @@ void main() {
     );
     // The store and the cashier are in the header.
     expect(find.byType(StoreLogo), findsOneWidget);
+    expect(
+      tester.widget<StoreLogo>(find.byType(StoreLogo)).url,
+      'assets/images/sangoub_market_logo.jpg',
+    );
     expect(find.text('الشبراوي'), findsOneWidget);
     expect(find.text('الكاشير: سارة محمود'), findsOneWidget);
     await shot(tester, 'cashier_header');
