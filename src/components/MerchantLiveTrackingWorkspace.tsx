@@ -27,12 +27,13 @@ import {
 } from 'lucide-react';
 import type { Coordinates, Order, Store } from '../types';
 import { authenticatedApi } from '../lib/authenticatedApi';
-import { courierPin } from '../lib/courierPin';
+import { courierPhotoOrDefault, courierPin } from '../lib/courierPin';
 import { OSM_CONFIG } from '../services/osmRouting';
 import { useOrderTracking } from '../services/useOrderTracking';
 import { useOsmRoute } from '../services/useOsmRoute';
 import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import { formatEGP } from '../utils/orderCalculations';
+import { CourierAvatar } from './CourierAvatar';
 import { MerchantAutoDispatch } from './NearbyCourierDispatch';
 import { resolveDistrictCoordinates } from './OrderMap';
 import { TrackingMap } from './TrackingMap';
@@ -287,14 +288,12 @@ function SelectedOrderDetailPane({
   const [handoverBusy, setHandoverBusy] = useState(false);
   const [handoverMsg, setHandoverMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [itemsExpanded, setItemsExpanded] = useState(true);
-  const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
     setSelectedCourierId(order.courierId || '');
     setIsReassigning(false);
     setHandoverCode('');
     setHandoverMsg(null);
-    setAvatarFailed(false);
   }, [order.id, order.courierId]);
 
   const customerName = cleanCustomerName(order.profileName, order.phone);
@@ -481,16 +480,7 @@ function SelectedOrderDetailPane({
           {order.courierId ? (
             <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs min-w-0">
               <div className="relative shrink-0">
-                {courierAvatar && !avatarFailed ? (
-                  <img
-                    src={courierAvatar}
-                    alt={courierName}
-                    onError={() => setAvatarFailed(true)}
-                    className="w-5 h-5 rounded-full object-cover border border-slate-200"
-                  />
-                ) : (
-                  <Bike size={14} className="text-orange-600" />
-                )}
+                <CourierAvatar url={courierAvatar} className="h-7 w-7 border border-slate-200" />
                 {overviewCourier?.pushReachability && (
                   <span
                     title={
@@ -941,7 +931,7 @@ function MerchantOverviewMap({
       label.textContent = c.activeOrderNumber
         ? `${c.name} · طلب #${c.activeOrderNumber}`
         : `${c.name} · ${c.isLive ? 'متاح الآن' : 'غير متصل'}`;
-      const marker = L.marker(pt, { icon: overviewPin(kind, c.name, c.avatarUrl), zIndexOffset: 300 })
+      const marker = L.marker(pt, { icon: overviewPin(kind, c.name, courierPhotoOrDefault(c.avatarUrl)), zIndexOffset: 300 })
         .bindTooltip(label, { direction: 'top', offset: [0, -16] })
         .addTo(group);
       if (c.activeOrderId) {

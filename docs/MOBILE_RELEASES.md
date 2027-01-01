@@ -134,5 +134,5 @@ When preparing the next iOS / TestFlight release:
     - No SQL migration is needed.
 12. **Couriers appear with their own photo (added after `1.0.14+47`, needs the next build):**
     - Cashier: in the courier list, on both maps, on the tracking card and on the order itself. Customer: on the route map.
-    - A courier without a photo, or whose photo does not load, keeps the scooter icon. Couriers add the photo in the app's profile tab.
+    - A courier without a photo, or whose photo does not load, appears as the Sangoub squirrel with a helmet (`assets/images/courier_default.webp`). Couriers add the photo in the app's profile tab.
     - The server sends the address as `avatarUrl` / `courierAvatarUrl`. No SQL migration is needed.

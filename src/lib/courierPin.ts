@@ -1,6 +1,13 @@
+/** Shown for a courier without a photo of his own. */
+export const DEFAULT_COURIER_PHOTO = '/assets/sangoub/courier-default.webp';
+
+/** The photo to show for a courier on a map. */
+export const courierPhotoOrDefault = (url?: string | null) =>
+  url && url.startsWith('https://') ? url : DEFAULT_COURIER_PHOTO;
+
 /**
- * A round map pin with the courier's own photo over its icon. The icon stays
- * underneath, so it shows when there is no photo or it does not load. The
+ * A round map pin, with a photo over its icon when one is given. A photo that
+ * does not load gives way to the default one, and that one to the icon. The
  * address is set as a property, never written into HTML: couriers choose it.
  */
 export function courierPin(
@@ -11,7 +18,7 @@ export function courierPin(
 ): HTMLElement {
   const holder = document.createElement('div');
   holder.innerHTML = html;
-  if (!photo || !photo.startsWith('https://')) return holder;
+  if (!photo) return holder;
   const pin = holder.firstElementChild as HTMLElement;
   const before = pin.getAttribute('style') || '';
   const image = document.createElement('img');
@@ -20,6 +27,10 @@ export function courierPin(
   image.style.cssText =
     'position:absolute;inset:0;width:100%;height:100%;max-width:none;border-radius:9999px;object-fit:cover;';
   image.addEventListener('error', () => {
+    if (photo !== DEFAULT_COURIER_PHOTO && image.getAttribute('src') === photo) {
+      image.src = DEFAULT_COURIER_PHOTO;
+      return;
+    }
     image.remove();
     pin.setAttribute('style', before);
   });

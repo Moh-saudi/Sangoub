@@ -228,7 +228,6 @@ class _OrderRouteMapState extends State<OrderRouteMap> {
                               url: order.courierAvatarUrl,
                               color: const Color(0xFF059669),
                               size: 42,
-                              icon: Icons.two_wheeler_outlined,
                             ),
                           ),
                         ),

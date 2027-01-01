@@ -19,7 +19,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { authenticatedApi } from '../lib/authenticatedApi';
-import { courierPin } from '../lib/courierPin';
+import { courierPhotoOrDefault, courierPin } from '../lib/courierPin';
 import { supabase } from '../lib/supabase';
 import { OSM_CONFIG, type Coordinates } from '../services/osmRouting';
 import { subscribeCourierLocation } from '../services/subscribeCourierLocation';
@@ -44,6 +44,7 @@ import {
   readServiceZonesConfig,
   type ServiceZonesConfig,
 } from '../utils/serviceZones';
+import { CourierAvatar } from './CourierAvatar';
 import type { OperationsCourier } from './OperationsDashboard';
 
 type CourierLocationStatus = 'ok' | 'gps_off' | 'permission_denied' | 'unknown';
@@ -834,7 +835,7 @@ export function CouriersLiveMap({
         const status = statusOf(c);
         const marker = L.marker([cluster.lat, cluster.lng], {
           zIndexOffset: c.id === selectedCourierId ? 500 : 400 - STATUS_ORDER.indexOf(status) * 40,
-          icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId, c.avatarUrl),
+          icon: makeCourierMarkerIcon(status, c.vehicleType, c.id === selectedCourierId, courierPhotoOrDefault(c.avatarUrl)),
         });
 
         const tooltipEl = document.createElement('div');
@@ -1168,16 +1169,7 @@ export function CouriersLiveMap({
           onClick={() => handleSelectCourier(c)}
           className={`flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-right transition-colors hover:bg-[#F8FAFC] ${focusRing}`}
         >
-          {c.avatarUrl ? (
-            <img src={c.avatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
-          ) : (
-            <span
-              aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#edf2f3] text-sm font-bold text-[#0F172A]"
-            >
-              {cName.charAt(0)}
-            </span>
-          )}
+          <CourierAvatar url={c.avatarUrl} className="h-9 w-9" />
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-3">
               <strong className="truncate text-sm font-bold text-[#0F172A]">{cName}</strong>

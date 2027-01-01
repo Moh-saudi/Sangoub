@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bike, Check, MapPin, RotateCw } from 'lucide-react';
 import { authenticatedApi } from '../lib/authenticatedApi';
+import { CourierAvatar } from './CourierAvatar';
 
 const actionButton = 'min-h-11 rounded-xl bg-[#a83800] px-4 text-sm font-bold text-white disabled:opacity-50';
 const secondaryButton = 'min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-800 disabled:opacity-50';
@@ -23,17 +24,6 @@ type NearbyList = {
   search?: { status: 'searching' | 'finished' | 'exhausted'; round: number; startedAt: string } | null;
   couriers: Candidate[];
 };
-
-function CandidatePhoto({ url }: { url?: string | null }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-orange-50 text-[#a83800]">
-      {url && !failed
-        ? <img src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />
-        : <Bike size={20} aria-hidden="true" />}
-    </span>
-  );
-}
 
 export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
   const [result, setResult] = useState<NearbyList>();
@@ -92,7 +82,7 @@ export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
       {result?.couriers.map(courier => (
         <div key={courier.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
           <div className="flex min-w-0 items-center gap-3 text-sm">
-            <CandidatePhoto key={courier.avatarUrl || ''} url={courier.avatarUrl} />
+            <CourierAvatar url={courier.avatarUrl} className="h-11 w-11" />
             <div className="min-w-0">
               <p className="font-bold">{courier.name || 'مندوب سنجوب'}</p>
               <p className="flex items-center gap-1 text-slate-600"><MapPin size={14} aria-hidden="true" /> نحو {number.format(courier.distanceMeters)} متر</p>

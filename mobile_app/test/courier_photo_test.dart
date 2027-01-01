@@ -14,6 +14,9 @@ import 'bundled_fonts.dart';
 
 const _shots = bool.fromEnvironment('VOLT_SHOTS');
 
+/// The Sangoub courier, shown in place of a missing photo.
+final _defaults = find.image(const AssetImage(CourierPhoto.defaultAsset));
+
 class _Service extends CashierService {
   _Service(this.state) : super(token: () async => 'token');
   final DispatchState state;
@@ -85,22 +88,23 @@ void main() {
     expect(position.avatarUrl, photo);
   });
 
-  testWidgets('no photo, or one that does not load, shows the scooter', (
-    tester,
-  ) async {
-    for (final url in [null, '', 'data:image/png;base64,AAAA']) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: CourierPhoto(key: UniqueKey(), url: url, color: Colors.orange),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byIcon(Icons.delivery_dining_rounded), findsOneWidget);
-    }
-  });
+  testWidgets(
+    'no photo, or one that does not load, shows the Sangoub courier',
+    (tester) async {
+      for (final url in [null, '', 'data:image/png;base64,AAAA']) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CourierPhoto(key: UniqueKey(), url: url),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(_defaults, findsOneWidget);
+      }
+    },
+  );
 
   testWidgets('the cashier sees the courier himself in the list, on the map '
       'and on his way', (tester) async {
@@ -125,6 +129,12 @@ void main() {
     Future<void> show(DispatchState state, String shot) async {
       await tester.pumpWidget(_screen(state));
       await tester.pump();
+      await tester.runAsync(
+        () => precacheImage(
+          const AssetImage(CourierPhoto.defaultAsset),
+          tester.element(find.byType(CourierPickerScreen)),
+        ),
+      );
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
@@ -173,7 +183,7 @@ void main() {
       ),
       'courier_photos_list',
     );
-    // Two photos, each in the list and on the map; the third has the icon.
+    // Two photos, each in the list and on the map; the third has the default.
     expect(find.byType(CourierPhoto), findsNWidgets(6));
     expect(
       find.descendant(
@@ -182,7 +192,7 @@ void main() {
       ),
       findsNWidgets(4),
     );
-    expect(find.byIcon(Icons.delivery_dining_rounded), findsNWidgets(2));
+    expect(_defaults, findsNWidgets(2));
 
     await tester.pumpWidget(const SizedBox());
     await show(
@@ -203,7 +213,7 @@ void main() {
       'courier_photos_tracking',
     );
     expect(find.byType(CourierPhoto), findsNWidgets(2));
-    expect(find.byIcon(Icons.delivery_dining_rounded), findsNothing);
+    expect(_defaults, findsNothing);
     await tester.pumpWidget(const SizedBox());
     FlutterError.onError = report;
   });
