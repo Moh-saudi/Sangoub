@@ -22,6 +22,7 @@ import '../../models/user_model.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/checkout_totals.dart';
 import '../../widgets/checkout_payment_methods.dart';
+import '../../widgets/complete_order_details_sheet.dart';
 import '../../widgets/confirm_delivery_address_sheet.dart';
 import '../../widgets/delivery_location_dialog.dart';
 import '../auth/login_screen.dart';
@@ -691,7 +692,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         throw const ApiRequestException('تغيّر الحساب. أعد مراجعة الطلب.');
       }
       final profileName = customer?.name ?? '';
-      final phone = customer?.phone ?? '';
+      final phone = normalizeOrderPhone(customer?.phone ?? '');
 
       final ministry = cart.selectedMinistry.isNotEmpty
           ? cart.selectedMinistry
@@ -1305,6 +1306,12 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     );
     if (context.mounted && context.read<AuthProvider>().isAuthenticated) {
       await _loadSavedAddresses();
+      if (!mounted) return;
+      final customer = this.context.read<AuthProvider>().currentUser;
+      if (customer != null &&
+          missingOrderDetails(customer, this.context.read<CartProvider>()).any) {
+        await _completeDetails();
+      }
     }
   }
 
@@ -1312,45 +1319,28 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     context,
   ).push<void>(MaterialPageRoute(builder: (_) => const AccountInfoScreen()));
 
-  Future<void> _openPhoneQuickSheet(
-    BuildContext context,
-    AuthProvider auth,
-  ) async {
-    final customer = auth.currentUser;
-    if (customer == null) return;
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _QuickPhoneSheet(
-        initialPhone: customer.phone,
-        onSave: (normalizedPhone) => auth.updateCustomerProfile(
-          fullName: customer.name,
-          phone: normalizedPhone,
-        ),
-      ),
+  /// Asks in one window for whatever a new customer has not registered yet.
+  /// The order is not sent from there: the delivery fee follows the address,
+  /// so the customer sees the new total first.
+  Future<void> _completeDetails() async {
+    final cart = context.read<CartProvider>();
+    final saved = await showCompleteOrderDetailsSheet(
+      context,
+      pickAddress: () => _editCheckoutAddress(cart),
     );
-    if (saved == true && mounted) {
-      setState(() {
-        if (_checkoutError != null &&
-            (_checkoutError!.contains('هاتف') ||
-                _checkoutError!.contains('موبايل'))) {
-          _checkoutError = null;
-        }
-      });
-      ScaffoldMessenger.of(this.context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم حفظ رقم الهاتف في حسابك.',
-              style: GoogleFonts.cairo(),
-            ),
-            backgroundColor: const Color(0xFF059669),
+    if (!saved || !mounted) return;
+    setState(() => _checkoutError = null);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم حفظ بياناتك. راجع الإجمالي ثم أكّد الطلب.',
+            style: GoogleFonts.cairo(),
           ),
-        );
-    }
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
   }
 
   Widget _customerCard(
@@ -1358,7 +1348,10 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     AuthProvider auth,
     UserModel customer,
   ) {
-    final hasPhone = customer.phone.trim().isNotEmpty;
+    final hasPhone = !missingOrderDetails(
+      customer,
+      context.read<CartProvider>(),
+    ).phone;
     return _surface(
       color: hasPhone ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
       border: hasPhone ? const Color(0xFFA7F3D0) : const Color(0xFFFCD34D),
@@ -1403,7 +1396,7 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
           if (!hasPhone)
             _compactButton(
               'إضافة رقم الهاتف',
-              () => _openPhoneQuickSheet(context, auth),
+              _completeDetails,
               minHeight: 34,
             )
           else
@@ -1887,10 +1880,10 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final pricing = displayed.pricing;
     final customer = auth.currentUser;
     final guest = customer == null;
-    final needsPhone = !guest && customer.phone.trim().isEmpty;
-    final needsLocation =
-        !guest &&
-        (cart.selectedLatitude == null || cart.selectedLongitude == null);
+    final missing = guest ? null : missingOrderDetails(customer, cart);
+    final needsPhone = missing?.phone ?? false;
+    final needsLocation = missing?.address ?? false;
+    final needsDetails = missing?.any ?? false;
     final isCard = _selectedPaymentMethod == 'geidea';
 
     String? bannerText;
@@ -1900,12 +1893,10 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
 
     if (_checkoutError case final message?) {
       bannerText = message;
-      if (needsPhone ||
-          message.contains('هاتف') ||
-          message.contains('موبايل')) {
+      if (needsPhone) {
         bannerActionLabel = 'إضافة رقم الهاتف';
         bannerActionKey = const ValueKey('checkout-banner-phone-btn');
-        bannerAction = () => _openPhoneQuickSheet(context, auth);
+        bannerAction = _completeDetails;
       } else if (needsLocation ||
           message.contains('موقع') ||
           message.contains('الخريطة')) {
@@ -1913,11 +1904,16 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         bannerActionKey = const ValueKey('checkout-banner-location-btn');
         bannerAction = () => _editCheckoutAddress(cart);
       }
+    } else if (needsPhone && needsLocation) {
+      bannerText = 'سجّل رقم موبايلك وعنوان التوصيل لإرسال الطلب.';
+      bannerActionLabel = 'تسجيل البيانات';
+      bannerActionKey = const ValueKey('checkout-banner-details-btn');
+      bannerAction = _completeDetails;
     } else if (needsPhone) {
       bannerText = 'أضف رقم هاتفك للتواصل معك عند التوصيل.';
       bannerActionLabel = 'إضافة رقم الهاتف';
       bannerActionKey = const ValueKey('checkout-banner-phone-btn');
-      bannerAction = () => _openPhoneQuickSheet(context, auth);
+      bannerAction = _completeDetails;
     } else if (needsLocation) {
       bannerText =
           'حدد موقع التوصيل على الخريطة لحساب رسوم التوصيل حسب المنطقة.';
@@ -1930,17 +1926,15 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
         ? (_openingPayment ? 'جارٍ فتح الدفع…' : 'جارٍ مراجعة السعر…')
         : guest
         ? 'تسجيل الدخول للمتابعة'
-        : needsPhone
-        ? 'أدخل رقم الهاتف لتأكيد الطلب'
+        : needsDetails
+        ? 'أكمل بياناتك لإرسال الطلب'
         : isCard
         ? 'متابعة الدفع'
         : 'تأكيد وإرسال الطلب';
     final onTap = guest
         ? () => _loginForCart(context)
-        : needsPhone
-        ? () => _openPhoneQuickSheet(context, auth)
-        : needsLocation
-        ? () => _editCheckoutAddress(cart)
+        : needsDetails
+        ? _completeDetails
         : _processCheckout;
     Widget legal(String label, String path) => InkWell(
       onTap: () => Navigator.push(
@@ -2168,7 +2162,8 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
     final storeName = store?.name ?? 'المتجر';
     final displayed = _displayPricing(cart, store);
     final customer = auth.currentUser;
-    final needsPhone = customer != null && customer.phone.trim().isEmpty;
+    final needsPhone =
+        customer != null && missingOrderDetails(customer, cart).phone;
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(
@@ -2200,191 +2195,6 @@ class _CheckoutInvoiceScreenState extends State<CheckoutInvoiceScreen> {
           if (MediaQuery.viewInsetsOf(context).bottom == 0)
             _footer(context, cart, auth, displayed),
         ],
-      ),
-    );
-  }
-}
-
-class _QuickPhoneSheet extends StatefulWidget {
-  const _QuickPhoneSheet({required this.initialPhone, required this.onSave});
-
-  final String initialPhone;
-  final Future<void> Function(String normalizedPhone) onSave;
-
-  @override
-  State<_QuickPhoneSheet> createState() => _QuickPhoneSheetState();
-}
-
-class _QuickPhoneSheetState extends State<_QuickPhoneSheet> {
-  static final _egyptianMobile = RegExp(r'^01[0125]\d{8}$');
-
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialPhone,
-  );
-  String? _error;
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  String _normalizePhone(String raw) {
-    final buffer = StringBuffer();
-    for (final rune in raw.runes) {
-      if (rune >= 0x0660 && rune <= 0x0669) {
-        buffer.writeCharCode(0x30 + (rune - 0x0660));
-      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
-        buffer.writeCharCode(0x30 + (rune - 0x06F0));
-      } else {
-        buffer.writeCharCode(rune);
-      }
-    }
-    var digits = buffer.toString().replaceAll(RegExp(r'[^\d+]'), '');
-    if (digits.startsWith('+20')) {
-      digits = '0${digits.substring(3)}';
-    } else if (digits.startsWith('20') && digits.length == 12) {
-      digits = '0${digits.substring(2)}';
-    }
-    return digits.replaceAll('+', '');
-  }
-
-  Future<void> _submit() async {
-    if (_saving) return;
-    final normalized = _normalizePhone(_controller.text.trim());
-    if (!_egyptianMobile.hasMatch(normalized)) {
-      setState(() {
-        _error = 'أدخل رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).';
-      });
-      return;
-    }
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await widget.onSave(normalized);
-      if (mounted) Navigator.of(context).pop(true);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _error = 'تعذر حفظ رقم الهاتف. تحقق من الاتصال وحاول مرة أخرى.';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'إضافة رقم الهاتف',
-                    style: GoogleFonts.cairo(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: _saving
-                      ? null
-                      : () => Navigator.of(context).pop(false),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            Text(
-              'سيُحفظ الرقم في حسابك للتواصل معك عند التوصيل.',
-              style: GoogleFonts.cairo(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              enabled: !_saving,
-              keyboardType: TextInputType.phone,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.start,
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                hintText: '01xxxxxxxxx',
-                prefixIcon: const Icon(Icons.phone_outlined),
-                errorText: _error,
-                filled: true,
-                fillColor: const Color(0xFFF8FAFC),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: AppColors.primary,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton(
-              key: const ValueKey('checkout-save-phone-btn'),
-              onPressed: _saving ? null : _submit,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(double.infinity, 46),
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Text(
-                      'حفظ رقم الهاتف',
-                      style: GoogleFonts.cairo(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-            ),
-          ],
-        ),
       ),
     );
   }

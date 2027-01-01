@@ -139,3 +139,6 @@ When preparing the next iOS / TestFlight release:
 13. **An untouched map pin is no longer saved silently (added after `1.0.14+47`, needs the next build):**
     - The address window opens on a fixed spot in the capital. A customer who typed an address without choosing a point had that spot saved as their location; the fee and the courier followed it. The window now asks «الدبوس على مكانك بالظبط؟» first.
     - Nothing is asked after the customer moves the map, picks a search result or uses GPS, or when the address already has a point.
+14. **One window for a new customer's missing details (added after `1.0.14+47`, needs the next build):**
+    - Checkout now says what is missing and opens one window for it: name (when the sign-in gave none), mobile number and delivery address. It opens on the order button, and by itself right after signing in from the cart.
+    - The order is not sent from that window: the delivery fee follows the address, so the customer returns to the cart and confirms the new total. Nothing missing, nothing asked.
