@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../design/tokens.dart';
 import 'app_image.dart';
 
 /// The courier's own photo in a circle. The Sangoub courier takes its place
@@ -57,11 +58,7 @@ class CourierPhoto extends StatelessWidget {
         color: ring,
         shape: BoxShape.circle,
         boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 6,
-            offset: Offset(0, 2),
-          ),
+          BoxShadow(color: Palette.shade, blurRadius: 6),
         ],
       ),
       child: photo,

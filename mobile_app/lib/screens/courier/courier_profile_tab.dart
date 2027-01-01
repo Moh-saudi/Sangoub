@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:permission_handler/permission_handler.dart' show openAppSettings;
+import 'package:permission_handler/permission_handler.dart'
+    show openAppSettings;
 
 import '../../core/services/cloudflare_r2_service.dart';
 import '../../core/services/courier_profile.dart';
 import '../../core/services/notification_service.dart';
+import '../../design/design.dart';
 import '../../providers/courier_controller.dart';
-import '../../widgets/app_image.dart';
+import '../../widgets/courier_photo.dart';
 import 'courier_ui.dart';
 
 /// This phone's notification switches; tests replace it.
@@ -124,15 +126,19 @@ class _CourierProfileTabState extends State<CourierProfileTab>
     setState(() => _changingPush = false);
     if (saved) {
       setState(() => _pushOn = enabled);
-      _say(enabled ? 'الإشعارات تعمل على هذا الهاتف.' : 'أوقفت الإشعارات على هذا الهاتف.');
+      _say(
+        enabled
+            ? 'الإشعارات شغالة على الموبايل ده.'
+            : 'الإشعارات وقفت على الموبايل ده.',
+      );
     } else {
       await _loadPush();
       if (!mounted) return;
       if (enabled && _pushOn != true) {
-        _say('اسمح بإشعارات سنجوب من إعدادات الهاتف.', error: true);
+        _say('اسمح بإشعارات سنجوب من إعدادات الموبايل.', error: true);
         await widget.notifications.openPhoneSettings();
       } else if (!enabled && _pushOn == true) {
-        _say('تعذر إيقاف الإشعارات. أعد المحاولة.', error: true);
+        _say('الإشعارات ماوقفتش. جرّب تاني.', error: true);
       }
     }
     widget.onPushChanged?.call();
@@ -154,18 +160,21 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       if (saved) _muted = muted;
     });
     if (saved) {
-      _say(muted ? 'ستظهر الإشعارات بدون صوت.' : 'عاد صوت الإشعارات.');
+      _say(muted ? 'الإشعارات هتظهر من غير صوت.' : 'صوت الإشعارات رجع.');
     } else {
-      _say('تعذر حفظ الاختيار. تحقق من الإنترنت وأعد المحاولة.', error: true);
+      _say('الاختيار ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.', error: true);
     }
   }
 
   Future<void> _setWorking(bool working) async {
     final saved = await widget.controller.setWorking(working);
     if (saved) {
-      _say(working ? 'بدأت العمل.' : 'أوقفت العمل.');
+      _say(working ? 'بدأت الشغل.' : 'وقّفت الشغل.');
     } else {
-      _say(widget.controller.error ?? 'تعذر حفظ حالة العمل.', error: true);
+      _say(
+        widget.controller.error ?? 'الحالة ما اتحفظتش. جرّب تاني.',
+        error: true,
+      );
     }
   }
 
@@ -208,31 +217,28 @@ class _CourierProfileTabState extends State<CourierProfileTab>
   Future<void> _pickAvatar() async {
     final owner = widget.userId;
     if (owner == null || _uploading) return;
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (sheet) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt_outlined),
-                title: const Text('التقاط صورة'),
-                onTap: () => Navigator.pop(sheet, ImageSource.camera),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('اختيار من الصور'),
-                onTap: () => Navigator.pop(sheet, ImageSource.gallery),
-              ),
-            ],
-          ),
+    final source = await showAppSheet<ImageSource>(
+      context,
+      builder: (sheet) => AppSheet(
+        title: 'صورتك',
+        onClose: () => Navigator.pop(sheet),
+        first: AppButton(
+          'الكاميرا',
+          icon: Icons.photo_camera_rounded,
+          onPressed: () => Navigator.pop(sheet, ImageSource.camera),
+        ),
+        second: AppButton.outlined(
+          'الصور',
+          icon: Icons.photo_library_rounded,
+          onPressed: () => Navigator.pop(sheet, ImageSource.gallery),
+        ),
+        child: Text(
+          'خليها واضحة لوشك. الكاشير والعميل بيعرفوك منها.',
+          style: AppType.work.body(color: Palette.body),
         ),
       ),
     );
     if (source == null || !mounted) return;
-    final overlay = courierOverlay(context);
     try {
       final picked = await ImagePicker().pickImage(
         source: source,
@@ -245,7 +251,9 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       final url = await CloudflareR2Service.uploadUserAvatar(
         imageBytes: await picked.readAsBytes(),
         userId: owner,
-        contentType: picked.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
+        contentType: picked.name.toLowerCase().endsWith('.png')
+            ? 'image/png'
+            : 'image/jpeg',
         persistProfile: false,
       );
       if (!mounted) return;
@@ -253,11 +261,13 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         setState(() => _avatar = url);
       } else {
         // Changed straight from the picture: nothing else waits for "حفظ".
-        await widget.controller.saveProfile((_base ?? const CourierProfile()).copyWith(avatarUrl: url));
-        _say('تم حفظ صورتك.');
+        await widget.controller.saveProfile(
+          (_base ?? const CourierProfile()).copyWith(avatarUrl: url),
+        );
+        _say('صورتك اتحفظت.');
       }
     } catch (_) {
-      showCourierToast(overlay, 'تعذر رفع الصورة. أعد المحاولة.', kind: CourierToastKind.error);
+      _say('الصورة ما اترفعتش. جرّب تاني.', error: true);
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -266,11 +276,11 @@ class _CourierProfileTabState extends State<CourierProfileTab>
   Future<void> _save() async {
     final base = _base ?? const CourierProfile();
     if (_name.text.trim().length < 2) {
-      _say('اكتب اسمك كما يظهر للعميل.', error: true);
+      _say('اكتب اسمك زي ما العميل هيشوفه.', error: true);
       return;
     }
     if (!RegExp(r'^\+?[0-9]{10,14}$').hasMatch(_phone.text.trim())) {
-      _say('اكتب رقم هاتف صحيح ليتصل بك العميل والمتجر.', error: true);
+      _say('اكتب رقم موبايل صحيح عشان العميل والمحل يكلموك.', error: true);
       return;
     }
     setState(() => _saving = true);
@@ -289,9 +299,9 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         ),
       );
       if (mounted) setState(() => _editing = false);
-      _say('تم حفظ بياناتك.');
+      _say('بياناتك اتحفظت.');
     } catch (_) {
-      _say('تعذر حفظ البيانات. تحقق من الإنترنت وأعد المحاولة.', error: true);
+      _say('بياناتك ما اتحفظتش. اتأكد من الإنترنت وجرّب تاني.', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -299,25 +309,12 @@ class _CourierProfileTabState extends State<CourierProfileTab>
 
   void _say(String text, {bool error = false}) {
     if (!mounted) return;
-    showCourierToast(courierOverlay(context), text, kind: error ? CourierToastKind.error : CourierToastKind.success);
+    showAppMessage(
+      context,
+      text,
+      kind: error ? MessageKind.problem : MessageKind.done,
+    );
   }
-
-  InputDecoration _field(String label, {String? hint, IconData? icon}) => InputDecoration(
-    labelText: label,
-    hintText: hint,
-    prefixIcon: icon == null ? null : Icon(icon, size: 20, color: CourierColors.muted),
-    filled: true,
-    fillColor: CourierColors.canvas,
-    labelStyle: courierText(13, color: CourierColors.muted),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: const BorderSide(color: CourierColors.orange, width: 1.4),
-    ),
-  );
 
   static const _vehicleIcons = <String, IconData>{
     'motorcycle': Icons.two_wheeler_rounded,
@@ -326,306 +323,144 @@ class _CourierProfileTabState extends State<CourierProfileTab>
     'bicycle': Icons.pedal_bike_rounded,
   };
 
-  Widget _hero(bool approved) {
-    final month = widget.controller.earnings?.month;
-    final week = widget.controller.earnings?.week;
-    final avatar = _avatar == null
-        ? Container(
-            width: 84,
-            height: 84,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFFFF8A3D), CourierColors.orange],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              _name.text.trim().isEmpty ? 'ك' : _name.text.trim().characters.first,
-              style: courierText(34, weight: FontWeight.w900, color: Colors.white),
-            ),
-          )
-        : AppImage(
-            urlOrPath: _avatar,
-            width: 84,
-            height: 84,
-            borderRadius: BorderRadius.circular(42),
-            fallbackIcon: Icons.person_rounded,
-          );
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF14213D), CourierColors.navy],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-        ),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
-                    width: 2.5,
-                  ),
-                ),
-                child: avatar,
-              ),
-              if (_editing || _base != null)
-              PositionedDirectional(
-                bottom: -4,
-                end: -4,
-                child: Material(
-                  color: CourierColors.orange,
-                  shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
-                  child: InkWell(
-                    key: const ValueKey('courier-photo-change'),
-                    customBorder: const CircleBorder(),
-                    onTap: _pickAvatar,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: _uploading
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.photo_camera_rounded, size: 16, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _name.text.trim().isEmpty ? 'كابتن سنجوب' : _name.text.trim(),
-            style: courierText(19, weight: FontWeight.w900, color: Colors.white),
-          ),
-          Text(widget.email, textDirection: TextDirection.ltr, style: courierText(12, color: Colors.white60)),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            decoration: BoxDecoration(
-              color: (approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24)).withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  approved ? Icons.verified_rounded : Icons.hourglass_top_rounded,
-                  size: 15,
-                  color: approved ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  approved ? 'كابتن معتمد في سنجوب' : 'بانتظار اعتماد الإدارة',
-                  style: courierText(12, weight: FontWeight.w800, color: approved ? const Color(0xFF6EE7B7) : const Color(0xFFFCD34D)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.07),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _who(bool approved) => AppCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            CourierPhoto(url: _avatar, size: 72),
+            const SizedBox(width: Gap.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _HeroStat(label: 'توصيلات الأسبوع', value: week == null ? '-' : '${week.count}'),
-                  Container(width: 1, color: Colors.white.withValues(alpha: 0.1)),
-                  _HeroStat(label: 'توصيلات الشهر', value: month == null ? '-' : '${month.count}'),
-                  Container(width: 1, color: Colors.white.withValues(alpha: 0.1)),
-                  _HeroStat(
-                    label: 'متوسط التوصيل',
-                    value: month?.averageMinutes == null ? '-' : '${month!.averageMinutes!.round()} د',
+                  Text(
+                    _name.text.trim().isEmpty
+                        ? 'كابتن سنجوب'
+                        : _name.text.trim(),
+                    style: context.type.page(),
                   ),
+                  Text(
+                    widget.email,
+                    textDirection: TextDirection.ltr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.note(),
+                  ),
+                  const SizedBox(height: Gap.xs),
+                  approved
+                      ? const CourierBadge(
+                          'كابتن معتمد',
+                          tone: Tone.good,
+                          icon: Icons.verified_rounded,
+                        )
+                      : const CourierBadge(
+                          'مستني موافقة الإدارة',
+                          tone: Tone.warn,
+                          icon: Icons.hourglass_top_rounded,
+                        ),
                 ],
               ),
             ),
+          ],
+        ),
+        const SizedBox(height: Gap.m),
+        AppButtonRow(
+          first: AppButton.outlined(
+            'غيّر الصورة',
+            key: const ValueKey('courier-photo-change'),
+            icon: Icons.photo_camera_rounded,
+            busy: _uploading,
+            onPressed: _base == null ? null : _pickAvatar,
           ),
-        ],
-      ),
+          second: _editing
+              ? null
+              : AppButton.outlined(
+                  'عدّل بياناتي',
+                  key: const ValueKey('courier-profile-edit'),
+                  icon: Icons.edit_rounded,
+                  onPressed: _base == null
+                      ? null
+                      : () => setState(() => _editing = true),
+                ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _line(String label, String value, {Color color = Palette.ink}) {
+    final missing = value.trim().isEmpty;
+    return CourierRow(
+      label,
+      missing ? 'غير مسجل' : value.trim(),
+      valueColor: missing ? Palette.warning : color,
     );
   }
-
-  Widget _vehiclePicker() => GridView.count(
-    crossAxisCount: 4,
-    shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(),
-    mainAxisSpacing: 8,
-    crossAxisSpacing: 8,
-    childAspectRatio: 0.82,
-    children: [
-      for (final entry in CourierProfile.vehicleNames.entries)
-        _VehicleChoice(
-          key: ValueKey('courier-vehicle-${entry.key}'),
-          icon: _vehicleIcons[entry.key] ?? Icons.two_wheeler_rounded,
-          label: entry.value,
-          selected: _vehicle == entry.key,
-          onTap: () => setState(() => _vehicle = entry.key),
-        ),
-    ],
-  );
-
-  Widget _gear({
-    Key? key,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool>? onChanged,
-  }) => InkWell(
-    key: key,
-    borderRadius: BorderRadius.circular(14),
-    onTap: onChanged == null ? null : () => onChanged(!value),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: value ? CourierColors.greenSoft : CourierColors.canvas,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 20, color: value ? CourierColors.green : CourierColors.muted),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: courierText(13.5, weight: FontWeight.w800)),
-                Text(subtitle, style: courierText(11.5, color: CourierColors.muted)),
-              ],
-            ),
-          ),
-          Switch.adaptive(value: value, activeTrackColor: CourierColors.green, onChanged: onChanged),
-        ],
-      ),
-    ),
-  );
-
-  Widget _tile({
-    Key? key,
-    required IconData icon,
-    required Color color,
-    required String title,
-    String? subtitle,
-    required VoidCallback onTap,
-    bool chevron = true,
-  }) => Material(
-    type: MaterialType.transparency,
-    child: ListTile(
-      key: key,
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-      leading: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-        child: Icon(icon, size: 20, color: color),
-      ),
-      title: Text(title, style: courierText(14, weight: FontWeight.w800, color: color == CourierColors.red ? color : CourierColors.ink)),
-      subtitle: subtitle == null ? null : Text(subtitle, style: courierText(12, color: CourierColors.muted)),
-      trailing: chevron ? const Icon(Icons.chevron_left_rounded, color: CourierColors.muted) : null,
-    ),
-  );
-
-  Widget _line(String label, String value, {Color? color}) => CourierRow(
-    label,
-    value.trim().isEmpty ? 'غير مسجل' : value.trim(),
-    valueColor: value.trim().isEmpty ? CourierColors.amber : color,
-  );
-
-  static const _divider = Divider(height: 1, color: CourierColors.line);
 
   Widget _settings() {
     final controller = widget.controller;
     final pushOn = _pushOn ?? false;
     final waiting = _pushOn == null || _changingPush;
-    return CourierPanel(
+    return AppGroup(
       key: const ValueKey('courier-settings'),
       title: 'الإعدادات',
-      icon: Icons.settings_rounded,
-      child: Column(
-        children: [
-          _gear(
-            key: const ValueKey('courier-setting-work'),
-            icon: Icons.power_settings_new_rounded,
-            title: controller.offDuty ? 'أنت متوقف عن العمل' : 'أنت تعمل الآن',
-            subtitle: controller.offDuty
-                ? 'شغّله عندما تعود لاستقبال الطلبات'
-                : 'أوقفه عند الراحة ليعرف المتجر أنك غير متاح',
-            value: !controller.offDuty,
-            onChanged: controller.changingDuty || controller.record == null ? null : _setWorking,
-          ),
-          _divider,
-          _gear(
-            key: const ValueKey('courier-setting-push'),
-            icon: pushOn ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
-            title: 'إشعارات هذا الهاتف',
-            subtitle: _pushOn == null
-                ? 'جارٍ الفحص...'
-                : pushOn
-                ? 'تصلك الطلبات والشاشة مقفولة'
-                : 'متوقفة، لن يصلك الطلب والتطبيق مقفول',
-            value: pushOn,
-            onChanged: waiting ? null : _setPush,
-          ),
-          _divider,
-          _gear(
-            key: const ValueKey('courier-setting-mute'),
-            icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-            title: 'كتم صوت الإشعارات',
-            subtitle: _muted ? 'يظهر الإشعار بدون صوت' : 'يصلك كل طلب بصوت سنجوب',
-            value: _muted,
-            onChanged: waiting || !pushOn ? null : _setMuted,
-          ),
-          _divider,
-          _tile(
-            key: const ValueKey('courier-setting-phone'),
-            icon: Icons.phonelink_setup_rounded,
-            color: CourierColors.blue,
-            title: 'إعدادات الإشعارات في الهاتف',
-            subtitle: 'شاشة القفل والشعار والصوت',
-            onTap: widget.notifications.openPhoneSettings,
-          ),
-        ],
-      ),
+      children: [
+        AppSwitchRow(
+          key: const ValueKey('courier-setting-work'),
+          icon: Icons.power_settings_new_rounded,
+          iconColor: controller.offDuty ? Palette.muted : Palette.success,
+          title: controller.offDuty ? 'إنت واقف دلوقتي' : 'إنت شغال دلوقتي',
+          subtitle: controller.offDuty
+              ? 'شغّله لما ترجع عشان توصلك الطلبات'
+              : 'اقفله وقت الراحة عشان المحل يعرف',
+          value: !controller.offDuty,
+          onChanged: controller.changingDuty || controller.record == null
+              ? null
+              : _setWorking,
+        ),
+        AppSwitchRow(
+          key: const ValueKey('courier-setting-push'),
+          icon: pushOn
+              ? Icons.notifications_active_rounded
+              : Icons.notifications_off_rounded,
+          iconColor: pushOn || _pushOn == null ? Palette.muted : Palette.danger,
+          title: 'إشعارات الموبايل ده',
+          subtitle: _pushOn == null
+              ? 'بنتأكد...'
+              : pushOn
+              ? 'الطلبات بتوصلك والشاشة مقفولة'
+              : 'مقفولة، الطلب مش هيوصلك والتطبيق مقفول',
+          value: pushOn,
+          onChanged: waiting ? null : _setPush,
+        ),
+        AppSwitchRow(
+          key: const ValueKey('courier-setting-mute'),
+          icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          title: 'من غير صوت',
+          subtitle: _muted ? 'الإشعار بيظهر ساكت' : 'كل طلب بيوصلك بصوت سنجوب',
+          value: _muted,
+          onChanged: waiting || !pushOn ? null : _setMuted,
+        ),
+        AppRow(
+          key: const ValueKey('courier-setting-phone'),
+          icon: Icons.phonelink_setup_rounded,
+          title: 'إعدادات الإشعارات في الموبايل',
+          onTap: widget.notifications.openPhoneSettings,
+        ),
+      ],
     );
   }
 
+  static const _space = SizedBox(height: Gap.m);
+
   List<Widget> _details(CourierProfile? profile) => [
-    CourierPanel(
+    CourierSection(
       title: 'بياناتي',
-      icon: Icons.badge_rounded,
-      trailing: TextButton.icon(
-        key: const ValueKey('courier-profile-edit'),
-        onPressed: profile == null ? null : () => setState(() => _editing = true),
-        icon: const Icon(Icons.edit_rounded, size: 16),
-        label: const Text('تعديل'),
-      ),
       child: Column(
         children: [
           _line('الاسم', profile?.fullName ?? ''),
-          _line('رقم الهاتف', profile?.phone ?? ''),
-          _line('البريد', widget.email),
+          _line('الموبايل', profile?.phone ?? ''),
           _line(
             'جهة العمل',
             profile?.storeCourier ?? false
@@ -635,170 +470,197 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         ],
       ),
     ),
-    const SizedBox(height: 12),
-    CourierPanel(
-      title: 'وسيلة التوصيل',
-      icon: Icons.two_wheeler_rounded,
+    _space,
+    CourierSection(
+      title: 'المركبة',
       child: Column(
         children: [
-          _line('النوع', profile?.vehicleRecorded ?? false ? profile!.vehicleName : ''),
+          _line(
+            'النوع',
+            profile?.vehicleRecorded ?? false ? profile!.vehicleName : '',
+          ),
           _line('رقم اللوحة', profile?.vehiclePlate ?? ''),
           _line('الماركة', profile?.vehicleMake ?? ''),
           _line('الموديل', profile?.vehicleModel ?? ''),
-          _line('صندوق حراري مثبت', profile?.hasThermalBox ?? false ? 'موجود' : 'لا يوجد'),
-          _line('حقيبة ظهر عازلة', profile?.hasThermalBackpack ?? false ? 'موجودة' : 'لا توجد'),
+          _line(
+            'صندوق حراري',
+            profile?.hasThermalBox ?? false ? 'موجود' : 'مفيش',
+          ),
+          _line(
+            'شنطة ضهر حرارية',
+            profile?.hasThermalBackpack ?? false ? 'موجودة' : 'مفيش',
+          ),
         ],
       ),
     ),
   ];
 
+  Widget _input(
+    TextEditingController controller,
+    String label, {
+    Key? key,
+    IconData? icon,
+    bool phone = false,
+  }) => TextField(
+    key: key,
+    controller: controller,
+    enabled: !_saving,
+    keyboardType: phone ? TextInputType.phone : null,
+    textDirection: phone ? TextDirection.ltr : null,
+    style: context.type.body(),
+    decoration: appField(context, label: label, icon: icon),
+  );
+
   List<Widget> _form() => [
-    CourierPanel(
+    CourierSection(
       title: 'تعديل بياناتي',
-      icon: Icons.badge_rounded,
       child: Column(
         children: [
-          TextField(
+          _input(
+            _name,
+            'الاسم',
             key: const ValueKey('courier-profile-name'),
-            controller: _name,
-            onChanged: (_) => setState(() {}),
-            decoration: _field('الاسم كما يظهر للعميل', icon: Icons.person_outline_rounded),
+            icon: Icons.person_rounded,
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            textDirection: TextDirection.ltr,
-            decoration: _field('رقم الهاتف', hint: '01xxxxxxxxx', icon: Icons.phone_outlined),
+          _space,
+          _input(
+            _phone,
+            'رقم الموبايل',
+            icon: Icons.phone_rounded,
+            phone: true,
           ),
         ],
       ),
     ),
-    const SizedBox(height: 12),
-    CourierPanel(
-      title: 'وسيلة التوصيل',
-      icon: Icons.two_wheeler_rounded,
+    _space,
+    CourierSection(
+      title: 'المركبة',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _vehiclePicker(),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _plate,
-            decoration: _field('رقم اللوحة', hint: 'مثال: س ع ق 194', icon: Icons.pin_outlined),
-          ),
-          const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: Gap.s,
+            runSpacing: Gap.s,
             children: [
-              Expanded(child: TextField(controller: _make, decoration: _field('الماركة'))),
-              const SizedBox(width: 10),
-              Expanded(child: TextField(controller: _model, decoration: _field('الموديل'))),
+              for (final entry in CourierProfile.vehicleNames.entries)
+                _VehicleChoice(
+                  key: ValueKey('courier-vehicle-${entry.key}'),
+                  icon: _vehicleIcons[entry.key] ?? Icons.two_wheeler_rounded,
+                  label: entry.value,
+                  selected: _vehicle == entry.key,
+                  onTap: () => setState(() => _vehicle = entry.key),
+                ),
             ],
           ),
-          const SizedBox(height: 8),
-          _gear(
+          _space,
+          _input(_plate, 'رقم اللوحة', icon: Icons.pin_rounded),
+          _space,
+          Row(
+            children: [
+              Expanded(child: _input(_make, 'الماركة')),
+              const SizedBox(width: Gap.s),
+              Expanded(child: _input(_model, 'الموديل')),
+            ],
+          ),
+          const SizedBox(height: Gap.s),
+          AppSwitchRow(
             icon: Icons.inventory_2_rounded,
-            title: 'صندوق حراري مثبت',
-            subtitle: 'يحفظ الطلبات الكبيرة ساخنة أو باردة',
+            title: 'صندوق حراري',
             value: _box,
             onChanged: (value) => setState(() => _box = value),
           ),
-          _divider,
-          _gear(
+          AppSwitchRow(
             icon: Icons.backpack_rounded,
-            title: 'حقيبة ظهر عازلة',
-            subtitle: 'مناسبة لطلبات المطاعم والمشروبات',
+            title: 'شنطة ضهر حرارية',
             value: _backpack,
             onChanged: (value) => setState(() => _backpack = value),
           ),
         ],
       ),
     ),
-    const SizedBox(height: 12),
-    FilledButton.icon(
-      key: const ValueKey('courier-profile-save'),
-      style: courierPrimaryButton(CourierColors.orange),
-      onPressed: _saving || _uploading ? null : _save,
-      icon: _saving
-          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-          : const Icon(Icons.check_rounded),
-      label: const Text('حفظ التعديلات'),
+    _space,
+    AppButtonRow(
+      first: AppButton(
+        'حفظ',
+        key: const ValueKey('courier-profile-save'),
+        busy: _saving,
+        onPressed: _uploading ? null : _save,
+      ),
+      second: AppButton.outlined(
+        'إلغاء',
+        key: const ValueKey('courier-profile-cancel'),
+        onPressed: _saving || _uploading ? null : _cancelEdit,
+      ),
     ),
-    const SizedBox(height: 8),
-    OutlinedButton(
-      key: const ValueKey('courier-profile-cancel'),
-      style: courierSecondaryButton(),
-      onPressed: _saving || _uploading ? null : _cancelEdit,
-      child: const Text('إلغاء'),
-    ),
+    const SizedBox(height: Gap.l),
   ];
 
   Widget _recordPanel() {
     final record = widget.controller.record;
     final expiry = DateTime.tryParse(record?.licenseExpiryDate ?? '');
     final now = DateTime.now();
-    final expired = expiry != null && expiry.isBefore(DateTime(now.year, now.month, now.day));
-    Color? check(String status) => switch (status) {
-      'passed' => CourierColors.green,
-      'failed' => CourierColors.red,
-      _ => null,
+    final expired =
+        expiry != null &&
+        expiry.isBefore(DateTime(now.year, now.month, now.day));
+    Color check(String status) => switch (status) {
+      'passed' => Palette.success,
+      'failed' => Palette.danger,
+      _ => Palette.ink,
     };
-    return CourierPanel(
+    const divider = Divider(height: Gap.xl, color: Palette.line);
+    return CourierSection(
       key: const ValueKey('courier-record'),
-      title: 'بياناتي لدى الإدارة',
-      icon: Icons.verified_user_rounded,
+      title: 'بياناتي عند الإدارة',
       child: record == null
           ? widget.controller.recordFailed
-                ? Column(
-                    children: [
-                      Text('تعذر تحميل البيانات.', style: courierText(13, color: CourierColors.red)),
-                      TextButton(
-                        onPressed: widget.controller.refreshRecord,
-                        child: const Text('إعادة المحاولة'),
-                      ),
-                    ],
+                ? AppNotice(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'البيانات ما اتحمّلتش',
+                    text: 'اتأكد من الإنترنت وجرّب تاني.',
+                    action: 'حاول تاني',
+                    onAction: widget.controller.refreshRecord,
                   )
-                : const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(12),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
+                : const AppLoading()
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _line('الرقم القومي', record.nationalId),
-                _line('هاتف الطوارئ', record.emergencyPhone),
+                _line('رقم الطوارئ', record.emergencyPhone),
                 _line('العنوان الحالي', record.currentAddress),
                 _line('عنوان البطاقة', record.idCardAddress),
-                const Divider(height: 20, color: CourierColors.line),
-                _line('رقم رخصة القيادة', record.drivingLicenseNumber),
-                _line('تاريخ إصدار الرخصة', record.licenseIssueDate),
+                divider,
+                _line('رقم الرخصة', record.drivingLicenseNumber),
+                _line('إصدار الرخصة', record.licenseIssueDate),
                 _line(
-                  'تاريخ انتهاء الرخصة',
-                  expired ? '${record.licenseExpiryDate} (منتهية)' : record.licenseExpiryDate,
-                  color: expired ? CourierColors.red : null,
+                  'انتهاء الرخصة',
+                  expired
+                      ? '${record.licenseExpiryDate} (منتهية)'
+                      : record.licenseExpiryDate,
+                  color: expired ? Palette.danger : Palette.ink,
                 ),
                 _line('سنة صنع المركبة', record.vehicleYear),
-                const Divider(height: 20, color: CourierColors.line),
-                _line('تحليل المخدرات', record.drugTest, color: check(record.drugTestStatus)),
-                _line('تاريخ التحليل', record.drugTestDate),
-                _line('الفيش الجنائي', record.criminalRecord, color: check(record.criminalRecordStatus)),
-                _line('تاريخ الفيش', record.criminalRecordDate),
-                const SizedBox(height: 10),
-                Text(
-                  'هذه البيانات تسجلها الإدارة بعد مراجعة المستندات.',
-                  style: courierText(12, color: CourierColors.muted, height: 1.5),
+                divider,
+                _line(
+                  'تحليل المخدرات',
+                  record.drugTest,
+                  color: check(record.drugTestStatus),
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
+                _line('تاريخ التحليل', record.drugTestDate),
+                _line(
+                  'الفيش الجنائي',
+                  record.criminalRecord,
+                  color: check(record.criminalRecordStatus),
+                ),
+                _line('تاريخ الفيش', record.criminalRecordDate),
+                const SizedBox(height: Gap.m),
+                AppButton.outlined(
+                  'اطلب تعديل من الإدارة',
                   key: const ValueKey('courier-record-request'),
-                  style: courierSecondaryButton(),
+                  icon: Icons.edit_note_rounded,
                   onPressed: () => courierOpenWhatsApp(
                     courierSupportPhone,
                     'مرحبًا، أنا كابتن في سنجوب (${widget.email}) وأريد تعديل بياناتي المسجلة لدى الإدارة.',
                   ),
-                  icon: const Icon(Icons.edit_note_rounded, size: 20),
-                  label: const Text('طلب تعديل من الإدارة'),
                 ),
               ],
             ),
@@ -808,75 +670,54 @@ class _CourierProfileTabState extends State<CourierProfileTab>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
-    builder: (context, _) => _page(),
+    builder: (context, _) => _page(context),
   );
 
-  Widget _page() {
+  Widget _page(BuildContext context) {
     final profile = widget.controller.profile;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: appListPadding(context),
       children: [
-        _hero(profile?.approved ?? true),
-        const SizedBox(height: 14),
-        if (_editing) ..._form() else ...[
+        _who(profile?.approved ?? true),
+        const SizedBox(height: Gap.l),
+        if (_editing)
+          ..._form()
+        else ...[
           _settings(),
-          const SizedBox(height: 12),
           ..._details(profile),
-          const SizedBox(height: 12),
+          _space,
           _recordPanel(),
+          const SizedBox(height: Gap.l),
         ],
-        const SizedBox(height: 16),
-        CourierPanel(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              _tile(
-                icon: Icons.notifications_rounded,
-                color: CourierColors.orange,
-                title: 'الإشعارات',
-                subtitle: 'كل ما وصلك من طلبات وتنبيهات',
-                onTap: widget.onNotifications,
+        AppGroup(
+          title: 'المساعدة',
+          children: [
+            AppRow(
+              icon: Icons.notifications_rounded,
+              title: 'الإشعارات',
+              onTap: widget.onNotifications,
+            ),
+            AppRow(
+              icon: Icons.support_agent_rounded,
+              title: 'كلّم دعم الكباتن',
+              subtitle: 'على واتساب',
+              onTap: () => courierOpenWhatsApp(
+                courierSupportPhone,
+                'مرحبًا، أنا كابتن في سنجوب وأحتاج مساعدة.',
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16, color: CourierColors.line),
-              _tile(
-                icon: Icons.support_agent_rounded,
-                color: CourierColors.green,
-                title: 'دعم كباتن سنجوب',
-                subtitle: 'واتساب فريق العمليات',
-                onTap: () => courierOpenWhatsApp(courierSupportPhone, 'مرحبًا، أنا كابتن في سنجوب وأحتاج مساعدة.'),
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16, color: CourierColors.line),
-              _tile(
-                key: const ValueKey('courier-profile-sign-out'),
-                icon: Icons.logout_rounded,
-                color: CourierColors.red,
-                title: 'تسجيل الخروج',
-                onTap: widget.onSignOut,
-                chevron: false,
-              ),
-            ],
-          ),
+            ),
+          ],
+        ),
+        AppButton.outlined(
+          'تسجيل الخروج',
+          key: const ValueKey('courier-profile-sign-out'),
+          icon: Icons.logout_rounded,
+          color: Palette.danger,
+          onPressed: widget.onSignOut,
         ),
       ],
     );
   }
-}
-
-class _HeroStat extends StatelessWidget {
-  const _HeroStat({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Column(
-      children: [
-        Text(value, style: courierText(18, weight: FontWeight.w900, color: Colors.white, height: 1.2)),
-        const SizedBox(height: 2),
-        Text(label, style: courierText(11, color: Colors.white60)),
-      ],
-    ),
-  );
 }
 
 class _VehicleChoice extends StatelessWidget {
@@ -894,31 +735,23 @@ class _VehicleChoice extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: selected ? CourierColors.orangeSoft : CourierColors.canvas,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: BorderSide(color: selected ? CourierColors.orange : Colors.transparent, width: 1.5),
+  Widget build(BuildContext context) => ChoiceChip(
+    avatar: Icon(
+      icon,
+      size: 20,
+      color: selected ? Palette.primaryText : Palette.muted,
     ),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 26, color: selected ? CourierColors.orange : CourierColors.muted),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              style: courierText(11, weight: FontWeight.w800, color: selected ? CourierColors.orange : CourierColors.body, height: 1.2),
-            ),
-          ],
-        ),
+    label: Text(
+      label,
+      style: context.type.body(
+        color: selected ? Palette.primaryText : Palette.ink,
       ),
     ),
+    selected: selected,
+    showCheckmark: false,
+    backgroundColor: Palette.surface,
+    selectedColor: Palette.primarySoft,
+    side: BorderSide(color: selected ? Palette.primary : Palette.line),
+    onSelected: (_) => onTap(),
   );
 }

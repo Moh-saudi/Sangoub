@@ -17,7 +17,12 @@ void main() {
   };
 
   /// Folders and files that use the unified design.
-  const moved = ['lib/screens/cashier/', 'lib/widgets/notification_bell.dart'];
+  const moved = [
+    'lib/screens/cashier/',
+    'lib/screens/courier/',
+    'lib/widgets/notification_bell.dart',
+    'lib/widgets/courier_photo.dart',
+  ];
 
   Map<String, Map<String, int>> count(bool Function(String path) include) {
     final found = <String, Map<String, int>>{};
@@ -43,11 +48,11 @@ void main() {
   test('the other screens add nothing of their own', () {
     // Lower a number when a screen moves; never raise one.
     const most = {
-      'a colour': 776,
-      'a text size': 520,
-      'a corner': 328,
-      'a button': 195,
-      'a popup': 110,
+      'a colour': 642,
+      'a text size': 512,
+      'a corner': 274,
+      'a button': 157,
+      'a popup': 103,
     };
     final now = {
       for (final MapEntry(:key, :value) in count(

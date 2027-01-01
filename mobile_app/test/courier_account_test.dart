@@ -67,7 +67,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('15%'), findsOneWidget);
-    expect(find.text('طلب #SNG-1'), findsOneWidget);
+    expect(find.textContaining('#SNG-1'), findsOneWidget);
   });
 
   testWidgets('money owed to the courier reads as his', (tester) async {

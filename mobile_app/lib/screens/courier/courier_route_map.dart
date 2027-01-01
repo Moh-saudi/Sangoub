@@ -6,17 +6,26 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/services/courier_service.dart';
-import 'courier_ui.dart';
+import '../../design/design.dart';
+import '../../widgets/courier_photo.dart';
 
-/// The order on a map: the stores to pick up from, the customer, and the
-/// courier, with the next leg of the trip drawn between them.
+/// The order on a map: the stores to pick up from under their own pictures,
+/// the customer, and the courier, with the next leg of the trip between them.
 class CourierRouteMap extends StatefulWidget {
-  const CourierRouteMap({super.key, required this.task, this.courier});
+  const CourierRouteMap({
+    super.key,
+    required this.task,
+    this.courier,
+    this.avatarUrl,
+  });
 
   final CourierTask task;
 
   /// The courier's last shared position, when they are available.
   final Position? courier;
+
+  /// The courier's own photo.
+  final String? avatarUrl;
 
   @override
   State<CourierRouteMap> createState() => _CourierRouteMapState();
@@ -76,15 +85,15 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
     ];
     final distance = _roadKm(route);
 
-    return CourierPanel(
-      padding: const EdgeInsets.all(6),
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              height: 220,
+          SizedBox(
+            height: 200,
+            // Dragging the map must not turn the page.
+            child: AppSwipeShield(
               child: FlutterMap(
                 options: MapOptions(
                   initialCenter: points.first,
@@ -92,7 +101,7 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
                   initialCameraFit: points.length > 1
                       ? CameraFit.coordinates(
                           coordinates: points,
-                          padding: const EdgeInsets.all(36),
+                          padding: const EdgeInsets.all(40),
                           maxZoom: 16,
                         )
                       : null,
@@ -102,7 +111,8 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                     userAgentPackageName: 'com.el7lm.sangoub',
                   ),
                   if (route.length > 1)
@@ -111,7 +121,7 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
                         Polyline(
                           points: route,
                           strokeWidth: 4,
-                          color: CourierColors.orange.withValues(alpha: 0.8),
+                          color: Palette.primary,
                         ),
                       ],
                     ),
@@ -120,33 +130,29 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
                       for (final store in stores)
                         Marker(
                           point: store.at,
-                          width: 40,
-                          height: 40,
-                          child: _Pin(
-                            icon: Icons.storefront_rounded,
-                            color: store.point.pickedUp
-                                ? CourierColors.muted
-                                : CourierColors.orange,
+                          width: 48,
+                          height: 48,
+                          child: Opacity(
+                            opacity: store.point.pickedUp ? 0.6 : 1,
+                            child: StoreLogo.pin(url: store.point.logoUrl),
                           ),
                         ),
                       if (customer != null)
                         Marker(
                           point: customer,
-                          width: 40,
-                          height: 40,
-                          child: const _Pin(
-                            icon: Icons.home_rounded,
-                            color: CourierColors.green,
-                          ),
+                          width: 42,
+                          height: 42,
+                          child: const _CustomerPin(),
                         ),
                       if (_here != null)
                         Marker(
                           point: _here!,
-                          width: 40,
-                          height: 40,
-                          child: const _Pin(
-                            icon: Icons.two_wheeler_rounded,
-                            color: CourierColors.navy,
+                          width: 46,
+                          height: 46,
+                          child: CourierPhoto.pin(
+                            url: widget.avatarUrl,
+                            color: Palette.info,
+                            size: 46,
                           ),
                         ),
                     ],
@@ -156,21 +162,23 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-            child: Row(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Gap.m,
+              vertical: Gap.s,
+            ),
+            child: Wrap(
+              spacing: Gap.m,
+              runSpacing: Gap.xs,
               children: [
-                const _Key(color: CourierColors.orange, label: 'المتجر'),
-                const SizedBox(width: 12),
-                const _Key(color: CourierColors.green, label: 'العميل'),
-                if (_here != null) ...[
-                  const SizedBox(width: 12),
-                  const _Key(color: CourierColors.navy, label: 'أنت'),
-                ],
-                const Spacer(),
+                const _MapKey(color: Palette.primary, label: 'المحل'),
+                const _MapKey(color: Palette.success, label: 'العميل'),
+                if (_here != null)
+                  const _MapKey(color: Palette.info, label: 'إنت'),
                 if (distance != null)
                   Text(
-                    'نحو ${distance.toStringAsFixed(1)} كم - ${math.max(3, (distance * 2.5 + 3).round())} د',
-                    style: courierText(12, weight: FontWeight.w800),
+                    'حوالي ${distance.toStringAsFixed(1)} كم، '
+                    '${math.max(3, (distance * 2.5 + 3).round())} دقيقة',
+                    style: context.type.note(color: Palette.ink, strong: true),
                   ),
               ],
             ),
@@ -193,25 +201,26 @@ class _CourierRouteMapState extends State<CourierRouteMap> {
   }
 }
 
-class _Pin extends StatelessWidget {
-  const _Pin({required this.icon, required this.color});
-  final IconData icon;
-  final Color color;
+class _CustomerPin extends StatelessWidget {
+  const _CustomerPin();
 
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: color,
-      shape: BoxShape.circle,
-      border: Border.all(color: Colors.white, width: 3),
-      boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 6)],
+  Widget build(BuildContext context) => Semantics(
+    label: 'العميل',
+    child: Container(
+      decoration: BoxDecoration(
+        color: Palette.success,
+        shape: BoxShape.circle,
+        border: Border.all(color: Palette.surface, width: 3),
+        boxShadow: const [BoxShadow(color: Palette.shade, blurRadius: 6)],
+      ),
+      child: const Icon(Icons.person_rounded, color: Palette.surface, size: 22),
     ),
-    child: Icon(icon, color: Colors.white, size: 18),
   );
 }
 
-class _Key extends StatelessWidget {
-  const _Key({required this.color, required this.label});
+class _MapKey extends StatelessWidget {
+  const _MapKey({required this.color, required this.label});
   final Color color;
   final String label;
 
@@ -219,9 +228,13 @@ class _Key extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-      const SizedBox(width: 4),
-      Text(label, style: courierText(11, color: CourierColors.muted)),
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: Gap.xs),
+      Text(label, style: context.type.note()),
     ],
   );
 }

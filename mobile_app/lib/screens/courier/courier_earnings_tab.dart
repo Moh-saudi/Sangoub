@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/services/courier_service.dart';
+import '../../core/utils/arabic_time.dart';
+import '../../design/design.dart';
 import '../../providers/courier_controller.dart';
 import 'courier_account_card.dart';
 import 'courier_ui.dart';
@@ -31,41 +33,31 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
         return RefreshIndicator(
           onRefresh: controller.refreshEarnings,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            padding: appListPadding(context),
             children: [
-              Text('أرباحي', style: courierText(17, weight: FontWeight.w800)),
-              const SizedBox(height: 12),
               CourierAccountCard(service: controller.service, refreshKey: data),
-              SegmentedButton<_Period>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(
-                  selectedBackgroundColor: CourierColors.navy,
-                  selectedForegroundColor: Colors.white,
-                  textStyle: courierText(13, weight: FontWeight.w800),
-                ),
-                segments: const [
-                  ButtonSegment(value: _Period.today, label: Text('اليوم')),
-                  ButtonSegment(value: _Period.yesterday, label: Text('أمس')),
-                  ButtonSegment(value: _Period.week, label: Text('7 أيام')),
-                  ButtonSegment(value: _Period.month, label: Text('30 يوم')),
+              AppTabs(
+                tabs: const [
+                  ('النهارده', null),
+                  ('امبارح', null),
+                  ('7 أيام', null),
+                  ('30 يوم', null),
                 ],
-                selected: {_period},
-                onSelectionChanged: (value) => setState(() => _period = value.first),
+                selected: _period.index,
+                onSelect: (index) =>
+                    setState(() => _period = _Period.values[index]),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: Gap.m),
               if (data == null && controller.earningsError != null)
-                CourierEmpty(
+                AppNotice(
                   icon: Icons.wifi_off_rounded,
-                  title: 'تعذر تحميل الأرباح',
-                  text: controller.earningsError!,
-                  action: 'إعادة المحاولة',
+                  title: 'الأرباح ما اتحمّلتش',
+                  text: 'اتأكد من الإنترنت وجرّب تاني.',
+                  action: 'حاول تاني',
                   onAction: controller.refreshEarnings,
                 )
               else if (data == null)
-                const Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Center(child: CircularProgressIndicator()),
-                )
+                const AppLoading()
               else
                 ..._body(data),
             ],
@@ -87,7 +79,8 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
         _Period.today => trip.day == data.todayKey,
         _Period.yesterday => trip.day == data.yesterdayKey,
         _Period.week =>
-          data.weekStartKey.isEmpty || trip.day.compareTo(data.weekStartKey) >= 0,
+          data.weekStartKey.isEmpty ||
+              trip.day.compareTo(data.weekStartKey) >= 0,
         _Period.month => true,
       },
     );
@@ -96,114 +89,96 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
       (days[trip.day] ??= []).add(trip);
     }
     return [
-      Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: CourierColors.navy,
-          borderRadius: BorderRadius.circular(24),
-        ),
+      AppCard(
+        padding: const EdgeInsets.symmetric(vertical: Gap.l),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('كاش مطلوب توريده', style: courierText(13, color: Colors.white70)),
-            const SizedBox(height: 4),
+            Text(
+              'كاش أخدته من العملاء',
+              style: context.type.body(color: Palette.muted),
+            ),
             Text(
               courierMoney(bucket.cash),
               key: const ValueKey('courier-cash-due'),
-              style: courierText(30, weight: FontWeight.w900, color: Colors.white),
+              style: context.type.number(),
             ),
-            Text(
-              'قيمة الطلبات النقدية التي حصّلتها من العملاء',
-              style: courierText(12, color: Colors.white60),
-            ),
+            const SizedBox(height: Gap.m),
+            const Divider(height: 1, color: Palette.line),
+            const SizedBox(height: Gap.m),
+            CourierNumbers([
+              ('${bucket.count}', 'توصيلات'),
+              (courierShortMoney(bucket.fees), 'رسوم التوصيل'),
+              (
+                bucket.averageMinutes == null
+                    ? '-'
+                    : '${bucket.averageMinutes} د',
+                'متوسط التوصيلة',
+              ),
+            ]),
           ],
         ),
       ),
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          _Stat(icon: Icons.inventory_2_rounded, label: 'توصيلات', value: '${bucket.count}'),
-          const SizedBox(width: 8),
-          _Stat(icon: Icons.account_balance_wallet_rounded, label: 'رسوم التوصيل', value: courierShortMoney(bucket.fees)),
-          const SizedBox(width: 8),
-          _Stat(
-            icon: Icons.timer_rounded,
-            label: 'متوسط التوصيل',
-            value: bucket.averageMinutes == null ? '-' : '${bucket.averageMinutes} د',
-          ),
-        ],
-      ),
       if (bucket.tips > 0) ...[
-        const SizedBox(height: 10),
-        CourierRow('إكراميات العملاء لك', courierMoney(bucket.tips), valueColor: CourierColors.green),
+        const SizedBox(height: Gap.m),
+        CourierLine(
+          key: const ValueKey('courier-tips'),
+          icon: Icons.volunteer_activism_rounded,
+          text: 'إكراميات العملاء ليك',
+          value: courierShortMoney(bucket.tips),
+          tone: Tone.good,
+        ),
       ],
-      const SizedBox(height: 18),
-      Text('التوصيلات', style: courierText(15, weight: FontWeight.w800)),
-      const SizedBox(height: 8),
+      const SizedBox(height: Gap.l),
+      Text('التوصيلات', style: context.type.title()),
+      const SizedBox(height: Gap.s),
       if (days.isEmpty)
-        const CourierEmpty(
+        const AppNotice(
           icon: Icons.two_wheeler_rounded,
-          title: 'لا توجد توصيلات',
-          text: 'لم تكمل توصيلات في هذه الفترة بعد.',
+          title: 'مفيش توصيلات',
+          text: 'اللي تسلّمه في الفترة دي هيظهر هنا.',
         )
       else
         for (final entry in days.entries) ...[
           if (_period == _Period.week || _period == _Period.month)
             Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 6),
+              padding: const EdgeInsets.symmetric(vertical: Gap.xs),
               child: Text(
-                '${_dayName(entry.key, data)} - ${entry.value.length} توصيلات',
-                style: courierText(12, weight: FontWeight.w800, color: CourierColors.muted),
+                '${_dayName(entry.key, data)}، ${arabicCount(entry.value.length, one: 'توصيلة واحدة', two: 'توصيلتين', few: 'توصيلات', many: 'توصيلة')}',
+                style: context.type.note(strong: true),
               ),
             ),
-          CourierPanel(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l),
             child: Column(
               children: [
                 for (final (index, trip) in entry.value.indexed) ...[
-                  if (index > 0) const Divider(height: 1, color: CourierColors.line),
+                  if (index > 0) const Divider(height: 1, color: Palette.line),
                   _TripRow(trip: trip),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Gap.s),
         ],
     ];
   }
 
   String _dayName(String day, CourierEarnings data) {
-    if (day == data.todayKey) return 'اليوم';
-    if (day == data.yesterdayKey) return 'أمس';
+    if (day == data.todayKey) return 'النهارده';
+    if (day == data.yesterdayKey) return 'امبارح';
     final date = DateTime.tryParse(day);
     if (date == null) return day;
-    const names = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
+    const names = [
+      'الاثنين',
+      'الثلاثاء',
+      'الأربعاء',
+      'الخميس',
+      'الجمعة',
+      'السبت',
+      'الأحد',
+    ];
     return '${names[date.weekday - 1]} ${date.day}/${date.month}';
   }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.icon, required this.label, required this.value});
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: CourierPanel(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: CourierColors.orange),
-          const SizedBox(height: 6),
-          Text(value, style: courierText(16, weight: FontWeight.w900)),
-          Text(label, style: courierText(11, color: CourierColors.muted)),
-        ],
-      ),
-    ),
-  );
 }
 
 class _TripRow extends StatelessWidget {
@@ -216,32 +191,53 @@ class _TripRow extends StatelessWidget {
         ? trip.orderNumber.substring(trip.orderNumber.length - 6)
         : trip.orderNumber;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: Gap.m),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(trip.storeName.isEmpty ? 'طلب توصيل' : trip.storeName, style: courierText(14, weight: FontWeight.w800)),
+                Text(
+                  trip.storeName.isEmpty ? 'طلب توصيل' : trip.storeName,
+                  style: context.type.body(strong: true),
+                ),
                 Text(
                   [
-                    '#$number',
-                    if (trip.deliveredAt != null) courierClock(trip.deliveredAt!),
-                    if (trip.minutes != null) 'استغرق ${trip.minutes} دقيقة',
-                  ].join('  ·  '),
-                  style: courierText(11, color: CourierColors.muted),
+                    courierOrderNumber(number),
+                    if (trip.deliveredAt != null)
+                      courierClock(trip.deliveredAt!),
+                    if (trip.minutes != null) 'في ${trip.minutes} دقيقة',
+                  ].join('، '),
+                  style: context.type.note(),
                 ),
+                if (trip.tip > 0)
+                  Text(
+                    'إكرامية ${courierShortMoney(trip.tip)}',
+                    style: context.type.note(
+                      color: Palette.success,
+                      strong: true,
+                    ),
+                  ),
               ],
             ),
           ),
+          const SizedBox(width: Gap.s),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(courierMoney(trip.total), style: courierText(14, weight: FontWeight.w800)),
               Text(
-                trip.cash > 0 ? 'كاش محصّل' : courierPaymentName(trip.paymentMethod),
-                style: courierText(11, weight: FontWeight.w700, color: trip.cash > 0 ? CourierColors.amber : CourierColors.muted),
+                courierShortMoney(trip.total),
+                style: context.type.body(strong: true),
+              ),
+              Text(
+                trip.cash > 0
+                    ? 'كاش معاك'
+                    : courierPaymentName(trip.paymentMethod),
+                style: context.type.note(
+                  color: trip.cash > 0 ? Palette.warning : Palette.muted,
+                ),
               ),
             ],
           ),

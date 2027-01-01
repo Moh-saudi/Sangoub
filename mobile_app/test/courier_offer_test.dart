@@ -140,12 +140,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('الطلب اتاخد. مندوب تاني سبقك.'), findsOneWidget);
-    expect(find.text('طلب #77'), findsNothing);
+    expect(find.textContaining('#77'), findsNothing);
     expect(accept, findsNothing, reason: 'a pause before the next order');
     await tester.pump(const Duration(milliseconds: 1500));
     await tester.pump(const Duration(milliseconds: 400));
     // The other order waiting comes up by itself, without a pay line.
-    expect(find.text('طلب #78'), findsOneWidget);
+    expect(find.textContaining('#78'), findsOneWidget);
     expect(find.byKey(const ValueKey('courier-request-pay')), findsNothing);
     if (_shots) {
       await expectLater(
@@ -160,7 +160,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(accept, findsNothing);
-    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    // Both messages come and go before the app closes.
+    for (var second = 0; second < 10; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    // The inbox was read on the real clock, and so the message it caused
+    // ends there too.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   });

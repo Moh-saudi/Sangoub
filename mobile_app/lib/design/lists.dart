@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import 'scope.dart';
 import 'tokens.dart';
+
+/// Keeps a list readable on a tablet instead of stretching it.
+EdgeInsets appListPadding(BuildContext context) {
+  final spare = (MediaQuery.sizeOf(context).width - 640) / 2;
+  final side = math.max(Gap.l, spare);
+  return EdgeInsets.fromLTRB(side, Gap.l, side, Gap.xl);
+}
 
 /// A white card with a thin edge.
 class AppCard extends StatelessWidget {

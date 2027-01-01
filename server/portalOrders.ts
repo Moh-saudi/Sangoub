@@ -7,6 +7,7 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { canPrepareOrder, requireOperationalAccess, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { isTransferPayment } from './transferPayments.ts';
 import { handoverCode, handoverCodeMatches } from './handoverCode.ts';
+import { withoutTip } from '../src/utils/tipPrivacy.ts';
 
 export const portalOrderActions = ['portal-active','portal-history','courier-pickup','courier-depart','courier-earnings','courier-account'];
 const terminalStatuses = ['delivered','cancelled'];
@@ -38,7 +39,8 @@ const pick = (value: any, keys: string[]) => Object.fromEntries(keys.filter(key 
 /**
  * What the customer pays, for the receipt the store prints: the whole order
  * when it is from this store alone, otherwise this store's saved share. The
- * store's own figures (total, subtotal) stay its items only.
+ * store's own figures (total, subtotal) stay its items only. The tip is
+ * between the customer and the courier, so the store's bill leaves it out.
  */
 export function customerBill(row: any, storeId: string) {
   const money = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
@@ -50,7 +52,7 @@ export function customerBill(row: any, storeId: string) {
     if (!share) return undefined;
     return {
       deliveryFee: money(share.deliveryFee), serviceFee: money(share.serviceFee), discount: money(share.discount),
-      tip: 0, total: money(share.total), couponCode,
+      total: money(share.total), couponCode,
     };
   }
   const total = money(row?.total_amount);
@@ -60,7 +62,7 @@ export function customerBill(row: any, storeId: string) {
   const serviceFee = share && share.serviceFee !== undefined
     ? money(share.serviceFee)
     : Math.max(0, money(total - (money(row?.subtotal) - discount + deliveryFee + tip + money(row?.additional_tax))));
-  return { deliveryFee, serviceFee, discount, tip, total, couponCode };
+  return { deliveryFee, serviceFee, discount, total: Math.max(0, money(total - tip)), couponCode };
 }
 
 export function merchantOrderView(id: string, order: any, storeId: string) {
@@ -122,7 +124,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
     const allStoreIds = [...new Set<string>(orders.flatMap((order: any) => order.store_ids || [order.store_id]).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id)))];
     const storeById = new Map<string, any>();
     if (role === 'courier' && !history && allStoreIds.length) {
-      const { data, error: storesError } = await client.from('stores').select('id,name,location_in_district,latitude,longitude').in('id', allStoreIds);
+      const { data, error: storesError } = await client.from('stores').select('id,name,location_in_district,latitude,longitude,logo_url,logo').in('id', allStoreIds);
       if (storesError) throw new AdminError(503, 'تعذر تحميل نقاط الاستلام.');
       for (const store of data || []) storeById.set(store.id, store);
       const { data: tickets, error: ticketsError } = await client.from('order_fulfillments').select('*').in('order_id', ids);
@@ -170,8 +172,8 @@ export async function portalOrders(input: any, context: OperationIdentity) {
             deliveryAddress: order.delivery_address || order.address || '',
             notes: order.notes || '',
             items: orderItems,
-            subtotal: Number(order.subtotal ?? order.total_amount ?? 0),
-            total: Number(order.total_amount ?? 0),
+            subtotal: Number(order.subtotal ?? withoutTip(order).total_amount ?? 0),
+            total: Number(withoutTip(order).total_amount ?? 0),
             courierId: order.courier_id || undefined,
             courierName: order.courier_name || '',
             courierPhone: order.courier_phone || '',
@@ -206,6 +208,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
         phone: order.customer_phone || '', ministry: order.delivery_ministry || '', floorNumber: order.delivery_floor || '', roomNumber: order.delivery_room || '',
         coordinates: order.coordinates || (order.delivery_lat && order.delivery_lng ? { latitude: order.delivery_lat, longitude: order.delivery_lng } : undefined),
         items: (order.order_items || []).map((i: any) => itemView(i, productImgMap)), storeIds, total: Number(order.total_amount) || 0,
+        tip: Math.max(0, Number(order.tip) || 0),
         amountToCollect: order.payment_method === 'cash' ? Number(order.total_amount) || 0 : 0,
         needsTransferConfirmation: isTransferPayment(order.payment_method) && ['pending', 'failed'].includes(order.payment_status),
         pickupPoints: storeIds.map(id => {
@@ -214,6 +217,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
           const longitude = Number(store?.longitude);
           return {
             storeId: id, name: store?.name || 'المتجر', address: store?.location_in_district || 'راجع عنوان الاستلام مع الإدارة',
+            logoUrl: store?.logo_url || store?.logo || null,
             ...(Number.isFinite(latitude) && Number.isFinite(longitude) && (latitude || longitude) ? { coordinates: { latitude, longitude } } : {}),
           };
         }),
