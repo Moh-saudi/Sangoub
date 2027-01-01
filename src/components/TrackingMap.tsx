@@ -1,5 +1,6 @@
 import {useEffect,useRef} from 'react';
 import L from 'leaflet';import 'leaflet/dist/leaflet.css';
+import {courierPin} from '../lib/courierPin';
 import {OSM_CONFIG,type Coordinates,type RouteResult} from '../services/osmRouting';
 
 const valid=(p?:Coordinates|null)=>p&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180&&(p.latitude!==0||p.longitude!==0);
@@ -11,9 +12,9 @@ const SVG_ICONS = {
   peer: '<svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="none"><circle cx="12" cy="12" r="7"/></svg>',
 };
 
-const svgPin=(kind:keyof typeof SVG_ICONS,color:string,size=32)=>L.divIcon({
+const svgPin=(kind:keyof typeof SVG_ICONS,color:string,size=32,photo?:string|null)=>L.divIcon({
   className:'tracking-map-pin',
-  html:`<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border:2.5px solid #fff;border-radius:9999px;background:${color};box-shadow:0 3px 10px rgba(15,23,42,0.28);">${SVG_ICONS[kind]}</span>`,
+  html:courierPin(`<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border:2.5px solid #fff;border-radius:9999px;background:${color};box-shadow:0 3px 10px rgba(15,23,42,0.28);">${SVG_ICONS[kind]}</span>`,photo,color),
   iconSize:[size,size],
   iconAnchor:[size/2,size/2],
 });
@@ -31,6 +32,7 @@ export function TrackingMap({
   onSelectPeer,
   live=true,
   height=280,
+  courierPhoto,
 }:{
   mapKey:string;
   point?:Coordinates|null;
@@ -41,8 +43,11 @@ export function TrackingMap({
   onSelectPeer?:(id:string)=>void;
   live?:boolean;
   height?:number;
+  /** The courier's own photo, shown on his pin. */
+  courierPhoto?:string|null;
 }){
  const container=useRef<HTMLDivElement>(null),map=useRef<L.Map|null>(null),courier=useRef<L.Marker|null>(null),customer=useRef<L.Marker|null>(null),storeMarker=useRef<L.Marker|null>(null),line=useRef<L.Polyline|null>(null),frame=useRef<number>(0),fitted=useRef(false);
+ const shownPhoto=useRef<string|null|undefined>(undefined);
  const peerMarkers=useRef(new Map<string,L.Marker>());
  const hasCenter=!!(valid(destination)||valid(point)||valid(store)||peers.some(p=>valid(p.point)));
  useEffect(()=>{
@@ -92,7 +97,9 @@ export function TrackingMap({
   if(!route&&line.current){line.current.remove();line.current=null;}
   if(valid(point)){
    const target=L.latLng(point!.latitude,point!.longitude);
-   if(!courier.current) courier.current=L.marker(target,{icon:svgPin('courier','#FF5900',34),title:'موقع المندوب'}).addTo(instance);
+   if(courier.current&&shownPhoto.current!==courierPhoto)courier.current.setIcon(svgPin('courier','#FF5900',courierPhoto?40:34,courierPhoto));
+   shownPhoto.current=courierPhoto;
+   if(!courier.current) courier.current=L.marker(target,{icon:svgPin('courier','#FF5900',courierPhoto?40:34,courierPhoto),title:'موقع المندوب'}).addTo(instance);
    else{
     cancelAnimationFrame(frame.current);
     const marker=courier.current,start=marker.getLatLng(),at=performance.now();
@@ -132,7 +139,7 @@ export function TrackingMap({
     fitted.current=true;
    }
   }
- },[mapKey,hasCenter,point?.latitude,point?.longitude,destination?.latitude,destination?.longitude,store?.latitude,store?.longitude,route,peers,live]);
+ },[mapKey,hasCenter,point?.latitude,point?.longitude,destination?.latitude,destination?.longitude,store?.latitude,store?.longitude,route,peers,live,courierPhoto]);
  if(!hasCenter)return <p role="status" className="text-xs text-slate-500 py-8 text-center">لا تتوفر إحداثيات للعرض بعد.</p>;
  return <div ref={container} role="img" aria-label="خريطة موقع المندوب والعميل" style={{height,width:'100%',borderRadius:12,overflow:'hidden',position:'relative',zIndex:0}}/>;
 }

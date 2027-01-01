@@ -10,7 +10,7 @@ function dispatch(body: Record<string, unknown>) {
   return authenticatedApi('/api/operations', body);
 }
 
-type Candidate = { id: string; name: string; distanceMeters: number };
+type Candidate = { id: string; name: string; distanceMeters: number; avatarUrl?: string | null };
 type NearbyList = {
   enabled: boolean;
   pending?: boolean;
@@ -23,6 +23,17 @@ type NearbyList = {
   search?: { status: 'searching' | 'finished' | 'exhausted'; round: number; startedAt: string } | null;
   couriers: Candidate[];
 };
+
+function CandidatePhoto({ url }: { url?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-orange-50 text-[#a83800]">
+      {url && !failed
+        ? <img src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        : <Bike size={20} aria-hidden="true" />}
+    </span>
+  );
+}
 
 export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
   const [result, setResult] = useState<NearbyList>();
@@ -80,9 +91,12 @@ export function MerchantNearbyDispatch({ orderId }: { orderId: string }) {
       </div>
       {result?.couriers.map(courier => (
         <div key={courier.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-          <div className="text-sm">
-            <p className="font-bold">{courier.name || 'مندوب سنجوب'}</p>
-            <p className="flex items-center gap-1 text-slate-600"><MapPin size={14} aria-hidden="true" /> نحو {number.format(courier.distanceMeters)} متر</p>
+          <div className="flex min-w-0 items-center gap-3 text-sm">
+            <CandidatePhoto key={courier.avatarUrl || ''} url={courier.avatarUrl} />
+            <div className="min-w-0">
+              <p className="font-bold">{courier.name || 'مندوب سنجوب'}</p>
+              <p className="flex items-center gap-1 text-slate-600"><MapPin size={14} aria-hidden="true" /> نحو {number.format(courier.distanceMeters)} متر</p>
+            </div>
           </div>
           <button type="button" className={actionButton} disabled={!!sending || !!error} onClick={() => void request(courier.id)}>
             {sending === courier.id ? 'جارٍ الإرسال…' : 'اطلب المندوب'}

@@ -132,3 +132,7 @@ When preparing the next iOS / TestFlight release:
     - The open offer closes by itself and says why, and shows the courier's net pay (fee, commission, tip).
     - The cashier's courier screen shows how many couriers are asked («بنسأل 8 مناديب»), counts down the real time, and no longer asks couriers one by one during a broadcast.
     - No SQL migration is needed.
+12. **Couriers appear with their own photo (added after `1.0.14+47`, needs the next build):**
+    - Cashier: in the courier list, on both maps, on the tracking card and on the order itself. Customer: on the route map.
+    - A courier without a photo, or whose photo does not load, keeps the scooter icon. Couriers add the photo in the app's profile tab.
+    - The server sends the address as `avatarUrl` / `courierAvatarUrl`. No SQL migration is needed.

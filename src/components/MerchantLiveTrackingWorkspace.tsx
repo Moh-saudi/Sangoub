@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { Coordinates, Order, Store } from '../types';
 import { authenticatedApi } from '../lib/authenticatedApi';
+import { courierPin } from '../lib/courierPin';
 import { OSM_CONFIG } from '../services/osmRouting';
 import { useOrderTracking } from '../services/useOrderTracking';
 import { useOsmRoute } from '../services/useOsmRoute';
@@ -225,7 +226,7 @@ function orderTimestamp(order: Order): number {
   return Number.isFinite(ts) ? ts : 0;
 }
 
-function overviewPin(kind: 'store' | 'courier_active' | 'courier_store' | 'courier_stale' | 'customer', title: string) {
+function overviewPin(kind: 'store' | 'courier_active' | 'courier_store' | 'courier_stale' | 'customer', title: string, photo?: string | null) {
   const color =
     kind === 'store'
       ? '#0F172A'
@@ -244,9 +245,14 @@ function overviewPin(kind: 'store' | 'courier_active' | 'courier_store' | 'couri
       ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>'
       : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>';
 
+  const pin = courierPin(`<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;border:2.5px solid #fff;background:${color};box-shadow:0 3px 10px rgba(15,23,42,0.25);">${svg}</span>`, photo, color);
+  // Set as a property: names are typed by people and never go into HTML.
+  pin.setAttribute('role', 'img');
+  pin.setAttribute('aria-label', title);
+
   return L.divIcon({
     className: 'merchant-overview-pin',
-    html: `<span aria-label="${title}" style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;border:2.5px solid #fff;background:${color};box-shadow:0 3px 10px rgba(15,23,42,0.25);">${svg}</span>`,
+    html: pin,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -773,6 +779,7 @@ function SelectedOrderDetailPane({
           store={storeCoords}
           route={route}
           live={isCourierLive}
+          courierPhoto={courierAvatar}
         />
       </div>
 
@@ -934,7 +941,7 @@ function MerchantOverviewMap({
       label.textContent = c.activeOrderNumber
         ? `${c.name} · طلب #${c.activeOrderNumber}`
         : `${c.name} · ${c.isLive ? 'متاح الآن' : 'غير متصل'}`;
-      const marker = L.marker(pt, { icon: overviewPin(kind, c.name), zIndexOffset: 300 })
+      const marker = L.marker(pt, { icon: overviewPin(kind, c.name, c.avatarUrl), zIndexOffset: 300 })
         .bindTooltip(label, { direction: 'top', offset: [0, -16] })
         .addTo(group);
       if (c.activeOrderId) {

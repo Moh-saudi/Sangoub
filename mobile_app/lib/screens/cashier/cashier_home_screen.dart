@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_alerts.dart';
 import '../../core/services/cashier_service.dart';
+import '../../widgets/courier_photo.dart';
 import 'cashier_courier_tracker.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
@@ -671,8 +672,8 @@ class _CourierLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.delivery_dining_rounded, color: _orange),
-        const SizedBox(width: 8),
+        CourierPhoto(url: order.courierAvatarUrl, color: _orange, size: 40),
+        const SizedBox(width: 10),
         Expanded(
           child: Text(
             order.courierName.isEmpty ? text : '$text: ${order.courierName}',

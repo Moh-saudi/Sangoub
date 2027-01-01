@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_service.dart';
 import '../../providers/courier_picker_controller.dart';
+import '../../widgets/courier_photo.dart';
 
 const _ink = Color(0xFF111827);
 const _muted = Color(0xFF6B7280);
@@ -349,10 +350,7 @@ class _Section extends StatelessWidget {
     ].join(' - ');
     return ListTile(
       key: ValueKey('picker-courier-${courier.id}'),
-      leading: CircleAvatar(
-        backgroundColor: color.withValues(alpha: 0.12),
-        child: Icon(Icons.delivery_dining_rounded, color: color),
-      ),
+      leading: CourierPhoto(url: courier.avatarUrl, color: color),
       title: Text(
         courier.name.isEmpty ? 'مندوب' : courier.name,
         style: _text(14),
@@ -425,11 +423,12 @@ class _CourierMap extends StatelessWidget {
               for (final (courier, point) in points)
                 Marker(
                   point: point,
-                  width: 36,
-                  height: 36,
-                  child: Icon(
-                    Icons.delivery_dining_rounded,
-                    size: courier.id == asking ? 36 : 28,
+                  width: courier.id == asking ? 50 : 40,
+                  height: courier.id == asking ? 50 : 40,
+                  child: CourierPhoto.pin(
+                    key: ValueKey('picker-pin-${courier.id}'),
+                    url: courier.avatarUrl,
+                    size: courier.id == asking ? 50 : 40,
                     color: courier.id == asking
                         ? _orange
                         : courier.own
@@ -473,7 +472,13 @@ class _Tracking extends StatelessWidget {
       detail = 'مستنيين موقع $name. هيظهر على الخريطة أول ما تطبيقه يبعته.';
       color = _orange;
     } else {
-      headline = 'يوصل خلال $eta ${eta <= 10 ? 'دقايق' : 'دقيقة'} تقريبًا';
+      final minutes = switch (eta) {
+        <= 1 => 'دقيقة',
+        2 => 'دقيقتين',
+        <= 10 => '$eta دقايق',
+        _ => '$eta دقيقة',
+      };
+      headline = 'يوصل خلال $minutes تقريبًا';
       detail = '$name على بعد ${_distanceText(distance)} من المحل.';
       color = _orange;
     }
@@ -493,10 +498,10 @@ class _Tracking extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: color.withValues(alpha: 0.12),
-                child: Icon(Icons.delivery_dining_rounded, color: color),
+              CourierPhoto(
+                url: state.assignedAvatarUrl,
+                color: color,
+                size: 52,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -611,12 +616,12 @@ class _TrackingMap extends StatelessWidget {
               if (courier != null)
                 Marker(
                   point: courier,
-                  width: 40,
-                  height: 40,
-                  child: const Icon(
-                    Icons.delivery_dining_rounded,
+                  width: 48,
+                  height: 48,
+                  child: CourierPhoto.pin(
+                    url: state.assignedAvatarUrl,
                     color: _orange,
-                    size: 36,
+                    size: 48,
                   ),
                 ),
             ],

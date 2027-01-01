@@ -89,6 +89,7 @@ class CashierOrder {
     this.customerName = '',
     this.courierName = '',
     this.courierPhone = '',
+    this.courierAvatarUrl,
     this.paymentReady = true,
     this.issueOpen = false,
     this.total = 0,
@@ -115,6 +116,7 @@ class CashierOrder {
       customerName: '${map['profileName'] ?? ''}'.trim(),
       courierName: '${map['courierName'] ?? ''}'.trim(),
       courierPhone: '${map['courierPhone'] ?? ''}'.trim(),
+      courierAvatarUrl: _photo(map['courierAvatarUrl']),
       paymentReady: map['paymentReady'] != false,
       issueOpen: map['issueOpen'] == true,
       total: map['total'] is num ? (map['total'] as num).toDouble() : 0,
@@ -147,6 +149,7 @@ class CashierOrder {
   final String customerName;
   final String courierName;
   final String courierPhone;
+  final String? courierAvatarUrl;
 
   /// False while an online payment is not confirmed: the store waits.
   final bool paymentReady;
@@ -156,12 +159,19 @@ class CashierOrder {
   int get pieces => items.fold(0, (sum, item) => sum + item.quantity);
 }
 
+/// A courier's photo address, or null when there is none to load.
+String? _photo(Object? value) {
+  final url = '${value ?? ''}'.trim();
+  return url.startsWith('https://') ? url : null;
+}
+
 /// A courier the cashier can send the order to.
 class DispatchCourier {
   const DispatchCourier({
     required this.id,
     required this.name,
     required this.own,
+    this.avatarUrl,
     this.distanceMeters,
     this.latitude,
     this.longitude,
@@ -171,6 +181,7 @@ class DispatchCourier {
     id: '${map['id'] ?? ''}',
     name: '${map['name'] ?? ''}'.trim(),
     own: map['own'] == true,
+    avatarUrl: _photo(map['avatarUrl']),
     distanceMeters: (map['distanceMeters'] as num?)?.toInt(),
     latitude: (map['latitude'] as num?)?.toDouble(),
     longitude: (map['longitude'] as num?)?.toDouble(),
@@ -181,6 +192,9 @@ class DispatchCourier {
 
   /// One of the store's own couriers, rather than a nearby Sangoub courier.
   final bool own;
+
+  /// The courier's own photo, when he added one.
+  final String? avatarUrl;
   final int? distanceMeters;
   final double? latitude;
   final double? longitude;
@@ -199,6 +213,7 @@ class DispatchState {
     this.pendingExpiresAt,
     this.assignedName = '',
     this.assignedPhone = '',
+    this.assignedAvatarUrl,
     this.assignedVehicle = '',
     this.assignedOrderStatus = '',
     this.assignedLatitude,
@@ -225,6 +240,7 @@ class DispatchState {
       pendingExpiresAt: DateTime.tryParse('${pending?['expiresAt'] ?? ''}'),
       assignedName: '${assigned?['name'] ?? ''}'.trim(),
       assignedPhone: '${assigned?['phone'] ?? ''}'.trim(),
+      assignedAvatarUrl: _photo(assigned?['avatarUrl']),
       assignedVehicle: '${assigned?['vehicle'] ?? ''}'.trim(),
       assignedOrderStatus: '${assigned?['orderStatus'] ?? ''}'.trim(),
       assignedLatitude: (assigned?['latitude'] as num?)?.toDouble(),
@@ -248,6 +264,7 @@ class DispatchState {
   final DateTime? pendingExpiresAt;
   final String assignedName;
   final String assignedPhone;
+  final String? assignedAvatarUrl;
 
   /// The assigned courier's vehicle, such as motorcycle or car.
   final String assignedVehicle;

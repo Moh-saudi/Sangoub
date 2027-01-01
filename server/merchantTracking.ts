@@ -1,3 +1,4 @@
+import { photoUrl } from './courierPhotos.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { AdminError, validId } from './adminRequest.ts';
 import type { OperationIdentity } from './operations.ts';
@@ -307,7 +308,11 @@ export async function merchantTracking(input: any, context: OperationIdentity, c
     ? { latitude: location.latitude, longitude: location.longitude } : null;
   if (!coordinates) return { orderStatus, tracking: null };
   const storeId = allowedStoreIds.find(id => orderStores.includes(id));
-  const { data: store } = await client.from('stores').select('latitude,longitude').eq('id', storeId).maybeSingle();
+  const [{ data: store }, { data: courier }] = await Promise.all([
+    client.from('stores').select('latitude,longitude').eq('id', storeId).maybeSingle(),
+    client.from('profiles').select('avatar_url').eq('id', order.courier_id).maybeSingle(),
+  ]);
+  const avatarUrl = photoUrl(courier?.avatar_url);
   const storePoint = store && Number.isFinite(Number(store.latitude)) && Number.isFinite(Number(store.longitude))
     && (Number(store.latitude) || Number(store.longitude))
     ? { latitude: Number(store.latitude), longitude: Number(store.longitude) } : null;
@@ -316,6 +321,7 @@ export async function merchantTracking(input: any, context: OperationIdentity, c
     tracking: {
       coordinates, active: location!.is_online === true, updatedAt: location!.updated_at,
       comingToStore,
+      ...(avatarUrl ? { avatarUrl } : {}),
       ...(storePoint ? { store: storePoint, storeDistanceMeters: Math.round(haversineDistanceMeters(
         coordinates.latitude, coordinates.longitude, storePoint.latitude, storePoint.longitude)) } : {}),
     },

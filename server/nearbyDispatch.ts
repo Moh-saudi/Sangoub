@@ -7,6 +7,7 @@ import { notifyDispatchOffers } from './dispatchNotices.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
 import { assertUnderCashLimit, CASH_LIMIT_MESSAGE, withTripPay } from './courierAccounts.ts';
 import { notifyOfferClosed } from './dispatchClosed.ts';
+import { withCourierPhotos } from './courierPhotos.ts';
 
 const BUSY_COURIER_MESSAGE = 'المندوب ده معاه كاش لسنجوب فوق الحد المسموح ومش متاح لطلبات جديدة. اختار مندوب تاني.';
 
@@ -189,6 +190,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity, def
   if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
     return { ...data, requests: await withTripPay(client, data.requests, profile?.store_id) };
   }
+  if (action === 'nearby-couriers') return withCourierPhotos(client, data);
   if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, actor.uid, defer);
   if (action === 'broadcast-nearby-order' && Array.isArray(data?.requestedCourierIds) && data.requestedCourierIds.length > 0) {
     const requestedIds: string[] = data.requestedCourierIds;
@@ -268,5 +270,5 @@ export async function storeDispatch(input: any, context: OperationIdentity) {
     await notifyDispatchOffers(client, [{ orderId, courierId: args.p_courier_id as string }])
       .catch(error => console.warn('Store dispatch notification failed:', error));
   }
-  return data;
+  return withCourierPhotos(client, data);
 }
