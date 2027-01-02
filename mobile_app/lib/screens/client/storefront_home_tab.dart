@@ -1,4 +1,6 @@
 import '../../widgets/customer_campaign_tile.dart';
+import '../../widgets/home_announcement.dart';
+import '../../widgets/home_store_list.dart';
 import '../../widgets/merchant_logo_card.dart';
 import '../../widgets/storefront_rail.dart';
 import 'dart:async';
@@ -1418,13 +1420,36 @@ class _StorefrontHomeTabState extends State<StorefrontHomeTab> {
         onOpenProduct: _openProductDetails,
       ),
     );
+    final announcement = appConfig.announcement;
+    final chosenStores = MerchantLogoCard.byAvailability([
+      for (final id in appConfig.storeListIds) ?catalog.getStoreById(id),
+    ]);
+    final storeListEntry = SliverToBoxAdapter(
+      key: const ValueKey('home-store-list'),
+      child: HomeStoreList(
+        title: appConfig.storeListTitle,
+        stores: chosenStores,
+        onOpenStore: widget.onOpenStore,
+      ),
+    );
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(400),
       slivers: [
+        if (announcement != null)
+          SliverToBoxAdapter(
+            key: const ValueKey('home-announcement'),
+            child: HomeAnnouncement(
+              announcement: announcement,
+              onOpen: () => _openCampaign(announcement),
+            ),
+          ),
+        if (chosenStores.isNotEmpty && !homeSections.contains('stores'))
+          storeListEntry,
         if (!reorderAfterSlider) reorderEntry,
         if (offers.isNotEmpty && !showOffersAfterBanner) offersEntry,
         for (final type in homeSections)
           if (sectionBuilders.containsKey(type)) ...[
+            if (type == 'stores' && chosenStores.isNotEmpty) storeListEntry,
             SliverToBoxAdapter(
               key: ValueKey(type),
               child: sectionBuilders[type]!(),

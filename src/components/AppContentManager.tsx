@@ -19,6 +19,8 @@ import {
   validateBannerFileMetadata,
 } from '../utils/bannerDimensions';
 import { LaunchPopupManager, type LaunchPopup } from './LaunchPopupManager';
+import { HomeExtrasManager } from './HomeExtrasManager';
+import type { HomeAnnouncement, HomeStoreList } from '../lib/homeExtrasRules';
 
 interface GalleryItem {
   id: string;
@@ -68,6 +70,8 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
   const [campaigns, setCampaigns] = useState<Promotion[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
   const [launchPopups, setLaunchPopups] = useState<LaunchPopup[]>([]);
+  const [announcement, setAnnouncement] = useState<HomeAnnouncement | null>(null);
+  const [storeList, setStoreList] = useState<HomeStoreList | null>(null);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -168,6 +172,8 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
 
         if (result.martBanner) setMartBanner(result.martBanner);
         setLaunchPopups(Array.isArray(result.launchPopups) ? result.launchPopups : []);
+        setAnnouncement(result.announcement || null);
+        setStoreList(result.storeList || null);
         setReady(true);
         setLoaded(true);
       })
@@ -909,6 +915,13 @@ export function AppContentManager({ stores, products }: { stores: Store[]; produ
               </div>
             )}
           </section>
+
+          <HomeExtrasManager
+            announcement={announcement}
+            storeList={storeList}
+            stores={stores}
+            onSaved={message => { setNotice(message); setRevision(value => value + 1); }}
+          />
 
           <LaunchPopupManager
             popups={launchPopups}

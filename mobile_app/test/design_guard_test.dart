@@ -23,6 +23,8 @@ void main() {
     'lib/screens/courier/',
     'lib/widgets/notification_bell.dart',
     'lib/widgets/courier_photo.dart',
+    'lib/widgets/home_announcement.dart',
+    'lib/widgets/home_store_list.dart',
   ];
 
   Map<String, Map<String, int>> count(bool Function(String path) include) {
