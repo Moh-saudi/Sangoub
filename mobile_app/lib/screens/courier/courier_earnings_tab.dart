@@ -46,10 +46,10 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
               ),
               AppTabs(
                 tabs: const [
-                  ('النهارده', null),
-                  ('امبارح', null),
+                  ('اليوم', null),
+                  ('أمس', null),
                   ('7 أيام', null),
-                  ('30 يوم', null),
+                  ('30 يومًا', null),
                 ],
                 selected: _period.index,
                 onSelect: (index) =>
@@ -59,9 +59,9 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
               if (data == null && controller.earningsError != null)
                 AppNotice(
                   icon: AppIcons.wifiOff,
-                  title: 'الأرباح ما اتحمّلتش',
-                  text: 'اتأكد من الإنترنت وجرّب تاني.',
-                  action: 'حاول تاني',
+                  title: 'تعذّر تحميل الأرباح',
+                  text: 'تحقق من الاتصال بالإنترنت ثم أعد المحاولة.',
+                  action: 'إعادة المحاولة',
                   onAction: controller.refreshEarnings,
                 )
               else if (data == null)
@@ -102,7 +102,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
         child: Column(
           children: [
             Text(
-              'كاش أخدته من العملاء',
+              'نقد استلمته من العملاء',
               style: context.type.body(color: Palette.muted),
             ),
             Text(
@@ -131,7 +131,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
         CourierLine(
           key: const ValueKey('courier-tips'),
           icon: AppIcons.handHeart,
-          text: 'إكراميات العملاء ليك',
+          text: 'إكراميات العملاء',
           value: courierShortMoney(bucket.tips),
           tone: Tone.good,
         ),
@@ -142,8 +142,8 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
       if (days.isEmpty)
         const AppNotice(
           icon: AppIcons.motorbike,
-          title: 'مفيش توصيلات',
-          text: 'اللي تسلّمه في الفترة دي هيظهر هنا.',
+          title: 'لا توجد توصيلات',
+          text: 'تظهر هنا توصيلاتك خلال هذه الفترة.',
         )
       else
         for (final entry in days.entries) ...[
@@ -151,7 +151,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: Gap.xs),
               child: Text(
-                '${_dayName(entry.key, data)}، ${arabicCount(entry.value.length, one: 'توصيلة واحدة', two: 'توصيلتين', few: 'توصيلات', many: 'توصيلة')}',
+                '${_dayName(entry.key, data)}، ${arabicCount(entry.value.length, one: 'توصيلة واحدة', two: 'توصيلتان', few: 'توصيلات', many: 'توصيلة')}',
                 style: context.type.note(strong: true),
               ),
             ),
@@ -172,8 +172,8 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
   }
 
   String _dayName(String day, CourierEarnings data) {
-    if (day == data.todayKey) return 'النهارده';
-    if (day == data.yesterdayKey) return 'امبارح';
+    if (day == data.todayKey) return 'اليوم';
+    if (day == data.yesterdayKey) return 'أمس';
     final date = DateTime.tryParse(day);
     if (date == null) return day;
     const names = [
@@ -241,7 +241,7 @@ class _TripRow extends StatelessWidget {
               ),
               Text(
                 trip.cash > 0
-                    ? 'كاش معاك'
+                    ? 'نقد بحوزتك'
                     : courierPaymentName(trip.paymentMethod),
                 style: context.type.note(
                   color: trip.cash > 0 ? Palette.warning : Palette.muted,

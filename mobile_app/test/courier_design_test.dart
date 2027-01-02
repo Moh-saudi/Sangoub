@@ -239,6 +239,7 @@ class _Server {
             'fees': 150,
             'tips': 25,
             'averageMinutes': 18,
+            'net': 152.5,
           },
           'yesterday': {'count': 4, 'cash': 300, 'fees': 100, 'tips': 0},
           'week': {'count': 31, 'cash': 2100, 'fees': 775, 'tips': 60},
@@ -261,6 +262,8 @@ class _Server {
               'tip': 10,
               'paymentMethod': 'cash',
               'minutes': 18,
+              'net': 31.25,
+              'deliveredAt': '2026-12-31T10:33:00Z',
             },
             {
               'id': 't2',
@@ -271,6 +274,8 @@ class _Server {
               'cash': 0,
               'paymentMethod': 'card',
               'minutes': 15,
+              'net': 21.25,
+              'deliveredAt': '2026-12-31T09:12:00Z',
             },
           ],
         },
@@ -283,6 +288,31 @@ class _Server {
       );
     }),
   );
+}
+
+/// A courier whose phone finds its place at once.
+class _Ready extends CourierController {
+  _Ready(CourierService service)
+    : super(
+        service: service,
+        profiles: _Profiles(),
+        wantedAvailable: () async => false,
+        rememberAvailable: (_) async {},
+      );
+  bool _on = false;
+  @override
+  bool get available => _on;
+  @override
+  DateTime? get lastShared => DateTime(2027, 1, 2, 16, 39);
+  @override
+  Future<void> setAvailable(
+    bool value, {
+    bool quiet = false,
+    bool remember = true,
+  }) async {
+    _on = value;
+    notifyListeners();
+  }
 }
 
 Future<void> _shot(WidgetTester tester, String name) async {
@@ -308,18 +338,21 @@ void main() {
     _Server server, {
     double textScale = 1,
     Size size = const Size(390, 844),
+    CourierController? ready,
   }) async {
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    final controller = CourierController(
-      service: server.service(),
-      profiles: _Profiles(),
-      wantedAvailable: () async => false,
-      rememberAvailable: (_) async {},
-    );
+    final controller =
+        ready ??
+        CourierController(
+          service: server.service(),
+          profiles: _Profiles(),
+          wantedAvailable: () async => false,
+          rememberAvailable: (_) async {},
+        );
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -387,8 +420,8 @@ void main() {
     await tester.pump();
     await _shot(tester, '2_home_orders');
     for (final (name, label) in [
-      ('3_history', 'طلباتي'),
-      ('4_earnings', 'أرباحي'),
+      ('3_history', 'الطلبات'),
+      ('4_earnings', 'المحفظة'),
       ('5_account', 'حسابي'),
     ]) {
       await tester.tap(
@@ -579,19 +612,13 @@ void main() {
           ),
         );
         await settle(tester);
-        expect(
-          find.text(far ? 'طلب بعيد عنك' : 'طلب قريب منك'),
-          findsOneWidget,
-        );
+        expect(find.text(far ? 'خارج النطاق' : 'قريب منك'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('courier-request-far')),
           far ? findsOneWidget : findsNothing,
         );
-        expect(
-          find.text(far ? '27 كم، 71 دقيقة' : '1.3 كم، 6 دقايق'),
-          findsOneWidget,
-        );
-        if (far) expect(find.textContaining('أبعد من 5 كم'), findsOneWidget);
+        expect(find.text(far ? '27 كم' : '1.3 كم'), findsOneWidget);
+        if (far) expect(find.textContaining('أكثر من 5 كم'), findsOneWidget);
         expect(tester.takeException(), isNull);
         if (_shots) {
           await _shot(tester, 'offer_${name}_${size.width.round()}');
@@ -600,6 +627,51 @@ void main() {
       });
     }
   }
+
+  testWidgets('the switch starts the work, and the guide walks the home', (
+    tester,
+  ) async {
+    RideHero.moveInTests = _shots;
+    addTearDown(() => RideHero.moveInTests = false);
+    final controller = _Ready(_Server().service());
+    await open(tester, _Server(), ready: controller);
+    await settle(tester);
+    var frame = 0;
+    Future<void> film(int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (_shots) {
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'volt_shots/film/${'${frame++}'.padLeft(3, '0')}.png',
+            ),
+          );
+        }
+      }
+    }
+
+    expect(find.text('أنت غير متصل'), findsOneWidget);
+    await film(12);
+    await tester.tap(find.byKey(const ValueKey('courier-available')));
+    await film(46);
+    expect(find.text('أنت متصل'), findsOneWidget);
+    expect(find.text('جارٍ البحث عن طلبات قريبة'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('courier-help')));
+    await film(8);
+    final next = find.byKey(const ValueKey('app-tour-next'));
+    for (var step = 1; step <= 6; step++) {
+      await film(22);
+      expect(find.text('$step من 6'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(next);
+      await tester.pump();
+    }
+    await film(14);
+    expect(find.byKey(const ValueKey('app-tour')), findsNothing);
+    await close(tester, controller);
+  });
 
   testWidgets('the store and the customer do not hide each other on the map', (
     tester,

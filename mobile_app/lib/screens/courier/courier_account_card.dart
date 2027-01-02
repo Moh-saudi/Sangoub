@@ -159,7 +159,7 @@ class _AccountSummary extends StatelessWidget {
         ? 'عليك لسنجوب ${courierMoney(-account.balance)}'
         : owed
         ? 'لك عند سنجوب ${courierMoney(account.balance)}'
-        : 'حسابك متسوّي';
+        : 'لا توجد مستحقات';
     final color = owes
         ? Palette.warning
         : owed
@@ -180,9 +180,9 @@ class _AccountSummary extends StatelessWidget {
           if (account.blocked) ...[
             const SizedBox(height: Gap.m),
             AppNote.warning(
-              'الطلبات الجديدة واقفة عنك لأن الكاش اللي معاك عدّى '
-              '${courierMoney(account.cashLimit)}. سدّد لسنجوب بفودافون كاش '
-              'أو إنستاباي وكلّم الدعم، وهترجعلك الطلبات.',
+              'توقفت الطلبات الجديدة لأن النقد الذي بحوزتك تجاوز '
+              '${courierMoney(account.cashLimit)}. سدّد لسنجوب عبر فودافون كاش '
+              'أو إنستاباي ثم تواصل مع الدعم لتعود الطلبات.',
               key: const ValueKey('courier-account-blocked'),
             ),
           ],
@@ -193,7 +193,7 @@ class _AccountSummary extends StatelessWidget {
               _EntryRow(entry: entry),
             if (account.entries.length > 3)
               AppButton.quiet(
-                'كل الحركات',
+                'جميع المعاملات',
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => _AccountEntriesScreen(
@@ -211,10 +211,10 @@ class _AccountSummary extends StatelessWidget {
 
   static String _explain(CourierAccount account) {
     final commission = account.commissionPercent > 0
-        ? 'سنجوب بتاخد ${courierAmount(account.commissionPercent)}% من رسوم التوصيل، والإكرامية كلها ليك. '
-        : 'رسوم التوصيل والإكرامية كلهم ليك. ';
+        ? 'عمولة سنجوب ${courierAmount(account.commissionPercent)}% من رسوم التوصيل، والإكرامية لك بالكامل. '
+        : 'رسوم التوصيل والإكرامية لك بالكامل. ';
     return '$commission'
-        'طلبات الكاش بتحصّل فيها فلوس سنجوب، والطلبات المدفوعة أونلاين سنجوب بتديك فيها حقك.';
+        'في الطلبات النقدية تحصّل المبلغ نيابة عن سنجوب، وفي الطلبات المدفوعة إلكترونيًا يضيف سنجوب مستحقاتك إلى حسابك.';
   }
 }
 
@@ -236,8 +236,8 @@ class _EntryRow extends StatelessWidget {
               'عمولة ${courierAmount(entry.commission)}',
             if (entry.tip > 0) 'إكرامية ${courierAmount(entry.tip)}',
             entry.cashCollected > 0
-                ? 'حصّلت ${courierAmount(entry.cashCollected)} كاش'
-                : 'مدفوع أونلاين',
+                ? 'تحصيل نقدي ${courierAmount(entry.cashCollected)}'
+                : 'مدفوع إلكترونيًا',
           ].join('، ')
         : (entry.note ?? '');
     final positive = entry.amount >= 0;
@@ -297,7 +297,7 @@ class _AccountEntriesScreen extends StatelessWidget {
               tooltip: 'رجوع',
               onPressed: () => Navigator.of(context).pop(),
             ),
-            title: Text('حركات حسابي', style: AppType.work.page()),
+            title: Text('معاملات حسابي', style: AppType.work.page()),
           ),
           bottomNavigationBar: dock?.call(context),
           body: Builder(

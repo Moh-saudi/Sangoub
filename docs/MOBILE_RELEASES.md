@@ -8,6 +8,8 @@ This file is the single source of truth for mobile release versions, locally bui
 
 | Version | Build | Base Commit | Android Status | iOS Status | Notes |
 | --- | --- | --- | --- | --- | --- |
+| `1.0.14+51` | `51` | `5d67c4c` | Not built | TestFlight upload workflow succeeded (2027-01-02) | Support buttons, courier order on a full map. See notes 20 and 21 |
+| `1.0.14+50` | `50` | `main` before note 20 | Not built | TestFlight upload | Dock, courier picker map, icons. See note 19 |
 | `1.0.14+49` | `49` | `main` after the courier redesign | Not built | TestFlight upload, build number given to the workflow (`pubspec.yaml` stays at `47`) | Cashier and courier on the shared design. See note 18 |
 | `1.0.14+48` | `48` | `5f53a47` | Not built | In TestFlight (2027-01-01) | Uploaded with the workflow's build number |
 | `1.0.14+47` | `47` | `7ad032e` | Built locally & signed (`AAB`), to replace `45` in the Production release before review | **Pending** (align with Android `1.0.14+47`) | AAB `D:\Sangoub-release\sangoub-1.0.14-47.aab`, SHA-256 `93093bdc7c14f56bdc249c6243dc647bea631f41f031180d4f18cc83e6359d15`. Adds the courier's account with Sangoub, the ringing courier request (server rings builds `47`+ only), the cashier's courier map and zone delivery prices at checkout. Built without `--obfuscate` |
@@ -176,3 +178,9 @@ When preparing the next iOS / TestFlight release:
 21. **Courier order on a full map, and how far an offer is (added after iOS build `50`, needs the next build and the server of the same commit):**
     - The order page is a map with a sheet over it, as in the cashier's courier picker. The sheet's title says how far the next stop is. The store stands above its point and the customer below it, so neither hides the other from far away.
     - An offer shows the store's picture, the road and the time to it, and from it to the customer. A store farther than the search distance is said to be out of range; the courier can still accept (`server/courierOfferPlace.ts`).
+22. **Courier home with the day's earnings, one switch and a guide (added after iOS build `51`, needs the next build and the server of the same commit):**
+    - The home opens with today's net earnings beside the Sangoub scooter (`ride_hero.dart`), which drives while the courier is online, and one large switch (`duty_switch.dart`). Under it: the orders in hand, or what the app is waiting for, then the last deliveries.
+    - The net of each trip comes from `courier_ledger` (action `courier-earnings`, field `net`). An older server sends none and the home shows a dash.
+    - A new order shows the earnings first, then the two stops with their distance and time, and the time left running out along its top.
+    - The question mark explains the home step by step (`tour.dart`); it also opens by itself once.
+    - Courier wording is standard Arabic: المحفظة, الطلبات, رمز, متصل, نقدًا.

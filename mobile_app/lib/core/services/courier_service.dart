@@ -354,6 +354,7 @@ class CourierEarningsBucket {
     this.fees = 0,
     this.tips = 0,
     this.averageMinutes,
+    this.net,
   });
 
   factory CourierEarningsBucket.fromMap(Object? value) {
@@ -364,6 +365,7 @@ class CourierEarningsBucket {
       fees: _number(map['fees']),
       tips: _number(map['tips']),
       averageMinutes: (map['averageMinutes'] as num?)?.toInt(),
+      net: (map['net'] as num?)?.toDouble(),
     );
   }
 
@@ -374,6 +376,10 @@ class CourierEarningsBucket {
   final double fees;
   final double tips;
   final int? averageMinutes;
+
+  /// What the courier keeps, tips included. Null for a store's own courier,
+  /// and from a server that does not say.
+  final double? net;
 }
 
 class CourierTrip {
@@ -388,6 +394,7 @@ class CourierTrip {
     this.tip = 0,
     this.deliveredAt,
     this.minutes,
+    this.net,
   });
 
   factory CourierTrip.fromMap(Map<String, dynamic> map) => CourierTrip(
@@ -401,8 +408,11 @@ class CourierTrip {
     paymentMethod: '${map['paymentMethod'] ?? ''}',
     deliveredAt: _time(map['deliveredAt']),
     minutes: (map['minutes'] as num?)?.toInt(),
+    net: (map['net'] as num?)?.toDouble(),
   );
 
+  /// What the courier keeps from this trip, the tip included.
+  final double? net;
   final String id;
   final String orderNumber;
   final String storeName;

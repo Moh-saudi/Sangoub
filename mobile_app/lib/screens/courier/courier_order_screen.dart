@@ -99,7 +99,10 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
       final bytes = await picked.readAsBytes();
       final type = _imageType(bytes);
       if (type == null || bytes.length > 1000 * 1024) {
-        _say('الصورة مانفعتش. صوّر الإيصال تاني.', kind: MessageKind.problem);
+        _say(
+          'تعذّر استخدام الصورة. صوّر الإيصال مرة أخرى.',
+          kind: MessageKind.problem,
+        );
         return;
       }
       setState(() {
@@ -110,7 +113,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     } on PlatformException {
       if (!mounted) return;
       _say(
-        'اسمح لسنجوب بالكاميرا عشان تصوّر الإيصال.',
+        'اسمح لسنجوب باستخدام الكاميرا لتصوير الإيصال.',
         kind: MessageKind.problem,
       );
     }
@@ -166,7 +169,10 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     } on ApiRequestException catch (error) {
       say(error.message, MessageKind.problem);
     } catch (_) {
-      say('مفيش اتصال. اتأكد من الإنترنت وجرّب تاني.', MessageKind.problem);
+      say(
+        'لا يوجد اتصال. تحقق من الإنترنت ثم أعد المحاولة.',
+        MessageKind.problem,
+      );
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -219,10 +225,10 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
               body: task == null
                   ? AppNotice(
                       icon: AppIcons.circleCheckBig,
-                      title: 'الطلب ده مبقاش معاك',
+                      title: 'لم يعد هذا الطلب معك',
                       text:
-                          'اتسلّم أو الإدارة ادّته لمندوب تاني. هتلاقيه في «طلباتي».',
-                      action: 'ارجع',
+                          'تم تسليمه أو أسندته الإدارة إلى مندوب آخر. تجد الطلبات المسلّمة في «الطلبات».',
+                      action: 'العودة',
                       onAction: _leave,
                     )
                   : _page(context, task),
@@ -297,7 +303,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     final next = CourierRouteMap.ahead(task).firstOrNull;
     if (here == null || next == null) return 'تفاصيل التوصيل';
     final km = roadKm(straightMeters(here, next));
-    final who = next == CourierRouteMap.customerOf(task) ? 'العميل' : 'المحل';
+    final who = next == CourierRouteMap.customerOf(task) ? 'العميل' : 'المتجر';
     return '$who على بعد ${courierKm(km)}، ${courierMinutes(km)}';
   }
 
@@ -364,27 +370,27 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                       ? _receipt
                       : null,
                 ),
-                'الطلب ${courierOrderNumber(task.orderNumber)} اتسلّم. تسلم إيدك!',
+                'الطلب ${courierOrderNumber(task.orderNumber)}: تم التسليم. أحسنت!',
                 close: true,
               ),
       );
     }
     if (task.received) {
       return AppButton(
-        'اتحرك للعميل',
+        'بدء التوصيل',
         key: const ValueKey('courier-depart'),
         main: true,
         icon: AppIcons.motorbike,
         busy: _working,
         onPressed: () => _run(
           () => widget.controller.depart(task),
-          'العميل شايفك دلوقتي على الخريطة.',
+          'يرى العميل موقعك الآن على الخريطة.',
         ),
       );
     }
     if (_waiting(task).isEmpty) return null;
     return AppButton.outlined(
-      'الكاشير كتب الكود؟ حدّث',
+      'أدخل الكاشير الرمز؟ تحديث',
       key: const ValueKey('courier-handover-refresh'),
       main: true,
       icon: AppIcons.refreshCw,
@@ -399,7 +405,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'خد من العميل الكود اللي ظاهر في تطبيقه (4 أرقام).',
+          'اطلب من العميل الرمز الظاهر في تطبيقه (4 أرقام).',
           style: context.type.body(color: Palette.body),
         ),
         const SizedBox(height: Gap.s),
@@ -421,7 +427,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
           style: AppType.work.number(),
           decoration: appField(
             context,
-            label: 'كود العميل',
+            label: 'رمز العميل',
             icon: AppIcons.keyRound,
           ),
         ),
@@ -438,7 +444,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
           ),
           if (!_typeReference)
             AppButton.quiet(
-              'أو اكتب رقم التحويل بدل الصورة',
+              'أو أدخل رقم التحويل بدلًا من الصورة',
               key: const ValueKey('courier-type-reference'),
               onPressed: () => setState(() => _typeReference = true),
             )
@@ -468,10 +474,10 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
           onChanged: (value) => setState(() => _collected = value ?? false),
           title: Text(
             task.isCash
-                ? 'استلمت ${courierMoney(task.amountToCollect)} كاش وسلّمت الطلب'
+                ? 'استلمت ${courierMoney(task.amountToCollect)} نقدًا وسلّمت الطلب'
                 : task.needsTransferConfirmation
-                ? 'المبلغ كله اتحوّل وسلّمت الطلب'
-                : 'سلّمت الطلب للعميل',
+                ? 'تم تحويل المبلغ كاملًا وسلّمت الطلب'
+                : 'سلّمت الطلب إلى العميل',
             style: context.type.body(strong: true),
           ),
         ),
@@ -490,12 +496,12 @@ class _Steps extends StatelessWidget {
     const labels = ['التجهيز', 'الاستلام', 'التسليم'];
     final step = task.step;
     final hint = task.onTheWay
-        ? 'سلّم الطلب وخد الكود من العميل.'
+        ? 'سلّم الطلب واطلب الرمز من العميل.'
         : task.received
-        ? 'الطلب معاك. اتحرك للعميل.'
+        ? 'الطلب معك. توجّه إلى العميل.'
         : step == 1
-        ? 'الطلب جاهز. قول الكود للكاشير.'
-        : 'المحل بيجهّز. هيوصلك تنبيه أول ما يخلص.';
+        ? 'الطلب جاهز. أخبر الكاشير بالرمز.'
+        : 'المتجر يجهّز الطلب. يصلك تنبيه عند الانتهاء.';
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -559,7 +565,9 @@ class _CustomerPanel extends StatelessWidget {
         children: [
           Text(task.customerName, style: context.type.body(strong: true)),
           Text(
-            task.address.isEmpty ? 'العنوان ناقص، كلّم العميل.' : task.address,
+            task.address.isEmpty
+                ? 'العنوان غير مكتمل، اتصل بالعميل.'
+                : task.address,
             style: context.type.body(color: Palette.body),
           ),
           if (task.customerPhone.isNotEmpty)
@@ -606,7 +614,7 @@ class _CustomerPanel extends StatelessWidget {
               Expanded(
                 child: _ContactTile(
                   key: const ValueKey('courier-maps'),
-                  label: 'الطريق',
+                  label: 'الاتجاهات',
                   icon: SvgPicture.asset(
                     'assets/images/google_maps.svg',
                     width: 28,
@@ -675,8 +683,8 @@ class _PickupPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CourierSection(
     title: task.pickupPoints.length > 1
-        ? 'المحلات (${task.pickupPoints.length})'
-        : 'المحل',
+        ? 'المتاجر (${task.pickupPoints.length})'
+        : 'المتجر',
     child: Column(
       children: [
         for (final point in task.pickupPoints)
@@ -698,14 +706,14 @@ class _PickupPanel extends StatelessWidget {
                 ),
                 const SizedBox(width: Gap.s),
                 point.pickedUp
-                    ? const CourierBadge('استلمت', tone: Tone.good)
+                    ? const CourierBadge('تم الاستلام', tone: Tone.good)
                     : point.ready
                     ? const CourierBadge('جاهز', tone: Tone.next)
-                    : const CourierBadge('بيجهّز'),
+                    : const CourierBadge('قيد التجهيز'),
                 if (!point.pickedUp)
                   AppIconButton(
                     icon: AppIcons.navigation,
-                    tooltip: 'طريق ${point.name}',
+                    tooltip: 'الاتجاهات إلى ${point.name}',
                     onPressed: () => openCourierDirections(
                       latitude: point.latitude,
                       longitude: point.longitude,
@@ -790,10 +798,7 @@ class _MoneyPanel extends StatelessWidget {
           const SizedBox(height: Gap.s),
           CourierTipLine(tip: task.tip),
           const SizedBox(height: Gap.xs),
-          Text(
-            'محسوبة جوه الإجمالي، ومحدش شايفها غيرك.',
-            style: context.type.note(),
-          ),
+          Text('ضمن الإجمالي، ولا تظهر إلا لك.', style: context.type.note()),
         ],
       ],
     ),
@@ -832,17 +837,17 @@ class _ReceiptPhoto extends StatelessWidget {
         const SizedBox(width: Gap.m),
         Expanded(
           child: Text(
-            'الإيصال اتصوّر، وهيوصل للإدارة.',
+            'تم تصوير الإيصال، وسيصل إلى الإدارة.',
             style: context.type.body(color: Palette.success, strong: true),
           ),
         ),
         AppIconButton(
-          tooltip: 'صوّر تاني',
+          tooltip: 'إعادة التصوير',
           onPressed: onTake,
           icon: AppIcons.refreshCw,
         ),
         AppIconButton(
-          tooltip: 'امسح الصورة',
+          tooltip: 'حذف الصورة',
           onPressed: onRemove,
           icon: AppIcons.x,
         ),
@@ -881,7 +886,7 @@ class _HandoverCodeState extends State<_HandoverCode> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'قول الكود ده لكاشير ${widget.storeName}',
+              'أعطِ هذا الرمز لكاشير ${widget.storeName}',
               textAlign: TextAlign.center,
               style: context.type.body(strong: true),
             ),
@@ -914,12 +919,12 @@ class _HandoverCodeState extends State<_HandoverCode> {
               )
             else
               AppButton.quiet(
-                'الكود ما اتحمّلش. جرّب تاني',
+                'تعذّر تحميل الرمز. إعادة المحاولة',
                 onPressed: () => setState(() => _code = widget.load()),
               ),
             const SizedBox(height: Gap.m),
             Text(
-              'أول ما الكاشير يكتبه، الطلب هيبقى معاك لوحده.',
+              'ينتقل الطلب إليك تلقائيًا بعد أن يُدخله الكاشير.',
               textAlign: TextAlign.center,
               style: context.type.note(color: Palette.body),
             ),

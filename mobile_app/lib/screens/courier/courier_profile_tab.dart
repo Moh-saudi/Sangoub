@@ -130,17 +130,17 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       setState(() => _pushOn = enabled);
       _say(
         enabled
-            ? 'الإشعارات شغالة على الموبايل ده.'
-            : 'الإشعارات وقفت على الموبايل ده.',
+            ? 'الإشعارات مفعّلة على هذا الهاتف.'
+            : 'أُوقفت الإشعارات على هذا الهاتف.',
       );
     } else {
       await _loadPush();
       if (!mounted) return;
       if (enabled && _pushOn != true) {
-        _say('اسمح بإشعارات سنجوب من إعدادات الموبايل.', error: true);
+        _say('اسمح بإشعارات سنجوب من إعدادات الهاتف.', error: true);
         await widget.notifications.openPhoneSettings();
       } else if (!enabled && _pushOn == true) {
-        _say('الإشعارات ماوقفتش. جرّب تاني.', error: true);
+        _say('تعذّر إيقاف الإشعارات. أعد المحاولة.', error: true);
       }
     }
     widget.onPushChanged?.call();
@@ -162,19 +162,22 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       if (saved) _muted = muted;
     });
     if (saved) {
-      _say(muted ? 'الإشعارات هتظهر من غير صوت.' : 'صوت الإشعارات رجع.');
+      _say(muted ? 'ستظهر الإشعارات بدون صوت.' : 'تم تفعيل صوت الإشعارات.');
     } else {
-      _say('الاختيار ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.', error: true);
+      _say(
+        'تعذّر حفظ الاختيار. تحقق من الإنترنت ثم أعد المحاولة.',
+        error: true,
+      );
     }
   }
 
   Future<void> _setWorking(bool working) async {
     final saved = await widget.controller.setWorking(working);
     if (saved) {
-      _say(working ? 'بدأت الشغل.' : 'وقّفت الشغل.');
+      _say(working ? 'أنت الآن في الخدمة.' : 'أنت الآن خارج الخدمة.');
     } else {
       _say(
-        widget.controller.error ?? 'الحالة ما اتحفظتش. جرّب تاني.',
+        widget.controller.error ?? 'تعذّر حفظ الحالة. أعد المحاولة.',
         error: true,
       );
     }
@@ -222,7 +225,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
     final source = await showAppSheet<ImageSource>(
       context,
       builder: (sheet) => AppSheet(
-        title: 'صورتك',
+        title: 'الصورة الشخصية',
         onClose: () => Navigator.pop(sheet),
         first: AppButton(
           'الكاميرا',
@@ -235,7 +238,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           onPressed: () => Navigator.pop(sheet, ImageSource.gallery),
         ),
         child: Text(
-          'خليها واضحة لوشك. الكاشير والعميل بيعرفوك منها.',
+          'اختر صورة واضحة لوجهك. يتعرف عليك الكاشير والعميل من خلالها.',
           style: AppType.work.body(color: Palette.body),
         ),
       ),
@@ -266,10 +269,10 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         await widget.controller.saveProfile(
           (_base ?? const CourierProfile()).copyWith(avatarUrl: url),
         );
-        _say('صورتك اتحفظت.');
+        _say('تم حفظ صورتك.');
       }
     } catch (_) {
-      _say('الصورة ما اترفعتش. جرّب تاني.', error: true);
+      _say('تعذّر رفع الصورة. أعد المحاولة.', error: true);
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -278,11 +281,11 @@ class _CourierProfileTabState extends State<CourierProfileTab>
   Future<void> _save() async {
     final base = _base ?? const CourierProfile();
     if (_name.text.trim().length < 2) {
-      _say('اكتب اسمك زي ما العميل هيشوفه.', error: true);
+      _say('أدخل اسمك كما سيظهر للعميل.', error: true);
       return;
     }
     if (!RegExp(r'^\+?[0-9]{10,14}$').hasMatch(_phone.text.trim())) {
-      _say('اكتب رقم موبايل صحيح عشان العميل والمحل يكلموك.', error: true);
+      _say('أدخل رقم هاتف صحيحًا ليتواصل معك العميل والمتجر.', error: true);
       return;
     }
     setState(() => _saving = true);
@@ -301,9 +304,9 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         ),
       );
       if (mounted) setState(() => _editing = false);
-      _say('بياناتك اتحفظت.');
+      _say('تم حفظ بياناتك.');
     } catch (_) {
-      _say('بياناتك ما اتحفظتش. اتأكد من الإنترنت وجرّب تاني.', error: true);
+      _say('تعذّر حفظ بياناتك. تحقق من الإنترنت ثم أعد المحاولة.', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -358,7 +361,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
                           icon: AppIcons.badgeCheck,
                         )
                       : const CourierBadge(
-                          'مستني موافقة الإدارة',
+                          'بانتظار موافقة الإدارة',
                           tone: Tone.warn,
                           icon: AppIcons.hourglass,
                         ),
@@ -370,7 +373,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         const SizedBox(height: Gap.m),
         AppButtonRow(
           first: AppButton.outlined(
-            'غيّر الصورة',
+            'تغيير الصورة',
             key: const ValueKey('courier-photo-change'),
             icon: AppIcons.camera,
             busy: _uploading,
@@ -379,7 +382,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           second: _editing
               ? null
               : AppButton.outlined(
-                  'عدّل بياناتي',
+                  'تعديل بياناتي',
                   key: const ValueKey('courier-profile-edit'),
                   icon: AppIcons.pencil,
                   onPressed: _base == null
@@ -412,10 +415,10 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           key: const ValueKey('courier-setting-work'),
           icon: AppIcons.power,
           iconColor: controller.offDuty ? Palette.muted : Palette.success,
-          title: controller.offDuty ? 'إنت واقف دلوقتي' : 'إنت شغال دلوقتي',
+          title: controller.offDuty ? 'أنت خارج الخدمة' : 'أنت في الخدمة',
           subtitle: controller.offDuty
-              ? 'شغّله لما ترجع عشان توصلك الطلبات'
-              : 'اقفله وقت الراحة عشان المحل يعرف',
+              ? 'فعّله عند عودتك لتصلك الطلبات'
+              : 'أوقفه وقت الراحة ليعلم المتجر',
           value: !controller.offDuty,
           onChanged: controller.changingDuty || controller.record == null
               ? null
@@ -425,27 +428,27 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           key: const ValueKey('courier-setting-push'),
           icon: pushOn ? AppIcons.bellRing : AppIcons.bellOff,
           iconColor: pushOn || _pushOn == null ? Palette.muted : Palette.danger,
-          title: 'إشعارات الموبايل ده',
+          title: 'إشعارات هذا الهاتف',
           subtitle: _pushOn == null
-              ? 'بنتأكد...'
+              ? 'جارٍ التحقق...'
               : pushOn
-              ? 'الطلبات بتوصلك والشاشة مقفولة'
-              : 'مقفولة، الطلب مش هيوصلك والتطبيق مقفول',
+              ? 'تصلك الطلبات والشاشة مغلقة'
+              : 'مغلقة، لن تصلك الطلبات والتطبيق مغلق',
           value: pushOn,
           onChanged: waiting ? null : _setPush,
         ),
         AppSwitchRow(
           key: const ValueKey('courier-setting-mute'),
           icon: _muted ? AppIcons.volumeX : AppIcons.volume2,
-          title: 'من غير صوت',
-          subtitle: _muted ? 'الإشعار بيظهر ساكت' : 'كل طلب بيوصلك بصوت سنجوب',
+          title: 'بدون صوت',
+          subtitle: _muted ? 'يظهر الإشعار بدون صوت' : 'يصلك كل طلب بصوت سنجوب',
           value: _muted,
           onChanged: waiting || !pushOn ? null : _setMuted,
         ),
         AppRow(
           key: const ValueKey('courier-setting-phone'),
           icon: AppIcons.settings,
-          title: 'إعدادات الإشعارات في الموبايل',
+          title: 'إعدادات الإشعارات في الهاتف',
           onTap: widget.notifications.openPhoneSettings,
         ),
       ],
@@ -460,7 +463,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       child: Column(
         children: [
           _line('الاسم', profile?.fullName ?? ''),
-          _line('الموبايل', profile?.phone ?? ''),
+          _line('رقم الهاتف', profile?.phone ?? ''),
           _line(
             'جهة العمل',
             profile?.storeCourier ?? false
@@ -484,11 +487,11 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           _line('الموديل', profile?.vehicleModel ?? ''),
           _line(
             'صندوق حراري',
-            profile?.hasThermalBox ?? false ? 'موجود' : 'مفيش',
+            profile?.hasThermalBox ?? false ? 'متوفر' : 'غير متوفر',
           ),
           _line(
-            'شنطة ضهر حرارية',
-            profile?.hasThermalBackpack ?? false ? 'موجودة' : 'مفيش',
+            'حقيبة ظهر حرارية',
+            profile?.hasThermalBackpack ?? false ? 'متوفرة' : 'غير متوفر',
           ),
         ],
       ),
@@ -523,7 +526,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
             icon: AppIcons.user,
           ),
           _space,
-          _input(_phone, 'رقم الموبايل', icon: AppIcons.phone, phone: true),
+          _input(_phone, 'رقم الهاتف', icon: AppIcons.phone, phone: true),
         ],
       ),
     ),
@@ -566,7 +569,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           ),
           AppSwitchRow(
             icon: AppIcons.backpack,
-            title: 'شنطة ضهر حرارية',
+            title: 'حقيبة ظهر حرارية',
             value: _backpack,
             onChanged: (value) => setState(() => _backpack = value),
           ),
@@ -605,14 +608,14 @@ class _CourierProfileTabState extends State<CourierProfileTab>
     const divider = Divider(height: Gap.xl, color: Palette.line);
     return CourierSection(
       key: const ValueKey('courier-record'),
-      title: 'بياناتي عند الإدارة',
+      title: 'بياناتي لدى الإدارة',
       child: record == null
           ? widget.controller.recordFailed
                 ? AppNotice(
                     icon: AppIcons.wifiOff,
-                    title: 'البيانات ما اتحمّلتش',
-                    text: 'اتأكد من الإنترنت وجرّب تاني.',
-                    action: 'حاول تاني',
+                    title: 'تعذّر تحميل البيانات',
+                    text: 'تحقق من الاتصال بالإنترنت ثم أعد المحاولة.',
+                    action: 'إعادة المحاولة',
                     onAction: widget.controller.refreshRecord,
                   )
                 : const AppLoading()
@@ -649,7 +652,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
                 _line('تاريخ الفيش', record.criminalRecordDate),
                 const SizedBox(height: Gap.m),
                 AppButton.outlined(
-                  'اطلب تعديل من الإدارة',
+                  'طلب تعديل من الإدارة',
                   key: const ValueKey('courier-record-request'),
                   icon: AppIcons.notebookPen,
                   onPressed: () => courierOpenWhatsApp(
@@ -695,15 +698,15 @@ class _CourierProfileTabState extends State<CourierProfileTab>
             AppRow(
               icon: AppIcons.phone,
               iconColor: Palette.primary,
-              title: 'اتصل بدعم الكباتن',
-              subtitle: 'للمشاكل المستعجلة: $sangoubSupportPhone',
+              title: 'الاتصال بدعم الكباتن',
+              subtitle: 'للحالات العاجلة: $sangoubSupportPhone',
               onTap: () => contactSangoub(context, callSangoub),
             ),
             AppRow(
               icon: AppIcons.messageCircle,
               iconColor: Palette.success,
-              title: 'ابعت رسالة لدعم الكباتن',
-              subtitle: 'على واتساب، لو مش مستعجل.',
+              title: 'مراسلة دعم الكباتن',
+              subtitle: 'عبر واتساب، للحالات غير العاجلة.',
               onTap: () => courierOpenWhatsApp(
                 courierSupportPhone,
                 'مرحبًا، أنا كابتن في سنجوب وأحتاج مساعدة.',

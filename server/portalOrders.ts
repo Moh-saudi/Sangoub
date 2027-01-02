@@ -258,7 +258,30 @@ export async function portalOrders(input: any, context: OperationIdentity) {
 const cairoDay = (value: string | Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
 
-type EarningsBucket = { count: number; cash: number; fees: number; tips: number; averageMinutes: number | null };
+type EarningsBucket = { count: number; cash: number; fees: number; tips: number; averageMinutes: number | null; net: number | null };
+
+const cents = (value: number) => Math.round(value * 100) / 100;
+
+export const tripNet = (row: { delivery_fee: unknown; commission: unknown; tip: unknown }) =>
+  cents(Number(row.delivery_fee) - Number(row.commission) + Number(row.tip));
+
+/** Null when trips were delivered and none is on the account, as for a store's own courier. */
+export function netOf(trips: Array<{ net: number | null }>): number | null {
+  const known = trips.filter(trip => trip.net !== null);
+  return trips.length && !known.length ? null : cents(known.reduce((sum, trip) => sum + trip.net!, 0));
+}
+
+/** What the courier keeps from each trip, as recorded on their account. Null when it cannot be read. */
+async function tripNets(client: ReturnType<typeof supabaseAdminClient>, courierId: string, since: string): Promise<Map<string, number> | null> {
+  const { data, error } = await client.from('courier_ledger').select('order_id,delivery_fee,commission,tip')
+    .eq('courier_id', courierId).eq('kind', 'trip').gte('created_at', since).limit(1000);
+  if (error) {
+    console.warn('Trip earnings not loaded:', error.message);
+    return null;
+  }
+  return new Map((data || []).map((row: any) => [row.order_id as string,
+    tripNet(row)]));
+}
 
 /** Delivered orders of the last 30 Cairo days, summed by day from the orders table. */
 export async function courierEarnings(courierId: string) {
@@ -273,6 +296,7 @@ export async function courierEarnings(courierId: string) {
     .order('delivered_at', { ascending: false })
     .limit(500);
   if (error) throw new AdminError(503, 'تعذر تحميل الأرباح.');
+  const nets = await tripNets(client, courierId, since);
   const today = cairoDay(new Date());
   const yesterday = cairoDay(new Date(Date.now() - 24 * 3600 * 1000));
   const weekStart = cairoDay(new Date(Date.now() - 6 * 24 * 3600 * 1000));
@@ -295,6 +319,7 @@ export async function courierEarnings(courierId: string) {
       tip: Number(order.tip) || 0,
       paymentMethod: order.payment_method || '',
       minutes: minutes !== null && minutes >= 0 && minutes < 600 ? minutes : null,
+      net: nets?.get(order.id) ?? null,
     };
   });
   const bucket = (from: string, to: string): EarningsBucket => {
@@ -306,6 +331,8 @@ export async function courierEarnings(courierId: string) {
       fees: rows.reduce((sum, trip) => sum + trip.fee, 0),
       tips: rows.reduce((sum, trip) => sum + trip.tip, 0),
       averageMinutes: timed.length ? Math.round(timed.reduce((sum, trip) => sum + (trip.minutes || 0), 0) / timed.length) : null,
+      // Unknown when the account could not be read or holds none of the trips.
+      net: nets ? netOf(rows) : null,
     };
   };
   return {

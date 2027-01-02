@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -14,18 +13,27 @@ import '../../providers/courier_controller.dart';
 import 'courier_ui.dart';
 import 'courier_volt_card.dart';
 
-/// "الرئيسية": the orders in hand first, whether new ones arrive, and the
-/// numbers of the day.
+/// "الرئيسية": what the courier earned today, the switch that starts and ends
+/// the work, the orders in hand or what the app is waiting for, and the last
+/// deliveries.
 class CourierTasksTab extends StatelessWidget {
   const CourierTasksTab({
     super.key,
     required this.controller,
     required this.onOpen,
+    required this.name,
+    required this.actions,
+    required this.onAllTrips,
     this.reminder,
   });
 
   final CourierController controller;
   final ValueChanged<String> onOpen;
+  final String name;
+
+  /// The round buttons over the scooter.
+  final List<Widget> actions;
+  final VoidCallback onAllTrips;
 
   /// What the courier should put right first, such as silent notifications.
   final Widget? reminder;
@@ -34,64 +42,440 @@ class CourierTasksTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tasks = controller.tasks;
     final volt = controller.voltRequests;
+    final duty = _Duty.of(context, controller);
+    final side = appListPadding(context).left;
+    Widget padded(Widget child, {double top = Gap.l}) =>
+        Padding(padding: EdgeInsets.fromLTRB(side, top, side, 0), child: child);
+    return Stack(
+      children: [
+        RefreshIndicator(
+          edgeOffset: MediaQuery.paddingOf(context).top,
+          onRefresh: () => Future.wait([
+            controller.refreshTasks(),
+            controller.refreshEarnings(),
+          ]),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: Gap.xl),
+            children: [
+              _hero(duty),
+              _DutyRow(duty: duty),
+              const Divider(height: 1, color: Palette.line),
+              if (reminder != null) padded(reminder!),
+              if (tasks.isNotEmpty) ...[
+                padded(Text('الطلبات الجارية', style: context.type.title())),
+                padded(
+                  _AgingTasks(tasks: tasks, onOpen: onOpen),
+                  top: Gap.s,
+                ),
+              ],
+              if (volt.isNotEmpty) ...[
+                padded(
+                  Text(
+                    'طلبات فولت (${volt.length})',
+                    style: context.type.title(),
+                  ),
+                ),
+                for (final trip in volt)
+                  padded(
+                    CourierVoltCard(
+                      key: ValueKey('volt-${trip.id}'),
+                      trip: trip,
+                      controller: controller,
+                    ),
+                    top: Gap.s,
+                  ),
+              ],
+              if (controller.loadingTasks)
+                const AppLoading()
+              else if (controller.tasksError != null && tasks.isEmpty)
+                AppNotice(
+                  icon: AppIcons.wifiOff,
+                  title: 'تعذّر تحميل الطلبات',
+                  text: 'تحقق من الاتصال بالإنترنت ثم أعد المحاولة.',
+                  action: 'إعادة المحاولة',
+                  onAction: controller.refreshTasks,
+                )
+              else if (tasks.isEmpty && volt.isEmpty)
+                _Waiting(duty: duty),
+              const SizedBox(height: Gap.l),
+              const ColoredBox(
+                color: Palette.subtle,
+                child: SizedBox(height: Gap.s),
+              ),
+              padded(_LastTrips(controller: controller, onAll: onAllTrips)),
+            ],
+          ),
+        ),
+        // The clock of the phone stays readable over what scrolls under it.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: MediaQuery.paddingOf(context).top,
+          child: const ColoredBox(color: RideHero.color),
+        ),
+      ],
+    );
+  }
+
+  Widget _hero(_Duty duty) {
     final today = controller.earnings?.today;
-    return RefreshIndicator(
-      onRefresh: controller.refreshTasks,
-      child: ListView(
-        padding: appListPadding(context),
+    // A store's own courier is paid by the store: the app knows the trips.
+    final ownStore = controller.profile?.storeCourier ?? false;
+    final trips = today == null
+        ? '-'
+        : arabicCount(
+            today.count,
+            one: 'توصيلة واحدة',
+            two: 'توصيلتان',
+            few: 'توصيلات',
+            many: 'توصيلة',
+          );
+    return RideHero(
+      name: name,
+      moving: duty.on,
+      actions: actions,
+      label: ownStore ? 'توصيلات اليوم' : 'أرباح اليوم',
+      value: ownStore
+          ? '${today?.count ?? '-'}'
+          : today?.net == null
+          ? '-'
+          : courierShortMoney(today!.net!),
+      note: today == null
+          ? null
+          : ownStore
+          ? (today.tips > 0
+                ? 'إكراميات ${courierShortMoney(today.tips)}'
+                : null)
+          : today.count == 0
+          ? 'لا توجد توصيلات بعد'
+          : trips,
+    );
+  }
+}
+
+/// Whether the courier works now, and what can be done about it: one answer
+/// for the switch, its words and the scooter.
+class _Duty {
+  const _Duty({
+    required this.on,
+    required this.title,
+    required this.text,
+    required this.switchKey,
+    this.busy = false,
+    this.problem,
+    this.change,
+  });
+
+  final bool on;
+  final bool busy;
+  final String title;
+  final String text;
+  final String switchKey;
+  final String? problem;
+
+  /// Null while it cannot be changed here.
+  final ValueChanged<bool>? change;
+
+  static _Duty of(BuildContext context, CourierController controller) {
+    final ownStore = controller.profile?.storeCourier ?? false;
+    final off = controller.offDuty;
+    final blocked = !controller.nearbyEnabled;
+    final problem = !ownStore || off ? controller.error : null;
+    if (controller.available) {
+      return _Duty(
+        on: true,
+        title: 'أنت متصل',
+        text: controller.lastShared == null
+            ? 'جارٍ تحديد موقعك...'
+            : 'آخر تحديث للموقع ${courierClock(controller.lastShared!)}',
+        switchKey: 'courier-available',
+        busy: controller.switching,
+        problem: problem,
+        change: (_) => controller.setAvailable(false),
+      );
+    }
+    if (controller.hasActiveTask) {
+      return _Duty(
+        on: !off,
+        title: 'لديك طلب جارٍ',
+        text: 'تصلك الطلبات الجديدة بعد التسليم.',
+        switchKey: 'courier-available',
+        problem: problem,
+      );
+    }
+    if (ownStore && !off) {
+      return const _Duty(
+        on: true,
+        title: 'أنت في الخدمة',
+        text: 'تصلك طلبات متجرك تلقائيًا.',
+        switchKey: 'courier-available',
+      );
+    }
+    if (ownStore || off && blocked) {
+      return _Duty(
+        on: false,
+        title: 'أنت خارج الخدمة',
+        text: ownStore ? 'يظهر للمتجر أنك غير متاح.' : 'لن تصلك طلبات جديدة.',
+        switchKey: 'courier-start-work',
+        busy: controller.changingDuty,
+        problem: problem,
+        change: (_) => controller.setWorking(true),
+      );
+    }
+    if (blocked) {
+      return _Duty(
+        on: false,
+        title: 'الطلبات القريبة متوقفة',
+        text: 'أوقفتها الإدارة مؤقتًا. تصلك الطلبات المسندة إليك.',
+        switchKey: 'courier-available',
+        problem: problem,
+      );
+    }
+    return _Duty(
+      on: false,
+      title: 'أنت غير متصل',
+      text: controller.switching
+          ? 'جارٍ تحديد موقعك...'
+          : 'لن تصلك طلبات توصيل.',
+      switchKey: 'courier-available',
+      busy: controller.switching,
+      problem: problem,
+      change: (_) => startReceiving(context, controller),
+    );
+  }
+}
+
+class _DutyRow extends StatelessWidget {
+  const _DutyRow({required this.duty});
+  final _Duty duty;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Palette.surface,
+    child: Padding(
+      padding: const EdgeInsets.all(Gap.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (reminder != null) ...[reminder!, const SizedBox(height: Gap.m)],
-          if (tasks.isNotEmpty) ...[
-            Text('معاك دلوقتي', style: context.type.title()),
-            const SizedBox(height: Gap.s),
-            _AgingTasks(tasks: tasks, onOpen: onOpen),
-          ],
-          if (volt.isNotEmpty) ...[
-            Text('طلبات فولت (${volt.length})', style: context.type.title()),
-            const SizedBox(height: Gap.s),
-            for (final trip in volt)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Gap.m),
-                child: CourierVoltCard(
-                  key: ValueKey('volt-${trip.id}'),
-                  trip: trip,
-                  controller: controller,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      duty.title,
+                      style: context.type.page(
+                        color: duty.on ? Palette.success : Palette.ink,
+                      ),
+                    ),
+                    Text(
+                      duty.text,
+                      key: const ValueKey('courier-duty-text'),
+                      style: context.type.note(),
+                    ),
+                  ],
                 ),
               ),
-          ],
-          _AvailabilityCard(controller: controller),
-          const SizedBox(height: Gap.m),
-          AppCard(
-            padding: const EdgeInsets.symmetric(vertical: Gap.m),
-            child: CourierNumbers([
-              (today == null ? '-' : '${today.count}', 'توصيلات النهارده'),
-              (
-                today == null ? '-' : courierShortMoney(today.cash),
-                'كاش النهارده',
+              const SizedBox(width: Gap.m),
+              KeyedSubtree(
+                key: const ValueKey('courier-duty-switch'),
+                child: DutySwitch(
+                  key: ValueKey(duty.switchKey),
+                  on: duty.on,
+                  busy: duty.busy,
+                  label: duty.on ? 'إيقاف استقبال الطلبات' : 'استقبال الطلبات',
+                  onChanged: duty.change,
+                ),
               ),
-              (
-                today == null ? '-' : courierShortMoney(today.tips),
-                'إكراميات ليك',
-              ),
-            ]),
+            ],
           ),
-          if (controller.loadingTasks)
-            const AppLoading()
-          else if (controller.tasksError != null && tasks.isEmpty)
-            AppNotice(
-              icon: AppIcons.wifiOff,
-              title: 'الطلبات ما اتحمّلتش',
-              text: 'اتأكد من الإنترنت وجرّب تاني.',
-              action: 'حاول تاني',
-              onAction: controller.refreshTasks,
-            )
-          else if (tasks.isEmpty)
-            _Waiting(
-              available:
-                  controller.available ||
-                  (controller.profile?.storeCourier ?? false) &&
-                      !controller.offDuty,
+          if (duty.problem != null) ...[
+            const SizedBox(height: Gap.m),
+            AppNote.problem(duty.problem!),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+/// With no order in hand: what the app is doing, or how to start.
+class _Waiting extends StatelessWidget {
+  const _Waiting({required this.duty});
+  final _Duty duty;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    key: const ValueKey('courier-waiting'),
+    color: Palette.surface,
+    child: Padding(
+      padding: const EdgeInsets.all(Gap.l),
+      child: Row(
+        children: [
+          AnimatedOpacity(
+            duration: context.motion(300),
+            opacity: duty.on ? 1 : 0.6,
+            child: Image.asset(
+              'assets/images/mascot_delivery.png',
+              width: 72,
+              height: 86,
+              excludeFromSemantics: true,
             ),
+          ),
+          const SizedBox(width: Gap.l),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: context.motion(260),
+              layoutBuilder: (now, before) => Stack(
+                alignment: AlignmentDirectional.centerStart,
+                children: [...before, ?now],
+              ),
+              child: Column(
+                key: ValueKey(duty.on),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CourierBadge(
+                    duty.on ? 'متصل' : 'غير متصل',
+                    tone: duty.on ? Tone.good : Tone.calm,
+                    icon: duty.on ? AppIcons.mapPin : null,
+                  ),
+                  const SizedBox(height: Gap.xs),
+                  Text(
+                    duty.on
+                        ? 'جارٍ البحث عن طلبات قريبة'
+                        : 'فعّل الاتصال لاستقبال الطلبات',
+                    style: context.type.title(),
+                  ),
+                  Text(
+                    duty.on
+                        ? 'يرن الهاتف عند وصول طلب، حتى والشاشة مغلقة.'
+                        : 'اضغط على المفتاح بالأعلى للبدء.',
+                    style: context.type.note(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The last deliveries and what each one brought.
+class _LastTrips extends StatelessWidget {
+  const _LastTrips({required this.controller, required this.onAll});
+  final CourierController controller;
+  final VoidCallback onAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = controller.earnings;
+    final trips = data?.trips.take(5).toList() ?? const <CourierTrip>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('آخر التوصيلات', style: context.type.title())),
+            if (trips.isNotEmpty)
+              AppButton.quiet(
+                'عرض الكل',
+                key: const ValueKey('courier-all-trips'),
+                onPressed: onAll,
+              ),
+          ],
+        ),
+        if (data == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gap.l),
+            child: Text(
+              controller.earningsError == null
+                  ? 'جارٍ التحميل...'
+                  : 'تعذّر تحميل التوصيلات. اسحب الصفحة لأسفل للتحديث.',
+              style: context.type.note(),
+            ),
+          )
+        else if (trips.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gap.l),
+            child: Text(
+              'تظهر هنا توصيلاتك المكتملة.',
+              style: context.type.note(),
+            ),
+          )
+        else
+          for (final (index, trip) in trips.indexed) ...[
+            if (index > 0) const Divider(height: 1, color: Palette.line),
+            _LastTrip(trip: trip, today: trip.day == data.todayKey),
+          ],
+      ],
+    );
+  }
+}
+
+class _LastTrip extends StatelessWidget {
+  const _LastTrip({required this.trip, required this.today});
+  final CourierTrip trip;
+  final bool today;
+
+  @override
+  Widget build(BuildContext context) {
+    final at = trip.deliveredAt;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Gap.m),
+      child: Row(
+        children: [
+          const CircleAvatar(
+            radius: 20,
+            backgroundColor: Palette.subtle,
+            child: Icon(AppIcons.check, size: 20, color: Palette.body),
+          ),
+          const SizedBox(width: Gap.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  trip.storeName.isEmpty ? 'طلب توصيل' : trip.storeName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.type.body(strong: true),
+                ),
+                Text(
+                  [
+                    if (at != null)
+                      today
+                          ? 'اليوم ${courierClock(at)}'
+                          : '${at.day}/${at.month}، ${courierClock(at)}',
+                    if (trip.minutes != null) '${trip.minutes} دقيقة',
+                  ].join('، '),
+                  style: context.type.note(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: Gap.s),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (trip.net != null)
+                Text(
+                  courierShortMoney(trip.net!),
+                  style: context.type.body(
+                    strong: true,
+                    color: Palette.success,
+                  ),
+                ),
+              if (trip.tip > 0)
+                Text(
+                  'إكرامية ${courierShortMoney(trip.tip)}',
+                  style: context.type.note(),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -155,7 +539,7 @@ class CourierReminder extends StatelessWidget {
           ),
           second: onClose == null
               ? null
-              : AppButton.outlined('بعدين', onPressed: onClose),
+              : AppButton.outlined('لاحقًا', onPressed: onClose),
         ),
       ],
     ),
@@ -234,12 +618,12 @@ class _TaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (state, tone, next) = task.onTheWay
-        ? ('في الطريق للعميل', Tone.good, 'سلّم الطلب')
+        ? ('في الطريق إلى العميل', Tone.good, 'تسليم الطلب')
         : task.received
-        ? ('استلمته', Tone.good, 'ابدأ التوصيل')
+        ? ('تم الاستلام', Tone.good, 'بدء التوصيل')
         : task.step == 1
-        ? ('جاهز للاستلام', Tone.next, 'كود الاستلام')
-        : ('المحل بيجهّز', Tone.calm, 'افتح الطلب');
+        ? ('جاهز للاستلام', Tone.next, 'رمز الاستلام')
+        : ('قيد التجهيز', Tone.calm, 'عرض الطلب');
     final minutes = waited?.inMinutes ?? 0;
     final late = minutes >= 5
         ? Tone.bad
@@ -309,7 +693,7 @@ class _TaskCard extends StatelessWidget {
                   arabicCount(
                     count,
                     one: 'قطعة واحدة',
-                    two: 'قطعتين',
+                    two: 'قطعتان',
                     few: 'قطع',
                     many: 'قطعة',
                   ),
@@ -324,7 +708,7 @@ class _TaskCard extends StatelessWidget {
                   onPressed: onOpen,
                 ),
                 second: AppButton.outlined(
-                  toStore ? 'طريق المحل' : 'طريق العميل',
+                  toStore ? 'موقع المتجر' : 'موقع العميل',
                   icon: AppIcons.navigation,
                   onPressed: () => toStore
                       ? openCourierDirections(
@@ -357,7 +741,7 @@ class CourierMoneyLine extends StatelessWidget {
     if (task.amountToCollect > 0) {
       return CourierLine(
         icon: AppIcons.banknote,
-        text: 'خد كاش من العميل',
+        text: 'المبلغ المطلوب نقدًا',
         value: courierShortMoney(task.amountToCollect),
         tone: Tone.warn,
       );
@@ -366,15 +750,15 @@ class CourierMoneyLine extends StatelessWidget {
       return CourierLine(
         icon: AppIcons.receiptText,
         text:
-            '${courierPaymentName(task.paymentMethod)}: ماتاخدش كاش. '
-            'صوّر إيصال التحويل من موبايل العميل.',
+            '${courierPaymentName(task.paymentMethod)}: لا تستلم نقدًا. '
+            'صوّر إيصال التحويل من هاتف العميل.',
         tone: Tone.warn,
       );
     }
     if (task.paidOnline) {
       return const CourierLine(
         icon: AppIcons.badgeCheck,
-        text: 'مدفوع. ماتاخدش فلوس من العميل.',
+        text: 'مدفوع مسبقًا. لا تستلم أي مبلغ.',
         tone: Tone.good,
       );
     }
@@ -396,7 +780,7 @@ class CourierTipLine extends StatelessWidget {
   Widget build(BuildContext context) => CourierLine(
     key: const ValueKey('courier-tip'),
     icon: AppIcons.handHeart,
-    text: 'إكرامية العميل ليك',
+    text: 'إكرامية من العميل',
     value: courierShortMoney(tip),
     tone: Tone.good,
   );
@@ -438,8 +822,8 @@ class _RouteStops extends StatelessWidget {
             const SizedBox(width: Gap.m),
             Expanded(
               child: stop(
-                done ? 'استلمته من' : 'استلم من',
-                stores.isEmpty ? 'المحل' : stores,
+                done ? 'تم الاستلام من' : 'الاستلام من',
+                stores.isEmpty ? 'المتجر' : stores,
               ),
             ),
           ],
@@ -467,8 +851,8 @@ class _RouteStops extends StatelessWidget {
             const SizedBox(width: Gap.m),
             Expanded(
               child: stop(
-                'سلّم لـ ${task.customerName}',
-                task.address.isEmpty ? 'العنوان جوه الطلب' : task.address,
+                'التسليم إلى ${task.customerName}',
+                task.address.isEmpty ? 'العنوان داخل الطلب' : task.address,
                 lines: 2,
               ),
             ),
@@ -477,327 +861,6 @@ class _RouteStops extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The courier's duty switch, the one strong element of an empty home page:
-/// a green panel while receiving requests, and a single clear button to
-/// start when not.
-class _AvailabilityCard extends StatelessWidget {
-  const _AvailabilityCard({required this.controller});
-  final CourierController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final busy = controller.hasActiveTask;
-    final blocked = !controller.nearbyEnabled;
-    final switching = controller.switching;
-    final error = controller.error;
-    if (controller.available) return _available(context, switching);
-
-    final storeCourier = controller.profile?.storeCourier ?? false;
-    final offDuty = controller.offDuty;
-    final problem = error != null && (!storeCourier || offDuty)
-        ? AppNote.problem(error)
-        : null;
-    if (busy) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const AppNote('بعد ما تسلّم اللي معاك هتوصلك الطلبات الجديدة.'),
-          if (problem != null) ...[const SizedBox(height: Gap.s), problem],
-        ],
-      );
-    }
-    final (title, text) = offDuty
-        ? (
-            'إنت واقف دلوقتي',
-            storeCourier
-                ? 'المحل شايف إنك واقف. ابدأ لما ترجع.'
-                : 'الطلبات القريبة مش هتوصلك غير لما تبدأ الشغل.',
-          )
-        : storeCourier
-        ? ('مندوب متجر', 'طلبات متجرك بتوصلك هنا لوحدها وبترن.')
-        : blocked
-        ? (
-            'الطلبات القريبة واقفة',
-            'الإدارة وقّفتها شوية. اللي الإدارة تديهولك هيوصلك عادي.',
-          )
-        : ('إنت مش متاح', 'ابدأ عشان توصلك طلبات المحلات القريبة منك.');
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              _Dot(
-                color: storeCourier && !offDuty
-                    ? Palette.success
-                    : Palette.muted,
-              ),
-              const SizedBox(width: Gap.s),
-              Expanded(child: Text(title, style: context.type.page())),
-            ],
-          ),
-          Text(text, style: context.type.body(color: Palette.body)),
-          if (offDuty && (storeCourier || blocked)) ...[
-            const SizedBox(height: Gap.l),
-            AppButton(
-              'ابدأ الشغل',
-              key: const ValueKey('courier-start-work'),
-              main: true,
-              color: Palette.success,
-              icon: AppIcons.power,
-              busy: controller.changingDuty,
-              onPressed: () => controller.setWorking(true),
-            ),
-          ] else if (!blocked && !storeCourier) ...[
-            const SizedBox(height: Gap.l),
-            AppButton(
-              'ابدأ استقبال الطلبات',
-              key: const ValueKey('courier-available'),
-              main: true,
-              color: Palette.success,
-              icon: AppIcons.power,
-              busy: switching,
-              onPressed: () => startReceiving(context, controller),
-            ),
-            if (switching)
-              Padding(
-                padding: const EdgeInsets.only(top: Gap.s),
-                child: Text(
-                  'بنحدد مكانك...',
-                  textAlign: TextAlign.center,
-                  style: context.type.note(),
-                ),
-              ),
-          ],
-          if (problem != null) ...[const SizedBox(height: Gap.m), problem],
-        ],
-      ),
-    );
-  }
-
-  Widget _available(BuildContext context, bool switching) => Container(
-    padding: const EdgeInsets.all(Gap.l),
-    decoration: const BoxDecoration(
-      color: Palette.success,
-      borderRadius: Corner.large,
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const _Dot(color: Palette.surface),
-                  const SizedBox(width: Gap.s),
-                  Expanded(
-                    child: Text(
-                      'إنت متاح للطلبات',
-                      style: context.type.page(color: Palette.surface),
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                'الموبايل هيرن لأي طلب قريب، حتى والشاشة مقفولة.',
-                style: context.type.body(color: Palette.successSoft),
-              ),
-              Text(
-                controller.lastShared == null
-                    ? 'بنبعت مكانك...'
-                    : 'مكانك اتبعت ${courierClock(controller.lastShared!)}',
-                key: const ValueKey('courier-last-shared'),
-                style: context.type.note(color: Palette.successSoft),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: Gap.m),
-        AppButton.outlined(
-          'وقّف',
-          key: const ValueKey('courier-available'),
-          busy: switching,
-          onPressed: () => controller.setAvailable(false),
-        ),
-      ],
-    ),
-  );
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 12,
-    height: 12,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-  );
-}
-
-/// What the courier sees with no orders.
-class _Waiting extends StatefulWidget {
-  const _Waiting({required this.available});
-  final bool available;
-
-  @override
-  State<_Waiting> createState() => _WaitingState();
-}
-
-/// The Sangoub scooter waits for the next order: it floats over a moving
-/// road while the courier is available, and rests in grey when they are not.
-/// Tests and "remove animations" keep it still.
-class _WaitingState extends State<_Waiting>
-    with SingleTickerProviderStateMixin {
-  static final bool _underTest =
-      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
-  late final AnimationController _motion = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(covariant _Waiting oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  void _sync() {
-    final still = _underTest || MediaQuery.disableAnimationsOf(context);
-    if (widget.available && !still) {
-      if (!_motion.isAnimating) _motion.repeat();
-    } else {
-      _motion.stop();
-      _motion.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _motion.dispose();
-    super.dispose();
-  }
-
-  static const _grey = ColorFilter.matrix(<double>[
-    0.33, 0.33, 0.33, 0, 0, //
-    0.33, 0.33, 0.33, 0, 0, //
-    0.33, 0.33, 0.33, 0, 0, //
-    0, 0, 0, 1, 0, //
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    final available = widget.available;
-    final scooter = Image.asset(
-      'assets/images/volt_scooter.webp',
-      width: 138,
-      height: 136,
-      fit: BoxFit.contain,
-      excludeFromSemantics: true,
-      errorBuilder: (_, _, _) =>
-          const Icon(AppIcons.motorbike, size: 72, color: Palette.muted),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: Gap.xl),
-      child: Column(
-        children: [
-          SizedBox(
-            width: 200,
-            height: 156,
-            child: AnimatedBuilder(
-              animation: _motion,
-              child: available
-                  ? scooter
-                  : Opacity(
-                      opacity: 0.55,
-                      child: ColorFiltered(colorFilter: _grey, child: scooter),
-                    ),
-              builder: (context, scooter) => Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned(
-                    bottom: 6,
-                    left: 10,
-                    right: 10,
-                    child: SizedBox(
-                      height: 6,
-                      child: CustomPaint(
-                        painter: _RoadPainter(
-                          progress: _motion.value,
-                          active: available,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 14 - 4 * math.sin(_motion.value * 2 * math.pi),
-                    child: scooter!,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: Gap.s),
-          Text(
-            available ? 'مستنيين طلب جديد' : 'مفيش طلبات معاك',
-            style: context.type.title(),
-          ),
-          if (available)
-            Text(
-              'خليك قريب من المحلات.',
-              textAlign: TextAlign.center,
-              style: context.type.body(color: Palette.muted),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Dashes that slide under the scooter so it looks on the move.
-class _RoadPainter extends CustomPainter {
-  _RoadPainter({required this.progress, required this.active});
-  final double progress;
-  final bool active;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final base = Paint()
-      ..color = Palette.line
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    final y = size.height / 2;
-    canvas.drawLine(Offset(0, y), Offset(size.width, y), base);
-    if (!active) return;
-    const dash = 18.0;
-    const gap = 16.0;
-    final dashes = Paint()
-      ..color = Palette.primary
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    // The scooter faces left, so the road runs to the right.
-    var x = -dash - gap + progress * 2 * (dash + gap);
-    while (x < size.width) {
-      final from = x.clamp(0.0, size.width);
-      final to = (x + dash).clamp(0.0, size.width);
-      if (to > from) canvas.drawLine(Offset(from, y), Offset(to, y), dashes);
-      x += dash + gap;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RoadPainter old) =>
-      old.progress != progress || old.active != active;
 }
 
 const _batteryTipKey = 'courier_battery_tip_shown_v1';
@@ -819,13 +882,13 @@ Future<void> startReceiving(
     if (!shown && context.mounted) {
       final open = await askApp(
         context,
-        title: 'خليك متاح والتطبيق مقفول',
+        title: 'استمرار استقبال الطلبات',
         text:
-            'هتفضل متاح حتى لو قفلت التطبيق، طول ما إشعار «أنت متاح» ظاهر. '
-            'عشان الموبايل مايوقفوش: من الإعدادات افتح «البطارية» واختار '
-            '«بدون قيود». ولما تخلص شغلك اضغط «وقّف».',
-        yes: 'افتح الإعدادات',
-        no: 'بعدين',
+            'تبقى متصلًا حتى بعد إغلاق التطبيق، ما دام إشعار «أنت متاح» ظاهرًا. '
+            'لكي لا يوقفه الهاتف: افتح «البطارية» من الإعدادات واختر '
+            '«بدون قيود». وعند انتهاء عملك أغلق المفتاح من الرئيسية.',
+        yes: 'فتح الإعدادات',
+        no: 'لاحقًا',
       );
       if (open) unawaited(openAppSettings());
     }

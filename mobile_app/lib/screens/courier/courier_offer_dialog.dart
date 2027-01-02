@@ -70,193 +70,208 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
     final radius = request.radiusMeters;
     final far = meters != null && radius != null && meters > radius;
     return Dialog(
+      alignment: Alignment.bottomCenter,
       backgroundColor: Palette.surface,
       surfaceTintColor: Palette.surface,
-      insetPadding: const EdgeInsets.all(Gap.l),
+      insetPadding: const EdgeInsets.all(Gap.m),
       clipBehavior: Clip.antiAlias,
       shape: const RoundedRectangleBorder(borderRadius: Corner.extra),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ColoredBox(
-                color: Palette.ink,
-                child: Padding(
-                  padding: const EdgeInsets.all(Gap.l),
-                  child: Row(
-                    children: [
-                      StoreLogo(url: request.storeLogo, size: 56),
-                      const SizedBox(width: Gap.m),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              far
-                                  ? 'طلب بعيد عنك'
-                                  : meters == null
-                                  ? 'طلب توصيل جديد'
-                                  : 'طلب قريب منك',
-                              style: context.type.note(color: Palette.line),
-                            ),
-                            Text(
-                              request.storeName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.type.page(color: Palette.surface),
-                            ),
-                            if (request.orderNumber.isNotEmpty)
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'طلب ${courierOrderNumber(request.orderNumber)}',
-                                  style: context.type.note(color: Palette.line),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: Gap.m),
-                      Semantics(
-                        label: 'باقي $left ثانية',
-                        excludeSemantics: true,
-                        child: SizedBox.square(
-                          dimension: 64,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              SizedBox.expand(
-                                child: CircularProgressIndicator(
-                                  value: (left / _whole).clamp(0, 1),
-                                  strokeWidth: 5,
-                                  color: Palette.primary,
-                                  backgroundColor: Palette.body,
-                                ),
-                              ),
-                              Text(
-                                '$left',
-                                textScaler: TextScaler.noScaling,
-                                style: context.type.page(
-                                  color: Palette.surface,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The time left runs out along the top edge.
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: (left / _whole).clamp(0, 1)),
+              duration: context.motion(1000),
+              builder: (_, value, _) => LinearProgressIndicator(
+                value: value,
+                minHeight: 5,
+                color: left <= 10 ? Palette.danger : Palette.success,
+                backgroundColor: Palette.line,
               ),
-              Padding(
-                padding: const EdgeInsets.all(Gap.l),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.m),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (request.pay != null) ...[
-                      _OfferPay(pay: request.pay!),
-                      const SizedBox(height: Gap.m),
-                    ],
-                    if (far) ...[
-                      AppNote.warning(
-                        'خارج النطاق: المحل أبعد من '
-                        '${courierKm(radius / 1000)} عنك.',
-                        key: const ValueKey('courier-request-far'),
-                      ),
-                      const SizedBox(height: Gap.m),
-                    ],
-                    if (meters != null || request.tripMeters != null) ...[
-                      _OfferWay(
-                        toStore: meters,
-                        toCustomer: request.tripMeters,
-                      ),
-                      const SizedBox(height: Gap.m),
-                    ],
-                    Text(
-                      'لو ما رديتش، الطلب هيروح لمندوب تاني.',
-                      textAlign: TextAlign.center,
-                      style: context.type.note(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            spacing: Gap.s,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'طلب توصيل جديد',
+                                style: context.type.body(strong: true),
+                              ),
+                              if (far)
+                                const CourierBadge(
+                                  'خارج النطاق',
+                                  key: ValueKey('courier-request-far'),
+                                  tone: Tone.warn,
+                                )
+                              else if (meters != null)
+                                const CourierBadge('قريب منك', tone: Tone.good),
+                            ],
+                          ),
+                        ),
+                        Semantics(
+                          label: 'متبقٍّ $left ثانية',
+                          excludeSemantics: true,
+                          child: Text(
+                            '${left ~/ 60}:${'${left % 60}'.padLeft(2, '0')}',
+                            style: context.type.title(
+                              color: left <= 10 ? Palette.danger : Palette.ink,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: Gap.l),
-                    AppButtonRow(
-                      firstShare: 1.6,
-                      first: AppButton(
-                        'اقبل الطلب',
-                        key: const ValueKey('courier-request-accept'),
-                        main: true,
-                        color: Palette.success,
-                        onPressed: () => Navigator.of(context).pop(true),
+                    const SizedBox(height: Gap.s),
+                    if (request.pay != null) _OfferPay(pay: request.pay!),
+                    if (far)
+                      Text(
+                        'يبعد المتجر عنك أكثر من ${courierKm(radius / 1000)}.',
+                        style: context.type.note(color: Palette.warning),
                       ),
-                      second: AppButton.outlined(
-                        'ارفض',
-                        key: const ValueKey('courier-request-decline'),
-                        main: true,
-                        onPressed: () => Navigator.of(context).pop(false),
-                      ),
+                    const SizedBox(height: Gap.m),
+                    _OfferWay(
+                      request: request,
+                      toStore: meters,
+                      toCustomer: request.tripMeters,
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+            const Divider(height: 1, color: Palette.line),
+            Padding(
+              padding: const EdgeInsets.all(Gap.l),
+              child: AppButtonRow(
+                firstShare: 1.6,
+                first: AppButton(
+                  'قبول الطلب',
+                  key: const ValueKey('courier-request-accept'),
+                  main: true,
+                  color: Palette.success,
+                  onPressed: () => Navigator.of(context).pop(true),
+                ),
+                second: AppButton.outlined(
+                  'رفض',
+                  key: const ValueKey('courier-request-decline'),
+                  main: true,
+                  onPressed: () => Navigator.of(context).pop(false),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// How far and how long: to the store, then from it to the customer.
+/// The two stops under each other, each with how far and how long it is.
 class _OfferWay extends StatelessWidget {
-  const _OfferWay({required this.toStore, required this.toCustomer});
+  const _OfferWay({
+    required this.request,
+    required this.toStore,
+    required this.toCustomer,
+  });
+  final CourierDispatchRequest request;
   final double? toStore;
   final double? toCustomer;
 
   @override
-  Widget build(BuildContext context) => Container(
-    key: const ValueKey('courier-request-way'),
-    padding: const EdgeInsets.all(Gap.m),
-    decoration: const BoxDecoration(
-      color: Palette.subtle,
-      borderRadius: Corner.medium,
-    ),
-    child: Column(
+  Widget build(BuildContext context) {
+    final number = request.orderNumber;
+    return Column(
+      key: const ValueKey('courier-request-way'),
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final (index, (icon, label, meters)) in [
-          (AppIcons.store, 'منك للمحل', toStore),
-          (AppIcons.mapPin, 'من المحل للعميل', toCustomer),
-        ].indexed)
-          if (meters != null) ...[
-            if (index > 0 && toStore != null) const SizedBox(height: Gap.s),
-            // The numbers go under the label where both do not fit.
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: Gap.s,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 20, color: Palette.muted),
-                      const SizedBox(width: Gap.s),
-                      Flexible(child: Text(label, style: context.type.note())),
-                    ],
-                  ),
-                  Text(
-                    '${courierKm(roadKm(meters))}، '
-                    '${courierMinutes(roadKm(meters))}',
-                    style: context.type.body(strong: true),
-                  ),
-                ],
-              ),
+        _stop(
+          context,
+          StoreLogo(url: request.storeLogo),
+          request.storeName,
+          number.isEmpty
+              ? 'نقطة الاستلام'
+              : 'الاستلام، طلب ${courierOrderNumber(number)}',
+          toStore,
+        ),
+        for (var i = 0; i < 3; i++)
+          Container(
+            width: 3,
+            height: 3,
+            margin: const EdgeInsetsDirectional.only(start: 20.5, top: 3),
+            decoration: const BoxDecoration(
+              color: Palette.muted,
+              shape: BoxShape.circle,
             ),
-          ],
+          ),
+        const SizedBox(height: 3),
+        _stop(
+          context,
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: Palette.successSoft,
+              borderRadius: Corner.medium,
+            ),
+            child: const Icon(AppIcons.mapPin, color: Palette.success),
+          ),
+          'عنوان العميل',
+          'يظهر العنوان بعد القبول',
+          toCustomer,
+        ),
       ],
-    ),
+    );
+  }
+
+  Widget _stop(
+    BuildContext context,
+    Widget picture,
+    String name,
+    String text,
+    double? meters,
+  ) => Row(
+    children: [
+      picture,
+      const SizedBox(width: Gap.m),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.type.body(strong: true),
+            ),
+            Text(text, style: context.type.note()),
+          ],
+        ),
+      ),
+      if (meters != null) ...[
+        const SizedBox(width: Gap.s),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              courierKm(roadKm(meters)),
+              style: context.type.body(strong: true),
+            ),
+            Text(courierMinutes(roadKm(meters)), style: context.type.note()),
+          ],
+        ),
+      ],
+    ],
   );
 }
 
@@ -270,17 +285,20 @@ class _OfferPay extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       key: const ValueKey('courier-request-pay'),
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('هتكسب', style: context.type.body(color: Palette.muted)),
-        Text(
-          courierShortMoney(pay.net),
-          style: context.type.number(color: Palette.success),
+        Wrap(
+          spacing: Gap.s,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(courierShortMoney(pay.net), style: context.type.hero()),
+            Text('ربحك من التوصيلة', style: context.type.note()),
+          ],
         ),
         if (pay.tip > 0)
           Text(
-            'منهم ${courierShortMoney(pay.tip)} إكرامية من العميل',
-            textAlign: TextAlign.center,
-            style: context.type.note(),
+            'تشمل إكرامية ${courierShortMoney(pay.tip)}',
+            style: context.type.note(color: Palette.success, strong: true),
           ),
       ],
     );

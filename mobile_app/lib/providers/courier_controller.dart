@@ -716,7 +716,7 @@ class CourierController extends ChangeNotifier {
             foregroundNotificationConfig: const ForegroundNotificationConfig(
               notificationTitle: 'معك طلب من سنجوب',
               notificationText:
-                  'نشارك موقعك مع المحل والعميل لحد ما تسلّم الطلب.',
+                  'نشارك موقعك مع المتجر والعميل حتى تسليم الطلب.',
               notificationIcon: AndroidResource(
                 name: 'ic_stat_sangoub_notification',
               ),

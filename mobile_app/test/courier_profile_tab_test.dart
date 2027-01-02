@@ -200,7 +200,7 @@ void main() {
     final duty = calls.where((call) => call['action'] == 'courier-duty');
     expect(duty.single['working'], isFalse);
     expect(controller.offDuty, isTrue);
-    expect(find.text('إنت واقف دلوقتي'), findsOneWidget);
+    expect(find.text('أنت خارج الخدمة'), findsOneWidget);
   });
 
   test('a muted notification is shown without a sound', () {

@@ -35,5 +35,5 @@ String courierKm(double km) {
 /// About how long [km] of road takes, parking and stairs included.
 String courierMinutes(double km) {
   final minutes = math.max(3, (km * 2.5 + 3).round());
-  return minutes <= 10 ? '$minutes دقايق' : '$minutes دقيقة';
+  return minutes <= 10 ? '$minutes دقائق' : '$minutes دقيقة';
 }

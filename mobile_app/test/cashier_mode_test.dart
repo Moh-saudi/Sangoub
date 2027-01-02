@@ -225,7 +225,7 @@ void main() {
     expect(find.text('طحينة، سلطة، فينو'), findsOneWidget);
     expect(find.text('ملاحظة: زيادة شطة'), findsOneWidget);
     expect(find.text('ملاحظات الطلب: من غير بصل'), findsOneWidget);
-    expect(find.text('من 5 دقايق'), findsOneWidget);
+    expect(find.text('منذ 5 دقائق'), findsOneWidget);
     await tester.tap(find.text('كله موجود، اقبل'));
     expect(pressed, isTrue);
   });

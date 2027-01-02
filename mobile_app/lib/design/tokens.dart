@@ -7,6 +7,9 @@ abstract final class Palette {
 
   /// The brand orange, dark enough to read as small text on white.
   static const primaryText = Color(0xFFB83F00);
+
+  /// Behind white words and the scooter at the top of the courier's home.
+  static const primaryDeep = ink;
   static const primarySoft = Color(0xFFFFF0E7);
 
   static const ink = Color(0xFF0F172A);
@@ -28,6 +31,9 @@ abstract final class Palette {
 
   /// Behind a dialog, a sheet or the curtain.
   static const shade = Color(0x8A0F172A);
+
+  /// Around the thing a guide explains.
+  static const tourShade = Color(0xB80F172A);
 }
 
 /// The distances between things.
@@ -50,6 +56,7 @@ abstract final class Corner {
   static const medium = BorderRadius.all(m);
   static const large = BorderRadius.all(l);
   static const extra = BorderRadius.all(xl);
+  static const round = BorderRadius.all(Radius.circular(99));
 }
 
 /// How tall a thing that is pressed stands.
@@ -138,6 +145,10 @@ class AppType {
   /// The name of the screen.
   TextStyle page({Color color = Palette.ink}) =>
       _style(_page, color, FontWeight.w800);
+
+  /// The money of the day at the top of the home.
+  TextStyle hero({Color color = Palette.ink}) =>
+      _style(_number * 1.5, color, FontWeight.w900, height: 1.25);
 
   /// The one number a screen is about: an order, a total, a code.
   TextStyle number({Color color = Palette.ink}) =>

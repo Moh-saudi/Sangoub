@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/services/courier_profile.dart';
 import '../../core/services/courier_service.dart';
@@ -102,7 +103,10 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
       ),
     );
     _controller.start();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkPush());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkPush();
+      unawaited(_firstTour());
+    });
   }
 
   /// Null until checked, or when the phone cannot tell.
@@ -269,8 +273,8 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     if (accept == true) {
       _say(
         assigned
-            ? 'الطلب بقى معاك. روح ${request.storeName}.'
-            : _controller.error ?? 'الطلب مبقاش متاح.',
+            ? 'تم قبول الطلب. توجّه إلى ${request.storeName}.'
+            : _controller.error ?? 'لم يعد الطلب متاحًا.',
         kind: assigned ? MessageKind.done : MessageKind.problem,
       );
       if (assigned) _goTo(0);
@@ -301,9 +305,9 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     close();
     if (_controller.hasActiveTask) return;
     _say(switch (_controller.closedReason(request.id)) {
-      'taken' => 'الطلب اتاخد. مندوب تاني سبقك.',
-      'cancelled' => 'الطلب ده اتلغى.',
-      _ => 'الطلب ده مبقاش متاح.',
+      'taken' => 'قبل مندوب آخر هذا الطلب.',
+      'cancelled' => 'أُلغي هذا الطلب.',
+      _ => 'لم يعد الطلب متاحًا.',
     }, kind: MessageKind.info);
   }
 
@@ -311,8 +315,8 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     final confirmed = await askApp(
       _look,
       title: 'تسجيل الخروج؟',
-      text: 'مش هتوصلك طلبات لحد ما تدخل تاني.',
-      yes: 'اخرج',
+      text: 'لن تصلك طلبات حتى تسجّل الدخول مرة أخرى.',
+      yes: 'تسجيل الخروج',
       color: Palette.danger,
     );
     if (!confirmed || !mounted) return;
@@ -392,9 +396,10 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   }
 
   final _bell = GlobalKey();
+  final _homeBell = GlobalKey();
 
   void _openNotifications() {
-    final bell = _bell.currentContext;
+    final bell = (_tab == 0 ? _homeBell : _bell).currentContext;
     if (bell != null) unawaited(NotificationBell.openIn(bell));
   }
 
@@ -411,7 +416,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   Widget build(BuildContext context) => DesignScope(
     type: AppType.work,
     child: AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
+      value: _tab == 0 ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: PopScope(
         key: _inner,
         canPop: _tab == 0,
@@ -424,11 +429,18 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
             backgroundColor: Palette.canvas,
             body: Column(
               children: [
-                _header(),
+                // Home has its own top: the scooter and the day's money.
+                AnimatedSize(
+                  duration: context.motion(200),
+                  alignment: Alignment.bottomCenter,
+                  child: _tab == 0
+                      ? const SizedBox(width: double.infinity)
+                      : _header(),
+                ),
                 Expanded(
                   child: MediaQuery.removePadding(
                     context: context,
-                    removeTop: true,
+                    removeTop: _tab != 0,
                     child: PageView(
                       controller: _pages,
                       onPageChanged: _turned,
@@ -437,6 +449,39 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
                           controller: _controller,
                           onOpen: _openOrder,
                           reminder: _reminder(),
+                          name: _name,
+                          onAllTrips: () => _goTo(2),
+                          actions: [
+                            IconButton(
+                              key: const ValueKey('courier-hero-account'),
+                              tooltip: 'حسابي',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: Tall.normal,
+                                minHeight: Tall.normal,
+                              ),
+                              onPressed: () => _goTo(_accountTab),
+                              icon: CourierPhoto(
+                                url: _controller.profile?.avatarUrl,
+                              ),
+                            ),
+                            Material(
+                              color: Palette.surface,
+                              shape: const CircleBorder(),
+                              child: NotificationBell(
+                                key: _homeBell,
+                                onOrder: _openFromBell,
+                                onOther: (tap) =>
+                                    unawaited(openNotification(tap)),
+                              ),
+                            ),
+                            RideHeroButton(
+                              key: const ValueKey('courier-help'),
+                              icon: AppIcons.circleHelp,
+                              label: 'شرح التطبيق',
+                              onPressed: _showTour,
+                            ),
+                          ],
                         ),
                         CourierHistoryTab(
                           key: _history,
@@ -479,9 +524,9 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
         key: const ValueKey('courier-push-off'),
         icon: AppIcons.bellOff,
         tone: Tone.bad,
-        title: 'الإشعارات مقفولة على الموبايل ده',
-        text: 'الطلب الجديد مش هيوصلك والتطبيق مقفول.',
-        action: 'شغّل الإشعارات',
+        title: 'الإشعارات مغلقة على هذا الهاتف',
+        text: 'لن تصلك الطلبات الجديدة والتطبيق مغلق.',
+        action: 'تفعيل الإشعارات',
         busy: _checkingPush,
         onAction: _enablePush,
       );
@@ -495,20 +540,95 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     return CourierReminder(
       key: const ValueKey('courier-no-photo'),
       icon: AppIcons.camera,
-      title: 'حط صورتك',
-      text: 'الكاشير والعميل بيعرفوك منها.',
-      action: 'حط الصورة',
+      title: 'أضف صورتك الشخصية',
+      text: 'يتعرف عليك المتجر والعميل من خلالها.',
+      action: 'إضافة الصورة',
       onAction: () => _goTo(_accountTab),
       onClose: () => setState(() => _photoReminderClosed = true),
     );
   }
 
-  /// Who is working and what was said to him: the same on every page.
+  String get _name {
+    final own = _controller.profile?.fullName ?? '';
+    final name = own.isNotEmpty
+        ? own
+        : context.watch<AuthProvider>().currentUser?.name ?? '';
+    return name.isEmpty ? 'كابتن سنجوب' : 'الكابتن $name';
+  }
+
+  static const _tourKey = 'courier_tour_shown_v1';
+  bool _touring = false;
+
+  /// The first time the app is opened, when nothing else waits for an answer.
+  Future<void> _firstTour() async {
+    if (_underTest) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_tourKey) ?? false) return;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted ||
+          _tab != 0 ||
+          _requestOpen ||
+          _controller.hasActiveTask ||
+          !(ModalRoute.of(context)?.isCurrent ?? false)) {
+        return;
+      }
+      await prefs.setBool(_tourKey, true);
+      await _showTour();
+    } catch (_) {
+      // The guide stays behind its button.
+    }
+  }
+
+  Future<void> _showTour() async {
+    if (_touring) return;
+    _touring = true;
+    final ownStore = _controller.profile?.storeCourier ?? false;
+    await showAppTour(_look, [
+      (
+        title: 'ابدأ استقبال الطلبات',
+        text: ownStore
+            ? 'يوضح المفتاح هل أنت في الخدمة. تصلك طلبات متجرك وأنت في الخدمة.'
+            : 'فعّل المفتاح لتصلك الطلبات القريبة، وأغلقه عند انتهاء عملك.',
+        target: const ValueKey('courier-duty-switch'),
+      ),
+      if (!_controller.hasActiveTask)
+        (
+          title: 'الطلبات الجديدة',
+          text:
+              'يرن الهاتف عند وصول طلب، ويظهر لك الربح والمسافة والوقت. '
+              'راجع التفاصيل ثم اختر القبول أو الرفض قبل انتهاء المهلة.',
+          target: const ValueKey('courier-waiting'),
+        ),
+      (
+        title: ownStore ? 'توصيلات اليوم' : 'أرباح اليوم',
+        text: ownStore
+            ? 'عدد الطلبات التي سلّمتها اليوم.'
+            : 'يُضاف ربحك من كل توصيلة مع الإكرامية بعد التسليم مباشرة.',
+        target: const ValueKey('ride-hero-value'),
+      ),
+      (
+        title: 'الطلبات',
+        text: 'سجل الطلبات التي سلّمتها، مع وقت الاستلام والتسليم.',
+        target: const ValueKey('courier-section-1'),
+      ),
+      (
+        title: 'المحفظة',
+        text: 'أرباحك والنقد الذي استلمته من العملاء، باليوم والأسبوع والشهر.',
+        target: const ValueKey('courier-section-2'),
+      ),
+      (
+        title: 'هل تحتاج إلى الشرح مرة أخرى؟',
+        text: 'اضغط على علامة الاستفهام في أي وقت. رافقتك السلامة.',
+        target: const ValueKey('courier-help'),
+      ),
+    ]);
+    _touring = false;
+  }
+
+  /// Who is working and what was said to him: on every page but the first.
   Widget _header() {
     final profile = _controller.profile;
-    final name = (profile?.fullName.isNotEmpty ?? false)
-        ? profile!.fullName
-        : context.watch<AuthProvider>().currentUser?.name ?? '';
     final store = _controller.record?.storeName ?? '';
     return Material(
       color: Palette.surface,
@@ -542,14 +662,14 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          name.isEmpty ? 'كابتن سنجوب' : 'الكابتن $name',
+                          _name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppType.work.title(),
                         ),
                         Text(
                           profile != null && !profile.approved
-                              ? 'مستني موافقة الإدارة'
+                              ? 'بانتظار موافقة الإدارة'
                               : (profile?.storeCourier ?? false) &&
                                     store.isNotEmpty
                               ? 'مندوب $store'
@@ -578,8 +698,8 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
 
   static const _sections = [
     (AppIcons.house, 'الرئيسية'),
-    (AppIcons.receiptText, 'طلباتي'),
-    (AppIcons.wallet, 'أرباحي'),
+    (AppIcons.receiptText, 'الطلبات'),
+    (AppIcons.wallet, 'المحفظة'),
     (AppIcons.user, 'حسابي'),
   ];
 
