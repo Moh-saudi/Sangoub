@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/courier_profile.dart';
@@ -250,7 +251,11 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
       dismissible: false,
       builder: (dialog) {
         _closeRequest = () => Navigator.of(dialog).pop();
-        return CourierOfferDialog(request: request);
+        final live = _controller.lastPosition;
+        return CourierOfferDialog(
+          request: request,
+          here: live == null ? null : LatLng(live.latitude, live.longitude),
+        );
       },
     );
     _openRequest = null;

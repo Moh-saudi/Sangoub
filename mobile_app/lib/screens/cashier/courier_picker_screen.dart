@@ -149,7 +149,7 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
           ? 'مستنيين الموافقة: $seconds ثانية'
           : state.couriers.isEmpty
           ? 'مفيش مناديب متاحين دلوقتي'
-          : 'اختار من ${couriersCount(state.couriers.length)}',
+          : 'اختار المندوب',
       map: state.assigned
           ? _TrackingMap(state: state, storeLogo: widget.storeLogo)
           : _CourierMap(
@@ -261,7 +261,7 @@ class _Waiting extends StatelessWidget {
               children: [
                 Text(
                   count > 1
-                      ? 'بنسأل ${couriersCount(count)}'
+                      ? 'بندوّر على أقرب مندوب'
                       : 'بانتظار موافقة المندوب',
                   style: AppType.work.body(strong: true),
                 ),
@@ -314,7 +314,7 @@ class _Section extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
               child: Text(
-                '$title (${couriers.length})',
+                title,
                 style: AppType.work.body(color: color, strong: true),
               ),
             ),

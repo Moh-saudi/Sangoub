@@ -1,16 +1,21 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/services/courier_service.dart';
 import '../../design/design.dart';
+import 'courier_place.dart';
 import 'courier_ui.dart';
 
 /// A nearby store asks: what the trip pays, how long is left to answer, and
 /// the two answers beside each other.
 class CourierOfferDialog extends StatefulWidget {
-  const CourierOfferDialog({super.key, required this.request});
+  const CourierOfferDialog({super.key, required this.request, this.here});
   final CourierDispatchRequest request;
+
+  /// Where the courier is; null looks for the phone's last place.
+  final LatLng? here;
 
   @override
   State<CourierOfferDialog> createState() => _CourierOfferDialogState();
@@ -18,11 +23,17 @@ class CourierOfferDialog extends StatefulWidget {
 
 class _CourierOfferDialogState extends State<CourierOfferDialog> {
   late Timer _tick;
+  late LatLng? _here = widget.here;
   late final int _whole = _secondsLeft < 1 ? 1 : _secondsLeft;
 
   @override
   void initState() {
     super.initState();
+    if (_here == null) {
+      courierLastKnownPlace().then((place) {
+        if (mounted && place != null) setState(() => _here = place);
+      });
+    }
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       if (_secondsLeft <= 0) {
@@ -36,6 +47,15 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
   int get _secondsLeft =>
       widget.request.expiresAt.difference(DateTime.now()).inSeconds;
 
+  /// To the store in a straight line, once both places are known.
+  double? get _meters {
+    final here = _here;
+    final latitude = widget.request.storeLatitude;
+    final longitude = widget.request.storeLongitude;
+    if (here == null || latitude == null || longitude == null) return null;
+    return straightMeters(here, LatLng(latitude, longitude));
+  }
+
   @override
   void dispose() {
     _tick.cancel();
@@ -46,6 +66,9 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
   Widget build(BuildContext context) {
     final left = _secondsLeft < 0 ? 0 : _secondsLeft;
     final request = widget.request;
+    final meters = _meters;
+    final radius = request.radiusMeters;
+    final far = meters != null && radius != null && meters > radius;
     return Dialog(
       backgroundColor: Palette.surface,
       surfaceTintColor: Palette.surface,
@@ -65,12 +88,18 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
                   padding: const EdgeInsets.all(Gap.l),
                   child: Row(
                     children: [
+                      StoreLogo(url: request.storeLogo, size: 56),
+                      const SizedBox(width: Gap.m),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'طلب قريب منك',
+                              far
+                                  ? 'طلب بعيد عنك'
+                                  : meters == null
+                                  ? 'طلب توصيل جديد'
+                                  : 'طلب قريب منك',
                               style: context.type.note(color: Palette.line),
                             ),
                             Text(
@@ -80,9 +109,12 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
                               style: context.type.page(color: Palette.surface),
                             ),
                             if (request.orderNumber.isNotEmpty)
-                              Text(
-                                'طلب ${courierOrderNumber(request.orderNumber)}',
-                                style: context.type.note(color: Palette.line),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'طلب ${courierOrderNumber(request.orderNumber)}',
+                                  style: context.type.note(color: Palette.line),
+                                ),
                               ),
                           ],
                         ),
@@ -128,6 +160,21 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
                       _OfferPay(pay: request.pay!),
                       const SizedBox(height: Gap.m),
                     ],
+                    if (far) ...[
+                      AppNote.warning(
+                        'خارج النطاق: المحل أبعد من '
+                        '${courierKm(radius / 1000)} عنك.',
+                        key: const ValueKey('courier-request-far'),
+                      ),
+                      const SizedBox(height: Gap.m),
+                    ],
+                    if (meters != null || request.tripMeters != null) ...[
+                      _OfferWay(
+                        toStore: meters,
+                        toCustomer: request.tripMeters,
+                      ),
+                      const SizedBox(height: Gap.m),
+                    ],
                     Text(
                       'لو ما رديتش، الطلب هيروح لمندوب تاني.',
                       textAlign: TextAlign.center,
@@ -159,6 +206,58 @@ class _CourierOfferDialogState extends State<CourierOfferDialog> {
       ),
     );
   }
+}
+
+/// How far and how long: to the store, then from it to the customer.
+class _OfferWay extends StatelessWidget {
+  const _OfferWay({required this.toStore, required this.toCustomer});
+  final double? toStore;
+  final double? toCustomer;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('courier-request-way'),
+    padding: const EdgeInsets.all(Gap.m),
+    decoration: const BoxDecoration(
+      color: Palette.subtle,
+      borderRadius: Corner.medium,
+    ),
+    child: Column(
+      children: [
+        for (final (index, (icon, label, meters)) in [
+          (AppIcons.store, 'منك للمحل', toStore),
+          (AppIcons.mapPin, 'من المحل للعميل', toCustomer),
+        ].indexed)
+          if (meters != null) ...[
+            if (index > 0 && toStore != null) const SizedBox(height: Gap.s),
+            // The numbers go under the label where both do not fit.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: Gap.s,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 20, color: Palette.muted),
+                      const SizedBox(width: Gap.s),
+                      Flexible(child: Text(label, style: context.type.note())),
+                    ],
+                  ),
+                  Text(
+                    '${courierKm(roadKm(meters))}، '
+                    '${courierMinutes(roadKm(meters))}',
+                    style: context.type.body(strong: true),
+                  ),
+                ],
+              ),
+            ),
+          ],
+      ],
+    ),
+  );
 }
 
 /// What the courier keeps from this trip. Sangoub's share is not mentioned here:

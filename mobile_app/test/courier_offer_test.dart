@@ -223,11 +223,9 @@ void main() {
     expect(CourierRingNotification.details({}).android!.groupKey, isNull);
   });
 
-  test('couriers are counted in correct Arabic', () {
-    expect([2, 8, 12].map(couriersCount), ['مندوبين', '8 مناديب', '12 مندوب']);
-  });
-
-  testWidgets('the cashier sees how many couriers are asked', (tester) async {
+  testWidgets('many couriers are asked, and how many is not said', (
+    tester,
+  ) async {
     final service = _Broadcast(8);
     final controller = CourierPickerController(
       orderId: 'o',
@@ -252,7 +250,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('بنسأل 8 مناديب'), findsOneWidget);
+    expect(find.text('بندوّر على أقرب مندوب'), findsOneWidget);
+    expect(find.textContaining('8 '), findsNothing);
     expect(find.text('أول واحد يوافق هياخد الطلب.'), findsOneWidget);
     expect(controller.remaining.inSeconds, greaterThan(140));
     if (_shots) {
@@ -272,7 +271,7 @@ void main() {
     await tester.pump();
     expect(service.asked, isEmpty);
     expect(controller.passed, isEmpty);
-    expect(controller.notice, contains('8 مناديب'));
+    expect(controller.notice, contains('لسه محدش قبل'));
     await tester.pumpWidget(const SizedBox());
   });
 }

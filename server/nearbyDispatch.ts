@@ -6,6 +6,7 @@ import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { notifyDispatchOffers } from './dispatchNotices.ts';
 import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
 import { assertUnderCashLimit, CASH_LIMIT_MESSAGE, withTripPay } from './courierAccounts.ts';
+import { withOfferPlace } from './courierOfferPlace.ts';
 import { notifyOfferClosed } from './dispatchClosed.ts';
 import { withCourierPhotos } from './courierPhotos.ts';
 
@@ -188,7 +189,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity, def
     });
   }
   if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
-    return { ...data, requests: await withTripPay(client, data.requests, actor.uid, profile?.store_id) };
+    return withOfferDetails(client, data, actor.uid, profile?.store_id);
   }
   if (action === 'nearby-couriers') return withCourierPhotos(client, data);
   if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, actor.uid, defer);
@@ -209,6 +210,14 @@ export async function nearbyDispatch(input: any, context: OperationIdentity, def
       .catch(error => console.warn('Nearby dispatch notification failed:', error));
   }
   return data;
+}
+
+/** What a courier weighs before accepting: the pay, the store and how far it is. */
+async function withOfferDetails(client: ReturnType<typeof supabaseAdminClient>, data: any, courierId: string, courierStoreId?: string | null) {
+  if (!data.requests.length) return data;
+  const settings = await readDispatchSettings(client).catch(() => null);
+  const paid = await withTripPay(client, data.requests, courierId, courierStoreId);
+  return { ...data, requests: await withOfferPlace(client, paid, settings?.radiusMeters ?? null) };
 }
 
 /** The order has its courier: the phones of the others stop ringing. */
@@ -236,7 +245,7 @@ async function storeCourierRequests(client: ReturnType<typeof supabaseAdminClien
     throw new AdminError(status, message);
   }
   if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
-    return { ...data, requests: await withTripPay(client, data.requests, courierId, courierStoreId) };
+    return withOfferDetails(client, data, courierId, courierStoreId);
   }
   if (action === 'respond-to-dispatch' && data?.assigned) await endOtherOffers(client, args.p_request_id as string, courierId, defer);
   return data;

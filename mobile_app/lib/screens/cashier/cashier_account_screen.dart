@@ -200,13 +200,8 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
     _say('بياناتك اتحفظت.');
   }
 
-  Future<void> _support() async {
-    final opened = await openSangoubSupport(
-      'أهلًا سنجوب، أنا كاشير في ${widget.storeName} (${widget.email}) ومحتاج مساعدة.',
-    );
-    if (!opened) {
-      _say('تعذر فتح واتساب. كلّمنا على 01029613338.', problem: true);
-    }
+  Future<void> _contact(Future<bool> Function() open) async {
+    if (!await open()) _say(sangoubSupportFailed, problem: true);
   }
 
   Future<void> _signOut() async {
@@ -312,10 +307,22 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
               title: 'المساعدة',
               children: [
                 AppRow(
-                  icon: AppIcons.headset,
-                  title: 'كلّم دعم سنجوب',
-                  subtitle: 'واتساب: 01029613338',
-                  onTap: _support,
+                  icon: AppIcons.phone,
+                  iconColor: Palette.primary,
+                  title: 'اتصل بسنجوب',
+                  subtitle: 'للمشاكل المستعجلة: $sangoubSupportPhone',
+                  onTap: () => _contact(callSangoub),
+                ),
+                AppRow(
+                  icon: AppIcons.messageCircle,
+                  iconColor: Palette.success,
+                  title: 'ابعت رسالة لسنجوب',
+                  subtitle: 'على واتساب، لو مش مستعجل.',
+                  onTap: () => _contact(
+                    () => openSangoubSupport(
+                      'أهلًا سنجوب، أنا كاشير في ${widget.storeName} (${widget.email}) ومحتاج مساعدة.',
+                    ),
+                  ),
                 ),
                 AppRow(
                   icon: AppIcons.layoutDashboard,

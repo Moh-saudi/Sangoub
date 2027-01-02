@@ -65,6 +65,7 @@ void main() {
         onClose: () {},
         onRefresh: () {},
         onSupport: () {},
+        onSupportCall: () {},
         onResumePayment: () => resume++,
         resumingPayment: busy,
       ),
@@ -114,6 +115,7 @@ void main() {
           onClose: () {},
           onRefresh: () {},
           onSupport: () {},
+          onSupportCall: () {},
           onResumePayment: () {},
           onChangePayment: (method) async {
             attempts.add(method);
@@ -202,6 +204,7 @@ void main() {
           onClose: () {},
           onRefresh: () {},
           onSupport: () {},
+          onSupportCall: () {},
           onChangePayment: (_) async {},
           loadTransferInfo: () async => (
             instapayHandle: null,
@@ -238,6 +241,7 @@ void main() {
             onClose: () {},
             onRefresh: () {},
             onSupport: () {},
+            onSupportCall: () {},
             onContinueTransfer: () => transfers++,
           ),
         );
@@ -340,6 +344,7 @@ void main() {
           onClose: () {},
           onRefresh: () {},
           onSupport: () {},
+          onSupportCall: () {},
           onRetryOtp: () => retries++,
         ),
       );
@@ -381,6 +386,7 @@ void main() {
             onClose: () {},
             onRefresh: () {},
             onSupport: () {},
+            onSupportCall: () {},
           ),
           scale: 2,
         ),
@@ -414,6 +420,7 @@ void main() {
             onClose: () {},
             onRefresh: () {},
             onSupport: () {},
+            onSupportCall: () {},
             mapBuilder: (_) {
               mapBuilds++;
               return const SizedBox(height: 100);
@@ -463,6 +470,7 @@ void main() {
                 onClose: () {},
                 onRefresh: () {},
                 onSupport: () {},
+                onSupportCall: () {},
               ),
               scale: size.width == 375 ? 1.4 : 2,
             ),

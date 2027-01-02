@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/errors/app_error_messages.dart';
 import '../../core/services/customer_order_feed.dart';
 import '../../core/services/supabase_service.dart';
@@ -11,6 +10,7 @@ import '../../providers/catalog_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/customer_orders_view.dart';
 import '../auth/customer_auth_gate.dart';
+import '../../widgets/sangoub_contact.dart';
 import 'order_tracking_screen.dart';
 
 class CustomerOrdersTab extends StatefulWidget {
@@ -152,22 +152,10 @@ class _CustomerOrdersTabState extends State<CustomerOrdersTab>
     }
   }
 
-  Future<void> _support() async {
-    try {
-      final opened = await launchUrl(
-        Uri.https('wa.me', '/201029613338', {
-          'text': 'مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي',
-        }),
-        mode: LaunchMode.externalApplication,
-      );
-      if (opened) return;
-    } catch (_) {}
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر فتح واتساب الدعم. حاول مرة أخرى.')),
-      );
-    }
-  }
+  Future<void> _support() => showSangoubContact(
+    context,
+    'مرحباً خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلباتي',
+  );
 
   String? _itemImage(
     CatalogProvider catalog,

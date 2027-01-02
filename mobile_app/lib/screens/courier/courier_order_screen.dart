@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/services/api_service.dart';
 import '../../core/services/courier_contact.dart';
@@ -12,6 +13,7 @@ import '../../core/services/courier_service.dart';
 import '../../design/design.dart';
 import '../../providers/courier_controller.dart';
 import '../../widgets/app_image.dart';
+import 'courier_place.dart';
 import 'courier_route_map.dart';
 import 'courier_tasks_tab.dart';
 import 'courier_ui.dart';
@@ -39,6 +41,9 @@ class CourierOrderScreen extends StatefulWidget {
 
 class _CourierOrderScreenState extends State<CourierOrderScreen> {
   final _code = TextEditingController();
+
+  /// Where the phone was last, until the controller follows it.
+  LatLng? _place;
   final _reference = TextEditingController();
 
   /// Photo of the transfer on the customer's phone, sent instead of typing
@@ -56,6 +61,11 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.controller.lastPosition == null) {
+      courierLastKnownPlace().then((place) {
+        if (mounted && place != null) setState(() => _place = place);
+      });
+    }
     _handoverPoll = Timer.periodic(const Duration(seconds: 8), (_) {
       if (!mounted) return;
       final task = _task;
@@ -177,6 +187,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
           builder: (context, _) {
             final task = _task;
             final next = task == null ? null : _next(task);
+            final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
             return Scaffold(
               backgroundColor: Palette.canvas,
               appBar: AppBar(
@@ -214,15 +225,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                       action: 'ارجع',
                       onAction: _leave,
                     )
-                  : ListView(
-                      padding: appListPadding(context),
-                      children: [
-                        for (final (index, part) in _parts(task).indexed) ...[
-                          if (index > 0) const SizedBox(height: Gap.m),
-                          part,
-                        ],
-                      ],
-                    ),
+                  : _page(context, task),
               bottomNavigationBar: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,7 +245,8 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                         ),
                       ),
                     ),
-                  ?widget.dock?.call(context),
+                  // The keyboard needs the room.
+                  if (!typing) ?widget.dock?.call(context),
                 ],
               ),
             );
@@ -252,20 +256,59 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
     ),
   );
 
+  LatLng? get _here {
+    final live = widget.controller.lastPosition;
+    return live == null ? _place : LatLng(live.latitude, live.longitude);
+  }
+
+  /// The map behind, and the order on a sheet pushed down to see more of it.
+  Widget _page(BuildContext context, CourierTask task) {
+    final parts = _parts(task);
+    final padding = appListPadding(context);
+    if (!CourierRouteMap.has(task)) {
+      return ListView.separated(
+        padding: padding,
+        itemCount: parts.length,
+        itemBuilder: (_, index) => parts[index],
+        separatorBuilder: (_, _) => const SizedBox(height: Gap.m),
+      );
+    }
+    return AppMapSheet(
+      title: _distance(task),
+      full: View.of(context).viewInsets.bottom > 0,
+      map: CourierRouteMap(
+        task: task,
+        here: _here,
+        avatarUrl: widget.controller.profile?.avatarUrl,
+      ),
+      children: [
+        for (final part in parts)
+          Padding(
+            padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, Gap.m),
+            child: part,
+          ),
+      ],
+    );
+  }
+
+  /// How far the next stop is.
+  String _distance(CourierTask task) {
+    final here = _here;
+    final next = CourierRouteMap.ahead(task).firstOrNull;
+    if (here == null || next == null) return 'تفاصيل التوصيل';
+    final km = roadKm(straightMeters(here, next));
+    final who = next == CourierRouteMap.customerOf(task) ? 'العميل' : 'المحل';
+    return '$who على بعد ${courierKm(km)}، ${courierMinutes(km)}';
+  }
+
   /// What the courier needs at this stage first, the rest under it.
   List<Widget> _parts(CourierTask task) {
-    final map = CourierRouteMap(
-      task: task,
-      courier: widget.controller.lastPosition,
-      avatarUrl: widget.controller.profile?.avatarUrl,
-    );
     if (task.onTheWay || task.received) {
       return [
         _Steps(task: task),
         _CustomerPanel(task: task),
         _MoneyPanel(task: task),
         if (task.onTheWay) _delivery(task),
-        map,
         _ItemsPanel(task: task),
         if (task.pickupPoints.isNotEmpty) _PickupPanel(task: task),
       ];
@@ -278,7 +321,6 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
           storeName: point.name,
           load: () => widget.controller.handoverCode(task, point.storeId),
         ),
-      map,
       if (task.pickupPoints.isNotEmpty) _PickupPanel(task: task),
       _ItemsPanel(task: task),
       _CustomerPanel(task: task),

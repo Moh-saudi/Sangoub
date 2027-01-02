@@ -53,6 +53,7 @@ abstract final class AppIcons {
     matchTextDirection: true,
   );
   static const mapPin = IconData(0xe111, fontFamily: _font);
+  static const messageCircle = IconData(0xe116, fontFamily: _font);
   static const megaphone = IconData(0xe235, fontFamily: _font);
   static const motorbike = IconData(0xe69c, fontFamily: _font);
   static const navigation = IconData(0xe123, fontFamily: _font);

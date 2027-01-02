@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:sangoub_customer_app/design/design.dart';
 import 'package:sangoub_customer_app/core/services/courier_profile.dart';
@@ -17,7 +18,9 @@ import 'package:sangoub_customer_app/providers/auth_provider.dart';
 import 'package:sangoub_customer_app/providers/courier_controller.dart';
 import 'package:sangoub_customer_app/providers/notification_inbox_provider.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_home_screen.dart';
+import 'package:sangoub_customer_app/screens/courier/courier_offer_dialog.dart';
 import 'package:sangoub_customer_app/screens/courier/courier_order_screen.dart';
+import 'package:sangoub_customer_app/screens/courier/courier_route_map.dart';
 
 import 'bundled_fonts.dart';
 
@@ -449,6 +452,11 @@ void main() {
               .toUtc()
               .toIso8601String(),
           'pay': {'net': 31.25, 'fee': 21.25, 'commission': 0, 'tip': 10},
+          'storeLogo': logo,
+          'storeLatitude': 30.010,
+          'storeLongitude': 31.730,
+          'tripMeters': 900,
+          'radiusMeters': 5000,
         },
       ];
     await tester.runAsync(() async {
@@ -517,6 +525,157 @@ void main() {
     await close(tester, controller);
   });
 
+  for (final (name, here, far) in [
+    ('near', const LatLng(30.018, 31.735), false),
+    ('far', const LatLng(30.163, 31.626), true),
+  ]) {
+    for (final (size, scale) in [
+      (const Size(390, 844), 1.0),
+      (const Size(320, 568), 1.0),
+      (const Size(360, 740), 1.6),
+    ]) {
+      testWidgets('an offer tells how $name the store is, ${size.width}', (
+        tester,
+      ) async {
+        await loadBundledTestFonts();
+        tester.view.physicalSize = size * 2;
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final logo = _shots ? await tester.runAsync(_sign) : null;
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: DesignScope(type: AppType.work, child: child!),
+              ),
+            ),
+            home: ColoredBox(
+              color: Palette.shade,
+              child: CourierOfferDialog(
+                here: here,
+                request: CourierDispatchRequest.fromMap({
+                  'id': 'r1',
+                  'storeName': 'لفه ولذة',
+                  'orderNumber': 'SNG-19F9C5756F1C',
+                  'expiresAt': DateTime.now()
+                      .add(const Duration(seconds: 90))
+                      .toUtc()
+                      .toIso8601String(),
+                  'pay': {'net': 31.25, 'tip': 10},
+                  'storeLogo': logo,
+                  'storeLatitude': 30.010618,
+                  'storeLongitude': 31.739902,
+                  'tripMeters': 900,
+                  'radiusMeters': 5000,
+                }),
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+        expect(
+          find.text(far ? 'طلب بعيد عنك' : 'طلب قريب منك'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('courier-request-far')),
+          far ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text(far ? '27 كم، 71 دقيقة' : '1.3 كم، 6 دقايق'),
+          findsOneWidget,
+        );
+        if (far) expect(find.textContaining('أبعد من 5 كم'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        if (_shots) {
+          await _shot(tester, 'offer_${name}_${size.width.round()}');
+        }
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('the store and the customer do not hide each other on the map', (
+    tester,
+  ) async {
+    final server = _Server()..tasks = [_order('o1', 'SG-1')];
+    final controller = await open(tester, server);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: CourierRouteMap(
+            task: controller.tasks.single,
+            // So far that both are one point.
+            here: const LatLng(31.2, 29.9),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    final store = tester.getRect(find.byType(StoreLogo));
+    final customer = tester.getRect(find.bySemanticsLabel('العميل'));
+    expect(store.overlaps(customer.deflate(4)), isFalse);
+    expect(tester.takeException(), isNull);
+    await close(tester, controller);
+  });
+
+  testWidgets('the sheet gives way to the map, and the keyboard gets room', (
+    tester,
+  ) async {
+    final server = _Server()
+      ..tasks = [
+        _order('o1', 'SG-1', status: 'with_courier', stop: 'picked_up'),
+      ];
+    final controller = await open(tester, server);
+    final button = find.byKey(const ValueKey('courier-open-o1'));
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await settle(tester);
+    final sheet = find.byKey(const ValueKey('app-map-sheet'));
+    final before = tester.getSize(sheet).height;
+    await tester.drag(
+      find.byKey(const ValueKey('app-map-sheet-handle')),
+      const Offset(0, 600),
+    );
+    await settle(tester);
+    await settle(tester);
+    expect(tester.getSize(sheet).height, lessThan(before * 0.5));
+    await _shot(tester, '8_deliver_map');
+    await tester.tap(find.byKey(const ValueKey('app-map-sheet-handle')));
+    await settle(tester);
+    await settle(tester);
+    final code = find.byKey(const ValueKey('courier-delivery-code'));
+    await tester.scrollUntilVisible(
+      code,
+      200,
+      scrollable: find
+          .descendant(of: sheet, matching: find.byType(Scrollable))
+          .first,
+    );
+    await settle(tester);
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 336 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetViewInsets);
+    await tester.showKeyboard(code);
+    await settle(tester);
+    await settle(tester);
+    await _shot(tester, '8_deliver_typing');
+    expect(code.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    tester.view.resetViewInsets();
+    await settle(tester);
+    await close(tester, controller);
+  });
+
   testWidgets('a swipe leaves the order page', (tester) async {
     final server = _Server()..tasks = [_order('o1', 'SG-1')];
     final controller = await open(tester, server);
@@ -526,7 +685,7 @@ void main() {
     await tester.tap(button);
     await settle(tester);
     expect(find.byType(CourierOrderScreen), findsOneWidget);
-    await tester.flingFrom(const Offset(320, 130), const Offset(-280, 0), 1200);
+    await tester.flingFrom(const Offset(320, 560), const Offset(-280, 0), 1200);
     await settle(tester);
     await settle(tester);
     expect(find.byType(CourierOrderScreen), findsNothing);
@@ -572,7 +731,7 @@ void main() {
       );
       Future<void> through(Finder scope) async {
         final list = find
-            .descendant(of: scope, matching: find.byType(ListView))
+            .descendant(of: scope, matching: find.byType(Scrollable))
             .first;
         for (var i = 0; i < 12; i++) {
           final box = tester.getRect(list);

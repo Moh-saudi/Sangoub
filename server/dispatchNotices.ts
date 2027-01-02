@@ -42,7 +42,7 @@ export function groupOffers(offers: DispatchOffer[], ringing: ReadonlySet<string
 export function offerMessage(orders: Array<{ number: string; storeName: string }>): { title: string; body: string } {
   if (orders.length === 1) {
     return {
-      title: `طلب توصيل قريب منك #${orders[0].number}`,
+      title: `طلب توصيل جديد #${orders[0].number}`,
       body: `${orders[0].storeName} يطلبك لتوصيل طلب. افتح التطبيق واقبله قبل ما مندوب تاني ياخده.`,
     };
   }

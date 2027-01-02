@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/colors.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/services/api_service.dart';
@@ -18,6 +17,8 @@ import '../../widgets/order_route_map.dart';
 import '../../widgets/order_tracking_details.dart';
 import '../../widgets/order_transfer_sheet.dart';
 import '../../widgets/customer_skeleton.dart';
+import '../../core/services/sangoub_support.dart';
+import '../../widgets/sangoub_contact.dart';
 
 class OrderTrackingScreen extends StatefulWidget {
   const OrderTrackingScreen({super.key, required this.orderId});
@@ -139,17 +140,6 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
       if (mounted && request == _otpRequest) {
         setState(() => _loadingOtp = false);
       }
-    }
-  }
-
-  Future<void> _open(Uri uri) async {
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر فتح وسيلة التواصل. حاول مرة أخرى.')),
-      );
     }
   }
 
@@ -444,11 +434,13 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                         onChangePayment: (method) =>
                             _changePayment(order, method),
                         changingPayment: _changingPayment,
-                        onSupport: () => _open(
-                          Uri.https('wa.me', '/201029613338', {
-                            'text':
-                                'السلام عليكم، أود الاستفسار عن طلبي رقم ${order.displayOrderNumber} من منصة سنجوب.',
-                          }),
+                        onSupportCall: () =>
+                            contactSangoub(context, callSangoub),
+                        onSupport: () => contactSangoub(
+                          context,
+                          () => openSangoubSupport(
+                            'السلام عليكم، أود الاستفسار عن طلبي رقم ${order.displayOrderNumber} من منصة سنجوب.',
+                          ),
                         ),
                         onCourierCall: phone == null
                             ? null

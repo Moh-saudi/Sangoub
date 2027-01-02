@@ -4,6 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/services/sangoub_support.dart';
+import '../../widgets/sangoub_contact.dart';
+import '../../design/design.dart';
 import 'volt_courier_screen.dart';
 import 'volt_shopping_screen.dart';
 
@@ -122,33 +124,22 @@ class VoltHubScreen extends StatelessWidget {
                         ),
                       ),
                     ),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => openSangoubSupport(
-                          'مرحبًا سنجوب، محتاج مساعدة في طلب.',
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          backgroundColor: Colors.white.withValues(alpha: .06),
-                          side: BorderSide(
-                            color: Colors.white.withValues(alpha: .16),
-                          ),
-                          minimumSize: const Size.fromHeight(52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          textStyle: GoogleFonts.cairo(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
+                    AppButtonRow(
+                      first: AppButton(
+                        'اتصل بسنجوب',
+                        icon: AppIcons.phone,
+                        onPressed: () => contactSangoub(context, callSangoub),
+                      ),
+                      second: AppButton.outlined(
+                        'رسالة واتساب',
+                        icon: AppIcons.messageCircle,
+                        color: Palette.success,
+                        onPressed: () => contactSangoub(
+                          context,
+                          () => openSangoubSupport(
+                            'مرحبًا سنجوب، محتاج مساعدة في طلب.',
                           ),
                         ),
-                        icon: const Icon(
-                          Icons.chat_rounded,
-                          color: Color(0xFF25D366),
-                          size: 20,
-                        ),
-                        label: const Text('كلّم سنجوب على واتساب'),
                       ),
                     ),
                   ],
