@@ -184,3 +184,7 @@ When preparing the next iOS / TestFlight release:
     - A new order shows the earnings first, then the two stops with their distance and time, and the time left running out along its top.
     - The question mark explains the home step by step (`tour.dart`); it also opens by itself once.
     - Courier wording is standard Arabic: المحفظة, الطلبات, رمز, متصل, نقدًا.
+23. **Cashier on the same look and wording (added after iOS build `51`, needs the next build):**
+    - The store's name and, under it, how many orders need the cashier now stand on the dark top with the Sangoub squirrel (`store_hero.dart`). Going down the list or to another stage folds it, so the orders keep their room.
+    - A new order slides in above the open page on a light strip. The question mark and «حسابي» open a guide of five steps.
+    - Cashier wording is standard Arabic: سجل العمل, قيد التجهيز, غير متوفر, رمز, المتجر.

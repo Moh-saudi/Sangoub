@@ -104,7 +104,7 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
             ? null
             : AppIconButton(
                 key: const ValueKey('cashier-order-close'),
-                tooltip: 'كل الطلبات',
+                tooltip: 'جميع الطلبات',
                 onPressed: widget.onClose,
                 icon: AppIcons.arrowLeft,
               ),
@@ -150,8 +150,8 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
             const SizedBox(height: 12),
             AppNote.problem(
               order.issue.isEmpty
-                  ? 'بلّغت الإدارة بمشكلة في الطلب ده.'
-                  : 'بلّغت الإدارة. ${order.issue}',
+                  ? 'أبلغت الإدارة بمشكلة في هذا الطلب.'
+                  : 'أبلغت الإدارة. ${order.issue}',
             ),
           ] else if (order.issueAnswer.isNotEmpty &&
               (order.stage == CashierStage.received ||
@@ -165,7 +165,7 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
               order: order,
               text: order.stage == CashierStage.withCourier
                   ? 'استلمه المندوب'
-                  : 'المندوب جاي يستلم',
+                  : 'المندوب في الطريق للاستلام',
             ),
             if (widget.locateCourier != null &&
                 order.stage == CashierStage.ready) ...[
@@ -183,7 +183,7 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
           Text('الأصناف', style: AppType.work.title()),
           if (_asking)
             Text(
-              'لو صنف مش موجود، اضغط عليه.',
+              'إذا لم يتوفر صنف، فاضغط عليه.',
               style: AppType.work.body(color: Palette.muted),
             ),
           const SizedBox(height: 4),
@@ -197,7 +197,7 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: AppButton.quiet(
-                'فيه صنف خلص؟',
+                'هل نفد صنف؟',
                 key: const ValueKey('cashier-ran-out'),
                 onPressed: () => setState(() => _ranOut = true),
               ),
@@ -212,11 +212,11 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
   Widget? _bottom() {
     final action = widget.step;
     final waiting = switch (order.stage) {
-      _ when order.issueOpen => 'مستنيين رد الإدارة.',
+      _ when order.issueOpen => 'بانتظار رد الإدارة.',
       CashierStage.received when !order.paymentReady =>
-        'مستني تأكيد الدفع الإلكتروني قبل التحضير.',
-      CashierStage.withCourier => 'الطلب خرج من المحل.',
-      CashierStage.done => 'الطلب خلص.',
+        'بانتظار تأكيد الدفع الإلكتروني قبل التجهيز.',
+      CashierStage.withCourier => 'خرج الطلب من المتجر.',
+      CashierStage.done => 'انتهى الطلب.',
       _ => null,
     };
     if (action == null && waiting == null && widget.next == null) return null;
@@ -297,18 +297,18 @@ class _PaperRowState extends State<_PaperRow> {
     final last = widget.order.printOf(widget.ticket);
     final kitchen = widget.ticket == StoreTicket.kitchen;
     final (text, tone) = switch (last?.outcome) {
-      null => (kitchen ? 'لسه ما اتطبعش' : 'لسه ما اتطبعتش', Palette.muted),
-      PrintOutcome.waiting => ('بيتبعت للطابعة…', Palette.muted),
+      null => (kitchen ? 'لم يُطبع بعد' : 'لم تُطبع بعد', Palette.muted),
+      PrintOutcome.waiting => ('جارٍ الإرسال إلى الطابعة…', Palette.muted),
       PrintOutcome.printed => (
-        '${kitchen ? 'اتبعت للطابعة' : 'اتبعتت للطابعة'} ${_clock(last!.at)}',
+        '${kitchen ? 'أُرسل إلى الطابعة' : 'أُرسلت إلى الطابعة'} ${_clock(last!.at)}',
         Palette.success,
       ),
       PrintOutcome.failed => (
-        last!.error.isEmpty ? 'الطباعة فشلت.' : last.error,
+        last!.error.isEmpty ? 'فشلت الطباعة.' : last.error,
         Palette.danger,
       ),
       PrintOutcome.missed => (
-        'كمبيوتر المحل ما ردّش. اتأكد إن برنامج «طابع سنجوب» مفتوح.',
+        'لم يستجب حاسوب المتجر. تأكد من تشغيل برنامج «طابع سنجوب».',
         Palette.danger,
       ),
     };
@@ -328,7 +328,7 @@ class _PaperRowState extends State<_PaperRow> {
           ),
           const SizedBox(width: 12),
           AppButton.outlined(
-            last == null ? 'اطبع' : 'اطبع تاني',
+            last == null ? 'طباعة' : 'إعادة الطباعة',
             key: ValueKey('cashier-print-${widget.ticket.name}'),
             icon: AppIcons.printer,
             onPressed: waiting ? null : _print,

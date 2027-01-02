@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/services/cashier_alerts.dart';
 import '../../core/services/cashier_service.dart';
+import '../../core/utils/arabic_time.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cashier_controller.dart';
 import '../../providers/courier_picker_controller.dart';
@@ -97,6 +102,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
       unawaited(_ring());
     };
     _controller.start();
+    unawaited(_firstTour());
   }
 
   @override
@@ -185,7 +191,10 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
         .where((order) => order.id == orderId)
         .firstOrNull;
     if (order != null) return _open(order);
-    _say('الطلب ده خلص ومش في الطلبات الشغالة.', kind: MessageKind.info);
+    _say(
+      'انتهى هذا الطلب ولم يعد ضمن الطلبات الجارية.',
+      kind: MessageKind.info,
+    );
   }
 
   /// What the cashier does next with [order]; null while others act.
@@ -194,12 +203,12 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     _ when order.issueOpen => null,
     CashierStage.received ||
     CashierStage.preparing when _missing[order.id]?.isNotEmpty ?? false => (
-      label: 'بلّغ الإدارة (${_missing[order.id]!.length} مش موجود)',
+      label: 'إبلاغ الإدارة (${_missing[order.id]!.length} غير متوفر)',
       color: Palette.danger,
       run: () => _reportMissing(order),
     ),
     CashierStage.received when order.paymentReady => (
-      label: 'كله موجود، اقبل',
+      label: 'الكل متوفر، قبول',
       color: Palette.primary,
       run: () => _advance(order, CashierStage.preparing),
     ),
@@ -209,12 +218,12 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
       run: () => _advance(order, CashierStage.ready),
     ),
     CashierStage.ready when order.courierName.isNotEmpty => (
-      label: 'سلّم للمندوب بالكود',
+      label: 'تسليم للمندوب بالرمز',
       color: Palette.ink,
       run: () => _handOver(order),
     ),
     CashierStage.ready when order.paymentReady => (
-      label: 'اختار مندوب',
+      label: 'اختيار مندوب',
       color: Palette.primary,
       run: () => _pickCourier(order),
     ),
@@ -239,8 +248,8 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     if (problem != null) return _say(problem, done: false);
     _say(
       ticket == StoreTicket.kitchen
-          ? 'طلبنا البون من كمبيوتر المحل.'
-          : 'طلبنا الفاتورة من كمبيوتر المحل.',
+          ? 'أُرسل البون إلى حاسوب المتجر.'
+          : 'أُرسلت الفاتورة إلى حاسوب المتجر.',
     );
   }
 
@@ -252,8 +261,8 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     setState(() => _missing.remove(order.id));
     _say(
       next == CashierStage.ready
-          ? 'الطلب جاهز، وبلّغنا المناديب.'
-          : 'اتقبل الطلب، والتحضير على المطبخ.',
+          ? 'الطلب جاهز، وتم إبلاغ المناديب.'
+          : 'تم قبول الطلب، والتجهيز لدى المطبخ.',
     );
   }
 
@@ -265,7 +274,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     if (!mounted) return;
     if (problem != null) return _say(problem, done: false);
     setState(() => _missing.remove(order.id));
-    _say('بلّغنا الإدارة، والطلب مستني ردها.');
+    _say('تم إبلاغ الإدارة، والطلب بانتظار ردها.');
   }
 
   Future<void> _pickCourier(CashierOrder order) async {
@@ -301,7 +310,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
       ),
     );
     if (done != true || !mounted) return;
-    _say('اتسلّم الطلب للمندوب.');
+    _say('تم تسليم الطلب للمندوب.');
   }
 
   Future<void> _openDashboard() async {
@@ -334,6 +343,10 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
       storeName: widget.profile.storeName,
       onSignOut: _signOut,
       onOpenDashboard: _openDashboard,
+      onShowTour: () {
+        _goTo(0);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showTour());
+      },
       onSaveProfile: auth.saveOwnDetails,
       alerts: widget.alerts,
     );
@@ -383,7 +396,12 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
             bottomNavigationBar: wide ? null : _dock(_openSection),
             body: Column(
               children: [
-                _arrival(),
+                AnimatedSize(
+                  duration: context.motion(240),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.bottomCenter,
+                  child: _arrival(),
+                ),
                 Expanded(
                   child: MediaQuery.removePadding(
                     context: context,
@@ -441,7 +459,12 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                               ? _account()
                               : tab == _workTab
                               ? _work()
-                              : _ordersBody(page: QueuePage.values[tab]),
+                              : NotificationListener<ScrollNotification>(
+                                  onNotification: tab == 0 ? _onScroll : null,
+                                  child: _ordersBody(
+                                    page: QueuePage.values[tab],
+                                  ),
+                                ),
                         ),
                 ),
               ),
@@ -469,64 +492,104 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   Widget _header() {
     final user = context.watch<AuthProvider?>()?.currentUser;
     final name = user?.name.trim() ?? '';
-    return Material(
-      color: Palette.surface,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                Gap.l,
-                Gap.s,
-                Gap.s,
-                Gap.xs,
-              ),
-              child: Row(
+    final size = MediaQuery.sizeOf(context);
+    final list = _page == 0 && !_split(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: RideHero.color,
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  StoreLogo(url: widget.profile.storeLogo),
-                  const SizedBox(width: Gap.m),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      Gap.l,
+                      Gap.s,
+                      Gap.l,
+                      Gap.s,
+                    ),
+                    child: Row(
                       children: [
-                        Text(
-                          widget.profile.storeName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.work.title(),
+                        StoreLogo(url: widget.profile.storeLogo),
+                        const SizedBox(width: Gap.m),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.profile.storeName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppType.work.title(
+                                  color: Palette.surface,
+                                ),
+                              ),
+                              Text(
+                                name.isEmpty ? 'الكاشير' : 'الكاشير: $name',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppType.work.note(color: Palette.line),
+                              ),
+                            ],
+                          ),
                         ),
-                        Text(
-                          name.isEmpty ? 'الكاشير' : 'الكاشير: $name',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.work.note(),
+                        const SizedBox(width: Gap.s),
+                        // A narrow phone keeps its guide in the account.
+                        if (size.width >= 360) ...[
+                          RideHeroButton(
+                            key: const ValueKey('cashier-help'),
+                            icon: AppIcons.circleHelp,
+                            label: 'شرح التطبيق',
+                            onPressed: _showTour,
+                          ),
+                          const SizedBox(width: Gap.s),
+                        ],
+                        Material(
+                          color: Palette.surface,
+                          shape: const CircleBorder(),
+                          child: NotificationBell(onOrder: _openNotification),
+                        ),
+                        const SizedBox(width: Gap.s),
+                        IconButton(
+                          key: const ValueKey('cashier-header-account'),
+                          tooltip: 'حسابي',
+                          constraints: const BoxConstraints(
+                            minWidth: Tall.normal,
+                            minHeight: Tall.normal,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: () => _goTo(_accountTab),
+                          icon: CashierAvatar(
+                            name: name,
+                            url: user?.avatarUrl,
+                            radius: 22,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  NotificationBell(onOrder: _openNotification),
-                  IconButton(
-                    key: const ValueKey('cashier-header-account'),
-                    tooltip: 'حسابي',
-                    constraints: const BoxConstraints(
-                      minWidth: Tall.normal,
-                      minHeight: Tall.normal,
-                    ),
-                    padding: EdgeInsets.zero,
-                    onPressed: () => _goTo(_accountTab),
-                    icon: CashierAvatar(
-                      name: name,
-                      url: user?.avatarUrl,
-                      radius: 20,
-                    ),
+                  // The stages and the other pages need the room.
+                  AnimatedSize(
+                    duration: context.motion(220),
+                    alignment: Alignment.topCenter,
+                    child: list && _tab == 0 && !_scrolled && size.height >= 600
+                        ? _hero()
+                        : const SizedBox(width: double.infinity),
                   ),
                 ],
               ),
             ),
-            if (_page == 0 && !_split(context))
-              AppTabs(
+          ),
+          if (list)
+            ColoredBox(
+              key: const ValueKey('cashier-stages'),
+              color: Palette.surface,
+              child: AppTabs(
                 selected: _tab,
                 onSelect: _goTo,
                 tabs: [
@@ -539,16 +602,119 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                     ),
                 ],
               ),
-            const Divider(height: 1, color: Palette.line),
-          ],
-        ),
+            ),
+          const Divider(height: 1, color: Palette.line),
+        ],
       ),
     );
   }
 
+  Widget _hero() {
+    final yours = QueueGroup.sorted(
+      _controller.orders,
+    ).where((order) => QueueGroup.of(order) == QueueGroup.yours);
+    final oldest = yours.isEmpty
+        ? null
+        : yours
+              .map((order) => order.createdAt)
+              .reduce((a, b) => a.isBefore(b) ? a : b);
+    return StoreHero(
+      key: const ValueKey('cashier-hero'),
+      count: yours.length,
+      label: 'طلبات تحتاج إليك',
+      note: oldest == null
+          ? 'لا يوجد طلب ينتظرك'
+          : 'أقدمها ${timeAgo(DateTime.now().difference(oldest))}',
+    );
+  }
+
+  static final bool _underTest =
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+  static const _tourKey = 'cashier_tour_shown_v1';
+  bool _touring = false;
+
+  /// Going down the list gives it the room of the number above it.
+  bool _scrolled = false;
+
+  bool _onScroll(ScrollNotification scroll) {
+    final at = scroll.metrics;
+    if (at.axis != Axis.vertical) return false;
+    final down = _scrolled
+        ? at.pixels > 0
+        : at.pixels > 24 && at.maxScrollExtent > 200;
+    if (down != _scrolled) setState(() => _scrolled = down);
+    return false;
+  }
+
+  /// The first time the app is opened, when no order waits for an answer.
+  Future<void> _firstTour() async {
+    if (_underTest) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_tourKey) ?? false) return;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted ||
+          _tab != 0 ||
+          _openId != null ||
+          _waiting(0) > 0 ||
+          !(ModalRoute.of(context)?.isCurrent ?? false)) {
+        return;
+      }
+      await prefs.setBool(_tourKey, true);
+      await _showTour();
+    } catch (_) {
+      // The guide stays behind its button.
+    }
+  }
+
+  Future<void> _showTour() async {
+    final root = _inner.currentContext;
+    if (_touring || root == null) return;
+    _touring = true;
+    if (_scrolled) {
+      setState(() => _scrolled = false);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!root.mounted) return;
+    }
+    await showAppTour(root, const [
+      (
+        title: 'الطلبات التي تحتاج إليك',
+        text:
+            'عدد الطلبات التي تنتظر خطوة منك الآن: قبول طلب جديد، أو اختيار '
+            'مندوب لطلب جاهز.',
+        target: ValueKey('cashier-hero'),
+      ),
+      (
+        title: 'مراحل الطلب',
+        text:
+            'اسحب يمينًا ويسارًا للتنقل بين الجديد وقيد التجهيز والجاهز وما '
+            'خرج مع المندوب.',
+        target: ValueKey('cashier-stages'),
+      ),
+      (
+        title: 'الإشعارات',
+        text: 'الطلبات الجديدة وردود الإدارة.',
+        target: ValueKey('notification-bell'),
+      ),
+      (
+        title: 'سجل العمل',
+        text: 'الطلبات التي عملت عليها وقيمتها ومتوسط وقت التجهيز.',
+        target: ValueKey('cashier-section-1'),
+      ),
+      (
+        title: 'حسابي',
+        text:
+            'بياناتك وصوت التنبيه والاتصال بسنجوب. وتجد هنا شرح التطبيق في '
+            'أي وقت.',
+        target: ValueKey('cashier-section-2'),
+      ),
+    ]);
+    _touring = false;
+  }
+
   static const _sections = [
     (AppIcons.receiptText, 'الطلبات'),
-    (AppIcons.clipboardCheck, 'شغلي'),
+    (AppIcons.clipboardCheck, 'سجل العمل'),
     (AppIcons.user, 'حسابي'),
   ];
 
@@ -604,49 +770,49 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   /// is already in sight.
   Widget _arrival() {
     final order = _arrivedOrder;
-    if (order == null) return const SizedBox.shrink();
-    return Material(
-      key: const ValueKey('cashier-arrival'),
-      color: Palette.ink,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  liveRegion: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'طلب جديد \u2066#${order.shortNumber}\u2069',
-                        style: AppType.work.body(
-                          color: Palette.surface,
-                          strong: true,
+    if (order == null) return const SizedBox(width: double.infinity);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Material(
+        key: const ValueKey('cashier-arrival'),
+        color: Palette.primarySoft,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'طلب جديد \u2066#${order.shortNumber}\u2069',
+                          style: AppType.work.title(),
                         ),
-                      ),
-                      Text(
-                        orderSummary(order),
-                        style: AppType.work.note(color: Palette.line),
-                      ),
-                    ],
+                        Text(
+                          orderSummary(order),
+                          style: AppType.work.note(color: Palette.body),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              AppButton(
-                'افتحه',
-                key: const ValueKey('cashier-arrival-open'),
-                onPressed: () => _open(order),
-              ),
-              AppIconButton(
-                tooltip: 'بعدين',
-                icon: AppIcons.x,
-                color: Palette.surface,
-                onPressed: () => setState(() => _arrived.remove(order.id)),
-              ),
-            ],
+                AppButton(
+                  'عرض الطلب',
+                  key: const ValueKey('cashier-arrival-open'),
+                  onPressed: () => _open(order),
+                ),
+                AppIconButton(
+                  tooltip: 'لاحقًا',
+                  icon: AppIcons.x,
+                  color: Palette.ink,
+                  onPressed: () => setState(() => _arrived.remove(order.id)),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -700,7 +866,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
               child: AppNotice(
                 icon: AppIcons.wifiOff,
                 title: problem,
-                action: 'حاول تاني',
+                action: 'إعادة المحاولة',
                 onAction: _controller.refresh,
               ),
             );
@@ -742,12 +908,12 @@ class _Outdated extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'الطلبات دي مش محدّثة. $problem',
+              'هذه الطلبات غير محدّثة. $problem',
               style: AppType.work.note(color: Palette.danger),
             ),
           ),
           AppButton.quiet(
-            'حاول تاني',
+            'إعادة المحاولة',
             color: Palette.danger,
             onPressed: onRetry,
           ),

@@ -33,14 +33,14 @@ String orderSummary(CashierOrder order) {
   final items = arabicCount(
     order.items.length,
     one: 'صنف واحد',
-    two: 'صنفين',
+    two: 'صنفان',
     few: 'أصناف',
     many: 'صنف',
   );
   final pieces = arabicCount(
     order.pieces,
     one: 'قطعة واحدة',
-    two: 'قطعتين',
+    two: 'قطعتان',
     few: 'قطع',
     many: 'قطعة',
   );
@@ -98,7 +98,7 @@ class OrderRoad extends StatelessWidget {
   /// Writes every step's name under it.
   final bool named;
 
-  static const names = ['جديد', 'بيتحضّر', 'جاهز', 'مع المندوب'];
+  static const names = ['جديد', 'قيد التجهيز', 'جاهز', 'مع المندوب'];
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +261,7 @@ class _Stock extends StatelessWidget {
           Icon(missing ? AppIcons.x : AppIcons.check, size: 18, color: tone),
           const SizedBox(width: Gap.xs),
           Text(
-            missing ? 'مش موجود' : 'موجود',
+            missing ? 'غير متوفر' : 'متوفر',
             style: AppType.work.note(color: tone, strong: true),
           ),
         ],
@@ -289,7 +289,7 @@ class OrderCourierLine extends StatelessWidget {
         ),
         if (order.courierPhone.isNotEmpty)
           AppButton.outlined(
-            'اتصل',
+            'اتصال',
             icon: AppIcons.phone,
             onPressed: () =>
                 launchUrl(Uri(scheme: 'tel', path: order.courierPhone)),
@@ -352,9 +352,9 @@ class _HandoverCodeDialogState extends State<HandoverCodeDialog> {
   Widget build(BuildContext context) {
     final courier = widget.order.courierName;
     return AppDialog(
-      title: 'كود التسليم',
+      title: 'رمز التسليم',
       text:
-          'اطلب من ${courier.isEmpty ? 'المندوب' : courier} الكود اللي ظاهر في تطبيقه للطلب \u2066#${widget.order.orderNumber}\u2069.',
+          'اطلب من ${courier.isEmpty ? 'المندوب' : courier} الرمز الظاهر في تطبيقه للطلب \u2066#${widget.order.orderNumber}\u2069.',
       first: AppButton(
         'تأكيد التسليم',
         busy: _sending,
@@ -373,7 +373,7 @@ class _HandoverCodeDialogState extends State<HandoverCodeDialog> {
         maxLength: 4,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         style: AppType.work.number(),
-        decoration: appField(context, label: 'الكود: 4 أرقام', error: _problem),
+        decoration: appField(context, label: 'الرمز: 4 أرقام', error: _problem),
         onChanged: (_) => setState(() => _problem = null),
         onSubmitted: (_) => _send(),
       ),

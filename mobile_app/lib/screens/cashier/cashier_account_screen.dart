@@ -47,6 +47,7 @@ class CashierAccountScreen extends StatefulWidget {
     required this.onSignOut,
     required this.onOpenDashboard,
     this.onSaveProfile,
+    this.onShowTour,
     this.photos = const CashierPhotoSource(),
     this.phone = '',
     this.avatarUrl,
@@ -67,6 +68,9 @@ class CashierAccountScreen extends StatefulWidget {
 
   /// Saves the cashier's own photo, name and number; no edit button when null.
   final Future<void> Function(CashierDetails)? onSaveProfile;
+
+  /// Walks through the home again.
+  final VoidCallback? onShowTour;
   final CashierPhotoSource photos;
   final CourierNotificationSettings notifications;
   final CashierLocationAccess location;
@@ -154,7 +158,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
       setState(() => _push = enabled ? saved : false);
       if (enabled && !saved) {
         _say(
-          'الإشعارات مقفولة من إعدادات الموبايل. افتحها وفعّل سنجوب.',
+          'الإشعارات مغلقة من إعدادات الهاتف. افتحها وفعّل سنجوب.',
           problem: true,
         );
         await widget.notifications.openPhoneSettings();
@@ -197,7 +201,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
     );
     if (saved == null || !mounted) return;
     setState(() => _details = saved);
-    _say('بياناتك اتحفظت.');
+    _say('تم حفظ بياناتك.');
   }
 
   Future<void> _contact(Future<bool> Function() open) async {
@@ -208,7 +212,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
     final confirmed = await askApp(
       context,
       title: 'تسجيل الخروج',
-      text: 'بعد الخروج مش هتوصلك طلبات ${widget.storeName} على الموبايل ده.',
+      text: 'بعد الخروج لن تصلك طلبات ${widget.storeName} على هذا الهاتف.',
       yes: 'خروج',
       color: Palette.danger,
     );
@@ -249,8 +253,8 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   subtitle: _push == null
                       ? 'جارٍ التحقق…'
                       : _push!
-                      ? 'شغالة: هيوصلك إشعار بكل طلب حتى والتطبيق مقفول.'
-                      : 'مقفولة: مش هيوصلك إشعار لما التطبيق يكون مقفول.',
+                      ? 'مفعّلة: يصلك إشعار بكل طلب حتى والتطبيق مغلق.'
+                      : 'مغلقة: لن يصلك إشعار والتطبيق مغلق.',
                 ),
                 AppSwitchRow(
                   key: const ValueKey('cashier-mute'),
@@ -261,7 +265,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                 ),
                 AppRow(
                   icon: AppIcons.settings,
-                  title: 'إعدادات الإشعارات في الموبايل',
+                  title: 'إعدادات الإشعارات في الهاتف',
                   onTap: widget.notifications.openPhoneSettings,
                 ),
               ],
@@ -282,7 +286,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   onChanged: _setOrderVibrate,
                   icon: AppIcons.vibrate,
                   title: 'الاهتزاز',
-                  subtitle: 'الموبايل يهتز ٣ مرات مع كل طلب جديد.',
+                  subtitle: 'يهتز الهاتف 3 مرات مع كل طلب جديد.',
                 ),
               ],
             ),
@@ -297,8 +301,8 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                       : Palette.muted,
                   title: _location == true ? 'الموقع مسموح' : 'السماح بالموقع',
                   subtitle: _location == true
-                      ? 'بيساعد في عرض المناديب القريبين على الخريطة.'
-                      : 'اسمح بالموقع عشان تشوف المناديب القريبين منك على الخريطة.',
+                      ? 'يساعد في عرض المناديب القريبين على الخريطة.'
+                      : 'اسمح بالموقع لعرض المناديب القريبين منك على الخريطة.',
                   onTap: _location == true ? null : _askLocation,
                 ),
               ],
@@ -306,28 +310,36 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
             AppGroup(
               title: 'المساعدة',
               children: [
+                if (widget.onShowTour != null)
+                  AppRow(
+                    key: const ValueKey('cashier-show-tour'),
+                    icon: AppIcons.circleHelp,
+                    title: 'شرح التطبيق',
+                    subtitle: 'جولة قصيرة في صفحة الطلبات.',
+                    onTap: widget.onShowTour,
+                  ),
                 AppRow(
                   icon: AppIcons.phone,
                   iconColor: Palette.primary,
-                  title: 'اتصل بسنجوب',
-                  subtitle: 'للمشاكل المستعجلة: $sangoubSupportPhone',
+                  title: 'الاتصال بسنجوب',
+                  subtitle: 'للحالات العاجلة: $sangoubSupportPhone',
                   onTap: () => _contact(callSangoub),
                 ),
                 AppRow(
                   icon: AppIcons.messageCircle,
                   iconColor: Palette.success,
-                  title: 'ابعت رسالة لسنجوب',
-                  subtitle: 'على واتساب، لو مش مستعجل.',
+                  title: 'مراسلة سنجوب',
+                  subtitle: 'عبر واتساب، للحالات غير العاجلة.',
                   onTap: () => _contact(
                     () => openSangoubSupport(
-                      'أهلًا سنجوب، أنا كاشير في ${widget.storeName} (${widget.email}) ومحتاج مساعدة.',
+                      'مرحبًا، أنا كاشير في ${widget.storeName} (${widget.email}) وأحتاج إلى مساعدة.',
                     ),
                   ),
                 ),
                 AppRow(
                   icon: AppIcons.layoutDashboard,
                   title: 'فتح لوحة المتجر',
-                  subtitle: 'المنيو والأسعار والتقارير على الموقع.',
+                  subtitle: 'القائمة والأسعار والتقارير على الموقع.',
                   onTap: widget.onOpenDashboard,
                 ),
               ],

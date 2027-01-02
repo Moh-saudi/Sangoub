@@ -200,8 +200,8 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('مندوب الطلب'), findsOneWidget);
-    expect(find.text('يوصل خلال 5 دقايق تقريبًا'), findsOneWidget);
-    expect(find.text('كريم على بعد 1.5 كم من المحل.'), findsOneWidget);
+    expect(find.text('يوصل خلال 5 دقائق تقريبًا'), findsOneWidget);
+    expect(find.text('كريم على بعد 1.5 كم من المتجر.'), findsOneWidget);
     expect(find.byKey(const ValueKey('picker-tracking-call')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -239,7 +239,7 @@ void main() {
               onSelect: (index) => section = index,
               items: const [
                 (icon: AppIcons.receiptText, label: 'الطلبات', count: 2),
-                (icon: AppIcons.clipboardCheck, label: 'شغلي', count: 0),
+                (icon: AppIcons.clipboardCheck, label: 'سجل العمل', count: 0),
                 (icon: AppIcons.user, label: 'حسابي', count: 0),
               ],
             ),
@@ -283,7 +283,7 @@ void main() {
       storeInTheMiddle();
       // The title stays in sight, above the sections.
       expect(
-        tester.getRect(find.text('اختار المندوب')).bottom,
+        tester.getRect(find.text('اختيار المندوب')).bottom,
         lessThan(tester.getRect(find.byType(AppDock)).top),
       );
       await shot('down');
@@ -338,7 +338,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('picker-courier-own-1')),
-        matching: find.text('اطلبه'),
+        matching: find.text('طلب المندوب'),
       ),
     );
     await tester.pump();

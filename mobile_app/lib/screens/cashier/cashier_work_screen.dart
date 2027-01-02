@@ -20,10 +20,10 @@ enum WorkPeriod { today, yesterday, week, month }
 
 extension on WorkPeriod {
   String get label => switch (this) {
-    WorkPeriod.today => 'النهارده',
-    WorkPeriod.yesterday => 'امبارح',
-    WorkPeriod.week => 'آخر ٧ أيام',
-    WorkPeriod.month => 'الشهر ده',
+    WorkPeriod.today => 'اليوم',
+    WorkPeriod.yesterday => 'أمس',
+    WorkPeriod.week => 'آخر 7 أيام',
+    WorkPeriod.month => 'هذا الشهر',
   };
 
   (DateTime, DateTime) range(DateTime now) {
@@ -90,7 +90,7 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
       setState(() => _report = report);
     } catch (error) {
       if (!mounted || request != _request) return;
-      setState(() => _error = 'تعذر تحميل سجل شغلك. اسحب لتحت وحاول تاني.');
+      setState(() => _error = 'تعذّر تحميل سجل العمل. اسحب لأسفل للتحديث.');
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
     }
@@ -115,7 +115,7 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
           child: ListView(
             padding: appListPadding(context),
             children: [
-              Text('شغلي', style: AppType.work.page()),
+              Text('سجل العمل', style: AppType.work.page()),
               const SizedBox(height: Gap.s),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -160,7 +160,7 @@ class _CashierWorkScreenState extends State<CashierWorkScreen> {
                 ),
                 const SizedBox(height: 8),
                 if (report.orders.isEmpty)
-                  AppNote('مفيش طلبات اشتغلت عليها في ${_period.label}.')
+                  AppNote('لا توجد طلبات عملت عليها خلال ${_period.label}.')
                 else
                   for (final order in report.orders) _OrderCard(order),
               ],
@@ -197,10 +197,10 @@ class _Summary extends StatelessWidget {
           const Divider(height: 24, color: Palette.line),
           Row(
             children: [
-              _Count('استلمت', report.accepted),
-              _Count('بقت جاهزة', report.ready),
-              _Count('طلبت مندوب', report.courierRequests),
-              _Count('سلّمت', report.handedOver),
+              _Count('مقبولة', report.accepted),
+              _Count('مجهّزة', report.ready),
+              _Count('طلب مندوب', report.courierRequests),
+              _Count('مسلّمة', report.handedOver),
             ],
           ),
         ],
