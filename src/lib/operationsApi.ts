@@ -7,6 +7,7 @@ import { defaultCustomerHome } from '../types/appContent';
 import { DEFAULT_SANGOUB_BANNERS } from '../storefront/types/banner';
 import { cleanCourierName, cleanCustomerName } from '../utils/sanitizeName';
 import { getCuratedProductImageSync } from '../utils/productImageFinder';
+import { PRODUCT_TERMS, STORE_TERMS, withPrivateTerms } from '../utils/privateTerms';
 import { isCategoryAllowedForStore } from '../utils/catalogFiltering';
 import { deleteLaunchPopupFrom, launchPopupList, saveLaunchPopupInto } from './launchPopupRules';
 
@@ -430,8 +431,8 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
     if (body.action === 'store-dashboard') {
       const targetStoreId = body.storeId;
       const FAST_PRODUCT_FIELDS =
-        'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
-      let storesQuery = supabase.from('stores').select('*');
+        'id, store_id, name, name_en, description, price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options, ' + PRODUCT_TERMS;
+      let storesQuery = supabase.from('stores').select(`*, ${STORE_TERMS}`);
       if (targetStoreId) {
         storesQuery = storesQuery.eq('id', targetStoreId);
       }
@@ -444,21 +445,21 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         productsQuery.limit(100)
       ]);
       return {
-        stores: storesRes.data || [],
-        products: productsRes.data || [],
+        stores: (storesRes.data || []).map(withPrivateTerms),
+        products: (productsRes.data || []).map(withPrivateTerms),
         productsNextCursor: null
       };
     }
 
     if (body.action === 'store-products') {
       const FAST_PRODUCT_FIELDS =
-        'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
+        'id, store_id, name, name_en, description, price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options, ' + PRODUCT_TERMS;
       let query = supabase.from('products').select(FAST_PRODUCT_FIELDS);
       if (body.storeId) {
         query = query.eq('store_id', body.storeId);
       }
       const { data: prods } = await query.limit(100);
-      return { products: prods || [], productsNextCursor: null };
+      return { products: (prods || []).map(withPrivateTerms), productsNextCursor: null };
     }
 
     if (body.action === 'shared-catalog') {

@@ -8,6 +8,7 @@ import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { changeOrderPayment, ensureOrderPayment, isOrderPaymentMethod } from '../orderPayments.ts';
 import { buildOrder, OrderValidationError } from '../orderBuilder.ts';
 import { readServiceZonesConfig } from '../../src/utils/serviceZones.ts';
+import { STORE_TERMS, withPrivateTerms } from '../../src/utils/privateTerms.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { GeideaGateway, ChatAmanGateway } from '../integrations.ts';
 import { CASH_PAYMENT_LIMIT_ERROR, CASH_PAYMENT_LIMIT_MESSAGE } from '../../src/utils/paymentPolicy.ts';
@@ -342,9 +343,9 @@ export default async function handler(req: any, res: any) {
     }]));
 
     const storeIds = [...new Set<string>((productRows || []).map((row: any) => row.store_id).filter((id: unknown): id is string => typeof id === 'string' && UUID.test(id)))];
-    const { data: storeRows, error: storesError } = await userSupabase.from('stores').select('*').in('id', storeIds);
+    const { data: storeRows, error: storesError } = await supabaseAdminClient().from('stores').select(`*,${STORE_TERMS}`).in('id', storeIds);
     if (storesError) return res.status(503).json({ error: 'تعذر قراءة المتاجر.' });
-    const stores = new Map<string, any>((storeRows || []).map((row: any) => [row.id, {
+    const stores = new Map<string, any>((storeRows || []).map(withPrivateTerms).map((row: any) => [row.id, {
       id: row.id, name: row.name, nameEn: row.name_en || '', type: row.type || '', category: row.category,
       status: row.status || 'closed', minOrder: Number(row.min_order) || 0, deliveryFee: Number(row.delivery_fee) || 0,
       locationInDistrict: row.location_in_district || '', commissionRate: Number(row.commission_rate) || 0, taxRate: Number(row.tax_rate) || 0,

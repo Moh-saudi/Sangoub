@@ -4,6 +4,7 @@ import { courierApprovalError } from '../../src/validation/accounts.ts';
 import {settlementAction} from '../settlements.ts';
 import { adminSangoubRequests } from '../sangoubRequests.ts';
 import { requireAdmin, AdminError, adminError, validId } from '../adminRequest.ts';
+import { PRODUCT_TERMS, STORE_TERMS, withPrivateTerms } from '../../src/utils/privateTerms.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { instapayPaymentLink, isTransferPayment, readTransferReceipt, walletPaymentNumber } from '../transferPayments.ts';
@@ -240,7 +241,9 @@ async function supabaseCatalogMutation(input:any,actor:any){
   const patch=input.data||{};
   if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(key=>!fields[type].includes(key)))bad('تتضمن العملية حقولًا غير مسموحة.');
   const idColumn=type==='coupons'?'code':'id';
-  const {data:current,error:readError}=await client.from(type).select('*').eq(idColumn,id).maybeSingle();
+  const terms=type==='products'?`,${PRODUCT_TERMS}`:type==='stores'?`,${STORE_TERMS}`:'';
+  const {data:stored,error:readError}=await client.from(type).select('*'+terms).eq(idColumn,id).maybeSingle();
+  const current=withPrivateTerms(stored);
   if(readError) {
     console.error('Supabase catalog read error for', type, id, readError);
     throw new AdminError(503, `تعذر تحميل السجل: ${readError.message || ''}`);
@@ -292,7 +295,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
         console.error('Supabase catalog update error for', type, id, error);
         throw new AdminError(503, `تعذر حفظ التعديل: ${error.message || ''}`);
       }
-      return {ok:true,product:toApp('products',savedRow)};
+      return {ok:true,product:toApp('products',{...savedRow,merchant_price:'merchant_price' in values?values.merchant_price:current?.merchant_price})};
     }
     const {error}=await client.from(type).update(values).eq(idColumn,id);
     if(error){
@@ -306,7 +309,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
         console.error('Supabase catalog insert error for', type, id, error);
         throw new AdminError(503, `تعذر إنشاء السجل: ${error.message || ''}`);
       }
-      return {ok:true,product:toApp('products',savedRow)};
+      return {ok:true,product:toApp('products',{...savedRow,merchant_price:'merchant_price' in values?values.merchant_price:current?.merchant_price})};
     }
     const {error}=await client.from(type).insert(values);
     if(error){
@@ -581,9 +584,9 @@ export default async function handler(req:any,res:any){
       return res.status(200).json({ ok: true });
     }
     if(input.action==='contract-list'){
-      const {data,error}=await client.from('stores').select('id,name,commission_rate,updated_at').order('name').limit(500);
+      const {data,error}=await client.from('stores').select('id,name,updated_at,store_terms(commission_rate)').order('name').limit(500);
       if(error)throw new AdminError(503,'تعذر تحميل عقود المتاجر.');
-      return res.status(200).json({contracts:(data||[]).map((row:any)=>({id:row.id,storeId:row.id,storeName:row.name,commissionRate:Number(row.commission_rate)||0,updatedAt:row.updated_at}))});
+      return res.status(200).json({contracts:(data||[]).map((row:any)=>({id:row.id,storeId:row.id,storeName:row.name,commissionRate:Number(row.store_terms?.commission_rate)||0,updatedAt:row.updated_at}))});
     }
     if(['settlement-list','settlement-preview','settlement-save'].includes(input.action))return res.status(200).json(await settlementAction(input,{actor}));
     if(input.action==='session'){
