@@ -429,7 +429,7 @@ void main() {
       ),
     ];
     await tester.runAsync(controller.refreshTasks);
-    await tester.pump();
+    await settle(tester);
     await _shot(tester, '2_home_orders');
     for (final (name, label) in [
       ('3_history', 'الطلبات'),
@@ -548,11 +548,29 @@ void main() {
         await settle(tester);
       }
 
+      // What is drawn, not only what was asked for.
+      Color drawn() =>
+          (tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: button,
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+
+      await settle(tester);
       expect(shown().on, isTrue);
+      expect(drawn(), Palette.success);
       await tester.tap(button);
       await settle(tester);
       expect(server.offDuty, isTrue);
       expect(shown().on, isFalse);
+      expect(drawn(), Palette.line);
       expect(find.text('أكمل طلبك. لن تصلك طلبات جديدة بعده.'), findsOneWidget);
       await _shot(tester, 'duty_off_with_order');
       await section(3);
