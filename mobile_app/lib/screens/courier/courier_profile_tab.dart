@@ -224,12 +224,12 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         onClose: () => Navigator.pop(sheet),
         first: AppButton(
           'الكاميرا',
-          icon: Icons.photo_camera_rounded,
+          icon: AppIcons.camera,
           onPressed: () => Navigator.pop(sheet, ImageSource.camera),
         ),
         second: AppButton.outlined(
           'الصور',
-          icon: Icons.photo_library_rounded,
+          icon: AppIcons.image,
           onPressed: () => Navigator.pop(sheet, ImageSource.gallery),
         ),
         child: Text(
@@ -317,10 +317,10 @@ class _CourierProfileTabState extends State<CourierProfileTab>
   }
 
   static const _vehicleIcons = <String, IconData>{
-    'motorcycle': Icons.two_wheeler_rounded,
-    'car': Icons.directions_car_filled_rounded,
-    'auto': Icons.electric_moped_rounded,
-    'bicycle': Icons.pedal_bike_rounded,
+    'motorcycle': AppIcons.motorbike,
+    'car': AppIcons.car,
+    'auto': AppIcons.motorbike,
+    'bicycle': AppIcons.bike,
   };
 
   Widget _who(bool approved) => AppCard(
@@ -353,12 +353,12 @@ class _CourierProfileTabState extends State<CourierProfileTab>
                       ? const CourierBadge(
                           'كابتن معتمد',
                           tone: Tone.good,
-                          icon: Icons.verified_rounded,
+                          icon: AppIcons.badgeCheck,
                         )
                       : const CourierBadge(
                           'مستني موافقة الإدارة',
                           tone: Tone.warn,
-                          icon: Icons.hourglass_top_rounded,
+                          icon: AppIcons.hourglass,
                         ),
                 ],
               ),
@@ -370,7 +370,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           first: AppButton.outlined(
             'غيّر الصورة',
             key: const ValueKey('courier-photo-change'),
-            icon: Icons.photo_camera_rounded,
+            icon: AppIcons.camera,
             busy: _uploading,
             onPressed: _base == null ? null : _pickAvatar,
           ),
@@ -379,7 +379,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
               : AppButton.outlined(
                   'عدّل بياناتي',
                   key: const ValueKey('courier-profile-edit'),
-                  icon: Icons.edit_rounded,
+                  icon: AppIcons.pencil,
                   onPressed: _base == null
                       ? null
                       : () => setState(() => _editing = true),
@@ -408,7 +408,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       children: [
         AppSwitchRow(
           key: const ValueKey('courier-setting-work'),
-          icon: Icons.power_settings_new_rounded,
+          icon: AppIcons.power,
           iconColor: controller.offDuty ? Palette.muted : Palette.success,
           title: controller.offDuty ? 'إنت واقف دلوقتي' : 'إنت شغال دلوقتي',
           subtitle: controller.offDuty
@@ -421,9 +421,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         ),
         AppSwitchRow(
           key: const ValueKey('courier-setting-push'),
-          icon: pushOn
-              ? Icons.notifications_active_rounded
-              : Icons.notifications_off_rounded,
+          icon: pushOn ? AppIcons.bellRing : AppIcons.bellOff,
           iconColor: pushOn || _pushOn == null ? Palette.muted : Palette.danger,
           title: 'إشعارات الموبايل ده',
           subtitle: _pushOn == null
@@ -436,7 +434,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         ),
         AppSwitchRow(
           key: const ValueKey('courier-setting-mute'),
-          icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          icon: _muted ? AppIcons.volumeX : AppIcons.volume2,
           title: 'من غير صوت',
           subtitle: _muted ? 'الإشعار بيظهر ساكت' : 'كل طلب بيوصلك بصوت سنجوب',
           value: _muted,
@@ -444,7 +442,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         ),
         AppRow(
           key: const ValueKey('courier-setting-phone'),
-          icon: Icons.phonelink_setup_rounded,
+          icon: AppIcons.settings,
           title: 'إعدادات الإشعارات في الموبايل',
           onTap: widget.notifications.openPhoneSettings,
         ),
@@ -520,15 +518,10 @@ class _CourierProfileTabState extends State<CourierProfileTab>
             _name,
             'الاسم',
             key: const ValueKey('courier-profile-name'),
-            icon: Icons.person_rounded,
+            icon: AppIcons.user,
           ),
           _space,
-          _input(
-            _phone,
-            'رقم الموبايل',
-            icon: Icons.phone_rounded,
-            phone: true,
-          ),
+          _input(_phone, 'رقم الموبايل', icon: AppIcons.phone, phone: true),
         ],
       ),
     ),
@@ -545,7 +538,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
               for (final entry in CourierProfile.vehicleNames.entries)
                 _VehicleChoice(
                   key: ValueKey('courier-vehicle-${entry.key}'),
-                  icon: _vehicleIcons[entry.key] ?? Icons.two_wheeler_rounded,
+                  icon: _vehicleIcons[entry.key] ?? AppIcons.motorbike,
                   label: entry.value,
                   selected: _vehicle == entry.key,
                   onTap: () => setState(() => _vehicle = entry.key),
@@ -553,7 +546,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
             ],
           ),
           _space,
-          _input(_plate, 'رقم اللوحة', icon: Icons.pin_rounded),
+          _input(_plate, 'رقم اللوحة', icon: AppIcons.hash),
           _space,
           Row(
             children: [
@@ -564,13 +557,13 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           ),
           const SizedBox(height: Gap.s),
           AppSwitchRow(
-            icon: Icons.inventory_2_rounded,
+            icon: AppIcons.package,
             title: 'صندوق حراري',
             value: _box,
             onChanged: (value) => setState(() => _box = value),
           ),
           AppSwitchRow(
-            icon: Icons.backpack_rounded,
+            icon: AppIcons.backpack,
             title: 'شنطة ضهر حرارية',
             value: _backpack,
             onChanged: (value) => setState(() => _backpack = value),
@@ -614,7 +607,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
       child: record == null
           ? widget.controller.recordFailed
                 ? AppNotice(
-                    icon: Icons.wifi_off_rounded,
+                    icon: AppIcons.wifiOff,
                     title: 'البيانات ما اتحمّلتش',
                     text: 'اتأكد من الإنترنت وجرّب تاني.',
                     action: 'حاول تاني',
@@ -656,7 +649,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
                 AppButton.outlined(
                   'اطلب تعديل من الإدارة',
                   key: const ValueKey('courier-record-request'),
-                  icon: Icons.edit_note_rounded,
+                  icon: AppIcons.notebookPen,
                   onPressed: () => courierOpenWhatsApp(
                     courierSupportPhone,
                     'مرحبًا، أنا كابتن في سنجوب (${widget.email}) وأريد تعديل بياناتي المسجلة لدى الإدارة.',
@@ -693,12 +686,12 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           title: 'المساعدة',
           children: [
             AppRow(
-              icon: Icons.notifications_rounded,
+              icon: AppIcons.bell,
               title: 'الإشعارات',
               onTap: widget.onNotifications,
             ),
             AppRow(
-              icon: Icons.support_agent_rounded,
+              icon: AppIcons.headset,
               title: 'كلّم دعم الكباتن',
               subtitle: 'على واتساب',
               onTap: () => courierOpenWhatsApp(
@@ -711,7 +704,7 @@ class _CourierProfileTabState extends State<CourierProfileTab>
         AppButton.outlined(
           'تسجيل الخروج',
           key: const ValueKey('courier-profile-sign-out'),
-          icon: Icons.logout_rounded,
+          icon: AppIcons.logOut,
           color: Palette.danger,
           onPressed: widget.onSignOut,
         ),

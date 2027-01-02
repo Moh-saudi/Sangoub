@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/app_image.dart';
+import 'icons.dart';
 import 'tokens.dart';
 
 /// The store's own picture. A store without one shows a shop front.
@@ -22,11 +23,7 @@ class StoreLogo extends StatelessWidget {
     final empty = ColoredBox(
       color: Palette.primarySoft,
       child: Center(
-        child: Icon(
-          Icons.storefront_rounded,
-          size: inner * 0.56,
-          color: Palette.primary,
-        ),
+        child: Icon(AppIcons.store, size: inner * 0.56, color: Palette.primary),
       ),
     );
     final picture = SizedBox.square(

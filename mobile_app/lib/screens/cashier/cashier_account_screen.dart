@@ -248,9 +248,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   key: const ValueKey('cashier-push'),
                   value: _push ?? false,
                   onChanged: _push == null || _busy ? null : _setPush,
-                  icon: _push == true
-                      ? Icons.notifications_active_rounded
-                      : Icons.notifications_off_rounded,
+                  icon: _push == true ? AppIcons.bellRing : AppIcons.bellOff,
                   iconColor: _push == true ? Palette.success : Palette.muted,
                   title: 'إشعارات الطلبات الجديدة',
                   subtitle: _push == null
@@ -263,11 +261,11 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   key: const ValueKey('cashier-mute'),
                   value: !_silent,
                   onChanged: _push == true ? (on) => _setMuted(!on) : null,
-                  icon: Icons.volume_up_rounded,
+                  icon: AppIcons.volume2,
                   title: 'صوت الإشعار',
                 ),
                 AppRow(
-                  icon: Icons.settings_rounded,
+                  icon: AppIcons.settings,
                   title: 'إعدادات الإشعارات في الموبايل',
                   onTap: widget.notifications.openPhoneSettings,
                 ),
@@ -280,14 +278,14 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
                   key: const ValueKey('cashier-order-sound'),
                   value: _orderSound,
                   onChanged: _setOrderSound,
-                  icon: Icons.campaign_rounded,
+                  icon: AppIcons.megaphone,
                   title: 'صوت التنبيه',
                 ),
                 AppSwitchRow(
                   key: const ValueKey('cashier-order-vibrate'),
                   value: _orderVibrate,
                   onChanged: _setOrderVibrate,
-                  icon: Icons.vibration_rounded,
+                  icon: AppIcons.vibrate,
                   title: 'الاهتزاز',
                   subtitle: 'الموبايل يهتز ٣ مرات مع كل طلب جديد.',
                 ),
@@ -298,7 +296,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
               children: [
                 AppRow(
                   key: const ValueKey('cashier-location'),
-                  icon: Icons.location_on_rounded,
+                  icon: AppIcons.mapPin,
                   iconColor: _location == true
                       ? Palette.success
                       : Palette.muted,
@@ -314,13 +312,13 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
               title: 'المساعدة',
               children: [
                 AppRow(
-                  icon: Icons.support_agent_rounded,
+                  icon: AppIcons.headset,
                   title: 'كلّم دعم سنجوب',
                   subtitle: 'واتساب: 01029613338',
                   onTap: _support,
                 ),
                 AppRow(
-                  icon: Icons.dashboard_rounded,
+                  icon: AppIcons.layoutDashboard,
                   title: 'فتح لوحة المتجر',
                   subtitle: 'المنيو والأسعار والتقارير على الموقع.',
                   onTap: widget.onOpenDashboard,
@@ -331,7 +329,7 @@ class _CashierAccountScreenState extends State<CashierAccountScreen>
             AppButton.outlined(
               'تسجيل الخروج',
               key: const ValueKey('cashier-signout'),
-              icon: Icons.logout_rounded,
+              icon: AppIcons.logOut,
               color: Palette.danger,
               onPressed: _signingOut ? null : _signOut,
             ),

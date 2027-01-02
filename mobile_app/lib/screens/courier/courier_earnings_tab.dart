@@ -12,9 +12,13 @@ enum _Period { today, yesterday, week, month }
 /// "أرباحي": delivered orders, the cash to hand over, and delivery times for
 /// today, yesterday and the last seven days.
 class CourierEarningsTab extends StatefulWidget {
-  const CourierEarningsTab({super.key, required this.controller});
+  const CourierEarningsTab({super.key, required this.controller, this.dock});
 
   final CourierController controller;
+
+  /// The sections of the app, which stay at the bottom of a page opened
+  /// above this one too.
+  final WidgetBuilder? dock;
 
   @override
   State<CourierEarningsTab> createState() => _CourierEarningsTabState();
@@ -35,7 +39,11 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
           child: ListView(
             padding: appListPadding(context),
             children: [
-              CourierAccountCard(service: controller.service, refreshKey: data),
+              CourierAccountCard(
+                service: controller.service,
+                refreshKey: data,
+                dock: widget.dock,
+              ),
               AppTabs(
                 tabs: const [
                   ('النهارده', null),
@@ -50,7 +58,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
               const SizedBox(height: Gap.m),
               if (data == null && controller.earningsError != null)
                 AppNotice(
-                  icon: Icons.wifi_off_rounded,
+                  icon: AppIcons.wifiOff,
                   title: 'الأرباح ما اتحمّلتش',
                   text: 'اتأكد من الإنترنت وجرّب تاني.',
                   action: 'حاول تاني',
@@ -122,7 +130,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
         const SizedBox(height: Gap.m),
         CourierLine(
           key: const ValueKey('courier-tips'),
-          icon: Icons.volunteer_activism_rounded,
+          icon: AppIcons.handHeart,
           text: 'إكراميات العملاء ليك',
           value: courierShortMoney(bucket.tips),
           tone: Tone.good,
@@ -133,7 +141,7 @@ class _CourierEarningsTabState extends State<CourierEarningsTab> {
       const SizedBox(height: Gap.s),
       if (days.isEmpty)
         const AppNotice(
-          icon: Icons.two_wheeler_rounded,
+          icon: AppIcons.motorbike,
           title: 'مفيش توصيلات',
           text: 'اللي تسلّمه في الفترة دي هيظهر هنا.',
         )

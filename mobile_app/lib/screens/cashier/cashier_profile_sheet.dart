@@ -205,16 +205,8 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
           ),
           const SizedBox(height: Gap.m),
           AppButtonRow(
-            first: _source(
-              'الكاميرا',
-              Icons.photo_camera_rounded,
-              ImageSource.camera,
-            ),
-            second: _source(
-              'الصور',
-              Icons.photo_library_rounded,
-              ImageSource.gallery,
-            ),
+            first: _source('الكاميرا', AppIcons.camera, ImageSource.camera),
+            second: _source('الصور', AppIcons.image, ImageSource.gallery),
           ),
           const SizedBox(height: Gap.l),
           TextField(
@@ -230,7 +222,7 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
             decoration: appField(
               context,
               label: 'الاسم',
-              icon: Icons.person_rounded,
+              icon: AppIcons.user,
               error: _nameError,
             ),
           ),
@@ -248,7 +240,7 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
             decoration: appField(
               context,
               label: 'رقم الموبايل',
-              icon: Icons.phone_rounded,
+              icon: AppIcons.phone,
               error: _phoneError,
             ),
           ),

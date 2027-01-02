@@ -106,7 +106,7 @@ class _CashierOrderPageState extends State<CashierOrderPage> {
                 key: const ValueKey('cashier-order-close'),
                 tooltip: 'كل الطلبات',
                 onPressed: widget.onClose,
-                icon: Icons.arrow_back_rounded,
+                icon: AppIcons.arrowLeft,
               ),
         titleSpacing: widget.onClose == null ? 16 : 0,
         title: Text(
@@ -330,7 +330,7 @@ class _PaperRowState extends State<_PaperRow> {
           AppButton.outlined(
             last == null ? 'اطبع' : 'اطبع تاني',
             key: ValueKey('cashier-print-${widget.ticket.name}'),
-            icon: Icons.print_rounded,
+            icon: AppIcons.printer,
             onPressed: waiting ? null : _print,
           ),
         ],

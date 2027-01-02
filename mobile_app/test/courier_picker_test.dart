@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:sangoub_customer_app/core/services/cashier_service.dart';
+import 'package:sangoub_customer_app/design/design.dart';
 import 'package:sangoub_customer_app/providers/courier_picker_controller.dart';
 import 'package:sangoub_customer_app/screens/cashier/courier_picker_screen.dart';
 
@@ -203,6 +205,106 @@ void main() {
     expect(find.byKey(const ValueKey('picker-tracking-call')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final (name, size) in [
+    ('phone', const Size(390, 844)),
+    ('small phone', const Size(320, 568)),
+    ('landscape', const Size(740, 360)),
+  ]) {
+    testWidgets('the couriers are pushed down to see more map: $name', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      if (name == 'phone') {
+        tester.view.padding = const FakeViewPadding(top: 118, bottom: 68);
+      }
+      addTearDown(tester.view.reset);
+      int? section;
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: CourierPickerScreen(
+            order: CashierOrder.fromMap({
+              'id': 'o',
+              'orderNumber': '77',
+              'orderStatus': 'ready',
+              'createdAt': '2026-12-28T10:00:00Z',
+              'items': const [],
+              'paymentReady': true,
+            }, _store),
+            dock: (_) => AppDock(
+              keyName: 'dock',
+              selected: 0,
+              onSelect: (index) => section = index,
+              items: const [
+                (icon: AppIcons.receiptText, label: 'الطلبات', count: 2),
+                (icon: AppIcons.clipboardCheck, label: 'شغلي', count: 0),
+                (icon: AppIcons.user, label: 'حسابي', count: 0),
+              ],
+            ),
+            controller: CourierPickerController(
+              orderId: 'o',
+              storeId: _store,
+              service: _FakeService(),
+              refreshEvery: const Duration(hours: 1),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final sheet = find.byKey(const ValueKey('app-map-sheet'));
+      final handle = find.byKey(const ValueKey('app-map-sheet-handle'));
+      final map = find.byType(FlutterMap);
+      final pin = find.byType(StoreLogo);
+      double seen() => tester.getRect(sheet).top - tester.getRect(map).top;
+      void storeInTheMiddle() {
+        final middle = tester.getRect(map).top + (seen() + 20) / 2;
+        expect(tester.getCenter(pin).dy, closeTo(middle, 2));
+      }
+
+      Future<void> shot(String suffix) async {
+        if (!_shots) return;
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('volt_shots/picker_${name}_$suffix.png'),
+        );
+      }
+
+      final before = seen();
+      storeInTheMiddle();
+      await shot('half');
+      await tester.drag(handle, Offset(0, size.height));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(seen(), greaterThan(before * 1.3));
+      storeInTheMiddle();
+      // The title stays in sight, above the sections.
+      expect(
+        tester.getRect(find.text('اختار من مندوبين')).bottom,
+        lessThan(tester.getRect(find.byType(AppDock)).top),
+      );
+      await shot('down');
+      await tester.tap(handle);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(seen(), closeTo(before, 2));
+      await tester.drag(handle, Offset(0, -size.height));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(seen(), lessThan(before));
+      await shot('up');
+      await tester.tap(find.byKey(const ValueKey('dock-1')));
+      expect(section, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('the screen lists both kinds of couriers and counts down', (
     tester,

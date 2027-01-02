@@ -94,12 +94,21 @@ const _methods = {
 /// "حسابي مع سنجوب" on the earnings tab: who owes whom, and the latest
 /// movements. Hidden for a store's own courier, who settles with the store.
 class CourierAccountCard extends StatefulWidget {
-  const CourierAccountCard({super.key, required this.service, this.refreshKey});
+  const CourierAccountCard({
+    super.key,
+    required this.service,
+    this.refreshKey,
+    this.dock,
+  });
 
   final CourierService service;
 
   /// Changes when the tab is refreshed, so the account loads again.
   final Object? refreshKey;
+
+  /// The sections of the app, which stay at the bottom of a page opened
+  /// above this one too.
+  final WidgetBuilder? dock;
 
   @override
   State<CourierAccountCard> createState() => _CourierAccountCardState();
@@ -130,16 +139,17 @@ class _CourierAccountCardState extends State<CourierAccountCard> {
       if (account == null) return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.only(bottom: Gap.l),
-        child: _AccountSummary(account: account),
+        child: _AccountSummary(account: account, dock: widget.dock),
       );
     },
   );
 }
 
 class _AccountSummary extends StatelessWidget {
-  const _AccountSummary({required this.account});
+  const _AccountSummary({required this.account, this.dock});
 
   final CourierAccount account;
+  final WidgetBuilder? dock;
 
   @override
   Widget build(BuildContext context) {
@@ -186,8 +196,10 @@ class _AccountSummary extends StatelessWidget {
                 'كل الحركات',
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) =>
-                        _AccountEntriesScreen(entries: account.entries),
+                    builder: (_) => _AccountEntriesScreen(
+                      entries: account.entries,
+                      dock: dock,
+                    ),
                   ),
                 ),
               ),
@@ -259,9 +271,10 @@ class _EntryRow extends StatelessWidget {
 }
 
 class _AccountEntriesScreen extends StatelessWidget {
-  const _AccountEntriesScreen({required this.entries});
+  const _AccountEntriesScreen({required this.entries, this.dock});
 
   final List<CourierLedgerEntry> entries;
+  final WidgetBuilder? dock;
 
   @override
   Widget build(BuildContext context) => DesignScope(
@@ -280,12 +293,13 @@ class _AccountEntriesScreen extends StatelessWidget {
             centerTitle: false,
             titleSpacing: 0,
             leading: AppIconButton(
-              icon: Icons.arrow_back_rounded,
+              icon: AppIcons.arrowLeft,
               tooltip: 'رجوع',
               onPressed: () => Navigator.of(context).pop(),
             ),
             title: Text('حركات حسابي', style: AppType.work.page()),
           ),
+          bottomNavigationBar: dock?.call(context),
           body: Builder(
             builder: (context) => ListView.separated(
               padding: appListPadding(context),

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:sangoub_customer_app/design/design.dart';
 import 'package:sangoub_customer_app/core/services/courier_profile.dart';
 import 'package:sangoub_customer_app/core/services/courier_service.dart';
 import 'package:sangoub_customer_app/core/theme/app_theme.dart';
@@ -388,17 +389,14 @@ void main() {
       ('5_account', 'حسابي'),
     ]) {
       await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text(label),
-        ),
+        find.descendant(of: find.byType(AppDock), matching: find.text(label)),
       );
       await settle(tester);
       await _shot(tester, name);
     }
     await tester.tap(
       find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(AppDock),
         matching: find.text('الرئيسية'),
       ),
     );
@@ -469,17 +467,17 @@ void main() {
     tester,
   ) async {
     final controller = await open(tester, _Server());
-    NavigationBar bar() => tester.widget(find.byType(NavigationBar));
+    AppDock bar() => tester.widget(find.byType(AppDock));
     // In Arabic the next page lies on the left, so the finger goes right.
     for (var page = 1; page < 4; page++) {
       await tester.fling(find.byType(PageView), const Offset(300, 0), 1200);
       await tester.pumpAndSettle();
       await settle(tester);
-      expect(bar().selectedIndex, page);
+      expect(bar().selected, page);
     }
     await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
     await tester.pumpAndSettle();
-    expect(bar().selectedIndex, 2);
+    expect(bar().selected, 2);
     await close(tester, controller);
   });
 
@@ -498,6 +496,24 @@ void main() {
     await tester.runAsync(controller.refreshTasks);
     await tester.pump();
     expect(tip, findsNothing);
+    await close(tester, controller);
+  });
+
+  testWidgets('the sections stay under an open order and leave it', (
+    tester,
+  ) async {
+    final server = _Server()..tasks = [_order('o1', 'SG-1')];
+    final controller = await open(tester, server);
+    final button = find.byKey(const ValueKey('courier-open-o1'));
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('courier-section-2')).last);
+    await settle(tester);
+    await settle(tester);
+    expect(find.byType(CourierOrderScreen), findsNothing);
+    expect(tester.widget<AppDock>(find.byType(AppDock)).selected, 2);
     await close(tester, controller);
   });
 

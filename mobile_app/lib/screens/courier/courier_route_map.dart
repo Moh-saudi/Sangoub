@@ -214,7 +214,7 @@ class _CustomerPin extends StatelessWidget {
         border: Border.all(color: Palette.surface, width: 3),
         boxShadow: const [BoxShadow(color: Palette.shade, blurRadius: 6)],
       ),
-      child: const Icon(Icons.person_rounded, color: Palette.surface, size: 22),
+      child: const Icon(AppIcons.user, color: Palette.surface, size: 22),
     ),
   );
 }

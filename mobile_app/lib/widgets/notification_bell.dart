@@ -68,8 +68,8 @@ class NotificationBell extends StatelessWidget {
           ),
           child: Icon(
             unread > 0
-                ? Icons.notifications_rounded
-                : Icons.notifications_none_rounded,
+                ? AppIcons.bell
+                : AppIcons.bell,
             size: 26,
           ),
         ),
@@ -155,7 +155,7 @@ class _Notifications extends StatelessWidget {
         if (items.isEmpty)
           inbox?.errorMessage != null
               ? AppNotice(
-                  icon: Icons.wifi_off_rounded,
+                  icon: AppIcons.wifiOff,
                   title: 'الإشعارات ما اتحمّلتش',
                   text: 'اتأكد من الإنترنت وحاول تاني.',
                   action: 'حاول تاني',
@@ -164,7 +164,7 @@ class _Notifications extends StatelessWidget {
               : inbox?.isLoading == true
               ? const AppLoading()
               : const AppNotice(
-                  icon: Icons.notifications_none_rounded,
+                  icon: AppIcons.bell,
                   title: 'مفيش إشعارات',
                   text: 'الطلبات الجديدة ورسايل الإدارة هتظهر هنا.',
                 )
@@ -212,7 +212,7 @@ class _Notifications extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                order ? Icons.receipt_long_rounded : Icons.campaign_rounded,
+                order ? AppIcons.receiptText : AppIcons.megaphone,
                 color: item.isRead ? Palette.muted : Palette.primaryText,
               ),
               const SizedBox(width: Gap.m),
@@ -240,7 +240,7 @@ class _Notifications extends StatelessWidget {
                 ),
               ),
               if (opens)
-                const Icon(Icons.chevron_right_rounded, color: Palette.muted),
+                const Icon(AppIcons.chevronRight, color: Palette.muted),
             ],
           ),
         ),

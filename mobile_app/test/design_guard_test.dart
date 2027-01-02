@@ -11,6 +11,7 @@ void main() {
     'a text size': RegExp(r'\bfontSize:|GoogleFonts\.|\bTextStyle\('),
     'a corner': RegExp(r'(BorderRadius|Radius)\.circular\('),
     'a button': RegExp(r'\b(Filled|Outlined|Text|Elevated)Button(\.\w+)?\('),
+    'an icon': RegExp(r'\bIcons\.'),
     'a popup': RegExp(
       r'\bshowDialog|showModalBottomSheet|AlertDialog\(|SnackBar\(',
     ),
@@ -52,6 +53,7 @@ void main() {
       'a text size': 512,
       'a corner': 274,
       'a button': 157,
+      'an icon': 297,
       'a popup': 103,
     };
     final now = {

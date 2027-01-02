@@ -537,6 +537,8 @@ void main() {
       find.byKey(const ValueKey('courier-delivery-code')),
       '4321',
     );
+    // The page moves the code above the keyboard first.
+    await tester.pumpAndSettle();
     final collected = find.byKey(const ValueKey('courier-collected'));
     await tester.ensureVisible(collected);
     await tester.pump();
