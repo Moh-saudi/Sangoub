@@ -79,7 +79,7 @@ class CourierTasksTab extends StatelessWidget {
             const AppLoading()
           else if (controller.tasksError != null && tasks.isEmpty)
             AppNotice(
-              icon: Icons.wifi_off_rounded,
+              icon: AppIcons.wifiOff,
               title: 'الطلبات ما اتحمّلتش',
               text: 'اتأكد من الإنترنت وجرّب تاني.',
               action: 'حاول تاني',
@@ -285,7 +285,7 @@ class _TaskCard extends StatelessWidget {
                     CourierBadge(
                       timeAgo(waited!),
                       tone: late,
-                      icon: Icons.schedule_rounded,
+                      icon: AppIcons.clock,
                     ),
                   ],
                 ],
@@ -325,7 +325,7 @@ class _TaskCard extends StatelessWidget {
                 ),
                 second: AppButton.outlined(
                   toStore ? 'طريق المحل' : 'طريق العميل',
-                  icon: Icons.navigation_rounded,
+                  icon: AppIcons.navigation,
                   onPressed: () => toStore
                       ? openCourierDirections(
                           latitude: store.latitude,
@@ -356,7 +356,7 @@ class CourierMoneyLine extends StatelessWidget {
   Widget build(BuildContext context) {
     if (task.amountToCollect > 0) {
       return CourierLine(
-        icon: Icons.payments_rounded,
+        icon: AppIcons.banknote,
         text: 'خد كاش من العميل',
         value: courierShortMoney(task.amountToCollect),
         tone: Tone.warn,
@@ -364,7 +364,7 @@ class CourierMoneyLine extends StatelessWidget {
     }
     if (task.needsTransferConfirmation) {
       return CourierLine(
-        icon: Icons.receipt_long_rounded,
+        icon: AppIcons.receiptText,
         text:
             '${courierPaymentName(task.paymentMethod)}: ماتاخدش كاش. '
             'صوّر إيصال التحويل من موبايل العميل.',
@@ -373,13 +373,13 @@ class CourierMoneyLine extends StatelessWidget {
     }
     if (task.paidOnline) {
       return const CourierLine(
-        icon: Icons.verified_rounded,
+        icon: AppIcons.badgeCheck,
         text: 'مدفوع. ماتاخدش فلوس من العميل.',
         tone: Tone.good,
       );
     }
     return CourierLine(
-      icon: Icons.account_balance_wallet_rounded,
+      icon: AppIcons.wallet,
       text: courierPaymentName(task.paymentMethod),
       value: courierShortMoney(task.total),
       tone: Tone.calm,
@@ -395,7 +395,7 @@ class CourierTipLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CourierLine(
     key: const ValueKey('courier-tip'),
-    icon: Icons.volunteer_activism_rounded,
+    icon: AppIcons.handHeart,
     text: 'إكرامية العميل ليك',
     value: courierShortMoney(tip),
     tone: Tone.good,
@@ -462,7 +462,7 @@ class _RouteStops extends StatelessWidget {
                 color: Palette.successSoft,
                 borderRadius: Corner.medium,
               ),
-              child: const Icon(Icons.person_rounded, color: Palette.success),
+              child: const Icon(AppIcons.user, color: Palette.success),
             ),
             const SizedBox(width: Gap.m),
             Expanded(
@@ -546,7 +546,7 @@ class _AvailabilityCard extends StatelessWidget {
               key: const ValueKey('courier-start-work'),
               main: true,
               color: Palette.success,
-              icon: Icons.power_settings_new_rounded,
+              icon: AppIcons.power,
               busy: controller.changingDuty,
               onPressed: () => controller.setWorking(true),
             ),
@@ -557,7 +557,7 @@ class _AvailabilityCard extends StatelessWidget {
               key: const ValueKey('courier-available'),
               main: true,
               color: Palette.success,
-              icon: Icons.power_settings_new_rounded,
+              icon: AppIcons.power,
               busy: switching,
               onPressed: () => startReceiving(context, controller),
             ),
@@ -705,7 +705,7 @@ class _WaitingState extends State<_Waiting>
       fit: BoxFit.contain,
       excludeFromSemantics: true,
       errorBuilder: (_, _, _) =>
-          const Icon(Icons.two_wheeler_rounded, size: 72, color: Palette.muted),
+          const Icon(AppIcons.motorbike, size: 72, color: Palette.muted),
     );
     return Padding(
       padding: const EdgeInsets.only(top: Gap.xl),

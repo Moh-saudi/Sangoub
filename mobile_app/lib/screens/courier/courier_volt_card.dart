@@ -63,7 +63,7 @@ class _CourierVoltCardState extends State<CourierVoltCard> {
 
   Widget _point(String label, VoltPoint point) => Row(
     children: [
-      const Icon(Icons.place_rounded, size: 20, color: Palette.muted),
+      const Icon(AppIcons.mapPin, size: 20, color: Palette.muted),
       const SizedBox(width: Gap.s),
       Expanded(
         child: Column(
@@ -76,7 +76,7 @@ class _CourierVoltCardState extends State<CourierVoltCard> {
       ),
       if (point.hasCoordinates)
         AppIconButton(
-          icon: Icons.navigation_rounded,
+          icon: AppIcons.navigation,
           tooltip: 'افتح على الخريطة',
           onPressed: () => openCourierDirections(
             latitude: point.latitude,
@@ -126,7 +126,7 @@ class _CourierVoltCardState extends State<CourierVoltCard> {
         decoration: appField(
           context,
           label: 'سعرك بالجنيه',
-          icon: Icons.payments_rounded,
+          icon: AppIcons.banknote,
         ),
       ),
       const SizedBox(height: Gap.s),

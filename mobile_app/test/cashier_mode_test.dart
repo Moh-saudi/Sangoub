@@ -664,12 +664,44 @@ void main() {
     expect(tile('41'), findsNothing);
     // What needs the cashier stays in sight.
     expect(
-      find.descendant(of: find.byType(NavigationBar), matching: find.text('3')),
+      find.descendant(of: find.byType(AppDock), matching: find.text('3')),
       findsWidgets,
     );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(tile('41'), findsOneWidget);
+    controller.stop();
+  });
+
+  testWidgets('the sections stay under every page, clear of the phone edges', (
+    tester,
+  ) async {
+    final (_, controller) = await openScreen(tester, busyStore(), phone);
+    // An iPhone: its clock above and its line below.
+    tester.view.padding = const FakeViewPadding(top: 118, bottom: 68);
+    await tester.pumpAndSettle();
+    final dock = find.byType(AppDock);
+    expect(tester.getSize(dock).height, lessThan(120));
+    await tester.ensureVisible(tile('41'));
+    await tester.pumpAndSettle();
+    await tester.tap(tile('41'));
+    await tester.pumpAndSettle();
+    final page = find.byKey(const ValueKey('cashier-page-41'));
+    expect(page, findsOneWidget);
+    expect(dock, findsOneWidget);
+    expect(tester.getRect(page).bottom, lessThan(tester.getRect(dock).top + 1));
+    await shot(tester, 'cashier_order_dock');
+    await tester.tap(find.byKey(const ValueKey('cashier-section-0')));
+    await tester.pumpAndSettle();
+    expect(page, findsNothing);
+    expect(tile('41'), findsOneWidget);
+    await shot(tester, 'cashier_list_dock');
+    await tester.tap(tile('41'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cashier-section-1')));
+    await tester.pumpAndSettle();
+    expect(page, findsNothing);
+    expect(tester.widget<AppDock>(dock).selected, 1);
     controller.stop();
   });
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'buttons.dart';
+import 'icons.dart';
 import 'scope.dart';
 import 'tokens.dart';
 
@@ -156,7 +157,7 @@ class AppSheet extends StatelessWidget {
           children: [
             Expanded(child: Text(title, style: context.type.title())),
             AppIconButton(
-              icon: Icons.close_rounded,
+              icon: AppIcons.x,
               tooltip: 'إغلاق',
               onPressed: onClose,
             ),

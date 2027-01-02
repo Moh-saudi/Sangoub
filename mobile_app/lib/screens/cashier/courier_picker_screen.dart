@@ -22,6 +22,7 @@ class CourierPickerScreen extends StatefulWidget {
     required this.controller,
     this.showMap = true,
     this.storeLogo,
+    this.dock,
   });
 
   final CashierOrder order;
@@ -32,6 +33,9 @@ class CourierPickerScreen extends StatefulWidget {
 
   /// The picture that marks the store on the map.
   final String? storeLogo;
+
+  /// The sections of the app, which stay at the bottom of this page too.
+  final WidgetBuilder? dock;
 
   @override
   State<CourierPickerScreen> createState() => _CourierPickerScreenState();
@@ -93,8 +97,9 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
               backgroundColor: Palette.surface,
               surfaceTintColor: Palette.surface,
               titleSpacing: 0,
+              centerTitle: false,
               leading: AppIconButton(
-                icon: Icons.arrow_back_rounded,
+                icon: AppIcons.arrowLeft,
                 tooltip: 'رجوع',
                 onPressed: back,
               ),
@@ -105,47 +110,58 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
                 style: AppType.work.title(),
               ),
             ),
+            bottomNavigationBar: widget.dock?.call(context),
             body: state == null
                 ? _controller.error == null
                       ? const AppLoading()
                       : Center(
                           child: AppNotice(
-                            icon: Icons.wifi_off_rounded,
+                            icon: AppIcons.wifiOff,
                             title: _controller.error!,
                             action: 'حاول تاني',
                             onAction: _controller.refresh,
                           ),
                         )
-                : ListView(
-                    padding: const EdgeInsets.only(bottom: Gap.xl),
-                    children: state.assigned
-                        ? [
-                            if (widget.showMap && state.storeLatitude != null)
-                              AppSwipeShield(
-                                child: _TrackingMap(
-                                  state: state,
-                                  storeLogo: widget.storeLogo,
-                                ),
-                              ),
-                            _Tracking(state: state, onBack: back),
-                          ]
-                        : _choices(state),
-                  ),
+                : _page(state, back),
           ),
         ),
       ),
     );
   }
 
+  Widget _page(DispatchState state, VoidCallback back) {
+    final children = state.assigned
+        ? [_Tracking(state: state, onBack: back)]
+        : _choices(state);
+    if (!widget.showMap || state.storeLatitude == null) {
+      return ListView(
+        padding: const EdgeInsets.only(bottom: Gap.xl),
+        children: children,
+      );
+    }
+    final seconds = _controller.remaining.inSeconds;
+    return AppMapSheet(
+      title: state.assigned
+          ? state.assignedName.isEmpty
+                ? 'المندوب'
+                : state.assignedName
+          : _controller.askingId != null
+          ? 'مستنيين الموافقة: $seconds ثانية'
+          : state.couriers.isEmpty
+          ? 'مفيش مناديب متاحين دلوقتي'
+          : 'اختار من ${couriersCount(state.couriers.length)}',
+      map: state.assigned
+          ? _TrackingMap(state: state, storeLogo: widget.storeLogo)
+          : _CourierMap(
+              state: state,
+              asking: _controller.askingId,
+              storeLogo: widget.storeLogo,
+            ),
+      children: children,
+    );
+  }
+
   List<Widget> _choices(DispatchState state) => [
-    if (widget.showMap && state.storeLatitude != null)
-      AppSwipeShield(
-        child: _CourierMap(
-          state: state,
-          asking: _controller.askingId,
-          storeLogo: widget.storeLogo,
-        ),
-      ),
     if (_controller.askingId != null)
       _Waiting(
         name: _controller.askingName,
@@ -385,58 +401,53 @@ class _CourierMap extends StatelessWidget {
         if (courier.latitude != null && courier.longitude != null)
           (courier, LatLng(courier.latitude!, courier.longitude!)),
     ];
-    return SizedBox(
-      height: 230,
-      child: FlutterMap(
-        options: MapOptions(
-          initialCameraFit: points.isEmpty
-              ? null
-              : CameraFit.coordinates(
-                  coordinates: aroundStore(store, [
-                    for (final p in points) p.$2,
-                  ]),
-                  padding: const EdgeInsets.all(32),
-                  // A courier far away stays in the list instead of shrinking
-                  // the streets around the store.
-                  minZoom: 13,
-                  maxZoom: 17,
-                ),
-          initialCenter: store,
-          initialZoom: 15,
-        ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.el7lm.sangoub',
-          ),
-          MarkerLayer(
-            markers: [
-              Marker(
-                point: store,
-                width: 48,
-                height: 48,
-                child: StoreLogo.pin(url: storeLogo),
+    return FlutterMap(
+      options: MapOptions(
+        initialCameraFit: points.isEmpty
+            ? null
+            : CameraFit.coordinates(
+                coordinates: aroundStore(store, [for (final p in points) p.$2]),
+                padding: const EdgeInsets.all(32),
+                // A courier far away stays in the list instead of shrinking
+                // the streets around the store.
+                minZoom: 13,
+                maxZoom: 17,
               ),
-              for (final (courier, point) in points)
-                Marker(
-                  point: point,
-                  width: courier.id == asking ? 50 : 40,
-                  height: courier.id == asking ? 50 : 40,
-                  child: CourierPhoto.pin(
-                    key: ValueKey('picker-pin-${courier.id}'),
-                    url: courier.avatarUrl,
-                    size: courier.id == asking ? 50 : 40,
-                    color: courier.id == asking
-                        ? Palette.primary
-                        : courier.own
-                        ? Palette.success
-                        : Palette.info,
-                  ),
-                ),
-            ],
-          ),
-        ],
+        initialCenter: store,
+        initialZoom: 15,
       ),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.el7lm.sangoub',
+        ),
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: store,
+              width: 48,
+              height: 48,
+              child: StoreLogo.pin(url: storeLogo),
+            ),
+            for (final (courier, point) in points)
+              Marker(
+                point: point,
+                width: courier.id == asking ? 50 : 40,
+                height: courier.id == asking ? 50 : 40,
+                child: CourierPhoto.pin(
+                  key: ValueKey('picker-pin-${courier.id}'),
+                  url: courier.avatarUrl,
+                  size: courier.id == asking ? 50 : 40,
+                  color: courier.id == asking
+                      ? Palette.primary
+                      : courier.own
+                      ? Palette.success
+                      : Palette.info,
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -527,7 +538,7 @@ class _Tracking extends StatelessWidget {
             first: AppButton(
               'اتصل بالمندوب',
               key: const ValueKey('picker-tracking-call'),
-              icon: Icons.call_rounded,
+              icon: AppIcons.phone,
               color: Palette.ink,
               onPressed: state.assignedPhone.isEmpty
                   ? null
@@ -564,61 +575,58 @@ class _TrackingMap extends StatelessWidget {
         state.assignedLatitude == null || state.assignedLongitude == null
         ? null
         : LatLng(state.assignedLatitude!, state.assignedLongitude!);
-    return SizedBox(
-      height: 260,
-      child: FlutterMap(
-        // A new camera when the courier first appears on the map.
-        key: ValueKey(courier == null),
-        options: MapOptions(
-          initialCameraFit: courier == null
-              ? null
-              : CameraFit.coordinates(
-                  coordinates: [store, courier],
-                  padding: const EdgeInsets.all(48),
-                  maxZoom: 17,
-                ),
-          initialCenter: store,
-          initialZoom: 15,
-        ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.el7lm.sangoub',
-          ),
-          if (courier != null)
-            PolylineLayer(
-              polylines: [
-                Polyline(
-                  points: [courier, store],
-                  strokeWidth: 3,
-                  color: Palette.primary.withValues(alpha: 0.6),
-                  pattern: StrokePattern.dashed(segments: const [10, 8]),
-                ),
-              ],
-            ),
-          MarkerLayer(
-            markers: [
-              Marker(
-                point: store,
-                width: 48,
-                height: 48,
-                child: StoreLogo.pin(url: storeLogo),
+    return FlutterMap(
+      // A new camera when the courier first appears on the map.
+      key: ValueKey(courier == null),
+      options: MapOptions(
+        initialCameraFit: courier == null
+            ? null
+            : CameraFit.coordinates(
+                coordinates: [store, courier],
+                padding: const EdgeInsets.all(48),
+                maxZoom: 17,
               ),
-              if (courier != null)
-                Marker(
-                  point: courier,
-                  width: 48,
-                  height: 48,
-                  child: CourierPhoto.pin(
-                    url: state.assignedAvatarUrl,
-                    color: Palette.info,
-                    size: 48,
-                  ),
-                ),
+        initialCenter: store,
+        initialZoom: 15,
+      ),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.el7lm.sangoub',
+        ),
+        if (courier != null)
+          PolylineLayer(
+            polylines: [
+              Polyline(
+                points: [courier, store],
+                strokeWidth: 3,
+                color: Palette.primary.withValues(alpha: 0.6),
+                pattern: StrokePattern.dashed(segments: const [10, 8]),
+              ),
             ],
           ),
-        ],
-      ),
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: store,
+              width: 48,
+              height: 48,
+              child: StoreLogo.pin(url: storeLogo),
+            ),
+            if (courier != null)
+              Marker(
+                point: courier,
+                width: 48,
+                height: 48,
+                child: CourierPhoto.pin(
+                  url: state.assignedAvatarUrl,
+                  color: Palette.info,
+                  size: 48,
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'icons.dart';
 import 'scope.dart';
 import 'tokens.dart';
 
@@ -86,7 +87,7 @@ class AppRow extends StatelessWidget {
         : Text(subtitle!, style: context.type.note()),
     trailing: onTap == null
         ? null
-        : const Icon(Icons.chevron_right_rounded, color: Palette.muted),
+        : const Icon(AppIcons.chevronRight, color: Palette.muted),
     onTap: onTap == null ? null : () => onTap!(),
   );
 }

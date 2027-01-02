@@ -12,4 +12,7 @@ Future<void> loadBundledTestFonts() async {
   final icons = FontLoader('MaterialIcons')
     ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
   await icons.load();
+  final lucide = FontLoader('SangoubLucide')
+    ..addFont(rootBundle.load('assets/icons/SangoubLucide.ttf'));
+  await lucide.load();
 }

@@ -73,7 +73,7 @@ class CourierHistoryTabState extends State<CourierHistoryTab>
         children: [
           if (_error != null && _orders.isEmpty)
             AppNotice(
-              icon: Icons.wifi_off_rounded,
+              icon: AppIcons.wifiOff,
               title: 'طلباتك ما اتحمّلتش',
               text: _error!,
               action: 'حاول تاني',
@@ -83,7 +83,7 @@ class CourierHistoryTabState extends State<CourierHistoryTab>
             const AppLoading()
           else if (_orders.isEmpty)
             const AppNotice(
-              icon: Icons.history_rounded,
+              icon: AppIcons.history,
               title: 'لسه مفيش طلبات',
               text: 'كل طلب تسلّمه هيظهر هنا بمبلغه ووقته.',
             )
@@ -171,21 +171,19 @@ class _HistoryCard extends StatelessWidget {
                           CourierBadge(
                             _minutes(trip),
                             key: ValueKey('courier-trip-${order.id}'),
-                            icon: Icons.schedule_rounded,
+                            icon: AppIcons.clock,
                           ),
                         if (order.tip > 0)
                           CourierBadge(
                             'إكرامية ${courierShortMoney(order.tip)}',
                             tone: Tone.good,
-                            icon: Icons.volunteer_activism_rounded,
+                            icon: AppIcons.handHeart,
                           ),
                       ],
                     ),
                   ),
                   Icon(
-                    open
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
+                    open ? AppIcons.chevronUp : AppIcons.chevronDown,
                     color: Palette.muted,
                   ),
                 ],

@@ -77,3 +77,8 @@ flutter:
     - assets/sounds/
     - assets/licenses/
     - assets/content/
+
+  fonts:
+    - family: SangoubLucide
+      fonts:
+        - asset: assets/icons/SangoubLucide.ttf

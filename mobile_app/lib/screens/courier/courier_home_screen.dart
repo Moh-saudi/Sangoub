@@ -343,8 +343,11 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   Future<void> _openOrder(String orderId) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            CourierOrderScreen(orderId: orderId, controller: _controller),
+        builder: (_) => CourierOrderScreen(
+          orderId: orderId,
+          controller: _controller,
+          dock: _dockAbove,
+        ),
       ),
     );
     if (!mounted) return;
@@ -434,7 +437,10 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
                           key: _history,
                           service: _controller.service,
                         ),
-                        CourierEarningsTab(controller: _controller),
+                        CourierEarningsTab(
+                          controller: _controller,
+                          dock: _dockAbove,
+                        ),
                         _account(),
                       ],
                     ),
@@ -442,7 +448,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
                 ),
               ],
             ),
-            bottomNavigationBar: _bar(),
+            bottomNavigationBar: _dock(_goTo),
           ),
         ),
       ),
@@ -466,7 +472,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     if (_pushReady == false) {
       return CourierReminder(
         key: const ValueKey('courier-push-off'),
-        icon: Icons.notifications_off_rounded,
+        icon: AppIcons.bellOff,
         tone: Tone.bad,
         title: 'الإشعارات مقفولة على الموبايل ده',
         text: 'الطلب الجديد مش هيوصلك والتطبيق مقفول.',
@@ -483,7 +489,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
     }
     return CourierReminder(
       key: const ValueKey('courier-no-photo'),
-      icon: Icons.photo_camera_rounded,
+      icon: AppIcons.camera,
       title: 'حط صورتك',
       text: 'الكاشير والعميل بيعرفوك منها.',
       action: 'حط الصورة',
@@ -566,63 +572,35 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   }
 
   static const _sections = [
-    (Icons.home_outlined, Icons.home_rounded, 'الرئيسية'),
-    (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'طلباتي'),
-    (
-      Icons.account_balance_wallet_outlined,
-      Icons.account_balance_wallet_rounded,
-      'أرباحي',
-    ),
-    (Icons.account_circle_outlined, Icons.account_circle_rounded, 'حسابي'),
+    (AppIcons.house, 'الرئيسية'),
+    (AppIcons.receiptText, 'طلباتي'),
+    (AppIcons.wallet, 'أرباحي'),
+    (AppIcons.user, 'حسابي'),
   ];
 
   /// The orders in hand stay in sight from every page.
-  Widget _sectionIcon(int index, IconData icon) {
-    final waiting = _controller.tasks.length + _controller.voltRequests.length;
-    return Badge(
-      isLabelVisible: index == 0 && waiting > 0,
-      backgroundColor: Palette.danger,
-      label: Text(
-        '$waiting',
-        style: AppType.work.note(color: Palette.surface).copyWith(height: 1.2),
-      ),
-      child: Icon(icon),
-    );
-  }
+  Widget _dock(ValueChanged<int> onSelect) => AppDock(
+    keyName: 'courier-section',
+    selected: _tab,
+    onSelect: onSelect,
+    items: [
+      for (final (index, (icon, label)) in _sections.indexed)
+        (
+          icon: icon,
+          label: label,
+          count: index == 0
+              ? _controller.tasks.length + _controller.voltRequests.length
+              : 0,
+        ),
+    ],
+  );
 
-  Widget _bar() => DecoratedBox(
-    decoration: const BoxDecoration(
-      border: Border(top: BorderSide(color: Palette.line)),
-    ),
-    child: NavigationBarTheme(
-      data: NavigationBarThemeData(
-        labelTextStyle: WidgetStatePropertyAll(
-          AppType.work.note(color: Palette.ink),
-        ),
-        iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(
-            color: states.contains(WidgetState.selected)
-                ? Palette.primaryText
-                : Palette.muted,
-          ),
-        ),
-      ),
-      child: NavigationBar(
-        backgroundColor: Palette.surface,
-        surfaceTintColor: Palette.surface,
-        indicatorColor: Palette.primarySoft,
-        selectedIndex: _tab,
-        onDestinationSelected: _goTo,
-        destinations: [
-          for (final (index, (icon, active, label)) in _sections.indexed)
-            NavigationDestination(
-              key: ValueKey('courier-section-$index'),
-              icon: _sectionIcon(index, icon),
-              selectedIcon: _sectionIcon(index, active),
-              label: label,
-            ),
-        ],
-      ),
-    ),
+  /// The dock of a page opened above these: a section closes that page.
+  Widget _dockAbove(BuildContext page) => ListenableBuilder(
+    listenable: _controller,
+    builder: (_, _) => _dock((section) {
+      Navigator.of(page).pop();
+      _goTo(section);
+    }),
   );
 }

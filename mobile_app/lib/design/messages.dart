@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'icons.dart';
 import 'scope.dart';
 import 'tokens.dart';
 
 enum MessageKind {
-  done(Icons.check_circle_rounded, Palette.success),
-  problem(Icons.error_rounded, Palette.danger),
-  info(Icons.info_rounded, Palette.ink);
+  done(AppIcons.circleCheck, Palette.success),
+  problem(AppIcons.circleAlert, Palette.danger),
+  info(AppIcons.info, Palette.ink);
 
   const MessageKind(this.icon, this.color);
   final IconData icon;

@@ -258,11 +258,7 @@ class _Stock extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            missing ? Icons.close_rounded : Icons.check_rounded,
-            size: 18,
-            color: tone,
-          ),
+          Icon(missing ? AppIcons.x : AppIcons.check, size: 18, color: tone),
           const SizedBox(width: Gap.xs),
           Text(
             missing ? 'مش موجود' : 'موجود',
@@ -294,7 +290,7 @@ class OrderCourierLine extends StatelessWidget {
         if (order.courierPhone.isNotEmpty)
           AppButton.outlined(
             'اتصل',
-            icon: Icons.call_rounded,
+            icon: AppIcons.phone,
             onPressed: () =>
                 launchUrl(Uri(scheme: 'tel', path: order.courierPhone)),
           ),

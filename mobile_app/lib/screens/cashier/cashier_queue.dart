@@ -148,7 +148,7 @@ class _CashierQueueState extends State<CashierQueue> {
                 Padding(
                   padding: const EdgeInsets.only(top: 64),
                   child: AppNotice(
-                    icon: Icons.done_all_rounded,
+                    icon: AppIcons.checkCheck,
                     color: Palette.success,
                     title: widget.page.empty,
                     text: widget.page.hint,
@@ -204,7 +204,7 @@ class _GroupTitle extends StatelessWidget {
             if (open != null) ...[
               const Spacer(),
               Icon(
-                open! ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                open! ? AppIcons.chevronUp : AppIcons.chevronDown,
                 color: Palette.muted,
               ),
             ],

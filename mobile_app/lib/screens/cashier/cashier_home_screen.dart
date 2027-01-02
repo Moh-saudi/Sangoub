@@ -131,13 +131,14 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     if (!items.remove(index)) items.add(index);
   });
 
-  /// Says how a step ended, clear of the buttons at the bottom.
-  void _say(String message, {bool done = true}) => showAppMessage(
-    _inner.currentContext ?? context,
-    message,
-    kind: done ? MessageKind.done : MessageKind.problem,
-    above: 80,
-  );
+  /// Says how a step ended, clear of an open order's button at the bottom.
+  void _say(String message, {bool done = true, MessageKind? kind}) =>
+      showAppMessage(
+        _inner.currentContext ?? context,
+        message,
+        kind: kind ?? (done ? MessageKind.done : MessageKind.problem),
+        above: _page == 0 && (_openOrder != null || _split(context)) ? 80 : 0,
+      );
 
   /// Inside the design, where dialogs and messages take their text from.
   final _inner = GlobalKey();
@@ -166,20 +167,25 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     }
   }
 
-  void _openSection(int section) =>
-      _goTo(section == 0 ? 0 : _workTab + section - 1);
+  void _openSection(int section) {
+    final closes = _openOrder != null && !_split(context);
+    if (closes) {
+      setState(() {
+        _openId = null;
+        _behind = null;
+      });
+      // Back to the list the order was opened from.
+      if (section == 0 && _page == 0) return;
+    }
+    _goTo(section == 0 ? 0 : _workTab + section - 1);
+  }
 
   void _openNotification(String orderId) {
     final order = _controller.orders
         .where((order) => order.id == orderId)
         .firstOrNull;
     if (order != null) return _open(order);
-    showAppMessage(
-      _inner.currentContext ?? context,
-      'الطلب ده خلص ومش في الطلبات الشغالة.',
-      kind: MessageKind.info,
-      above: 80,
-    );
+    _say('الطلب ده خلص ومش في الطلبات الشغالة.', kind: MessageKind.info);
   }
 
   /// What the cashier does next with [order]; null while others act.
@@ -268,6 +274,13 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
         builder: (_) => CourierPickerScreen(
           order: order,
           storeLogo: widget.profile.storeLogo,
+          dock: (page) => ListenableBuilder(
+            listenable: _controller,
+            builder: (_, _) => _dock((section) {
+              Navigator.of(page).pop(true);
+              _openSection(section);
+            }),
+          ),
           controller: CourierPickerController(
             orderId: order.id,
             storeId: _controller.storeId,
@@ -367,6 +380,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
           listenable: _controller,
           builder: (context, _) => Scaffold(
             backgroundColor: Palette.canvas,
+            bottomNavigationBar: wide ? null : _dock(_openSection),
             body: Column(
               children: [
                 _arrival(),
@@ -382,10 +396,10 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                                 width: 1,
                                 color: Palette.line,
                               ),
-                              Expanded(child: _stack(bar: false)),
+                              Expanded(child: _stack()),
                             ],
                           )
-                        : _stack(bar: true),
+                        : _stack(),
                   ),
                 ),
               ],
@@ -398,7 +412,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
 
   /// The pages, and on a phone the open order above them: swiping it away
   /// shows the list it came from, or the order that comes next.
-  Widget _stack({required bool bar}) {
+  Widget _stack() {
     final order = _split(context) ? null : _openOrder;
     final next = order == null ? null : _after(order);
     return Stack(
@@ -413,7 +427,6 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                 child: MediaQuery.removePadding(
                   context: context,
                   removeTop: true,
-                  removeBottom: bar,
                   child: _split(context)
                       ? switch (_page) {
                           1 => _work(),
@@ -432,7 +445,6 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
                         ),
                 ),
               ),
-              if (bar) _bar(),
             ],
           ),
         ),
@@ -535,60 +547,26 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
   }
 
   static const _sections = [
-    (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'الطلبات'),
-    (
-      Icons.assignment_turned_in_outlined,
-      Icons.assignment_turned_in_rounded,
-      'شغلي',
-    ),
-    (Icons.account_circle_outlined, Icons.account_circle_rounded, 'حسابي'),
+    (AppIcons.receiptText, 'الطلبات'),
+    (AppIcons.clipboardCheck, 'شغلي'),
+    (AppIcons.user, 'حسابي'),
   ];
 
   /// What needs the cashier stays in sight from every section.
-  Widget _sectionIcon(int index, IconData icon) {
-    final waiting = _controller.orders
-        .where((order) => QueueGroup.of(order) == QueueGroup.yours)
-        .length;
-    return Badge(
-      isLabelVisible: index == 0 && waiting > 0,
-      backgroundColor: Palette.danger,
-      label: Text(
-        '$waiting',
-        style: AppType.work.note(color: Palette.surface).copyWith(height: 1.2),
-      ),
-      child: Icon(icon),
-    );
-  }
+  int _waiting(int section) => section != 0
+      ? 0
+      : _controller.orders
+            .where((order) => QueueGroup.of(order) == QueueGroup.yours)
+            .length;
 
-  Widget _bar() => NavigationBarTheme(
-    data: NavigationBarThemeData(
-      labelTextStyle: WidgetStatePropertyAll(
-        AppType.work.note(color: Palette.ink),
-      ),
-      iconTheme: WidgetStateProperty.resolveWith(
-        (states) => IconThemeData(
-          color: states.contains(WidgetState.selected)
-              ? Palette.primaryText
-              : Palette.muted,
-        ),
-      ),
-    ),
-    child: NavigationBar(
-      backgroundColor: Palette.surface,
-      surfaceTintColor: Palette.surface,
-      indicatorColor: Palette.primarySoft,
-      selectedIndex: _page,
-      onDestinationSelected: _openSection,
-      destinations: [
-        for (final (index, (icon, active, label)) in _sections.indexed)
-          NavigationDestination(
-            key: ValueKey('cashier-section-$index'),
-            icon: _sectionIcon(index, icon),
-            selectedIcon: _sectionIcon(index, active),
-            label: label,
-          ),
-      ],
-    ),
+  Widget _dock(ValueChanged<int> onSelect) => AppDock(
+    keyName: 'cashier-section',
+    selected: _page,
+    onSelect: onSelect,
+    items: [
+      for (final (index, (icon, label)) in _sections.indexed)
+        (icon: icon, label: label, count: _waiting(index)),
+    ],
   );
 
   Widget _rail() => NavigationRail(
@@ -602,10 +580,9 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
     selectedIndex: _page,
     onDestinationSelected: _openSection,
     destinations: [
-      for (final (index, (icon, active, label)) in _sections.indexed)
+      for (final (index, (icon, label)) in _sections.indexed)
         NavigationRailDestination(
-          icon: _sectionIcon(index, icon),
-          selectedIcon: _sectionIcon(index, active),
+          icon: AppCount(_waiting(index), child: Icon(icon)),
           label: Text(label),
         ),
     ],
@@ -665,7 +642,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
               ),
               AppIconButton(
                 tooltip: 'بعدين',
-                icon: Icons.close_rounded,
+                icon: AppIcons.x,
                 color: Palette.surface,
                 onPressed: () => setState(() => _arrived.remove(order.id)),
               ),
@@ -721,7 +698,7 @@ class _CashierHomeScreenState extends State<CashierHomeScreen>
           ? const AppLoading()
           : Center(
               child: AppNotice(
-                icon: Icons.wifi_off_rounded,
+                icon: AppIcons.wifiOff,
                 title: problem,
                 action: 'حاول تاني',
                 onAction: _controller.refresh,
@@ -761,11 +738,7 @@ class _Outdated extends StatelessWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
       child: Row(
         children: [
-          const Icon(
-            Icons.sync_problem_rounded,
-            size: 20,
-            color: Palette.danger,
-          ),
+          const Icon(AppIcons.refreshCwOff, size: 20, color: Palette.danger),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

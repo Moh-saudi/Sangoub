@@ -24,10 +24,14 @@ class CourierOrderScreen extends StatefulWidget {
     super.key,
     required this.orderId,
     required this.controller,
+    this.dock,
   });
 
   final String orderId;
   final CourierController controller;
+
+  /// The sections of the app, which stay at the bottom of this page too.
+  final WidgetBuilder? dock;
 
   @override
   State<CourierOrderScreen> createState() => _CourierOrderScreenState();
@@ -182,7 +186,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                 centerTitle: false,
                 titleSpacing: 0,
                 leading: AppIconButton(
-                  icon: Icons.arrow_back_rounded,
+                  icon: AppIcons.arrowLeft,
                   tooltip: 'رجوع',
                   onPressed: _leave,
                 ),
@@ -203,7 +207,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
               ),
               body: task == null
                   ? AppNotice(
-                      icon: Icons.task_alt_rounded,
+                      icon: AppIcons.circleCheckBig,
                       title: 'الطلب ده مبقاش معاك',
                       text:
                           'اتسلّم أو الإدارة ادّته لمندوب تاني. هتلاقيه في «طلباتي».',
@@ -219,21 +223,28 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
                         ],
                       ],
                     ),
-              bottomNavigationBar: next == null
-                  ? null
-                  : DecoratedBox(
+              bottomNavigationBar: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (next != null)
+                    DecoratedBox(
                       decoration: const BoxDecoration(
                         color: Palette.surface,
                         border: Border(top: BorderSide(color: Palette.line)),
                       ),
                       child: SafeArea(
                         top: false,
+                        bottom: widget.dock == null,
                         child: Padding(
                           padding: const EdgeInsets.all(Gap.m),
                           child: next,
                         ),
                       ),
                     ),
+                  ?widget.dock?.call(context),
+                ],
+              ),
             );
           },
         ),
@@ -321,7 +332,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
         'اتحرك للعميل',
         key: const ValueKey('courier-depart'),
         main: true,
-        icon: Icons.two_wheeler_rounded,
+        icon: AppIcons.motorbike,
         busy: _working,
         onPressed: () => _run(
           () => widget.controller.depart(task),
@@ -334,7 +345,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
       'الكاشير كتب الكود؟ حدّث',
       key: const ValueKey('courier-handover-refresh'),
       main: true,
-      icon: Icons.refresh_rounded,
+      icon: AppIcons.refreshCw,
       onPressed: () => unawaited(widget.controller.refreshTasks()),
     );
   }
@@ -369,7 +380,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
           decoration: appField(
             context,
             label: 'كود العميل',
-            icon: Icons.key_rounded,
+            icon: AppIcons.keyRound,
           ),
         ),
         if (task.needsTransferConfirmation) ...[
@@ -400,7 +411,7 @@ class _CourierOrderScreenState extends State<CourierOrderScreen> {
               decoration: appField(
                 context,
                 label: 'الرقم المرجعي للتحويل',
-                icon: Icons.tag_rounded,
+                icon: AppIcons.tag,
               ),
             ),
           ],
@@ -525,7 +536,7 @@ class _CustomerPanel extends StatelessWidget {
                     key: const ValueKey('courier-call'),
                     label: 'اتصال',
                     icon: const Icon(
-                      Icons.phone_rounded,
+                      AppIcons.phone,
                       size: 28,
                       color: Palette.info,
                     ),
@@ -651,7 +662,7 @@ class _PickupPanel extends StatelessWidget {
                     : const CourierBadge('بيجهّز'),
                 if (!point.pickedUp)
                   AppIconButton(
-                    icon: Icons.navigation_rounded,
+                    icon: AppIcons.navigation,
                     tooltip: 'طريق ${point.name}',
                     onPressed: () => openCourierDirections(
                       latitude: point.latitude,
@@ -688,7 +699,7 @@ class _ItemsPanel extends StatelessWidget {
                     width: 48,
                     height: 48,
                     borderRadius: Corner.medium,
-                    fallbackIcon: Icons.shopping_bag_outlined,
+                    fallbackIcon: AppIcons.shoppingBag,
                   ),
                   const SizedBox(width: Gap.m),
                   Expanded(
@@ -766,7 +777,7 @@ class _ReceiptPhoto extends StatelessWidget {
       return AppButton.outlined(
         'صوّر إيصال التحويل',
         key: const ValueKey('courier-receipt-photo'),
-        icon: Icons.photo_camera_rounded,
+        icon: AppIcons.camera,
         onPressed: onTake,
       );
     }
@@ -786,12 +797,12 @@ class _ReceiptPhoto extends StatelessWidget {
         AppIconButton(
           tooltip: 'صوّر تاني',
           onPressed: onTake,
-          icon: Icons.refresh_rounded,
+          icon: AppIcons.refreshCw,
         ),
         AppIconButton(
           tooltip: 'امسح الصورة',
           onPressed: onRemove,
-          icon: Icons.close_rounded,
+          icon: AppIcons.x,
         ),
       ],
     );

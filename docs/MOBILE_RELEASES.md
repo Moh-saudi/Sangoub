@@ -166,3 +166,7 @@ When preparing the next iOS / TestFlight release:
     - The courier sees the customer's tip on the order, in history and in earnings. The store's screens, papers and totals leave it out.
     - A nearby order says only what the courier earns. Sangoub's percentage appears in the courier's account only; the server no longer sends it, so installed builds stop showing it too.
     - An administrator sets a percentage per courier in «حسابات المناديب». Needs `supabase/migrations/20270104090000_courier_own_commission.sql` (applied 2027-01-02).
+19. **Sections under every page, more map, one family of icons (added after iOS build `49`, needs the next build):**
+    - Cashier and courier have the customer's kind of dock (`AppDock`), and it stays under an open order, the courier picker and the account's entries. On an iPhone the cashier's bar no longer leaves an empty strip above it.
+    - Choosing a courier: the map fills the page and the couriers are a sheet over it, pushed down for more map or up for more list. The store stays in the middle of the part of the map that shows.
+    - Icons are Lucide, as in the customer's pages and the website, from `assets/icons/SangoubLucide.ttf` (`AppIcons`).
