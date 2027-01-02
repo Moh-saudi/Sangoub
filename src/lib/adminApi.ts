@@ -20,7 +20,8 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
   }
   if (
     endpoint === 'data' &&
-    (['application-list', 'application-status', 'approve', 'archived-stores', 'archive-store'].includes(body?.action) ||
+    (['application-list', 'application-status', 'approve', 'archived-stores', 'archive-store',
+      'settlement-list', 'settlement-figures', 'settlement-preview', 'settlement-save'].includes(body?.action) ||
       (body?.action === 'delete' && ['stores', 'coupons'].includes(body?.collection)))
   ) {
     return await authenticatedApi('/api/admin-data', body);

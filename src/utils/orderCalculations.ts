@@ -12,6 +12,7 @@ import type {
   CourierRadarProfile,
   Coordinates,
 } from '../types/index.ts';
+import type { SettlementFigure } from './settlementFigures.ts';
 
 /**
  * Calculates cart subtotal based on item base price + option extra prices * quantity.
@@ -220,11 +221,12 @@ export const validateEmployeeProfile = validateDeliveryProfile;
 
 /**
  * Calculates financial summary and breakdown by payment method for a merchant/store
+ * from the figures the server works out (see settlementFigures.ts).
  */
 export function calculateMerchantAccountingSummary(
   orders: Order[],
   storeId: string,
-  commissionRate: number = 0.10
+  figures: ReadonlyMap<string, SettlementFigure>
 ): MerchantAccountingSummary {
   const storeOrders = orders.filter((order) => {
     const isStoreOrder = order.storeIds?.includes(storeId) ||
@@ -237,13 +239,19 @@ export function calculateMerchantAccountingSummary(
   let cashTotal = 0;
   let instapayTotal = 0;
   let geideaTotal = 0;
+  let platformCommission = 0;
+  let complete = true;
 
   for (const order of storeOrders) {
-    const storeSubtotal = order.items
+    const itemsTotal = order.items
       .filter((i) => i.product.storeId === storeId)
       .reduce((sum, item) => sum + (item.product.price + (item.extraPrice || 0)) * item.quantity, 0);
+    const figure = figures.get(order.id);
+    const storeSubtotal = figure?.gross ?? itemsTotal;
 
     grossSales += storeSubtotal;
+    if (figure && figure.commission !== null) platformCommission += figure.commission;
+    else complete = false;
 
     if (order.taxTotal && order.subtotal > 0) {
       taxAmount += (storeSubtotal / order.subtotal) * order.taxTotal;
@@ -258,14 +266,14 @@ export function calculateMerchantAccountingSummary(
     }
   }
 
-  const platformCommission = Math.round(grossSales * commissionRate * 100) / 100;
-  const netPayout = Math.max(0, grossSales - platformCommission);
+  grossSales = Math.round(grossSales * 100) / 100;
+  platformCommission = Math.round(platformCommission * 100) / 100;
 
   return {
     grossSales,
-    platformCommission,
+    platformCommission: complete ? platformCommission : null,
     taxAmount: Math.round(taxAmount * 100) / 100,
-    netPayout,
+    netPayout: complete ? Math.round((grossSales - platformCommission) * 100) / 100 : null,
     ordersCount: storeOrders.length,
     byPaymentMethod: {
       cash: cashTotal,
@@ -281,7 +289,7 @@ export function calculateMerchantAccountingSummary(
 export function generateMerchantJournalEntries(
   orders: Order[],
   storeId: string,
-  commissionRate: number = 0.10
+  figures: ReadonlyMap<string, SettlementFigure>
 ): MerchantJournalEntry[] {
   const deliveredStoreOrders = orders.filter((order) => {
     const isStoreOrder = order.storeIds?.includes(storeId) ||
@@ -292,13 +300,15 @@ export function generateMerchantJournalEntries(
   const entries: MerchantJournalEntry[] = [];
 
   for (const order of deliveredStoreOrders) {
-    const storeSubtotal = order.items
+    const itemsTotal = order.items
       .filter((i) => i.product.storeId === storeId)
       .reduce((sum, item) => sum + (item.product.price + (item.extraPrice || 0)) * item.quantity, 0);
+    const figure = figures.get(order.id);
+    const storeSubtotal = figure?.gross ?? itemsTotal;
 
     if (storeSubtotal <= 0) continue;
 
-    const commission = Math.round(storeSubtotal * commissionRate * 100) / 100;
+    const commission = figure?.commission ?? 0;
 
     let debitAccount = 'حـ/ الصندوق النقدي (عهدة مندوب الحي)';
     if (order.paymentMethod === 'geidea') {
@@ -330,7 +340,7 @@ export function generateMerchantJournalEntries(
         debitAccount: 'حـ/ مصروف عمولة تشغيل المنصة',
         creditAccount: 'حـ/ أمانات منصة طلبات العاصمة الدائنة',
         amount: commission,
-        statement: `خصم عمولة المنصة (${Math.round(commissionRate * 100)}%) للطلب #${order.orderNumber}`,
+        statement: `خصم عمولة المنصة (${figure?.rate}%) للطلب #${order.orderNumber}`,
         paymentMethod: order.paymentMethod,
       });
     }

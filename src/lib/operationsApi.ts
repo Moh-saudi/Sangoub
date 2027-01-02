@@ -90,7 +90,7 @@ const serverOrderActions = new Set([
 ]);
 
 export async function operationsApi(endpoint: 'operations' | 'app-content', body: any) {
-  if (endpoint === 'operations' && ['prepare', 'report-issue', 'inspect', 'resolve-issue', 'remove-missing-items'].includes(body.action)) {
+  if (endpoint === 'operations' && ['prepare', 'report-issue', 'inspect', 'resolve-issue', 'remove-missing-items', 'store-payments', 'store-figures'].includes(body.action)) {
     return authenticatedApi('/api/operations', body);
   }
   if (endpoint === 'operations' && body.action === 'profile') {
@@ -793,52 +793,6 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         };
       } catch (err) {
         console.warn('[operationsApi] store-customers caught:', err);
-        return { items: [], nextCursor: null, truncated: false };
-      }
-    }
-
-    if (body.action === 'store-payments') {
-      try {
-        const storeId = body.storeId || '';
-        let targetStoreUuid = '';
-        if (storeId) {
-          try {
-            targetStoreUuid = resolveSupabaseStoreUuid(storeId);
-          } catch {
-            targetStoreUuid = storeId;
-          }
-        }
-
-        let settleQuery = supabase
-          .from('merchant_settlements')
-          .select('id, store_id, gross, commission, net, reference, order_ids, created_at')
-          .order('created_at', { ascending: false })
-          .limit(100);
-        if (targetStoreUuid) {
-          settleQuery = settleQuery.eq('store_id', targetStoreUuid);
-        }
-        const { data: settleRows, error: settleErr } = await settleQuery;
-        if (!settleErr && Array.isArray(settleRows)) {
-          return {
-            items: settleRows.map((row: any) => ({
-              id: row.id,
-              storeId: row.store_id,
-              gross: Number(row.gross) || 0,
-              commission: Number(row.commission) || 0,
-              net: Number(row.net) || 0,
-              reference: row.reference || 'تسوية معتمدة',
-              orderIds: Array.isArray(row.order_ids) ? row.order_ids : [],
-              orderCount: Array.isArray(row.order_ids) ? row.order_ids.length : 0,
-              createdAt: row.created_at,
-            })),
-            nextCursor: null,
-            truncated: false,
-          };
-        }
-
-        return { items: [], nextCursor: null, truncated: false };
-      } catch (err) {
-        console.warn('[operationsApi] store-payments caught:', err);
         return { items: [], nextCursor: null, truncated: false };
       }
     }

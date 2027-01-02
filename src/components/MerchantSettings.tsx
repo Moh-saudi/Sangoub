@@ -1192,7 +1192,7 @@ export const MerchantSettings: React.FC<MerchantSettingsProps> = ({
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 block">نسبة العمولة</span>
                 <span className="text-base font-black text-emerald-700 font-mono mt-0.5 block">
-                  {userStore.commissionRate ?? 10}%
+                  {userStore.commissionRate === undefined ? 'لم تُحدد' : `${userStore.commissionRate}%`}
                 </span>
               </div>
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">

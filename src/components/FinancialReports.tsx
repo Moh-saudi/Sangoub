@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { Order, Store, Product } from "../types";
 import { formatEGP } from "../utils/orderCalculations";
+import { sumFigures, useSettlementFigures, type SettlementFigure } from "../utils/settlementFigures";
 import { cairoDay } from "../utils/orderIntegration";
 import { getMerchantPaymentSettings, updateMerchantPaymentSettings } from "../utils/merchantPaymentSettings";
 
@@ -41,11 +42,20 @@ interface StoreSettlement {
   grossSales: number;
   platformCommission: number;
   netPayout: number;
-  commissionRate: number;
-  payoutStatus: "pending" | "settled";
+  commissionRate?: number;
+  /** Delivered, paid and not settled yet: what "register the transfer" covers. */
+  dueOrderIds: string[];
+  dueNet: number;
+  unpaidCount: number;
+  withoutRate: boolean;
+  /** The transfer reference, once every order shown is settled. */
+  settledRef?: string;
   taxRate?: number;
   taxRegistrationNumber?: string;
 }
+
+const readFigures = (orderIds: string[]): Promise<{ figures: SettlementFigure[] }> =>
+  adminApi('data', { action: 'settlement-figures', orderIds });
 
 export function FinancialReports({
   orders,
@@ -61,7 +71,7 @@ export function FinancialReports({
   const [selectedStoreId, setSelectedStoreId] = useState<string>("all");
   const [paymentFilter, setPaymentFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [ledger, setLedger] = useState<any[]>([]);
+  const [figuresRevision, setFiguresRevision] = useState(0);
   const [financeError, setFinanceError] = useState('');
   const [saving, setSaving] = useState(false);
   const [paymentSettingsError, setPaymentSettingsError] = useState('');
@@ -82,15 +92,6 @@ export function FinancialReports({
   const [platformTransferLoading, setPlatformTransferLoading] = useState(true);
   const [platformTransferSaving, setPlatformTransferSaving] = useState(false);
   const [platformTransferStatus, setPlatformTransferStatus] = useState<{ ok: boolean; text: string } | null>(null);
-
-  async function loadLedger() {
-    try {
-      const result = await adminApi('data', { action: 'settlement-list' });
-      setLedger(result?.records || []);
-    } catch {
-      setLedger([]);
-    }
-  }
 
   async function loadPlatformTransfer() {
     setPlatformTransferLoading(true);
@@ -141,28 +142,8 @@ export function FinancialReports({
   }
 
   useEffect(() => {
-    void loadLedger();
     void loadPlatformTransfer();
   }, []);
-
-  const settledStores = useMemo(() => Object.fromEntries(
-    stores.filter(store => {
-      const ids = orders
-        .filter(o => o.orderStatus === 'delivered' && o.items.some(i => i.product.storeId === store.id))
-        .map(o => o.id);
-      const paid = new Set(ledger.filter(r => r.storeId === store.id).flatMap(r => r.orderIds));
-      return ids.length > 0 && ids.every(id => paid.has(id));
-    }).map(store => {
-      const record = ledger.find(r => r.storeId === store.id);
-      return [
-        store.id,
-        {
-          ref: record?.reference || '',
-          date: record?.createdAt ? new Date(record.createdAt).toLocaleDateString('ar-EG') : ''
-        }
-      ];
-    })
-  ), [stores, orders, ledger]);
 
   // 1. Filter delivered orders based on period
   const deliveredOrders = useMemo(() => {
@@ -215,17 +196,17 @@ export function FinancialReports({
   const totalTips = deliveredOrders.reduce((sum, o) => sum + (o.tip || 0), 0);
   const totalGrossRevenue = deliveredOrders.reduce((sum, o) => sum + o.total, 0);
 
-  // Platform commission total
-  const platformCommissionTotal = deliveredOrders.reduce((sum, o) =>
-    sum + o.items.reduce((total, i) => {
-      const store = stores.find(s => s.id === i.product.storeId);
-      const rate = store?.commissionRate || 0;
-      return total + (i.product.price + i.extraPrice) * i.quantity * (rate / 100);
-    }, 0),
-    0
-  );
-
-  const netDueToRestaurants = grossFoodSales - platformCommissionTotal;
+  // Each store's share of each order, from the server: the same figures the settlement records.
+  const deliveredIds = useMemo(() => deliveredOrders.map(o => o.id), [deliveredOrders]);
+  const settlementFigures = useSettlementFigures(deliveredIds, readFigures, figuresRevision);
+  const figuresReady = !settlementFigures.loading && !settlementFigures.error;
+  const shownFigures = useMemo(() => settlementFigures.figures
+    .filter(row => selectedStoreId === 'all' || row.storeId === selectedStoreId), [settlementFigures.figures, selectedStoreId]);
+  const figureTotals = useMemo(() => sumFigures(shownFigures), [shownFigures]);
+  const storesWithoutRate = stores.filter(store => shownFigures.some(row => row.storeId === store.id && row.state === 'no-rate'));
+  const platformCommissionTotal = figureTotals.commission;
+  const netDueToRestaurants = figureTotals.net;
+  const money = (value: number) => (figuresReady ? formatEGP(value) : '-');
 
   // Total Sangoub Platform Net Operating Revenue (Commissions + Delivery Fees)
   const sangoubNetRevenue = platformCommissionTotal + totalDeliveryFees;
@@ -254,40 +235,29 @@ export function FinancialReports({
   // 4. Store-level settlement calculation
   const storeSettlements = useMemo<StoreSettlement[]>(() => {
     return stores.map<StoreSettlement>((store) => {
-      let storeOrdersCount = 0;
-      let storeGross = 0;
-
-      deliveredOrders.forEach((o) => {
-        const storeItems = o.items.filter((i) => i.product.storeId === store.id);
-        if (storeItems.length > 0) {
-          storeOrdersCount++;
-          const itemsTotal = storeItems.reduce(
-            (sum, item) => sum + (item.product.price + item.extraPrice) * item.quantity,
-            0
-          );
-          storeGross += itemsTotal;
-        }
-      });
-
-      const commission = storeGross * ((store.commissionRate || 0) / 100);
-      const net = storeGross - commission;
-      const isSettled = Boolean(settledStores[store.id]);
+      const figures = shownFigures.filter(row => row.storeId === store.id);
+      const totals = sumFigures(figures);
+      const last = figures.find(row => row.state === 'settled');
 
       return {
         storeId: store.id,
         storeName: store.name,
         category: store.category || "مطعم",
-        deliveredOrdersCount: storeOrdersCount,
-        grossSales: storeGross,
-        platformCommission: commission,
-        netPayout: net,
-        commissionRate: store.commissionRate ?? 0,
-        payoutStatus: isSettled ? "settled" : "pending",
+        deliveredOrdersCount: figures.length,
+        grossSales: totals.gross,
+        platformCommission: totals.commission,
+        netPayout: totals.net,
+        commissionRate: store.commissionRate,
+        dueOrderIds: figures.filter(row => row.state === 'due').map(row => row.orderId),
+        dueNet: totals.dueNet,
+        unpaidCount: figures.filter(row => row.state === 'unpaid').length,
+        withoutRate: totals.withoutRate > 0,
+        settledRef: figures.length > 0 && figures.every(row => row.state === 'settled') ? last?.reference || '' : undefined,
         taxRate: store.taxRate,
         taxRegistrationNumber: store.taxRegistrationNumber,
       };
     }).filter((s) => s.deliveredOrdersCount > 0 || selectedStoreId === "all");
-  }, [stores, deliveredOrders, settledStores, selectedStoreId]);
+  }, [stores, shownFigures, selectedStoreId]);
 
   // 5. Total Catalog Valuation Calculation
   const catalogValuation = useMemo(() => {
@@ -362,16 +332,14 @@ export function FinancialReports({
     };
   }, [products, stores]);
 
-  const handleSettleStore = async (storeId: string, storeName: string) => {
+  const handleSettleStore = async ({ storeId, storeName, dueOrderIds }: StoreSettlement) => {
     if (saving) return;
     setFinanceError('');
     setSaving(true);
     try {
-      const paid = new Set(ledger.filter(r => r.storeId === storeId).flatMap(r => r.orderIds));
-      const orderIds = deliveredOrders
-        .filter(o => !paid.has(o.id) && o.items.some(i => i.product.storeId === storeId))
-        .map(o => o.id);
-      if (!orderIds.length) throw new Error('لا توجد طلبات جديدة للتسوية في الفترة المحددة.');
+      // The server settles up to 100 orders at a time; the rest stay due for the next transfer.
+      const orderIds = dueOrderIds.slice(0, 100);
+      if (!orderIds.length) throw new Error('لا توجد طلبات جاهزة للتسوية في الفترة المحددة.');
       const preview = await adminApi('data', { action: 'settlement-preview', storeId, orderIds });
       const reference = await appPrompt({
         tone: 'success',
@@ -383,7 +351,7 @@ export function FinancialReports({
         bullets: [
           `صافي التسوية المستحق: ${formatEGP(preview.quote.net)}`,
           `العمولة المستقطعة: ${formatEGP(preview.quote.commission)}`,
-          `عدد الطلبات المشمولة: ${orderIds.length} طلب`,
+          `عدد الطلبات المشمولة: ${orderIds.length} طلب${dueOrderIds.length > 100 ? ` من ${dueOrderIds.length}، والباقي في تحويل تالٍ` : ''}`,
         ],
         input: {
           label: 'مرجع التحويل الفعلي',
@@ -402,7 +370,7 @@ export function FinancialReports({
         quoteHash: preview.quoteHash,
         reference
       });
-      await loadLedger();
+      setFiguresRevision(value => value + 1);
     } catch (e) {
       setFinanceError(e instanceof Error ? e.message : 'تعذر تسجيل التسوية.');
     } finally {
@@ -650,7 +618,7 @@ export function FinancialReports({
                 </span>
               </div>
               <strong className="text-2xl font-black text-purple-700 block font-mono">
-                {formatEGP(platformCommissionTotal)}
+                {money(platformCommissionTotal)}
               </strong>
               <p className="text-[11px] text-slate-400 m-0">بناءً على نسب التعاقد المعتمدة</p>
             </div>
@@ -663,11 +631,23 @@ export function FinancialReports({
                 </span>
               </div>
               <strong className="text-2xl font-black text-blue-700 block font-mono">
-                {formatEGP(netDueToRestaurants)}
+                {money(netDueToRestaurants)}
               </strong>
-              <p className="text-[11px] text-slate-400 m-0">جاهز للتسوية والتحويل للشركاء</p>
+              <p className="text-[11px] text-slate-400 m-0">منها {money(figureTotals.dueNet)} جاهز للتحويل و{money(figureTotals.settledNet)} تم تحويله</p>
             </div>
           </div>
+
+          {settlementFigures.error && (
+            <div role="alert" className="p-3 text-red-800 bg-red-50 rounded-xl border border-red-200 text-xs font-bold flex items-center justify-between gap-3">
+              <span>{settlementFigures.error}</span>
+              <button type="button" onClick={() => setFiguresRevision(value => value + 1)} className="px-3 py-1 bg-white rounded-lg border border-red-200 cursor-pointer">إعادة المحاولة</button>
+            </div>
+          )}
+          {figuresReady && storesWithoutRate.length > 0 && (
+            <p className="p-3 text-amber-900 bg-amber-50 rounded-xl border border-amber-200 text-xs font-bold">
+              العمولة والصافي لا يشملان متاجر لم تُحدد نسبتها بعد: {storesWithoutRate.map(store => store.name).join('، ')}. حدد النسبة من بيانات المتجر لتتمكن من التسوية.
+            </p>
+          )}
 
           {/* Filtering Bar */}
           <div className="bg-white p-4 rounded-3xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -753,7 +733,7 @@ export function FinancialReports({
                     </tr>
                   ) : (
                     storeSettlements.map((settlement) => {
-                      const settledInfo = settledStores[settlement.storeId];
+                      const isSettled = settlement.settledRef !== undefined;
                       const isExpanded = expandedStoreId === settlement.storeId;
                       const storeOrders = deliveredOrders.filter(o => o.items.some(i => i.product.storeId === settlement.storeId));
 
@@ -798,33 +778,36 @@ export function FinancialReports({
                             </td>
 
                             <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
-                              {formatEGP(settlement.grossSales)}
+                              {money(settlement.grossSales)}
                             </td>
 
                             <td className="py-3.5 px-4 font-mono font-bold text-purple-700">
-                              {formatEGP(settlement.platformCommission)}
-                              <span className="text-[10px] text-slate-400 mr-1">({settlement.commissionRate}%)</span>
+                              {settlement.withoutRate ? '-' : money(settlement.platformCommission)}
+                              <span className="text-[10px] text-slate-400 mr-1">({settlement.commissionRate === undefined ? 'النسبة لم تُحدد' : `${settlement.commissionRate}%`})</span>
                             </td>
 
                             <td className="py-3.5 px-4 font-mono font-black text-blue-700 text-sm">
-                              {formatEGP(settlement.netPayout)}
+                              {settlement.withoutRate ? '-' : money(settlement.netPayout)}
                             </td>
 
                             <td className="py-3.5 px-4 text-center">
-                              {settledInfo ? (
+                              {isSettled ? (
                                 <div className="inline-flex flex-col items-center">
                                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 text-[10px] flex items-center gap-1">
                                     <CheckCircle2 size={12} />
                                     تم التحويل
                                   </span>
-                                  <span className="text-[9px] text-slate-400 mt-0.5" title={settledInfo.ref}>
-                                    مرجع: {settledInfo.ref}
+                                  <span className="text-[9px] text-slate-400 mt-0.5" title={settlement.settledRef}>
+                                    مرجع: {settlement.settledRef}
                                   </span>
                                 </div>
+                              ) : settlement.deliveredOrdersCount === 0 ? (
+                                <span className="text-[11px] text-slate-500">لا توجد طلبات</span>
                               ) : (
-                                <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold border border-amber-200 text-[10px] flex items-center gap-1">
+                                <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold border border-amber-200 text-[10px] inline-flex items-center gap-1">
                                   <Clock size={12} />
-                                  معلق للتسوية
+                                  {settlement.withoutRate ? 'النسبة لم تُحدد'
+                                    : settlement.dueOrderIds.length ? `متبقي ${formatEGP(settlement.dueNet)}` : `${settlement.unpaidCount} بانتظار تأكيد الدفع`}
                                 </span>
                               )}
                             </td>
@@ -839,15 +822,15 @@ export function FinancialReports({
                                   {isExpanded ? "إخفاء الطلبات" : `تفاصيل (${storeOrders.length})`}
                                 </button>
                                 <button
-                                  disabled={saving || Boolean(settledInfo)}
-                                  onClick={() => void handleSettleStore(settlement.storeId, settlement.storeName)}
+                                  disabled={saving || !figuresReady || settlement.dueOrderIds.length === 0}
+                                  onClick={() => void handleSettleStore(settlement)}
                                   className={`px-3 py-1 rounded-xl font-bold text-[11px] transition-colors ${
-                                    settledInfo
+                                    settlement.dueOrderIds.length === 0
                                       ? "bg-slate-100 text-slate-400 cursor-not-allowed"
                                       : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
                                   }`}
                                 >
-                                  {settledInfo ? "تمت التسوية" : "تسجيل التحويل"}
+                                  {isSettled ? "تمت التسوية" : "تسجيل التحويل"}
                                 </button>
                               </div>
                             </td>
@@ -860,13 +843,13 @@ export function FinancialReports({
                                 <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                                   <div className="flex items-center justify-between text-xs font-bold text-slate-700 border-b border-slate-100 pb-2">
                                     <span>كشف طلبات {settlement.storeName} ({storeOrders.length} طلب)</span>
-                                    <span className="text-slate-400 font-mono">صافي الحساب: {formatEGP(settlement.netPayout)}</span>
+                                    <span className="text-slate-400 font-mono">صافي الحساب: {settlement.withoutRate ? '-' : money(settlement.netPayout)}</span>
                                   </div>
 
                                   <div className="max-h-60 overflow-y-auto space-y-2">
                                     {storeOrders.map(o => {
                                       const storeItems = o.items.filter(i => i.product.storeId === settlement.storeId);
-                                      const storeSubtotal = storeItems.reduce((acc, it) => acc + (it.product.price + it.extraPrice) * it.quantity, 0);
+                                      const figure = shownFigures.find(row => row.orderId === o.id && row.storeId === settlement.storeId);
 
                                       return (
                                         <div key={o.id} className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-100">
@@ -878,7 +861,10 @@ export function FinancialReports({
                                             </span>
                                           </div>
                                           <div className="text-left font-mono">
-                                            <span className="font-bold text-slate-900">{formatEGP(storeSubtotal)}</span>
+                                            <span className="font-bold text-slate-900">{figure && figuresReady ? formatEGP(figure.gross) : '-'}</span>
+                                            {figure?.net != null && figuresReady && (
+                                              <span className="text-[11px] text-blue-700 font-bold block">للمتجر {formatEGP(figure.net)}{figure.state === 'settled' ? '، تم تحويله' : ''}</span>
+                                            )}
                                             <span className="text-[10px] text-slate-400 block">{o.paymentMethod === 'cash' ? 'كاش' : 'دفع إلكتروني'}</span>
                                           </div>
                                         </div>
@@ -913,7 +899,7 @@ export function FinancialReports({
                 </span>
               </div>
               <strong className="text-2xl font-black text-purple-800 block font-mono">
-                {formatEGP(sangoubNetRevenue)}
+                {money(sangoubNetRevenue)}
               </strong>
               <p className="text-[11px] text-slate-400 m-0">العمولات المستحقة + رسوم التوصيل</p>
             </div>

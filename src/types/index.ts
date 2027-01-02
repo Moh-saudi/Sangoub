@@ -461,9 +461,10 @@ export interface MerchantJournalEntry {
 
 export interface MerchantAccountingSummary {
   grossSales: number;
-  platformCommission: number;
+  /** Null until every order's share is known. */
+  platformCommission: number | null;
   taxAmount: number;
-  netPayout: number;
+  netPayout: number | null;
   ordersCount: number;
   byPaymentMethod: {
     cash: number;
