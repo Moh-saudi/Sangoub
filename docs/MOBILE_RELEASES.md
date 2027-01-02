@@ -9,6 +9,7 @@ This file is the single source of truth for mobile release versions, locally bui
 | Version | Build | Base Commit | Android Status | iOS Status | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `1.0.14+52` | `52` | `11677f2` | Not built | TestFlight upload workflow succeeded (2027-01-02) | Courier and cashier homes, guides, standard wording. See notes 22 and 23 |
+| `1.0.14+53` | `53` | `a704400` | Not built | TestFlight upload workflow succeeded (2027-01-02) | Dispatch notifications, smaller work text, the real duty switch. See notes 24 to 26 |
 | `1.0.14+51` | `51` | `5d67c4c` | Not built | TestFlight upload workflow succeeded (2027-01-02) | Support buttons, courier order on a full map. See notes 20 and 21 |
 | `1.0.14+50` | `50` | `main` before note 20 | Not built | TestFlight upload | Dock, courier picker map, icons. See note 19 |
 | `1.0.14+49` | `49` | `main` after the courier redesign | Not built | TestFlight upload, build number given to the workflow (`pubspec.yaml` stays at `47`) | Cashier and courier on the shared design. See note 18 |
