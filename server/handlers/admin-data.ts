@@ -588,7 +588,7 @@ export default async function handler(req:any,res:any){
       if(error)throw new AdminError(503,'تعذر تحميل عقود المتاجر.');
       return res.status(200).json({contracts:(data||[]).map((row:any)=>({id:row.id,storeId:row.id,storeName:row.name,commissionRate:Number(row.store_terms?.commission_rate)||0,updatedAt:row.updated_at}))});
     }
-    if(['settlement-list','settlement-preview','settlement-save'].includes(input.action))return res.status(200).json(await settlementAction(input,{actor}));
+    if(['settlement-list','settlement-figures','settlement-preview','settlement-save'].includes(input.action))return res.status(200).json(await settlementAction(input,{actor}));
     if(input.action==='session'){
       if(!['open','logout'].includes(input.event))bad();
       const {error}=await client.from('audit_logs').insert({actor_id:actor.uid,actor_email:actor.email||'',action:'admin.workspace.'+input.event,entity_type:'admins',entity_id:actor.uid,after_state:{event:input.event},source:'admin-data-api'});

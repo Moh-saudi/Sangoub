@@ -107,6 +107,8 @@ import {
   generateMerchantJournalEntries,
   calculateTopSellingProducts,
 } from "../utils/orderCalculations.ts";
+import { useSettlementFigures } from "../utils/settlementFigures";
+import { operationsApi } from "../lib/operationsApi";
 import { useOrderBell } from "../utils/orderBell.ts";
 import { OrderAlertsSwitch } from "./OrderAlertsSwitch.tsx";
 
@@ -196,7 +198,6 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     deliveryTime: '20-30 دقيقة',
     minOrder: 0,
     deliveryFee: 0,
-    commissionRate: 10,
     taxRate: 0,
   };
 
@@ -830,8 +831,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     });
   }, [storeProducts, selectedCategory, productSearch, inventoryView, productSort, menuStatusFilter]);
 
-  // Effective Commission Rate (default 10% from Supabase if not configured)
-  const effectiveCommissionRate = userStore?.commissionRate ?? 10;
+  const commissionRateText = userStore?.commissionRate === undefined ? 'لم تُحدد' : `${userStore.commissionRate}%`;
 
   // Stoppage Timer & History
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -892,13 +892,21 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
   };
 
   // Accounting and Financial Computations
+  const figuresStoreId = canManage ? userStore?.id : undefined;
+  const readFigures = useMemo(() => figuresStoreId
+    ? (orderIds: string[]) => operationsApi('operations', { action: 'store-figures', storeId: figuresStoreId, orderIds })
+    : null, [figuresStoreId]);
+  const deliveredIds = useMemo(() => orders.filter(o => o.orderStatus === 'delivered').map(o => o.id), [orders]);
+  const [figuresRevision, setFiguresRevision] = useState(0);
+  const settlement = useSettlementFigures(deliveredIds, readFigures, figuresRevision);
+  const figuresByOrder = useMemo(() => new Map(settlement.figures.map(row => [row.orderId, row])), [settlement.figures]);
   const accountingSummary = useMemo(() => {
-    return calculateMerchantAccountingSummary(orders, userStore?.id || "", effectiveCommissionRate / 100);
-  }, [orders, userStore?.id, effectiveCommissionRate]);
+    return calculateMerchantAccountingSummary(orders, userStore?.id || "", figuresByOrder);
+  }, [orders, userStore?.id, figuresByOrder]);
 
   const journalEntries = useMemo(() => {
-    return generateMerchantJournalEntries(orders, userStore?.id || "", effectiveCommissionRate / 100);
-  }, [orders, userStore?.id, effectiveCommissionRate]);
+    return generateMerchantJournalEntries(orders, userStore?.id || "", figuresByOrder);
+  }, [orders, userStore?.id, figuresByOrder]);
 
   const topSellingItems = useMemo(() => {
     return calculateTopSellingProducts(orders, userStore?.id || "", 6);
@@ -1152,7 +1160,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-500 block">صافي الأرباح التقديري</span>
                     <span className="text-base font-black text-emerald-700 font-mono mt-0.5 block">
-                      {formatEGP(accountingSummary.netPayout)}
+                      {accountingSummary.netPayout === null ? '-' : formatEGP(accountingSummary.netPayout)}
                     </span>
                   </div>
                   <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -1311,7 +1319,11 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                 key={'payments' + userStore.id}
                 store={userStore}
                 orders={orders}
-                commissionRatePercent={effectiveCommissionRate}
+                commissionRatePercent={userStore.commissionRate}
+                figures={figuresByOrder}
+                figuresLoading={settlement.loading}
+                figuresError={settlement.error}
+                onRefresh={() => setFiguresRevision((v) => v + 1)}
               />
             ) : (
               <p role="alert" className="p-4 bg-rose-50 text-rose-800 rounded-2xl text-xs font-bold">هذه الصفحة لمدير المتجر فقط.</p>
@@ -2742,7 +2754,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
                 <p className="text-[10px] text-slate-400 mt-0.5">تقدير مبيعات الطلبات المحملة؛ المستحق الفعلي يعتمد على كشوف التسوية الرسمية</p>
               </div>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                نسبة التعاقد: {effectiveCommissionRate}%
+                نسبة التعاقد: {commissionRateText}
               </span>
             </div>
 
@@ -2750,7 +2762,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               <div className="bg-slate-50/70 p-3 rounded-xl border border-slate-100">
                 <span className="text-[11px] text-slate-500 font-bold block">صافي المستحق التقديري</span>
                 <span className="text-base font-black text-emerald-700 font-mono mt-1 block">
-                  {formatEGP(accountingSummary.netPayout)}
+                  {accountingSummary.netPayout === null ? '-' : formatEGP(accountingSummary.netPayout)}
                 </span>
                 <span className="text-[9px] text-slate-400">بعد خصم عمولة المنصة</span>
               </div>
@@ -2766,9 +2778,9 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               <div className="bg-slate-50/70 p-3 rounded-xl border border-slate-100">
                 <span className="text-[11px] text-slate-500 font-bold block">عمولة المنصة</span>
                 <span className="text-base font-black text-rose-600 font-mono mt-1 block">
-                  - {formatEGP(accountingSummary.platformCommission)}
+                  {accountingSummary.platformCommission === null ? '-' : `- ${formatEGP(accountingSummary.platformCommission)}`}
                 </span>
-                <span className="text-[9px] text-slate-400">النسبة المعتمدة {effectiveCommissionRate}%</span>
+                <span className="text-[9px] text-slate-400">النسبة المعتمدة {commissionRateText}</span>
               </div>
 
               <div className="bg-slate-50/70 p-3 rounded-xl border border-slate-100">

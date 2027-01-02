@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AdminError, validId } from './adminRequest.ts';
 import { resolveAuthorizedStoreId } from './operations.ts';
+import { settlementFigures } from './settlements.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 
 export async function merchantReadModel(input: any, context: any) {
@@ -10,11 +11,14 @@ export async function merchantReadModel(input: any, context: any) {
   const storeId = resolveAuthorizedStoreId(context, input.storeId);
   validId(storeId);
 
+  if (['store-payments', 'store-figures'].includes(input.action)
+    && isMerchant && !['manager', 'accountant'].includes(context.staff?.duty || 'manager')) {
+    throw new AdminError(403, 'كشف الحساب والتسويات متاح لمدير المتجر والمحاسب فقط.');
+  }
+  if (input.action === 'store-figures') return { figures: await settlementFigures(input.orderIds, storeId) };
+
   const client = supabaseAdminClient();
   if (input.action === 'store-payments') {
-    if (isMerchant && !['manager', 'accountant'].includes(context.staff?.duty || 'manager')) {
-      throw new AdminError(403, 'كشف الحساب والتسويات متاح لمدير المتجر والمحاسب فقط.');
-    }
     if (input.cursor !== undefined && (typeof input.cursor !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.cursor))) {
       throw new AdminError(400, 'مؤشر الصفحة غير صالح.');
     }

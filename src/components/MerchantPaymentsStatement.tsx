@@ -17,26 +17,43 @@ import {
 import type { Order, Store } from '../types';
 import { operationsApi } from '../lib/operationsApi';
 import { authenticatedApi } from '../lib/authenticatedApi';
-import { adminApi } from '../lib/adminApi';
 import { formatEGP } from '../utils/orderCalculations';
 import { matchStoreId } from '../utils/storeAssets';
 import { customerMessage } from '../utils/customerMessage';
+import { sumFigures, type SettlementFigure } from '../utils/settlementFigures';
 import { cleanCustomerName } from '../utils/sanitizeName';
 
 export interface MerchantPaymentsStatementProps {
   store: Store;
   orders: Order[];
-  commissionRatePercent: number;
+  /** Undefined while the administration has not set a rate for the store. */
+  commissionRatePercent?: number;
+  figures: ReadonlyMap<string, SettlementFigure>;
+  figuresLoading: boolean;
+  figuresError: string;
+  onRefresh: () => void;
 }
 
 type PeriodFilter = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'date';
 type PaymentFilter = 'all' | 'cash' | 'instapay' | 'card' | 'vodafone_cash';
 type StatementTab = 'ledger' | 'settlements';
 
+const STATE_LABELS = {
+  settled: { text: 'تم التحويل', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  due: { text: 'جاهز للتسوية', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+  unpaid: { text: 'بانتظار تأكيد الدفع', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  'no-rate': { text: 'النسبة لم تُحدد', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  unknown: { text: '-', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+};
+
 export function MerchantPaymentsStatement({
   store,
   orders,
   commissionRatePercent,
+  figures,
+  figuresLoading,
+  figuresError,
+  onRefresh,
 }: MerchantPaymentsStatementProps) {
   const [settlements, setSettlements] = useState<any[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -49,19 +66,6 @@ export function MerchantPaymentsStatement({
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSubTab, setActiveSubTab] = useState<StatementTab>('ledger');
-  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
-  const [batchReference, setBatchReference] = useState('');
-  const [settleBusy, setSettleBusy] = useState(false);
-  const [settleNotice, setSettleNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-  const [pendingRequests, setPendingRequests] = useState<any[]>(() => {
-    try {
-      const raw = localStorage.getItem(`sangoub_pending_settlements_${store.id}`);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
-
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -97,8 +101,6 @@ export function MerchantPaymentsStatement({
     }
   };
 
-  const rate = Math.max(0, Math.min(100, Number(commissionRatePercent) || 0)) / 100;
-
   // Scope to delivered orders for this store
   const storeDeliveredOrders = useMemo(() => {
     const now = new Date();
@@ -131,22 +133,6 @@ export function MerchantPaymentsStatement({
         String(b.deliveredAt || b.createdAt).localeCompare(String(a.deliveredAt || a.createdAt))
       );
   }, [orders, store.id, period, customDate]);
-
-  const settledOrderIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const s of settlements) {
-      for (const oid of (s.orderIds || s.order_ids || [])) set.add(oid);
-    }
-    return set;
-  }, [settlements]);
-
-  const pendingRequestedOrderIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const req of pendingRequests) {
-      for (const oid of (req.orderIds || [])) set.add(oid);
-    }
-    return set;
-  }, [pendingRequests]);
 
   // Who prepared and handed over each order, from the store's work log.
   const [staffByOrder, setStaffByOrder] = useState<Record<string, any>>({});
@@ -189,49 +175,25 @@ export function MerchantPaymentsStatement({
   }, [storeDeliveredOrders, paymentFilter, searchQuery]);
 
   const financials = useMemo(() => {
-    let gross = 0;
-    let cashTotal = 0;
-    let cashCount = 0;
-    let instapayTotal = 0;
-    let instapayCount = 0;
-    let cardTotal = 0;
-    let cardCount = 0;
-
+    const channels = { cashTotal: 0, cashCount: 0, instapayTotal: 0, instapayCount: 0, cardTotal: 0, cardCount: 0 };
+    const rows: SettlementFigure[] = [];
     for (const o of filteredLedger) {
-      const amt = Number(o.subtotal || o.total || 0);
-      gross += amt;
+      const figure = figures.get(o.id);
+      if (!figure) continue;
+      rows.push(figure);
       const pm = (o.paymentMethod || 'cash').toLowerCase();
-      if (pm === 'cash') {
-        cashTotal += amt;
-        cashCount += 1;
-      } else if (pm === 'instapay') {
-        instapayTotal += amt;
-        instapayCount += 1;
-      } else {
-        cardTotal += amt;
-        cardCount += 1;
-      }
+      const channel = pm === 'cash' ? 'cash' : pm === 'instapay' ? 'instapay' : 'card';
+      channels[`${channel}Total`] += figure.gross;
+      channels[`${channel}Count`] += 1;
     }
-
-    const commission = Math.round(gross * rate * 100) / 100;
-    const net = Math.round((gross - commission) * 100) / 100;
-    const settledNet = settlements.reduce((s, item) => s + (Number(item.net) || 0), 0);
-    const remainingDue = Math.max(0, Math.round((net - settledNet) * 100) / 100);
-
-    return {
-      gross,
-      commission,
-      net,
-      settledNet,
-      remainingDue,
-      cashTotal,
-      cashCount,
-      instapayTotal,
-      instapayCount,
-      cardTotal,
-      cardCount,
-    };
-  }, [filteredLedger, rate, settlements]);
+    return { ...sumFigures(rows), ...channels, orders: rows.length };
+  }, [filteredLedger, figures]);
+  const figuresReady = !figuresLoading && !figuresError;
+  const money = (value: number | null | undefined) => (value == null ? '-' : formatEGP(value));
+  const total = (value: number) => (figuresReady ? formatEGP(value) : '-');
+  // Without a rate for any of these orders the share is unknown, not zero.
+  const share = (value: number) => (financials.withoutRate > 0 && financials.withoutRate === financials.orders ? '-' : total(value));
+  const rateText = commissionRatePercent === undefined ? 'لم تُحدد' : `${commissionRatePercent}%`;
 
   const paymentLabel = (pm?: string) => {
     switch ((pm || 'cash').toLowerCase()) {
@@ -249,9 +211,7 @@ export function MerchantPaymentsStatement({
   const handleExportCsv = () => {
     const header = ['رقم الطلب', 'التاريخ', 'العميل', 'الموظف', 'وسيلة الدفع', 'الإجمالي', 'عمولة المنصة', 'الصافي للمتجر'];
     const rows = filteredLedger.map((o) => {
-      const amt = Number(o.subtotal || o.total || 0);
-      const comm = Math.round(amt * rate * 100) / 100;
-      const net = Math.round((amt - comm) * 100) / 100;
+      const figure = figures.get(o.id);
       const dateStr = new Date(o.deliveredAt || o.createdAt).toLocaleString('ar-EG');
       return [
         `#${o.orderNumber || o.id}`,
@@ -259,9 +219,9 @@ export function MerchantPaymentsStatement({
         cleanCustomerName(o.profileName, o.phone),
         staffText(o.id),
         paymentLabel(o.paymentMethod).text,
-        amt.toFixed(2),
-        comm.toFixed(2),
-        net.toFixed(2),
+        figure?.gross.toFixed(2) ?? '',
+        figure?.commission?.toFixed(2) ?? '',
+        figure?.net?.toFixed(2) ?? '',
       ];
     });
     const csv = '\uFEFF' + [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -272,104 +232,6 @@ export function MerchantPaymentsStatement({
     a.download = `statement-${store.id.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const unsettledInView = useMemo(
-    () =>
-      filteredLedger.filter(
-        (o) => !settledOrderIds.has(o.id) && !pendingRequestedOrderIds.has(o.id)
-      ),
-    [filteredLedger, settledOrderIds, pendingRequestedOrderIds]
-  );
-
-  const selectedSummary = useMemo(() => {
-    const selectedSet = new Set(selectedOrderIds);
-    const chosen = filteredLedger.filter((o) => selectedSet.has(o.id));
-    const gross = chosen.reduce((s, o) => s + Number(o.subtotal || o.total || 0), 0);
-    const commission = Math.round(gross * rate * 100) / 100;
-    const net = Math.round((gross - commission) * 100) / 100;
-    return { count: chosen.length, gross, commission, net };
-  }, [filteredLedger, selectedOrderIds, rate]);
-
-  const toggleSelectOrder = (orderId: string) => {
-    setSelectedOrderIds((prev) =>
-      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
-    );
-  };
-
-  const toggleSelectAllUnsettled = () => {
-    const viewIds = unsettledInView.map((o) => o.id);
-    const allSelected = viewIds.length > 0 && viewIds.every((id) => selectedOrderIds.includes(id));
-    if (allSelected) {
-      const viewSet = new Set(viewIds);
-      setSelectedOrderIds((prev) => prev.filter((id) => !viewSet.has(id)));
-    } else {
-      setSelectedOrderIds(Array.from(new Set([...selectedOrderIds, ...viewIds])).slice(0, 100));
-    }
-  };
-
-  const handleBatchSettlement = async () => {
-    if (settleBusy || selectedOrderIds.length === 0) return;
-    const targetIds = selectedOrderIds.slice(0, 100);
-    const dateTag = customDate || new Date().toISOString().slice(0, 10);
-    const refText = batchReference.trim() || `DAILY-${dateTag}`;
-    setSettleBusy(true);
-    setSettleNotice(null);
-    try {
-      const preview = await adminApi('data', {
-        action: 'settlement-preview',
-        storeId: store.id,
-        orderIds: targetIds,
-      });
-      await adminApi('data', {
-        action: 'settlement-save',
-        id: crypto.randomUUID(),
-        storeId: store.id,
-        orderIds: targetIds,
-        quoteHash: preview.quoteHash,
-        reference: refText,
-      });
-      setSelectedOrderIds([]);
-      setBatchReference('');
-      setRevision((v) => v + 1);
-      setSettleNotice({
-        text: `تمت تسوية واعتماد ${targetIds.length} فاتورة بنجاح (المرجع: ${refText}).`,
-        type: 'success',
-      });
-    } catch (err: any) {
-      if (err?.status === 403) {
-        const req = {
-          id: `REQ-${Date.now()}`,
-          storeId: store.id,
-          orderIds: targetIds,
-          orderCount: targetIds.length,
-          gross: selectedSummary.gross,
-          commission: selectedSummary.commission,
-          net: selectedSummary.net,
-          reference: refText,
-          dateLabel: dateTag,
-          createdAt: new Date().toISOString(),
-        };
-        const nextReqs = [req, ...pendingRequests];
-        setPendingRequests(nextReqs);
-        try {
-          localStorage.setItem(`sangoub_pending_settlements_${store.id}`, JSON.stringify(nextReqs));
-        } catch {}
-        setSelectedOrderIds([]);
-        setBatchReference('');
-        setSettleNotice({
-          text: `تم تسجيل طلب تسوية لـ ${targetIds.length} فاتورة (${formatEGP(req.net)}) بانتظار موافقة الإدارة المركزية.`,
-          type: 'success',
-        });
-      } else {
-        setSettleNotice({
-          text: err?.message || 'تعذر تنفيذ التسوية للمجموعة المحددة.',
-          type: 'error',
-        });
-      }
-    } finally {
-      setSettleBusy(false);
-    }
   };
 
   return (
@@ -387,7 +249,7 @@ export function MerchantPaymentsStatement({
                   كشف الحساب والتسويات
                 </h2>
                 <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold tabular-nums">
-                  عمولة المنصة: {commissionRatePercent}%
+                  عمولة المنصة: {rateText}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 truncate">{store.name}</p>
@@ -398,7 +260,7 @@ export function MerchantPaymentsStatement({
             <button
               type="button"
               onClick={handleExportCsv}
-              disabled={filteredLedger.length === 0}
+              disabled={filteredLedger.length === 0 || !figuresReady}
               className="h-8 px-2.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
             >
               <Download size={13} />
@@ -414,11 +276,11 @@ export function MerchantPaymentsStatement({
             </button>
             <button
               type="button"
-              onClick={() => setRevision((v) => v + 1)}
-              disabled={loading}
+              onClick={() => { setRevision((v) => v + 1); onRefresh(); }}
+              disabled={loading || figuresLoading}
               className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+              <RefreshCw size={12} className={loading || figuresLoading ? 'animate-spin' : ''} />
               <span>تحديث</span>
             </button>
           </div>
@@ -429,34 +291,50 @@ export function MerchantPaymentsStatement({
           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
             <span className="text-[10px] font-bold text-slate-500 block">إجمالي المبيعات</span>
             <strong className="text-sm sm:text-base font-black font-mono tabular-nums text-slate-900 mt-0.5 block">
-              {formatEGP(financials.gross)}
+              {total(financials.gross)}
             </strong>
           </div>
           <div className="p-2.5 rounded-xl bg-rose-50/60 border border-rose-200/70">
-            <span className="text-[10px] font-bold text-rose-700 block">عمولة المنصة ({commissionRatePercent}%)</span>
+            <span className="text-[10px] font-bold text-rose-700 block">عمولة المنصة ({rateText})</span>
             <strong className="text-sm sm:text-base font-black font-mono tabular-nums text-rose-700 mt-0.5 block">
-              -{formatEGP(financials.commission)}
+              {figuresReady && financials.commission > 0 ? '-' : ''}{share(financials.commission)}
             </strong>
           </div>
           <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
             <span className="text-[10px] font-bold text-emerald-800 block">صافي مستحقات المتجر</span>
             <strong className="text-sm sm:text-base font-black font-mono tabular-nums text-emerald-700 mt-0.5 block">
-              {formatEGP(financials.net)}
+              {share(financials.net)}
             </strong>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <span className="text-[10px] font-bold text-slate-500 block">تسويات معتمدة ({settlements.length})</span>
+            <span className="text-[10px] font-bold text-slate-500 block">تم تحويله للمتجر</span>
             <strong className="text-sm sm:text-base font-black font-mono tabular-nums text-slate-900 mt-0.5 block">
-              {formatEGP(financials.settledNet)}
+              {total(financials.settledNet)}
             </strong>
           </div>
           <div className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200/80 col-span-2 sm:col-span-1">
             <span className="text-[10px] font-bold text-orange-800 block">متبقي للتسوية</span>
             <strong className="text-sm sm:text-base font-black font-mono tabular-nums text-[#FF5900] mt-0.5 block">
-              {formatEGP(financials.remainingDue)}
+              {share(financials.dueNet)}
             </strong>
           </div>
         </div>
+
+        {figuresError && (
+          <p role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+            {figuresError} اضغط «تحديث» للمحاولة مرة أخرى.
+          </p>
+        )}
+        {figuresReady && financials.withoutRate > 0 && (
+          <p className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+            {financials.withoutRate} طلب غير محسوب في العمولة والصافي لأن إدارة سنجوب لم تحدد نسبة التعاقد مع المتجر بعد.
+          </p>
+        )}
+        {figuresReady && financials.unpaidNet > 0 && (
+          <p className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+            {formatEGP(financials.unpaidNet)} من الصافي لطلبات مسلّمة لم يتأكد دفعها بعد، وتدخل التسوية بعد تأكيد الدفع.
+          </p>
+        )}
 
         {/* ── 3. Payment Channels Breakdown ── */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -465,21 +343,21 @@ export function MerchantPaymentsStatement({
               <Banknote size={14} className="text-amber-700" />
               <span>كاش ({financials.cashCount})</span>
             </span>
-            <strong className="font-mono font-black text-slate-900 tabular-nums">{formatEGP(financials.cashTotal)}</strong>
+            <strong className="font-mono font-black text-slate-900 tabular-nums">{total(financials.cashTotal)}</strong>
           </div>
           <div className="px-3 py-2 rounded-xl bg-purple-50/50 border border-purple-200/70 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold text-purple-900">
               <Smartphone size={14} className="text-purple-700" />
               <span>إنستا باي ({financials.instapayCount})</span>
             </span>
-            <strong className="font-mono font-black text-slate-900 tabular-nums">{formatEGP(financials.instapayTotal)}</strong>
+            <strong className="font-mono font-black text-slate-900 tabular-nums">{total(financials.instapayTotal)}</strong>
           </div>
           <div className="px-3 py-2 rounded-xl bg-blue-50/50 border border-blue-200/70 flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-bold text-blue-900">
               <CreditCard size={14} className="text-blue-700" />
               <span>بطاقة / إلكتروني ({financials.cardCount})</span>
             </span>
-            <strong className="font-mono font-black text-slate-900 tabular-nums">{formatEGP(financials.cardTotal)}</strong>
+            <strong className="font-mono font-black text-slate-900 tabular-nums">{total(financials.cardTotal)}</strong>
           </div>
         </div>
       </div>
@@ -556,16 +434,6 @@ export function MerchantPaymentsStatement({
               title="اختيار يوم محدد للتسوية"
             />
 
-            {unsettledInView.length > 0 && (
-              <button
-                type="button"
-                onClick={toggleSelectAllUnsettled}
-                className="h-8 px-2.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 text-[11px] font-bold cursor-pointer"
-              >
-                تحديد غير المسوّاة ({unsettledInView.length})
-              </button>
-            )}
-
             <select
               aria-label="وسيلة الدفع"
               value={paymentFilter}
@@ -581,60 +449,6 @@ export function MerchantPaymentsStatement({
         )}
       </div>
 
-      {/* ── Batch Settlement Notice / Action Bar ── */}
-      {settleNotice && (
-        <div
-          role="alert"
-          className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
-            settleNotice.type === 'success'
-              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border-rose-200'
-          }`}
-        >
-          <span>{settleNotice.text}</span>
-          <button type="button" onClick={() => setSettleNotice(null)} className="text-[11px] underline cursor-pointer">
-            إغلاق
-          </button>
-        </div>
-      )}
-
-      {selectedOrderIds.length > 0 && activeSubTab === 'ledger' && (
-        <div className="bg-slate-900 text-white rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-3 flex-wrap text-xs">
-            <span className="px-2 py-0.5 rounded-md bg-[#FF5900] text-white font-black font-mono">
-              {selectedSummary.count} فاتورة محددة
-            </span>
-            <span>الإجمالي: <strong className="font-mono">{formatEGP(selectedSummary.gross)}</strong></span>
-            <span>العمولة: <strong className="font-mono text-rose-300">-{formatEGP(selectedSummary.commission)}</strong></span>
-            <span>الصافي: <strong className="font-mono text-emerald-300">{formatEGP(selectedSummary.net)}</strong></span>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <input
-              type="text"
-              value={batchReference}
-              onChange={(e) => setBatchReference(e.target.value)}
-              placeholder={`مرجع الدفعة (مثال: DAILY-${customDate || new Date().toISOString().slice(0, 10)})`}
-              className="h-8 px-2.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#FF5900] w-56"
-            />
-            <button
-              type="button"
-              disabled={settleBusy}
-              onClick={() => void handleBatchSettlement()}
-              className="h-8 px-3 rounded-lg bg-[#FF5900] hover:bg-[#e55000] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-            >
-              {settleBusy ? 'جارٍ التنفيذ…' : 'تسوية واعتماد المجموعة'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedOrderIds([])}
-              className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
-            >
-              إلغاء
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* ── 5. Content Area ── */}
       {activeSubTab === 'ledger' ? (
         filteredLedger.length === 0 ? (
@@ -649,15 +463,6 @@ export function MerchantPaymentsStatement({
               <table className="w-full text-right text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
                   <tr>
-                    <th className="py-2.5 px-3 w-8 print:hidden">
-                      <input
-                        type="checkbox"
-                        aria-label="تحديد كل الفواتير غير المسواة"
-                        checked={unsettledInView.length > 0 && unsettledInView.every((o) => selectedOrderIds.includes(o.id))}
-                        onChange={toggleSelectAllUnsettled}
-                        className="rounded border-slate-300 text-[#FF5900] cursor-pointer"
-                      />
-                    </th>
                     <th className="py-2.5 px-3">رقم الطلب</th>
                     <th className="py-2.5 px-3">التاريخ</th>
                     <th className="py-2.5 px-3">العميل</th>
@@ -671,25 +476,12 @@ export function MerchantPaymentsStatement({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredLedger.map((o) => {
-                    const amt = Number(o.subtotal || o.total || 0);
-                    const comm = Math.round(amt * rate * 100) / 100;
-                    const net = Math.round((amt - comm) * 100) / 100;
+                    const figure = figures.get(o.id);
                     const pm = paymentLabel(o.paymentMethod);
-                    const isSettled = settledOrderIds.has(o.id);
-                    const isRequested = pendingRequestedOrderIds.has(o.id);
-                    const isChecked = selectedOrderIds.includes(o.id);
+                    const state = STATE_LABELS[figure?.state ?? 'unknown'];
                     return (
-                      <tr key={o.id} className={`${isChecked ? 'bg-orange-50/50' : isSettled ? 'bg-emerald-50/30' : 'hover:bg-slate-50/80'} transition-colors`}>
-                        <td className="py-2.5 px-3 print:hidden">
-                          <input
-                            type="checkbox"
-                            disabled={isSettled || isRequested}
-                            checked={isChecked}
-                            onChange={() => toggleSelectOrder(o.id)}
-                            className="rounded border-slate-300 text-[#FF5900] cursor-pointer disabled:opacity-40"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-black text-slate-900" dir="ltr">
+                      <tr key={o.id} className={`${figure?.state === 'settled' ? 'bg-emerald-50/30' : 'hover:bg-slate-50/80'} transition-colors`}>
+                        <td className="py-2.5 px-3 font-mono font-black text-slate-900 whitespace-nowrap" dir="ltr">
                           #{o.orderNumber || o.id.slice(-6)}
                         </td>
                         <td className="py-2.5 px-3 text-slate-600 font-mono text-[11px] whitespace-nowrap">
@@ -712,28 +504,18 @@ export function MerchantPaymentsStatement({
                           </span>
                         </td>
                         <td className="py-2.5 px-3 font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                          {formatEGP(amt)}
+                          {money(figure?.gross)}
                         </td>
                         <td className="py-2.5 px-3 font-mono font-bold text-rose-600 tabular-nums whitespace-nowrap">
-                          -{formatEGP(comm)}
+                          {figure?.commission == null ? '-' : `-${formatEGP(figure.commission)}`}
                         </td>
                         <td className="py-2.5 px-3 font-mono font-black text-emerald-700 tabular-nums whitespace-nowrap">
-                          {formatEGP(net)}
+                          {money(figure?.net)}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          {isSettled ? (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              مسوّاة ✓
-                            </span>
-                          ) : isRequested ? (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-50 text-amber-800 border border-amber-200">
-                              بانتظار الاعتماد
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                              غير مسوّاة
-                            </span>
-                          )}
+                          <span title={figure?.reference ? `مرجع التحويل: ${figure.reference}` : undefined} className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${state.cls}`}>
+                            {state.text}
+                          </span>
                         </td>
                       </tr>
                     );
@@ -741,13 +523,12 @@ export function MerchantPaymentsStatement({
                 </tbody>
                 <tfoot className="bg-slate-50 border-t border-slate-200 font-black text-xs">
                   <tr>
-                    <td className="print:hidden" />
                     <td colSpan={5} className="py-2.5 px-3 text-slate-700">
                       الإجمالي ({filteredLedger.length} طلب مكتمل)
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-900 tabular-nums">{formatEGP(financials.gross)}</td>
-                    <td className="py-2.5 px-3 font-mono text-rose-700 tabular-nums">-{formatEGP(financials.commission)}</td>
-                    <td className="py-2.5 px-3 font-mono text-emerald-700 tabular-nums">{formatEGP(financials.net)}</td>
+                    <td className="py-2.5 px-3 font-mono text-slate-900 tabular-nums">{total(financials.gross)}</td>
+                    <td className="py-2.5 px-3 font-mono text-rose-700 tabular-nums">{figuresReady && financials.commission > 0 ? '-' : ''}{share(financials.commission)}</td>
+                    <td className="py-2.5 px-3 font-mono text-emerald-700 tabular-nums">{share(financials.net)}</td>
                     <td />
                   </tr>
                 </tfoot>

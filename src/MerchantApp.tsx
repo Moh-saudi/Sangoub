@@ -448,15 +448,11 @@ export default function MerchantApp() {
               const resolvedStatus = (s.status || (activeStoppage ? 'closed' : 'open')) as Store['status'];
               return {
                 ...s,
-                commissionRate: s.commissionRate ?? 10,
                 status: resolvedStatus,
                 ...(resolvedStatus === 'closed' && activeStoppage ? { stoppedAt: activeStoppage.stoppedAt } : {})
               };
             }
-            return {
-              ...s,
-              commissionRate: s.commissionRate ?? 10
-            };
+            return s;
           });
 
           const uniqueProducts = [...new Map(catalog.map((p: Product) => [p.id, p])).values()] as Product[];

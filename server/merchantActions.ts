@@ -8,7 +8,7 @@ import { PRODUCT_TERMS, STORE_TERMS, withPrivateTerms } from '../src/utils/priva
 import { recordStaffEvent } from './staffLog.ts';
 
 export const merchantActions = [
-  'store-dashboard', 'store-products', 'shared-catalog', 'store-customers', 'store-payments',
+  'store-dashboard', 'store-products', 'shared-catalog', 'store-customers', 'store-payments', 'store-figures',
   'link-catalog-product', 'create-merchant-product', 'update-merchant-product', 'set-product-image',
   'set-product-archived', 'save-product', 'set-product-stock',
   'set-product-inventory', 'set-product-price', 'set-product-offer', 'set-store-status', 'legacy-prepare',
@@ -44,7 +44,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   const storeId = resolveAuthorizedStoreId(context, input.storeId);
   validId(storeId);
 
-  if (input.action === 'store-customers' || input.action === 'store-payments') return merchantReadModel(input, context);
+  if (['store-customers', 'store-payments', 'store-figures'].includes(input.action)) return merchantReadModel(input, context);
   if (input.action === 'shared-catalog') {
     let storeType = typeof input.storeType === 'string' ? input.storeType : undefined;
     let storeCategory = typeof input.storeCategory === 'string' ? input.storeCategory : undefined;

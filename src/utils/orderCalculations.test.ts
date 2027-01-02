@@ -200,7 +200,15 @@ test('calculateMerchantAccountingSummary accurately aggregates sales, payments, 
     },
   ];
 
-  const summary = calculateMerchantAccountingSummary(mockOrders as Order[], 'store-a', 0.10);
+  const figure = (orderId: string, gross: number, commission: number | null) => [orderId, {
+    storeId: 'store-a', orderId, state: 'due' as const, gross, commission, net: commission === null ? null : gross - commission, rate: 10,
+  }] as const;
+  // The commission comes from the server as it is, never from a percentage of the total.
+  const summary = calculateMerchantAccountingSummary(mockOrders as Order[], 'store-a', new Map([figure('o1', 100, 9), figure('o2', 200, 21)]));
+  const unknown = calculateMerchantAccountingSummary(mockOrders as Order[], 'store-a', new Map([figure('o1', 100, 9), figure('o2', 200, null)]));
+  assert.equal(unknown.grossSales, 300);
+  assert.equal(unknown.platformCommission, null);
+  assert.equal(unknown.netPayout, null);
   assert.equal(summary.grossSales, 300); // 100 + 200
   assert.equal(summary.platformCommission, 30); // 10% of 300
   assert.equal(summary.netPayout, 270);
@@ -225,7 +233,9 @@ test('generateMerchantJournalEntries creates balanced double-entry accounting re
     },
   ];
 
-  const entries = generateMerchantJournalEntries(mockOrders as Order[], 'store-xyz', 0.10);
+  const entries = generateMerchantJournalEntries(mockOrders as Order[], 'store-xyz', new Map([['o1', {
+    storeId: 'store-xyz', orderId: 'o1', state: 'due', gross: 150, commission: 15, net: 135, rate: 10,
+  }]]));
   assert.equal(entries.length, 2);
 
   // 1st entry: Sales Recognition
