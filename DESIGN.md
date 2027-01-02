@@ -14,6 +14,13 @@ colors:
   line: "#E2E8F0"
   teal: "#08766b"
   focus: "#007d92"
+  success: "#047857"
+  success-soft: "#ECFDF5"
+  warning: "#B45309"
+  warning-ink: "#92400E"
+  warning-soft: "#FFFBEB"
+  danger: "#BE123C"
+  danger-soft: "#FFF1F2"
 typography:
   display:
     fontFamily: "Cairo, system-ui, -apple-system, sans-serif"
@@ -122,6 +129,8 @@ Sangoub (سنجوب) is an Arabic-first (`dir="rtl"`) local commerce and deliver
 - **Product & Offer Media (`MerchantProductImage`):** Always render via `MerchantProductImage` with `onError` primary-to-curated fallback and a clean `Package` placeholder when unavailable. Never render raw `<img>` without fallback or emoji placeholders (`🛍️`, `🍽️`).
 - **Touch & Click Targets:** Operational action buttons in cards and toolbars maintain at least `36px–40px` (`h-9` / `h-10` / `w-9 h-9`) hit areas. Image edit triggers remain visibly accessible on touch devices instead of hover-only.
 - **Inline Editing:** Direct price/stock editors support `Enter` to save, `Escape` to cancel, and explicit Save (`Check`) / Cancel (`X`) buttons.
+
+- **Sections List (`PortalNav`):** The administration and the partners' dashboard share one list: white surface, `Cairo` 14px names (15px on a phone), 20px icons, 40px rows (46px on a phone), the open page on `primary-soft`. Groups fold under their title and a folded group still shows its count. Add a section to the groups, never a second menu; no two sections share an icon.
 
 ## Do's and Don'ts
 
