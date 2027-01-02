@@ -74,12 +74,12 @@ export async function settlementAction(input: any, context: any) {
   }
 
   const [{ data: store, error: storeError }, { data: rows, error: ordersError }] = await Promise.all([
-    client.from('stores').select('id,name,commission_rate').eq('id', input.storeId).maybeSingle(),
-    client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,merchant_price,quantity,extra_price,selected_options,product:products!order_items_product_id_fkey(options))')
+    client.from('stores').select('id,name,store_terms(commission_rate)').eq('id', input.storeId).maybeSingle(),
+    client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,quantity,extra_price,selected_options,order_item_terms(merchant_price),product:products!order_items_product_id_fkey(options))')
       .in('id', input.orderIds),
   ]);
   if (storeError || ordersError) throw new AdminError(503, 'تعذر تحميل بيانات التسوية.');
-  const rate = Number(store?.commission_rate);
+  const rate = Number((store as any)?.store_terms?.commission_rate ?? NaN);
   if (!store || !Number.isFinite(rate) || rate < 0 || rate > 100) throw new AdminError(409, 'سجّل نسبة التعاقد الصحيحة للمتجر قبل التسوية.');
   if ((rows || []).length !== input.orderIds.length) throw new AdminError(404, 'أحد الطلبات غير موجود.');
 
@@ -90,7 +90,7 @@ export async function settlementAction(input: any, context: any) {
       items: (row.order_items || []).map((item: any) => ({
         id: item.id, quantity: Number(item.quantity) || 0, extraPrice: Number(item.extra_price) || 0,
         selectedOptions: {}, product: { id: item.id, storeId: item.store_id, name: item.product_name, price: Number(item.price) || 0,
-          ...(item.merchant_price == null ? {} : { merchantPrice: Number(item.merchant_price) }) },
+          ...(item.order_item_terms?.merchant_price == null ? {} : { merchantPrice: Number(item.order_item_terms.merchant_price) }) },
       })),
     } as Order;
     const ownPriceItems = new Set<string>((row.order_items || [])

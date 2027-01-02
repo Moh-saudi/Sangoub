@@ -761,11 +761,11 @@ export default function MerchantApp() {
     updateProductsState((prev) => prev.map((p) => (p.id === id ? { ...p, merchantPrice: price } : p)));
     try {
       const { data: saved, error: sbErr } = await supabase.from('products')
-        .update({ merchant_price: price }).eq('id', id).select('price, merchant_price').maybeSingle();
+        .update({ merchant_price: price }).eq('id', id).select('price').maybeSingle();
       if (sbErr) throw sbErr;
       if (saved) {
         updateProductsState((prev) => prev.map((p) => (p.id === id
-          ? { ...p, price: Number(saved.price), merchantPrice: Number(saved.merchant_price) } : p)));
+          ? { ...p, price: Number(saved.price), merchantPrice: price } : p)));
       }
     } catch (e) {
       if (previous) {

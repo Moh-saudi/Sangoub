@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Profile, Store, Product, Order } from '../types';
 import { playAirportChime } from '../utils/audioAlerts';
+import { PRODUCT_TERMS, STORE_TERMS, withPrivateTerms } from '../utils/privateTerms';
 import { readProductOffer } from '../utils/productOffers';
 // Removed static seedData stores
 export const INITIAL_STORES = [];
@@ -193,10 +194,10 @@ function localStoreLogo(url: string) {
 export async function getSupabaseStores(): Promise<Store[]> {
   const { data, error } = await supabase
     .from('stores')
-    .select('*')
+    .select(`*, ${STORE_TERMS}`)
     .order('rating', { ascending: false });
 
-  const fetched: Store[] = (!error && data) ? (data || []).map((row: any) => {
+  const fetched: Store[] = (!error && data) ? (data || []).map(withPrivateTerms).map((row: any) => {
     const known = KNOWN_STORE_ASSETS[row.id] || Object.values(KNOWN_STORE_ASSETS).find(k => k.name === row.name);
     
     // 1. Choose best logo URL (prioritize http/https uploaded URLs)
@@ -327,11 +328,12 @@ export async function getSupabaseStore(storeId: string): Promise<Store | null> {
   }
 
   try {
-    const { data, error } = await supabase
+    const { data: row, error } = await supabase
       .from('stores')
-      .select('*')
+      .select(`*, ${STORE_TERMS}`)
       .eq('id', targetUuid)
       .maybeSingle();
+    const data = withPrivateTerms(row);
 
     if (!error && data) {
       const known = KNOWN_STORE_ASSETS[data.id] || Object.values(KNOWN_STORE_ASSETS).find(k => k.name === data.name);
@@ -430,7 +432,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
   let dbProducts: Product[] = [];
   try {
     const PRODUCT_SELECT_FIELDS =
-      'id, store_id, name, name_en, description, price, merchant_price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options';
+      'id, store_id, name, name_en, description, price, original_price, category, category_id, barcode, merchant_pos_sku, is_available, archived, image_url, image_type, badge, is_popular, offer_title, options, ' + PRODUCT_TERMS;
 
     const buildQuery = (countOnly = false) => {
       let q = countOnly
@@ -578,7 +580,7 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
           nameEn: row.name_en || '',
           description: row.description || '',
           price,
-          merchantPrice: row.merchant_price == null ? undefined : Number(row.merchant_price),
+          merchantPrice: row.product_terms?.merchant_price == null ? undefined : Number(row.product_terms.merchant_price),
           originalPrice,
           category: row.category || 'عام',
           categoryId: row.category_id || undefined,

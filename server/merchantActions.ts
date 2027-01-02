@@ -4,6 +4,7 @@ import { sharedCatalogPage, linkCatalogProduct, catalogDefinition } from './shar
 import { AdminError, validId } from './adminRequest.ts';
 import { canPrepareOrder, resolveAuthorizedStoreId, type OperationIdentity } from './operations.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
+import { PRODUCT_TERMS, STORE_TERMS, withPrivateTerms } from '../src/utils/privateTerms.ts';
 import { recordStaffEvent } from './staffLog.ts';
 
 export const merchantActions = [
@@ -13,7 +14,7 @@ export const merchantActions = [
   'set-product-inventory', 'set-product-price', 'set-product-offer', 'set-store-status', 'legacy-prepare',
 ];
 
-const storeView = (row: any) => ({
+const storeView = (stored: any, row = withPrivateTerms(stored)) => ({
   id: row.id, name: row.name, nameEn: row.name_en || '', type: row.type || '', category: row.category || '',
   status: row.status || 'closed', minOrder: Number(row.min_order) || 0, deliveryFee: Number(row.delivery_fee) || 0,
   deliveryTime: row.delivery_time || '', locationInDistrict: row.location_in_district || '', logo: row.logo || '',
@@ -22,7 +23,7 @@ const storeView = (row: any) => ({
   pricesIncludeTax: row.prices_include_tax === true,
 });
 
-const productView = (row: any) => ({
+const productView = (stored: any, row = withPrivateTerms(stored)) => ({
   id: row.id, storeId: row.store_id, storeName: row.store_name || '', name: row.name, nameEn: row.name_en || '',
   description: row.description || '', price: Number(row.price) || 0,
   merchantPrice: row.merchant_price == null ? undefined : Number(row.merchant_price),
@@ -68,9 +69,9 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   const client = supabaseAdminClient();
   if (input.action === 'store-products' || input.action === 'store-dashboard') {
     const [{ data: store, error: storeError }, { data: rows, error: productsError }] = await Promise.all([
-      client.from('stores').select('*').eq('id', storeId).maybeSingle(),
+      client.from('stores').select(`*,${STORE_TERMS}`).eq('id', storeId).maybeSingle(),
       (() => {
-        let query = client.from('products').select('*,stores(name)').eq('store_id', storeId).order('id', { ascending: true }).limit(101);
+        let query = client.from('products').select(`*,stores(name),${PRODUCT_TERMS}`).eq('store_id', storeId).order('id', { ascending: true }).limit(101);
         if (input.cursor !== undefined) {
           if (typeof input.cursor !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.cursor)) throw new AdminError(400, 'مؤشر الصفحة غير صالح.');
           query = query.gt('id', input.cursor);
@@ -213,7 +214,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
 
     return {
       ok: true,
-      product: productView({ ...inserted, store_name: storeRow?.name || '' }),
+      product: productView({ ...inserted, merchant_price: merchantPrice, store_name: storeRow?.name || '' }),
     };
   }
   if (input.action === 'set-store-status') {
@@ -294,7 +295,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
 
     return {
       ok: true,
-      product: productView({ ...updated, store_name: storeRow?.name || '' }),
+      product: productView({ ...updated, merchant_price: merchantPrice, store_name: storeRow?.name || '' }),
     };
   }
   if (input.action === 'set-product-archived') {

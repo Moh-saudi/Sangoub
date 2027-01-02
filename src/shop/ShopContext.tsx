@@ -99,7 +99,6 @@ async function documents<T>(name: string, ids: string[]): Promise<T[]> {
           logoUrl: row.logo_url || row.logo || "",
           bannerUrl: row.banner_url || row.banner || "",
           imageUrl: row.image_url || "",
-          commissionRate: row.commission_rate != null ? Number(row.commission_rate) : undefined,
           taxRate: row.tax_rate != null ? Number(row.tax_rate) : undefined,
         })) as T[];
       }
