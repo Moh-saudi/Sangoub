@@ -106,7 +106,7 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
               title: Text(
                 state != null && state.assigned
                     ? 'مندوب الطلب $number'
-                    : 'اختار مندوب للطلب $number',
+                    : 'اختيار مندوب للطلب $number',
                 style: AppType.work.title(),
               ),
             ),
@@ -118,7 +118,7 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
                           child: AppNotice(
                             icon: AppIcons.wifiOff,
                             title: _controller.error!,
-                            action: 'حاول تاني',
+                            action: 'إعادة المحاولة',
                             onAction: _controller.refresh,
                           ),
                         )
@@ -146,10 +146,10 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
                 ? 'المندوب'
                 : state.assignedName
           : _controller.askingId != null
-          ? 'مستنيين الموافقة: $seconds ثانية'
+          ? 'بانتظار الموافقة: $seconds ثانية'
           : state.couriers.isEmpty
-          ? 'مفيش مناديب متاحين دلوقتي'
-          : 'اختار المندوب',
+          ? 'لا يوجد مناديب متاحون الآن'
+          : 'اختيار المندوب',
       map: state.assigned
           ? _TrackingMap(state: state, storeLogo: widget.storeLogo)
           : _CourierMap(
@@ -173,7 +173,7 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
       if (_controller.notice != null) AppNote.warning(_controller.notice!),
       if (_controller.error != null) AppNote.problem(_controller.error!),
       if (!state.ready)
-        const AppNote('الطلب لازم يكون جاهز ومدفوع قبل إرساله للمندوب.'),
+        const AppNote('يجب أن يكون الطلب جاهزًا ومدفوعًا قبل إرساله للمندوب.'),
     ])
       Padding(
         padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, 0),
@@ -183,11 +183,11 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
       key: const ValueKey('picker-auto-next'),
       value: _controller.autoNext,
       onChanged: (value) => _controller.autoNext = value,
-      title: 'لو المندوب مقبلش، ابعت للي بعده تلقائيًا',
+      title: 'إذا لم يقبل المندوب، أرسل إلى التالي تلقائيًا',
     ),
     _Section(
       title: 'مناديب المتجر',
-      empty: 'مفيش مندوب من مناديب المتجر فاضي دلوقتي.',
+      empty: 'لا يوجد مندوب متاح من مناديب المتجر الآن.',
       couriers: [
         for (final courier in state.couriers)
           if (courier.own) courier,
@@ -198,7 +198,7 @@ class _CourierPickerScreenState extends State<CourierPickerScreen> {
     ),
     _Section(
       title: 'مناديب سنجوب القريبين',
-      empty: 'مفيش مندوب سنجوب قريب متاح دلوقتي. القائمة بتتحدث كل 3 ثواني.',
+      empty: 'لا يوجد مندوب سنجوب قريب متاح الآن. تتحدث القائمة كل 3 ثوانٍ.',
       couriers: [
         for (final courier in state.couriers)
           if (!courier.own) courier,
@@ -261,13 +261,13 @@ class _Waiting extends StatelessWidget {
               children: [
                 Text(
                   count > 1
-                      ? 'بندوّر على أقرب مندوب'
+                      ? 'جارٍ البحث عن أقرب مندوب'
                       : 'بانتظار موافقة المندوب',
                   style: AppType.work.body(strong: true),
                 ),
                 Text(
                   count > 1
-                      ? 'أول واحد يوافق هياخد الطلب.'
+                      ? 'يُسند الطلب إلى أول مندوب يوافق.'
                       : '${name.isEmpty ? 'المندوب' : name} عنده $seconds ثانية يقبل الطلب.',
                   style: AppType.work.note(),
                 ),
@@ -339,7 +339,7 @@ class _Section extends StatelessWidget {
         distance < 1000
             ? 'على بعد $distance م'
             : 'على بعد ${(distance / 1000).toStringAsFixed(1)} كم',
-      if (passed) 'مقبلش الطلب',
+      if (passed) 'لم يقبل الطلب',
     ].join(' - ');
     return ListTile(
       key: ValueKey('picker-courier-${courier.id}'),
@@ -357,7 +357,7 @@ class _Section extends StatelessWidget {
               style: AppType.work.note(color: Palette.primary),
             )
           : AppButton(
-              'اطلبه',
+              'طلب المندوب',
               color: color,
               onPressed:
                   canAsk && controller.askingId == null && !controller.sending
@@ -470,25 +470,25 @@ class _Tracking extends StatelessWidget {
     final Color color;
     if (state.collected) {
       headline = 'استلم الطلب';
-      detail = '$name استلم الطلب ومشي للعميل.';
+      detail = 'استلم $name الطلب وتوجّه إلى العميل.';
       color = Palette.success;
     } else if (state.courierAtStore) {
-      headline = 'وصل المحل';
-      detail = '$name عند المحل دلوقتي. سلّمه الطلب بالكود.';
+      headline = 'وصل إلى المتجر';
+      detail = '$name في المتجر الآن. سلّمه الطلب بالرمز.';
       color = Palette.success;
     } else if (distance == null || eta == null) {
-      headline = 'في الطريق للمحل';
-      detail = 'مستنيين موقع $name. هيظهر على الخريطة أول ما تطبيقه يبعته.';
+      headline = 'في الطريق إلى المتجر';
+      detail = 'بانتظار موقع $name. يظهر على الخريطة فور إرساله من تطبيقه.';
       color = Palette.primary;
     } else {
       final minutes = switch (eta) {
         <= 1 => 'دقيقة',
         2 => 'دقيقتين',
-        <= 10 => '$eta دقايق',
+        <= 10 => '$eta دقائق',
         _ => '$eta دقيقة',
       };
       headline = 'يوصل خلال $minutes تقريبًا';
-      detail = '$name على بعد ${_distanceText(distance)} من المحل.';
+      detail = '$name على بعد ${_distanceText(distance)} من المتجر.';
       color = Palette.primary;
     }
     final seen = state.assignedLocationAt;
@@ -528,15 +528,15 @@ class _Tracking extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               age.inSeconds < 60
-                  ? 'آخر تحديث للموقع من ${age.inSeconds} ثانية'
-                  : 'آخر تحديث للموقع من ${age.inMinutes} دقيقة',
+                  ? 'آخر تحديث للموقع منذ ${age.inSeconds} ثانية'
+                  : 'آخر تحديث للموقع منذ ${age.inMinutes} دقيقة',
               style: AppType.work.note(),
             ),
           ],
           const SizedBox(height: Gap.m),
           AppButtonRow(
             first: AppButton(
-              'اتصل بالمندوب',
+              'الاتصال بالمندوب',
               key: const ValueKey('picker-tracking-call'),
               icon: AppIcons.phone,
               color: Palette.ink,
@@ -547,7 +547,7 @@ class _Tracking extends StatelessWidget {
                     ),
             ),
             second: AppButton.outlined(
-              'رجوع للطلبات',
+              'العودة إلى الطلبات',
               key: const ValueKey('picker-tracking-done'),
               onPressed: onBack,
             ),

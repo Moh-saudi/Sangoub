@@ -7,11 +7,11 @@ import '../../design/design.dart';
 
 /// The cashier's orders by who must act, not by a screen for each stage.
 enum QueueGroup {
-  yours('محتاجة منك دلوقتي'),
-  issue('مستنية رد الإدارة'),
-  preparing('بتتحضّر'),
-  pickup('المندوب جاي يستلم'),
-  payment('مستنية تأكيد الدفع'),
+  yours('تحتاج إليك الآن'),
+  issue('بانتظار رد الإدارة'),
+  preparing('قيد التجهيز'),
+  pickup('المندوب في الطريق للاستلام'),
+  payment('بانتظار تأكيد الدفع'),
   out('خرجت مع المندوب');
 
   const QueueGroup(this.title);
@@ -43,15 +43,15 @@ enum QueueGroup {
 /// The pages the cashier swipes between: everything, then each stage of the
 /// road that is drawn on every order.
 enum QueuePage {
-  all('الكل', 'مفيش طلبات دلوقتي', 'أول ما يوصل طلب هتسمع تنبيه وهيظهر هنا.'),
-  received('جديد', 'مفيش طلبات جديدة', 'أول ما يوصل طلب هتسمع تنبيه.'),
-  preparing('بيتحضّر', 'مفيش طلبات بتتحضّر', 'اقبل طلب جديد وهيظهر هنا.'),
-  ready(
-    'جاهز',
-    'مفيش طلبات جاهزة',
-    'الطلب اللي خلص تحضيره بيستنى المندوب هنا.',
+  all('الكل', 'لا توجد طلبات الآن', 'تسمع تنبيهًا عند وصول طلب، ويظهر هنا.'),
+  received('جديد', 'لا توجد طلبات جديدة', 'تسمع تنبيهًا عند وصول طلب.'),
+  preparing(
+    'قيد التجهيز',
+    'لا توجد طلبات قيد التجهيز',
+    'اقبل طلبًا جديدًا ليظهر هنا.',
   ),
-  out('مع المندوب', 'مفيش طلبات مع المناديب', 'الطلب بييجي هنا بعد ما تسلّمه.');
+  ready('جاهز', 'لا توجد طلبات جاهزة', 'ينتظر الطلب المجهّز المندوب هنا.'),
+  out('مع المندوب', 'لا توجد طلبات مع المناديب', 'يظهر الطلب هنا بعد تسليمه.');
 
   const QueuePage(this.title, this.empty, this.hint);
   final String title;
@@ -299,7 +299,7 @@ class _OrderTile extends StatelessWidget {
                 ),
                 if (_hasNotes)
                   Text(
-                    'فيه ملاحظات من العميل',
+                    'توجد ملاحظات من العميل',
                     style: AppType.work.note(color: Palette.warning),
                   ),
                 if (order.issueOpen && order.issue.isNotEmpty)
@@ -310,8 +310,8 @@ class _OrderTile extends StatelessWidget {
                 if (paperFailed(order))
                   Text(
                     order.stage == CashierStage.preparing
-                        ? 'بون المطبخ ما اتطبعش. افتح الطلب واطبعه تاني.'
-                        : 'الفاتورة ما اتطبعتش. افتح الطلب واطبعها تاني.',
+                        ? 'لم يُطبع بون المطبخ. افتح الطلب وأعد الطباعة.'
+                        : 'لم تُطبع الفاتورة. افتح الطلب وأعد الطباعة.',
                     style: AppType.work.note(color: Palette.danger),
                   ),
                 if (order.courierName.isNotEmpty) ...[

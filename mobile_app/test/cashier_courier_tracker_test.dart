@@ -50,8 +50,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('المندوب على بعد 1.3 كم من المحل'), findsOneWidget);
-    expect(find.text('محدّث دلوقتي'), findsOneWidget);
+    expect(find.text('المندوب على بعد 1.3 كم من المتجر'), findsOneWidget);
+    expect(find.text('محدّث الآن'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -70,7 +70,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('المندوب وصل المحل تقريبًا'), findsOneWidget);
+    expect(find.text('المندوب على وشك الوصول إلى المتجر'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -122,10 +122,10 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
     final phone = changed ? normalizeOrderPhone(typed) : typed;
     setState(() {
       _error = null;
-      _nameError = name.length < 2 ? 'اكتب اسمك.' : null;
+      _nameError = name.length < 2 ? 'أدخل اسمك.' : null;
       _phoneError =
           changed && !(phone.startsWith('0') && isEgyptianMobile(phone))
-          ? 'اكتب رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).'
+          ? 'أدخل رقم هاتف مصري صحيح (11 رقمًا يبدأ بـ 01).'
           : null;
     });
     if (_nameError != null || _phoneError != null) return;
@@ -151,7 +151,7 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = 'بياناتك ما اتحفظتش. اتأكد من الإنترنت وجرّب تاني.';
+        _error = 'تعذّر حفظ بياناتك. تحقق من الإنترنت ثم أعد المحاولة.';
       });
     }
   }
@@ -197,7 +197,7 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
               const SizedBox(width: Gap.m),
               Expanded(
                 child: Text(
-                  'صورتك انت، مش لوجو المتجر.',
+                  'صورتك الشخصية، وليست شعار المتجر.',
                   style: AppType.work.note(),
                 ),
               ),
@@ -239,14 +239,14 @@ class _CashierProfileSheetState extends State<_CashierProfileSheet> {
             },
             decoration: appField(
               context,
-              label: 'رقم الموبايل',
+              label: 'رقم الهاتف',
               icon: AppIcons.phone,
               error: _phoneError,
             ),
           ),
           const SizedBox(height: Gap.s),
           Text(
-            'اسمك بيظهر في سجل الشغل. لتغيير الإيميل أو المتجر كلّم الإدارة.',
+            'يظهر اسمك في سجل العمل. لتغيير البريد الإلكتروني أو المتجر تواصل مع الإدارة.',
             style: AppType.work.note(),
           ),
           if (_error != null)

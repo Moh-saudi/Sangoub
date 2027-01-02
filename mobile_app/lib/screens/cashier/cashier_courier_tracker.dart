@@ -123,9 +123,11 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
   static String freshness(DateTime? at, DateTime now) {
     if (at == null) return '';
     final seconds = now.difference(at).inSeconds;
-    if (seconds < 60) return 'محدّث دلوقتي';
+    if (seconds < 60) return 'محدّث الآن';
     final minutes = seconds ~/ 60;
-    return minutes < 60 ? 'آخر تحديث من $minutes دقيقة' : 'آخر تحديث من بدري';
+    return minutes < 60
+        ? 'آخر تحديث منذ $minutes دقيقة'
+        : 'آخر تحديث منذ وقت طويل';
   }
 
   @override
@@ -134,7 +136,7 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
     if (!_loaded) return const SizedBox.shrink();
     if (position == null) {
       return Text(
-        'لسه موقع المندوب ماوصلش. لو اتأخر كلّمه.',
+        'لم يصل موقع المندوب بعد. اتصل به إذا تأخر.',
         key: const ValueKey('cashier-courier-no-position'),
         style: AppType.work.note(color: Palette.muted),
       );
@@ -146,8 +148,8 @@ class _CashierCourierTrackerState extends State<CashierCourierTracker> {
     final headline = meters == null
         ? 'المندوب في الطريق'
         : meters <= 80
-        ? 'المندوب وصل المحل تقريبًا'
-        : 'المندوب على بعد ${distance(meters)} من المحل';
+        ? 'المندوب على وشك الوصول إلى المتجر'
+        : 'المندوب على بعد ${distance(meters)} من المتجر';
     final courier = LatLng(position.latitude, position.longitude);
     final store = position.hasStore
         ? LatLng(position.storeLatitude!, position.storeLongitude!)

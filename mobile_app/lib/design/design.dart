@@ -16,6 +16,7 @@ export 'messages.dart';
 export 'ride_hero.dart';
 export 'scope.dart';
 export 'states.dart';
+export 'store_hero.dart';
 export 'store_logo.dart';
 export 'swipe.dart';
 export 'tabs.dart';

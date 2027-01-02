@@ -250,9 +250,9 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('بندوّر على أقرب مندوب'), findsOneWidget);
+    expect(find.text('جارٍ البحث عن أقرب مندوب'), findsOneWidget);
     expect(find.textContaining('8 '), findsNothing);
-    expect(find.text('أول واحد يوافق هياخد الطلب.'), findsOneWidget);
+    expect(find.text('يُسند الطلب إلى أول مندوب يوافق.'), findsOneWidget);
     expect(controller.remaining.inSeconds, greaterThan(140));
     if (_shots) {
       tester.view.physicalSize = const Size(1170, 2532);

@@ -174,7 +174,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('cashier-edit-profile')));
     await tester.pumpAndSettle();
-    expect(find.text('صورتك انت، مش لوجو المتجر.'), findsOneWidget);
+    expect(find.text('صورتك الشخصية، وليست شعار المتجر.'), findsOneWidget);
     if (_shots) {
       await expectLater(
         find.byType(MaterialApp),
@@ -194,7 +194,7 @@ void main() {
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
-      find.text('اكتب رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01).'),
+      find.text('أدخل رقم هاتف مصري صحيح (11 رقمًا يبدأ بـ 01).'),
       findsOneWidget,
     );
 
@@ -208,7 +208,7 @@ void main() {
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
-      find.text('بياناتك ما اتحفظتش. اتأكد من الإنترنت وجرّب تاني.'),
+      find.text('تعذّر حفظ بياناتك. تحقق من الإنترنت ثم أعد المحاولة.'),
       findsOneWidget,
     );
 
@@ -236,7 +236,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('cashier-push')));
     await tester.pumpAndSettle();
     expect(allowed.enabled, isTrue);
-    expect(find.textContaining('شغالة'), findsOneWidget);
+    expect(find.textContaining('مفعّلة'), findsOneWidget);
 
     final blocked = _Notifications(phoneAllows: false);
     await tester.pumpWidget(_screen(blocked, _Location()));

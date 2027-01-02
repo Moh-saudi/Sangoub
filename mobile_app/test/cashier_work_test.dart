@@ -85,6 +85,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('مفيش طلبات'), findsOneWidget);
+    expect(find.textContaining('لا توجد طلبات'), findsOneWidget);
   });
 }

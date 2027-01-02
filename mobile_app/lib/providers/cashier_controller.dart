@@ -106,7 +106,7 @@ class CashierController extends ChangeNotifier {
       for (final (index, item) in order.items.indexed)
         if (missing.contains(index)) '${item.quantity} ${item.name}',
     ].join('، ');
-    final text = 'مش موجود: $names';
+    final text = 'غير متوفر: $names';
     final reason = text.length > 480 ? '${text.substring(0, 480)}…' : text;
     try {
       await _service.reportIssue(order.id, storeId, reason);
