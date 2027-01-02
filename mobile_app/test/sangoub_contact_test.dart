@@ -14,10 +14,12 @@ import 'bundled_fonts.dart';
 const _shots = bool.fromEnvironment('VOLT_SHOTS');
 
 void main() {
+  // Loading fonts schedules a frame of its own, which a test must not inherit.
+  setUpAll(loadBundledTestFonts);
+
   testWidgets('Sangoub is called or written to, each by its own button', (
     tester,
   ) async {
-    await loadBundledTestFonts();
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -114,7 +116,6 @@ void main() {
       testWidgets('$name has both buttons at ${size.width} x$scale', (
         tester,
       ) async {
-        await loadBundledTestFonts();
         tester.view.physicalSize = size * 2;
         tester.view.devicePixelRatio = 2;
         addTearDown(tester.view.reset);
