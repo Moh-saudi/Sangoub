@@ -14,6 +14,7 @@ Widget account({
   VoidCallback? favorites,
   VoidCallback? notifications,
   VoidCallback? support,
+  VoidCallback? call,
   VoidCallback? profile,
   VoidCallback? login,
 }) => MaterialApp(
@@ -39,6 +40,7 @@ Widget account({
             onCards: () {},
             onCoupons: () {},
             onSupport: support ?? () {},
+            onSupportCall: call ?? () {},
             onPartner: () {},
             onLogout: () {},
             onAdmin: () {},
@@ -83,7 +85,8 @@ void main() {
         'التحديات',
         'الهدايا والكوبونات',
         'سنجوب بلس',
-        'المساعدة وخدمة العملاء',
+        'اتصل بسنجوب',
+        'ابعت رسالة لسنجوب',
         'عن التطبيق',
         'سجل كتاجر أو شريك',
       ];
@@ -112,6 +115,7 @@ void main() {
     'the registered inbox uses its real count and row callbacks reach the intended flow',
     (tester) async {
       var orders = 0, inbox = 0, favorites = 0, support = 0, profile = 0;
+      var calls = 0;
       await tester.pumpWidget(
         account(
           user: registered,
@@ -120,6 +124,7 @@ void main() {
           favorites: () => favorites++,
           notifications: () => inbox++,
           support: () => support++,
+          call: () => calls++,
           profile: () => profile++,
         ),
       );
@@ -129,7 +134,8 @@ void main() {
       for (final subtitle in [
         'تحديثات الطلبات والعروض الفورية',
         'إدارة وتعيين البطاقات البنكية المعتمدة',
-        'تواصل فوري عبر الواتساب',
+        'للمشاكل المستعجلة',
+        'على واتساب، لو مش مستعجل',
       ]) {
         expect(find.text(subtitle), findsOneWidget);
       }
@@ -138,9 +144,12 @@ void main() {
       await tester.ensureVisible(find.text('المفضلة'));
       await tester.tap(find.text('المفضلة'));
       await tester.tap(find.text('التنبيهات والإشعارات'));
-      await tester.ensureVisible(find.text('المساعدة وخدمة العملاء'));
+      await tester.ensureVisible(find.text('ابعت رسالة لسنجوب'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('المساعدة وخدمة العملاء'));
+      await tester.tap(find.text('ابعت رسالة لسنجوب'));
+      expect((support, calls), (1, 0));
+      await tester.tap(find.text('اتصل بسنجوب'));
+      expect(calls, 1);
       expect(orders, 1);
       expect(favorites, 1);
       expect(inbox, 1);
@@ -171,6 +180,7 @@ void main() {
               onCards: () {},
               onCoupons: () {},
               onSupport: () {},
+              onSupportCall: () {},
               onPartner: () {},
               onLogout: () {},
               onAdmin: () {},

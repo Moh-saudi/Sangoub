@@ -5,13 +5,6 @@ import 'package:flutter/foundation.dart';
 import '../core/services/cashier_service.dart';
 
 /// «مندوبين», «8 مناديب», «12 مندوب».
-String couriersCount(int count) => switch (count) {
-  1 => 'مندوب واحد',
-  2 => 'مندوبين',
-  >= 3 && <= 10 => '$count مناديب',
-  _ => '$count مندوب',
-};
-
 /// Sending a ready order to a courier from the cashier screen: one courier
 /// at a time, each with 60 seconds to accept. When one declines or lets the
 /// time run out, the next nearest courier is asked, unless the cashier
@@ -121,8 +114,7 @@ class CourierPickerController extends ChangeNotifier {
       } else if (_asking != null && _askingCount > 1) {
         // Sangoub asks them all again by itself: asking one more from here
         // would only ring the same phones twice.
-        _notice =
-            'محدش من ${couriersCount(_askingCount)} قبل لسه. تقدر تختار مندوب بنفسك.';
+        _notice = 'لسه محدش قبل. بنكمّل البحث، وتقدر تختار مندوب بنفسك.';
         _asking = null;
         _askingCount = 1;
       } else if (_asking != null) {

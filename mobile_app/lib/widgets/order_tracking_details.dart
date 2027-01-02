@@ -5,6 +5,7 @@ import '../core/constants/colors.dart';
 import '../core/services/api_service.dart';
 import '../models/order_model.dart';
 import '../models/order_tracking_state.dart';
+import '../design/design.dart';
 import 'app_image.dart';
 import 'checkout_payment_methods.dart';
 import 'checkout_totals.dart';
@@ -174,6 +175,7 @@ class OrderTrackingDetails extends StatelessWidget {
     required this.onClose,
     required this.onRefresh,
     required this.onSupport,
+    required this.onSupportCall,
     this.storeLogo,
     this.otp,
     this.loadingOtp = false,
@@ -195,6 +197,7 @@ class OrderTrackingDetails extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback onRefresh;
   final VoidCallback onSupport;
+  final VoidCallback onSupportCall;
   final String? storeLogo;
   final String? otp;
   final bool loadingOtp;
@@ -753,23 +756,33 @@ class OrderTrackingDetails extends StatelessWidget {
                 _TrackingMapDisclosure(builder: mapBuilder!),
               ],
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: onSupport,
-                style: FilledButton.styleFrom(
-                  backgroundColor: _green,
-                  minimumSize: const Size.fromHeight(44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                label: Text(
-                  'مساعدة في هذا الطلب (واتساب سنجوب)',
-                  textAlign: TextAlign.center,
-                  style: _text(
-                    11,
-                    color: Colors.white,
-                    weight: FontWeight.w800,
+              DesignScope(
+                type: AppType.shop,
+                child: AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'محتاج مساعدة في الطلب ده؟',
+                        style: AppType.shop.title(),
+                      ),
+                      const SizedBox(height: Gap.s),
+                      AppButtonRow(
+                        first: AppButton(
+                          'اتصال',
+                          key: const ValueKey('tracking-support-call'),
+                          icon: AppIcons.phone,
+                          onPressed: onSupportCall,
+                        ),
+                        second: AppButton.outlined(
+                          'واتساب',
+                          key: const ValueKey('tracking-support-message'),
+                          icon: AppIcons.messageCircle,
+                          color: Palette.success,
+                          onPressed: onSupport,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

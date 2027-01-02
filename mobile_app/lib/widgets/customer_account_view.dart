@@ -30,6 +30,7 @@ class CustomerAccountView extends StatelessWidget {
     required this.onCards,
     required this.onCoupons,
     required this.onSupport,
+    required this.onSupportCall,
     required this.onPartner,
     required this.onLogout,
     required this.onAdmin,
@@ -48,6 +49,7 @@ class CustomerAccountView extends StatelessWidget {
       onCards,
       onCoupons,
       onSupport,
+      onSupportCall,
       onPartner,
       onLogout,
       onAdmin;
@@ -547,8 +549,14 @@ class CustomerAccountView extends StatelessWidget {
         trailing: _soon(plus: true),
       ),
       _row(
-        title: 'المساعدة وخدمة العملاء',
-        subtitle: 'تواصل فوري عبر الواتساب',
+        title: 'اتصل بسنجوب',
+        subtitle: 'للمشاكل المستعجلة',
+        icon: const StorefrontIcon('phone', color: _orange),
+        onTap: onSupportCall,
+      ),
+      _row(
+        title: 'ابعت رسالة لسنجوب',
+        subtitle: 'على واتساب، لو مش مستعجل',
         icon: const StorefrontIcon('circle-help', color: Color(0xFF15803D)),
         onTap: onSupport,
         trailing: _whatsAppCircle(),

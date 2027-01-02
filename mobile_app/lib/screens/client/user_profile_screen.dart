@@ -16,6 +16,7 @@ import '../profile/account_resources_screen.dart';
 import 'notification_inbox_screen.dart';
 import 'favorites_screen.dart';
 import '../../widgets/customer_skeleton.dart';
+import '../../widgets/sangoub_contact.dart';
 
 class UserProfileScreen extends StatelessWidget {
   const UserProfileScreen({
@@ -72,17 +73,6 @@ class UserProfileScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _support(BuildContext context) async {
-    final opened = await openSangoubSupport(
-      'مرحبًا خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلبي.',
-    );
-    if (!opened && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر فتح واتساب. حاول مرة أخرى.')),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -120,7 +110,13 @@ class UserProfileScreen extends StatelessWidget {
             showCustomerCoupons(context, CustomerAccountService().coupons),
         onPartner: () => showCustomerPartner(context),
         onLogout: () => _logout(context),
-        onSupport: () => _support(context),
+        onSupportCall: () => contactSangoub(context, callSangoub),
+        onSupport: () => contactSangoub(
+          context,
+          () => openSangoubSupport(
+            'مرحبًا خدمة عملاء سنجوب، أحتاج مساعدة بخصوص طلبي.',
+          ),
+        ),
         onAdmin: () =>
             _launch(context, Uri.https('sangoub.el7lm.com', '/admin')),
       ),

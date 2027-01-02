@@ -283,7 +283,7 @@ void main() {
       storeInTheMiddle();
       // The title stays in sight, above the sections.
       expect(
-        tester.getRect(find.text('اختار من مندوبين')).bottom,
+        tester.getRect(find.text('اختار المندوب')).bottom,
         lessThan(tester.getRect(find.byType(AppDock)).top),
       );
       await shot('down');
@@ -333,8 +333,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('مناديب المتجر (1)'), findsOneWidget);
-    expect(find.text('مناديب سنجوب القريبين (1)'), findsOneWidget);
+    expect(find.text('مناديب المتجر'), findsOneWidget);
+    expect(find.text('مناديب سنجوب القريبين'), findsOneWidget);
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('picker-courier-own-1')),

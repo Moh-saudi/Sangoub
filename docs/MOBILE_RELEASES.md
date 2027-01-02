@@ -170,3 +170,6 @@ When preparing the next iOS / TestFlight release:
     - Cashier and courier have the customer's kind of dock (`AppDock`), and it stays under an open order, the courier picker and the account's entries. On an iPhone the cashier's bar no longer leaves an empty strip above it.
     - Choosing a courier: the map fills the page and the couriers are a sheet over it, pushed down for more map or up for more list. The store stays in the middle of the part of the map that shows.
     - Icons are Lucide, as in the customer's pages and the website, from `assets/icons/SangoubLucide.ttf` (`AppIcons`).
+20. **Calling Sangoub and writing to it are two buttons, and couriers are not counted (added after iOS build `50`, needs the next build):**
+    - Cashier, courier and customer each have a direct call to `01029613338` and, apart from it, a WhatsApp message (`sangoub_support.dart`, `sangoub_contact.dart`).
+    - The cashier no longer reads how many couriers are asked or near: it says the nearest one is being looked for.

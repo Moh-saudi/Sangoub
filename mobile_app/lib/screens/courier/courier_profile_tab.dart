@@ -9,6 +9,8 @@ import '../../core/services/notification_service.dart';
 import '../../design/design.dart';
 import '../../providers/courier_controller.dart';
 import '../../widgets/courier_photo.dart';
+import '../../core/services/sangoub_support.dart';
+import '../../widgets/sangoub_contact.dart';
 import 'courier_ui.dart';
 
 /// This phone's notification switches; tests replace it.
@@ -691,9 +693,17 @@ class _CourierProfileTabState extends State<CourierProfileTab>
               onTap: widget.onNotifications,
             ),
             AppRow(
-              icon: AppIcons.headset,
-              title: 'كلّم دعم الكباتن',
-              subtitle: 'على واتساب',
+              icon: AppIcons.phone,
+              iconColor: Palette.primary,
+              title: 'اتصل بدعم الكباتن',
+              subtitle: 'للمشاكل المستعجلة: $sangoubSupportPhone',
+              onTap: () => contactSangoub(context, callSangoub),
+            ),
+            AppRow(
+              icon: AppIcons.messageCircle,
+              iconColor: Palette.success,
+              title: 'ابعت رسالة لدعم الكباتن',
+              subtitle: 'على واتساب، لو مش مستعجل.',
               onTap: () => courierOpenWhatsApp(
                 courierSupportPhone,
                 'مرحبًا، أنا كابتن في سنجوب وأحتاج مساعدة.',
