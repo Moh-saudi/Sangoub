@@ -512,7 +512,7 @@ void main() {
     expect(find.text('الكابتن أيمن'), findsOneWidget);
     expect(find.text('#SNG-7'), findsOneWidget);
     expect(find.text('الرئيسية'), findsOneWidget);
-    expect(find.text('أرباحي'), findsOneWidget);
+    expect(find.text('المحفظة'), findsOneWidget);
 
     final open = find.byKey(const ValueKey('courier-open-o1'));
     await tester.ensureVisible(open);
@@ -577,7 +577,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const ValueKey('courier-push-off')), findsOneWidget);
-    expect(find.text('شغّل الإشعارات'), findsOneWidget);
+    expect(find.text('تفعيل الإشعارات'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
@@ -602,7 +602,7 @@ void main() {
     await tester.pump();
     final reminder = find.byKey(const ValueKey('courier-no-photo'));
     expect(reminder, findsOneWidget);
-    await tester.tap(find.text('بعدين'));
+    await tester.tap(find.text('لاحقًا'));
     await tester.pump();
     expect(reminder, findsNothing);
 

@@ -56,7 +56,7 @@ class CourierHistoryTabState extends State<CourierHistoryTab>
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'اتأكد من الإنترنت وجرّب تاني.');
+        setState(() => _error = 'تحقق من الاتصال بالإنترنت ثم أعد المحاولة.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -74,9 +74,9 @@ class CourierHistoryTabState extends State<CourierHistoryTab>
           if (_error != null && _orders.isEmpty)
             AppNotice(
               icon: AppIcons.wifiOff,
-              title: 'طلباتك ما اتحمّلتش',
+              title: 'تعذّر تحميل الطلبات',
               text: _error!,
-              action: 'حاول تاني',
+              action: 'إعادة المحاولة',
               onAction: reload,
             )
           else if (!_loaded)
@@ -84,8 +84,8 @@ class CourierHistoryTabState extends State<CourierHistoryTab>
           else if (_orders.isEmpty)
             const AppNotice(
               icon: AppIcons.history,
-              title: 'لسه مفيش طلبات',
-              text: 'كل طلب تسلّمه هيظهر هنا بمبلغه ووقته.',
+              title: 'لا توجد طلبات بعد',
+              text: 'تظهر هنا الطلبات التي سلّمتها بمبلغها ووقتها.',
             )
           else ...[
             for (final order in _orders)
@@ -100,7 +100,11 @@ class CourierHistoryTabState extends State<CourierHistoryTab>
                 ),
               ),
             if (_cursor != null)
-              AppButton.outlined('هات أكتر', busy: _loading, onPressed: _load),
+              AppButton.outlined(
+                'عرض المزيد',
+                busy: _loading,
+                onPressed: _load,
+              ),
           ],
         ],
       ),
@@ -165,8 +169,8 @@ class _HistoryCard extends StatelessWidget {
                       runSpacing: Gap.xs,
                       children: [
                         order.delivered
-                            ? const CourierBadge('اتسلّم', tone: Tone.good)
-                            : const CourierBadge('اتلغى', tone: Tone.bad),
+                            ? const CourierBadge('تم التسليم', tone: Tone.good)
+                            : const CourierBadge('ملغي', tone: Tone.bad),
                         if (order.delivered && trip != null)
                           CourierBadge(
                             _minutes(trip),
@@ -203,7 +207,7 @@ class _HistoryCard extends StatelessWidget {
       CourierRow('رسوم التوصيل', courierMoney(order.deliveryFee)),
     if (order.tip > 0)
       CourierRow(
-        'إكرامية العميل ليك',
+        'إكرامية من العميل',
         courierMoney(order.tip),
         valueColor: Palette.success,
       ),
@@ -212,16 +216,16 @@ class _HistoryCard extends StatelessWidget {
     if (order.createdAt != null)
       CourierRow('وقت الطلب', courierClock(order.createdAt!)),
     if (order.readyAt != null)
-      CourierRow('جهز في المحل', courierClock(order.readyAt!)),
+      CourierRow('جاهز في المتجر', courierClock(order.readyAt!)),
     if (order.pickedUpAt != null)
-      CourierRow('استلمته', courierClock(order.pickedUpAt!)),
+      CourierRow('تم الاستلام', courierClock(order.pickedUpAt!)),
     if (order.deliveredAt != null && order.delivered)
-      CourierRow('سلّمته', courierClock(order.deliveredAt!)),
+      CourierRow('تم التسليم', courierClock(order.deliveredAt!)),
     if (order.totalMinutes != null)
-      CourierRow('من الطلب للتسليم', _minutes(order.totalMinutes!)),
+      CourierRow('من الطلب إلى التسليم', _minutes(order.totalMinutes!)),
     const SizedBox(height: Gap.s),
     Text(
-      'رقم العميل بيختفي بعد التسليم حفاظًا على خصوصيته.',
+      'يُخفى رقم العميل بعد التسليم حفاظًا على خصوصيته.',
       style: context.type.note(),
     ),
   ];
@@ -231,15 +235,15 @@ String _minutes(int minutes) {
   String count(int value) => arabicCount(
     value,
     one: 'دقيقة',
-    two: 'دقيقتين',
-    few: 'دقايق',
+    two: 'دقيقتان',
+    few: 'دقائق',
     many: 'دقيقة',
   );
   if (minutes < 60) return count(minutes);
   final hours = arabicCount(
     minutes ~/ 60,
     one: 'ساعة',
-    two: 'ساعتين',
+    two: 'ساعتان',
     few: 'ساعات',
     many: 'ساعة',
   );

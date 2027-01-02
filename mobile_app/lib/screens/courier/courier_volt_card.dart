@@ -55,7 +55,7 @@ class _CourierVoltCardState extends State<CourierVoltCard> {
     } on ApiRequestException catch (error) {
       problem(error.message);
     } catch (_) {
-      problem('مفيش اتصال. اتأكد من الإنترنت وجرّب تاني.');
+      problem('لا يوجد اتصال. تحقق من الإنترنت ثم أعد المحاولة.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -77,7 +77,7 @@ class _CourierVoltCardState extends State<CourierVoltCard> {
       if (point.hasCoordinates)
         AppIconButton(
           icon: AppIcons.navigation,
-          tooltip: 'افتح على الخريطة',
+          tooltip: 'عرض على الخريطة',
           onPressed: () => openCourierDirections(
             latitude: point.latitude,
             longitude: point.longitude,
@@ -133,33 +133,33 @@ class _CourierVoltCardState extends State<CourierVoltCard> {
       AppButtonRow(
         firstShare: 1.5,
         first: AppButton(
-          'ابعت السعر',
+          'إرسال السعر',
           busy: _busy,
           onPressed: amount == null || amount <= 0 || amount > 10000
               ? null
               : () => _act((volt) => volt.quote(trip.id, amount)),
         ),
         second: AppButton.outlined(
-          'اعتذر',
+          'اعتذار',
           onPressed: _busy ? null : () => _act((volt) => volt.decline(trip.id)),
         ),
       ),
     ],
     'ready' => [
       AppButton(
-        'استلمت',
+        'تم الاستلام',
         busy: _busy,
         onPressed: () => _act((volt) => volt.pickedUp(trip.id)),
       ),
     ],
     'with_courier' => [
       AppButton(
-        'سلّمت',
+        'تم التسليم',
         color: Palette.success,
         busy: _busy,
         onPressed: () => _act((volt) => volt.delivered(trip.id)),
       ),
     ],
-    _ => [Text('مستنيين العميل.', style: context.type.note())],
+    _ => [Text('بانتظار رد العميل.', style: context.type.note())],
   };
 }

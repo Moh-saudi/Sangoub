@@ -12,15 +12,15 @@ String arabicCount(
   _ => '$count $many',
 };
 
-/// "من 12 دقيقة": how long ago something happened.
+/// "منذ 12 دقيقة": how long ago something happened.
 String timeAgo(Duration wait) {
   final minutes = wait.inMinutes;
-  if (minutes < 1) return 'دلوقتي';
+  if (minutes < 1) return 'الآن';
   if (minutes < 60) {
-    return 'من ${arabicCount(minutes, one: 'دقيقة', two: 'دقيقتين', few: 'دقايق', many: 'دقيقة')}';
+    return 'منذ ${arabicCount(minutes, one: 'دقيقة', two: 'دقيقتين', few: 'دقائق', many: 'دقيقة')}';
   }
   if (wait.inHours < 24) {
-    return 'من ${arabicCount(wait.inHours, one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة')}';
+    return 'منذ ${arabicCount(wait.inHours, one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة')}';
   }
-  return 'من ${arabicCount(wait.inDays, one: 'يوم', two: 'يومين', few: 'أيام', many: 'يوم')}';
+  return 'منذ ${arabicCount(wait.inDays, one: 'يوم', two: 'يومين', few: 'أيام', many: 'يوم')}';
 }

@@ -127,7 +127,7 @@ void main() {
     await open(tester, controller);
     expect(accept, findsOneWidget);
     expect(find.text('39 ج.م'), findsOneWidget);
-    expect(find.text('منهم 5 ج.م إكرامية من العميل'), findsOneWidget);
+    expect(find.text('تشمل إكرامية 5 ج.م'), findsOneWidget);
     expect(find.textContaining('عمولة'), findsNothing);
     if (_shots) {
       await expectLater(
@@ -140,7 +140,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('الطلب اتاخد. مندوب تاني سبقك.'), findsOneWidget);
+    expect(find.text('قبل مندوب آخر هذا الطلب.'), findsOneWidget);
     expect(find.textContaining('#77'), findsNothing);
     expect(accept, findsNothing, reason: 'a pause before the next order');
     await tester.pump(const Duration(milliseconds: 1500));

@@ -34,6 +34,7 @@ abstract final class AppIcons {
   static const circleAlert = IconData(0xe077, fontFamily: _font);
   static const circleCheck = IconData(0xe226, fontFamily: _font);
   static const circleCheckBig = IconData(0xe07c, fontFamily: _font);
+  static const circleHelp = IconData(0xe082, fontFamily: _font);
   static const clipboardCheck = IconData(0xe219, fontFamily: _font);
   static const clock = IconData(0xe087, fontFamily: _font);
   static const handHeart = IconData(0xe5bd, fontFamily: _font);
@@ -60,6 +61,7 @@ abstract final class AppIcons {
   static const notebookPen = IconData(0xe59a, fontFamily: _font);
   static const package = IconData(0xe129, fontFamily: _font);
   static const pencil = IconData(0xe1f9, fontFamily: _font);
+  static const pause = IconData(0xe12e, fontFamily: _font);
   static const phone = IconData(0xe133, fontFamily: _font);
   static const power = IconData(0xe140, fontFamily: _font);
   static const printer = IconData(0xe141, fontFamily: _font);

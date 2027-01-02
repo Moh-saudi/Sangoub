@@ -29,7 +29,7 @@ String courierDateTime(DateTime time) =>
     '${time.day}/${time.month}/${time.year}، ${courierClock(time)}';
 
 String courierPaymentName(String method) => switch (method) {
-  'cash' => 'كاش عند التسليم',
+  'cash' => 'نقدًا عند التسليم',
   'card' || 'geidea' => 'بطاقة بنكية',
   'instapay' => 'إنستاباي',
   'vodafone_cash' || 'wallet' => 'محفظة إلكترونية',
