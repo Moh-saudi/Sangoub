@@ -16,11 +16,15 @@ class AppMapSheet extends StatefulWidget {
     required this.map,
     required this.title,
     required this.children,
+    this.full = false,
   });
 
   final Widget map;
   final String title;
   final List<Widget> children;
+
+  /// Gives the whole page to the list, while the keyboard is open.
+  final bool full;
 
   @override
   State<AppMapSheet> createState() => _AppMapSheetState();
@@ -38,6 +42,17 @@ class _AppMapSheetState extends State<AppMapSheet> {
     _sheet.dispose();
     _size.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(AppMapSheet old) {
+    super.didUpdateWidget(old);
+    if (old.full == widget.full) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _sheet.isAttached) {
+        _sheet.jumpTo(widget.full ? 1 : _half);
+      }
+    });
   }
 
   void _toggle(double least) {
@@ -80,7 +95,7 @@ class _AppMapSheetState extends State<AppMapSheet> {
               controller: _sheet,
               initialChildSize: _half,
               minChildSize: least,
-              maxChildSize: _most,
+              maxChildSize: widget.full ? 1 : _most,
               snap: true,
               snapSizes: const [_half],
               builder: (context, scroll) => Material(

@@ -173,3 +173,6 @@ When preparing the next iOS / TestFlight release:
 20. **Calling Sangoub and writing to it are two buttons, and couriers are not counted (added after iOS build `50`, needs the next build):**
     - Cashier, courier and customer each have a direct call to `01029613338` and, apart from it, a WhatsApp message (`sangoub_support.dart`, `sangoub_contact.dart`).
     - The cashier no longer reads how many couriers are asked or near: it says the nearest one is being looked for.
+21. **Courier order on a full map, and how far an offer is (added after iOS build `50`, needs the next build and the server of the same commit):**
+    - The order page is a map with a sheet over it, as in the cashier's courier picker. The sheet's title says how far the next stop is. The store stands above its point and the customer below it, so neither hides the other from far away.
+    - An offer shows the store's picture, the road and the time to it, and from it to the customer. A store farther than the search distance is said to be out of range; the courier can still accept (`server/courierOfferPlace.ts`).

@@ -16,6 +16,11 @@ class CourierDispatchRequest {
     required this.orderNumber,
     required this.expiresAt,
     this.pay,
+    this.storeLogo,
+    this.storeLatitude,
+    this.storeLongitude,
+    this.tripMeters,
+    this.radiusMeters,
   });
 
   factory CourierDispatchRequest.fromMap(Map<String, dynamic> map) =>
@@ -27,6 +32,11 @@ class CourierDispatchRequest {
             DateTime.tryParse('${map['expiresAt'] ?? ''}')?.toLocal() ??
             DateTime.now(),
         pay: map['pay'] is Map ? CourierTripPay.fromMap(map['pay'] as Map) : null,
+        storeLogo: map['storeLogo'] as String?,
+        storeLatitude: (map['storeLatitude'] as num?)?.toDouble(),
+        storeLongitude: (map['storeLongitude'] as num?)?.toDouble(),
+        tripMeters: (map['tripMeters'] as num?)?.toDouble(),
+        radiusMeters: (map['radiusMeters'] as num?)?.toDouble(),
       );
 
   final String id;
@@ -36,6 +46,16 @@ class CourierDispatchRequest {
 
   /// Null when the store pays its own courier, or an older server.
   final CourierTripPay? pay;
+
+  final String? storeLogo;
+  final double? storeLatitude;
+  final double? storeLongitude;
+
+  /// From the store to the customer, in a straight line.
+  final double? tripMeters;
+
+  /// A store farther than this is out of the courier's range.
+  final double? radiusMeters;
 }
 
 /// What the courier earns from the trip. Sangoub's share is already off it and
