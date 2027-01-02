@@ -19,7 +19,7 @@ const fields:Record<string,string[]>={
   orders:['orderStatus','courierId','courierName','courierPhone'],
 };
 const dbFields:Record<string,Record<string,string>>={
-  products:{storeId:'store_id',name:'name',nameEn:'name_en',description:'description',price:'price',merchantPrice:'merchant_price',originalPrice:'original_price',category:'category',categoryId:'category_id',barcode:'barcode',merchantPosSku:'merchant_pos_sku',verticalId:'vertical_id',imageType:'image_type',imageUrl:'image_url',imageKey:'image_key',inStock:'is_available',archived:'archived',badge:'badge',isPopular:'is_popular',optionGroups:'options',stockQuantity:'stock_quantity',minStockAlert:'min_stock_alert',maxPerOrder:'max_per_order',catalogProductId:'catalog_product_id',offerTitle:'offer_title',isOccasion:'is_occasion',occasionName:'occasion_name',offerStartDate:'offer_start_date',offerEndDate:'offer_end_date'},
+  products:{storeId:'store_id',name:'name',nameEn:'name_en',description:'description',price:'price',merchantPrice:'merchant_price',originalPrice:'original_price',category:'category',categoryId:'category_id',barcode:'barcode',merchantPosSku:'merchant_pos_sku',verticalId:'vertical_id',imageType:'image_type',imageUrl:'image_url',imageKey:'image_key',inStock:'is_available',archived:'archived',badge:'badge',isPopular:'is_popular',optionGroups:'merchant_options',stockQuantity:'stock_quantity',minStockAlert:'min_stock_alert',maxPerOrder:'max_per_order',catalogProductId:'catalog_product_id',offerTitle:'offer_title',isOccasion:'is_occasion',occasionName:'occasion_name',offerStartDate:'offer_start_date',offerEndDate:'offer_end_date'},
   stores:{name:'name',nameEn:'name_en',locationInDistrict:'location_in_district',address:'location_in_district',type:'type',category:'category',status:'status',deliveryTime:'delivery_time',minOrder:'min_order',deliveryFee:'delivery_fee',imageUrl:'banner',bannerUrl:'banner',banner:'banner',logoUrl:'logo',logo:'logo',commissionRate:'commission_rate',taxRate:'tax_rate',taxRegistrationNumber:'tax_number',pricesIncludeTax:'prices_include_tax',rating:'rating',ratingCount:'rating_count',updatedAt:'updated_at',latitude:'latitude',longitude:'longitude',preciseAddress:'precise_address'},
   coupons:{code:'code',discountType:'discount_type',value:'value',minOrder:'min_order',title:'title',description:'description'},
 };
@@ -254,7 +254,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
   const values:any={...(type==='coupons'?{code:id}:{id})};
   for(const [key,value] of Object.entries(patch))if(columns[key])values[columns[key]]=value;
   if(type==='products'&&Array.isArray(patch.optionGroups)){
-    values.options=patch.optionGroups.length>0
+    values.merchant_options=patch.optionGroups.length>0
       ?(catalogDefinition({optionGroups:patch.optionGroups}).optionGroups||[])
       :[];
   }
@@ -295,7 +295,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
         console.error('Supabase catalog update error for', type, id, error);
         throw new AdminError(503, `تعذر حفظ التعديل: ${error.message || ''}`);
       }
-      return {ok:true,product:toApp('products',{...savedRow,merchant_price:'merchant_price' in values?values.merchant_price:current?.merchant_price})};
+      return {ok:true,product:toApp('products',{...savedRow,merchant_price:'merchant_price' in values?values.merchant_price:current?.merchant_price,options:values.merchant_options??current?.options??savedRow.options})};
     }
     const {error}=await client.from(type).update(values).eq(idColumn,id);
     if(error){
@@ -309,7 +309,7 @@ async function supabaseCatalogMutation(input:any,actor:any){
         console.error('Supabase catalog insert error for', type, id, error);
         throw new AdminError(503, `تعذر إنشاء السجل: ${error.message || ''}`);
       }
-      return {ok:true,product:toApp('products',{...savedRow,merchant_price:'merchant_price' in values?values.merchant_price:current?.merchant_price})};
+      return {ok:true,product:toApp('products',{...savedRow,merchant_price:'merchant_price' in values?values.merchant_price:current?.merchant_price,options:values.merchant_options??current?.options??savedRow.options})};
     }
     const {error}=await client.from(type).insert(values);
     if(error){

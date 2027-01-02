@@ -10,10 +10,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Product } from '../types';
+import type { Product, ProductOption, ProductOptionGroup } from '../types';
 import { MerchantModal } from './ui/MerchantModal';
 import { MerchantProductImage } from './MerchantProductImage';
 import { formatEGP } from '../utils/orderCalculations';
+import { getOptionPriceValue, isMultiSelectGroup } from '../utils/productVariants';
 
 export interface UpdateMerchantProductInput {
   name: string;
@@ -26,18 +27,21 @@ export interface UpdateMerchantProductInput {
     title: string;
     required: boolean;
     multiple: boolean;
-    options: Array<{ name: string; price: number }>;
+    options: ProductOption[];
   }>;
 }
 
 interface DraftOptionItem {
   id: string;
+  /** The option as it was saved: how it is priced, its code, whether it is on sale. */
+  saved?: ProductOption;
   name: string;
   price: string;
 }
 
 interface DraftOptionGroup {
   id: string;
+  saved?: ProductOptionGroup;
   title: string;
   required: boolean;
   multiple: boolean;
@@ -72,13 +76,15 @@ export function MerchantProductEditModal({
   const [optionGroups, setOptionGroups] = useState<DraftOptionGroup[]>(() =>
     (product.optionGroups || []).map((g, gIdx) => ({
       id: g.id || `grp-${Date.now()}-${gIdx}`,
+      saved: g,
       title: g.title || 'إضافات',
       required: g.required === true,
-      multiple: g.multiple === true || g.type === 'checkbox',
+      multiple: isMultiSelectGroup(g),
       options: (g.options || []).map((o, oIdx) => ({
         id: `opt-${Date.now()}-${gIdx}-${oIdx}`,
+        saved: o,
         name: o.name || '',
-        price: String(Number(o.price ?? o.priceModifier ?? 0)),
+        price: String(getOptionPriceValue(o)),
       })),
     })),
   );
@@ -313,10 +319,16 @@ export function MerchantProductEditModal({
     const sanitizedGroups: UpdateMerchantProductInput['optionGroups'] = [];
     for (const g of optionGroups) {
       const validOpts = g.options
-        .map((o) => ({
-          name: o.name.trim(),
-          price: Number(o.price === '' ? 0 : o.price),
-        }))
+        .map((o) => {
+          const price = Number(o.price === '' ? 0 : o.price);
+          const unchanged = o.saved && price === getOptionPriceValue(o.saved);
+          return {
+            ...o.saved,
+            name: o.name.trim(),
+            price: unchanged ? Number(o.saved!.price) || 0 : price,
+            ...(o.saved?.priceValue !== undefined ? { priceValue: price } : {}),
+          };
+        })
         .filter((o) => o.name.length > 0);
       const title = g.title.trim() || (validOpts.length > 0 ? 'إضافات' : '');
       if (!title && validOpts.length === 0) continue;
@@ -331,6 +343,10 @@ export function MerchantProductEditModal({
         return;
       }
       sanitizedGroups.push({
+        ...g.saved,
+        ...(g.saved && g.multiple !== isMultiSelectGroup(g.saved)
+          ? { selectionType: g.multiple ? 'multiple' as const : 'single' as const, type: g.multiple ? 'checkbox' as const : 'radio' as const }
+          : {}),
         id: g.id,
         title,
         required: g.required,
@@ -756,7 +772,7 @@ export function MerchantProductEditModal({
                                 className="flex-1 h-9 px-2.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#FF5900]"
                               />
                               <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-xl px-2 h-9 shrink-0 focus-within:border-[#FF5900]">
-                                <span className="text-[11px] text-slate-400 font-bold">+</span>
+                                {opt.saved?.pricingMode !== 'override' && <span className="text-[11px] text-slate-400 font-bold">+</span>}
                                 <input
                                   type="number"
                                   min="0"

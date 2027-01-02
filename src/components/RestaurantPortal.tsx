@@ -3363,7 +3363,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
               is_available: payload.inStock,
               is_popular: payload.isPopular === true,
               image_url: payload.imageUrl || null,
-              options: optionGroups,
+              merchant_options: optionGroups,
               primary_option_type: primaryGroup?.groupType || null,
               addon_group_codes: addonCodes,
             };

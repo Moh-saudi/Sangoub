@@ -279,6 +279,8 @@ export interface CartItem {
   quantity: number;
   selectedOptions: Record<string, string>; // groupTitle -> optionName
   extraPrice: number;
+  /** The merchant's own price for the chosen options; only the settlement reads it. */
+  merchantExtra?: number;
   notes?: string;
 }
 

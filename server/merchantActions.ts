@@ -189,7 +189,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
         is_available: inStock,
         archived: false,
         image_url: imageUrl,
-        options: optionGroups,
+        merchant_options: optionGroups,
         updated_at: now,
       })
       .select('*')
@@ -214,7 +214,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
 
     return {
       ok: true,
-      product: productView({ ...inserted, merchant_price: merchantPrice, store_name: storeRow?.name || '' }),
+      product: productView({ ...inserted, merchant_price: merchantPrice, options: optionGroups, store_name: storeRow?.name || '' }),
     };
   }
   if (input.action === 'set-store-status') {
@@ -227,7 +227,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
   }
 
   validId(input.id);
-  const { data: product, error: productError } = await client.from('products').select('*').eq('id', input.id).eq('store_id', storeId).maybeSingle();
+  const { data: product, error: productError } = await client.from('products').select(`*,${PRODUCT_TERMS}`).eq('id', input.id).eq('store_id', storeId).maybeSingle();
   if (productError) throw new AdminError(503, 'تعذر قراءة المنتج.');
   if (!product) throw new AdminError(404, 'المنتج غير موجود في متجرك.');
   if (input.action === 'save-product') throw new AdminError(409, 'اختر المنتج من الكتالوج العام بدل إنشاء نسخة جديدة.');
@@ -265,7 +265,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
       patch.original_price = null;
     }
     if (Array.isArray(input.optionGroups)) {
-      patch.options = input.optionGroups.length > 0
+      patch.merchant_options = input.optionGroups.length > 0
         ? (catalogDefinition({ optionGroups: input.optionGroups }).optionGroups || [])
         : [];
     }
@@ -287,7 +287,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
         action: 'merchant-update-product',
         entity_type: 'products',
         entity_id: input.id,
-        after_state: { storeId, name, category, merchantPrice, optionGroupsCount: Array.isArray(patch.options) ? patch.options.length : undefined },
+        after_state: { storeId, name, category, merchantPrice, optionGroupsCount: Array.isArray(patch.merchant_options) ? patch.merchant_options.length : undefined },
         source: 'merchant-portal',
         status: 'success',
       });
@@ -295,7 +295,7 @@ export async function merchantAction(input: any, context: OperationIdentity) {
 
     return {
       ok: true,
-      product: productView({ ...updated, merchant_price: merchantPrice, store_name: storeRow?.name || '' }),
+      product: productView({ ...updated, merchant_price: merchantPrice, options: patch.merchant_options ?? withPrivateTerms(product).options, store_name: storeRow?.name || '' }),
     };
   }
   if (input.action === 'set-product-archived') {

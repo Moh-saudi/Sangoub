@@ -599,7 +599,8 @@ export async function getSupabaseProducts(storeId?: string, searchTerms?: string
           maxPerOrder: meta?.max,
           isOccasion: meta?.occasion,
           occasionName: meta?.occasionName,
-          optionGroups: row.options || [],
+          // The dashboards ask for everything and edit the merchant's own prices.
+          optionGroups: (options.all && row.product_terms?.options) || row.options || [],
         };
       }) as Product[];
     }
