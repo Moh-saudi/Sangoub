@@ -1,10 +1,26 @@
 import { createHash } from 'node:crypto';
 import { AdminError, validId } from './adminRequest.ts';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
-import type { Order } from '../src/types';
+import { getOptionPriceValue, getOptionPricingMode, isMultiSelectGroup } from '../src/utils/productVariants.ts';
+import { parseSelectedOptionValues } from '../src/utils/productOptions.ts';
+import type { Order, ProductOptionGroup } from '../src/types';
 
 const round = (n: number) => Math.round(n * 100) / 100;
-export function settlementAmounts(order: Order, storeId: string, rate: number) {
+
+/** Whether the chosen size has a price of its own, which takes the place of the product's price (see orderBuilder). */
+export function soldAtOwnPrice(options: unknown, selected: unknown, extraPrice: number) {
+  // Only a price that takes the product's place can bring the total down.
+  if (extraPrice < 0) return true;
+  const groups = Array.isArray(options) ? options as ProductOptionGroup[] : [];
+  return groups.some(group => Array.isArray(group?.options) && !isMultiSelectGroup(group)
+    && parseSelectedOptionValues(group, (selected as any)?.[group.title]).some(name => {
+      const option = group.options.find(candidate => candidate.name === name);
+      return option !== undefined && getOptionPricingMode(option, group) === 'override' && getOptionPriceValue(option) > 0;
+    }));
+}
+
+/** `ownPriceItems`: ids of the items for which soldAtOwnPrice holds. */
+export function settlementAmounts(order: Order, storeId: string, rate: number, ownPriceItems: ReadonlySet<string> = new Set()) {
   if (order.orderStatus !== 'delivered' || order.paymentStatus !== 'paid' || !Number.isFinite(rate) || rate < 0 || rate > 100)
     throw new AdminError(409, 'التسوية للطلبات المسلّمة والمدفوعة فقط وبنسبة تعاقد صحيحة.');
   const items = order.items.filter(item => item.product.storeId === storeId);
@@ -17,16 +33,22 @@ export function settlementAmounts(order: Order, storeId: string, rate: number) {
   const basis = round(Math.max(0, netProducts - (snapshot?.includedTax || 0)));
   if (![gross, basis].every(Number.isFinite) || gross < 0) throw new AdminError(409, 'بيانات مالية غير صالحة؛ راجع الطلب.');
   // Items sold at an app price above the merchant's own price: Sangoub keeps
-  // the difference and the merchant gets their menu price. Older items with
-  // one price keep the percentage taken from the merchant's sales.
-  const markup = items.reduce((total, item) => {
-    const merchantPrice = item.product.merchantPrice;
-    return merchantPrice === undefined ? total : total + (item.product.price - merchantPrice) * item.quantity;
-  }, 0);
-  const singlePriced = items.reduce((total, item) => item.product.merchantPrice === undefined
-    ? total + (item.product.price + item.extraPrice) * item.quantity : total, 0);
-  const singleShare = itemTotal > 0 ? singlePriced / itemTotal : 0;
-  const commission = round(markup + (basis * singleShare * rate) / 100);
+  // the difference and the merchant gets their menu price. What was sold at the
+  // merchant's own price keeps the percentage taken from the merchant's sales:
+  // older items with one price, a size with its own price, and the add-ons.
+  let markup = 0;
+  let atMerchantPrice = 0;
+  for (const item of items) {
+    const { price, merchantPrice } = item.product;
+    if (merchantPrice === undefined || ownPriceItems.has(item.id)) {
+      atMerchantPrice += (price + item.extraPrice) * item.quantity;
+    } else {
+      markup += (price - merchantPrice) * item.quantity;
+      atMerchantPrice += item.extraPrice * item.quantity;
+    }
+  }
+  const share = itemTotal > 0 ? atMerchantPrice / itemTotal : 0;
+  const commission = round(markup + (basis * share * rate) / 100);
   return { orderId: order.id, gross, basis, commission, net: round(gross - commission), rate };
 }
 
@@ -53,7 +75,7 @@ export async function settlementAction(input: any, context: any) {
 
   const [{ data: store, error: storeError }, { data: rows, error: ordersError }] = await Promise.all([
     client.from('stores').select('id,name,commission_rate').eq('id', input.storeId).maybeSingle(),
-    client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,merchant_price,quantity,extra_price)')
+    client.from('orders').select('id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,merchant_price,quantity,extra_price,selected_options,product:products!order_items_product_id_fkey(options))')
       .in('id', input.orderIds),
   ]);
   if (storeError || ordersError) throw new AdminError(503, 'تعذر تحميل بيانات التسوية.');
@@ -71,7 +93,10 @@ export async function settlementAction(input: any, context: any) {
           ...(item.merchant_price == null ? {} : { merchantPrice: Number(item.merchant_price) }) },
       })),
     } as Order;
-    return settlementAmounts(order, input.storeId, rate);
+    const ownPriceItems = new Set<string>((row.order_items || [])
+      .filter((item: any) => soldAtOwnPrice(item.product?.options, item.selected_options, Number(item.extra_price) || 0))
+      .map((item: any) => item.id));
+    return settlementAmounts(order, input.storeId, rate, ownPriceItems);
   });
   const quote = {
     storeId: input.storeId, storeName: store.name, commissionRate: rate, allocations,

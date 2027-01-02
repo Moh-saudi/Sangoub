@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { settlementAmounts } from './settlements.ts';
+import { settlementAmounts, soldAtOwnPrice } from './settlements.ts';
 import type { Order } from '../src/types';
 
 const store = 'store-1';
@@ -26,11 +26,34 @@ test('the merchant gets their menu price and Sangoub the difference', () => {
   assert.equal(amounts.net, 90);
 });
 
-test('add-ons go to the merchant in full', () => {
+test('add-ons, sold at the merchant price, pay the percentage too', () => {
   const amounts = settlementAmounts(order([{ price: 49.5, merchantPrice: 45, quantity: 1, extraPrice: 10 }]), store, 10);
   assert.equal(amounts.gross, 59.5);
-  assert.equal(amounts.commission, 4.5);
-  assert.equal(amounts.net, 55);
+  assert.equal(amounts.commission, 5.5);
+  assert.equal(amounts.net, 54);
+});
+
+test('a size with its own price pays the percentage of that price', () => {
+  // Base 100, shown at 110; the customer pays the price of the size they choose.
+  for (const [paid, commission] of [[100, 10], [200, 20], [400, 40], [50, 5]]) {
+    const amounts = settlementAmounts(order([{ price: 110, merchantPrice: 100, quantity: 1, extraPrice: paid - 110 }]), store, 10, new Set(['item-0']));
+    assert.deepEqual([amounts.gross, amounts.commission, amounts.net], [paid, commission, paid - commission]);
+  }
+});
+
+test('a size costs its own price only when the option says so', () => {
+  const size = { title: 'size', type: 'radio', options: [
+    { name: 'kilo', price: 300, priceValue: 400, pricingMode: 'override' }, { name: 'large', price: 20, priceValue: 20, pricingMode: 'delta' },
+    { name: 'as is', price: 0, priceValue: 0, pricingMode: 'override' }] };
+  const addOns = { title: 'extra', type: 'checkbox', options: [{ name: 'tahini', price: 5, priceValue: 5, pricingMode: 'override' }] };
+  const options = [size, addOns];
+  assert.equal(soldAtOwnPrice(options, { size: 'kilo' }, 290), true);
+  assert.equal(soldAtOwnPrice(options, { size: 'large' }, 20), false);
+  assert.equal(soldAtOwnPrice(options, { size: 'as is' }, 0), false);
+  assert.equal(soldAtOwnPrice(options, { extra: 'tahini' }, 5), false);
+  // The product was deleted or its sizes changed since.
+  assert.equal(soldAtOwnPrice(null, { size: 'half' }, -10), true);
+  assert.equal(soldAtOwnPrice(null, {}, 0), false);
 });
 
 test('a single-priced item still pays the percentage from the merchant', () => {
