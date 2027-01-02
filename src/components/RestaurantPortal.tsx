@@ -1,3 +1,4 @@
+import { PortalNav, type PortalNavGroup } from "./PortalNav";
 import { CatalogManager } from "./CatalogManager";
 import { OffersManager } from "./OffersManager";
 import { UserManagement } from "./UserManagement";
@@ -87,6 +88,8 @@ import {
   Users,
   Settings,
   HelpCircle,
+  Contact,
+  ChartNoAxesColumn,
   AlertOctagon,
   Minus,
   Barcode,
@@ -656,43 +659,43 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
     { key: 'support', label: 'الدعم والمساعدة', icon: HelpCircle },
   ] as const;
 
-  const navigationGroups = [
-    {
-      title: "العمليات الفورية",
-      items: [
-        { key: "dashboard", label: "الرئيسية والمؤشرات", icon: LayoutDashboard },
-        { key: "kitchen", label: "استقبال وإدارة الطلبات", icon: ClipboardList },
-        { key: "orderHistory", label: "سجل الطلبات والأرشيف", icon: Archive },
-        { key: "radar", label: "تتبع المناديب والتوصيل", icon: Navigation },
-        ...(canManage ? [{ key: "storeCouriers", label: "طاقم العمل والورديات", icon: Users }] : []),
-      ],
-    },
-    {
-      title: "الكتالوج والمخزن",
-      items: [
-        { key: "menu", label: "المنتجات وقائمة الأسعار", icon: Package },
-        { key: "offers", label: "العروض والتخفيضات", icon: Tag },
-        { key: "inventory", label: "المخزون والجرد المتقدم", icon: Boxes },
-      ],
-    },
-    {
-      title: "المالية والأداء",
-      items: [
-        { key: "accounting", label: "التقارير والمبيعات", icon: TrendingUp },
-        { key: "payments", label: "كشف الحساب والتسويات", icon: Wallet },
-        ...(canSeeStaff ? [{ key: "staff", label: "أداء الموظفين", icon: Users }] : []),
-        { key: "reviews", label: "تقييمات العملاء", icon: Star },
-      ],
-    },
-    {
-      title: "الإدارة والنظام",
-      items: [
-        { key: "customers", label: "سجل العملاء", icon: Users },
-        { key: "settings", label: "إعدادات الفرع والتشغيل", icon: Settings },
-        { key: "support", label: "الدعم وغرفة العمليات", icon: HelpCircle },
-      ],
-    },
+  const navigationGroups: PortalNavGroup[] = [
+    { title: "تشغيل اليوم", items: [
+      { id: "dashboard", label: "الرئيسية", icon: LayoutDashboard },
+      { id: "kitchen", label: "الطلبات", icon: ClipboardList, count: activeKitchenOrders.length },
+      { id: "radar", label: "تتبع المناديب", icon: Navigation },
+      { id: "orderHistory", label: "سجل الطلبات", icon: Archive },
+    ] },
+    { title: "المنتجات والمخزون", items: [
+      { id: "menu", label: "المنتجات والأسعار", icon: Package },
+      { id: "offers", label: "العروض", icon: Tag },
+      { id: "inventory", label: "المخزون والجرد", icon: Boxes },
+    ] },
+    { title: "المالية", items: [
+      { id: "accounting", label: "المبيعات والتقارير", icon: TrendingUp },
+      { id: "payments", label: "كشف الحساب والتسويات", icon: Wallet },
+    ] },
+    { title: "العملاء", items: [
+      { id: "customers", label: "سجل العملاء", icon: Contact },
+      { id: "reviews", label: "تقييمات العملاء", icon: Star },
+    ] },
+    { title: "الفريق والمتجر", items: [
+      ...(canManage ? [{ id: "storeCouriers", label: "فريق العمل والورديات", icon: Users }] : []),
+      ...(canSeeStaff ? [{ id: "staff", label: "أداء الموظفين", icon: ChartNoAxesColumn }] : []),
+      { id: "settings", label: "إعدادات المتجر", icon: Settings },
+      { id: "support", label: "الدعم", icon: HelpCircle },
+    ] },
   ];
+  const navigationItems = navigationGroups.flatMap(group => group.items);
+  const sectionsNav = (afterSelect?: () => void) => (
+    <PortalNav
+      label="أقسام لوحة المتجر"
+      storageKey="sangoub-merchant-nav-folded"
+      groups={navigationGroups}
+      current={activeTab}
+      onSelect={id => { navigateSection(id); afterSelect?.(); }}
+    />
+  );
 
   const [inventoryFilter, setInventoryFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('all');
   const [inventorySearch, setInventorySearch] = useState('');
@@ -941,7 +944,7 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
             <div className="min-w-0">
               <h2 className="text-xs font-black text-slate-900 truncate">{userStore.name}</h2>
               <span className="text-[10px] text-slate-500 font-bold block truncate">
-                {navigationGroups.flatMap(g => g.items).find(i => i.key === activeTab)?.label || 'لوحة التاجر'}
+                {navigationItems.find(item => item.id === activeTab)?.label || 'لوحة التاجر'}
               </span>
             </div>
           </div>
@@ -955,69 +958,26 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           </button>
         </div>
 
-        {/* Horizontal Scrollable Pills for 1-Tap Switching */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
-          {navigationGroups.flatMap(g => g.items).map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.key;
-            const badgeCount = item.key === 'kitchen' ? activeKitchenOrders.length : undefined;
-
-            return (
+        {isMobileMenuOpen ? (
+          <div className="pt-2 border-t border-slate-100">
+            {sectionsNav(() => setIsMobileMenuOpen(false))}
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            {navigationItems.map(({ id, label, icon: Icon, count }) => (
               <button
-                key={item.key}
-                onClick={() => { navigateSection(item.key); setIsMobileMenuOpen(false); }}
-                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
-                  isActive
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                key={id}
+                type="button"
+                onClick={() => navigateSection(id)}
+                aria-current={activeTab === id ? "page" : undefined}
+                className={`shrink-0 min-h-11 flex items-center gap-2 px-3 rounded-xl text-[13px] font-semibold cursor-pointer ${
+                  activeTab === id ? "bg-[#fff0e7] text-[#b83f00]" : "bg-slate-100 text-slate-700"
                 }`}
               >
-                <Icon size={13} className={isActive ? "text-orange-400" : "text-slate-400"} />
-                <span>{item.label}</span>
-                {Boolean(badgeCount && badgeCount > 0) && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-orange-600 text-white text-[9px] font-black">
-                    {badgeCount}
-                  </span>
-                )}
+                <Icon size={17} aria-hidden="true" />
+                <span>{label}</span>
+                {Boolean(count) && <b className="portal-nav-count">{count}</b>}
               </button>
-            );
-          })}
-        </div>
-
-        {/* Mobile Drawer (When toggled) */}
-        {isMobileMenuOpen && (
-          <div className="pt-2 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
-            {navigationGroups.map((group) => (
-              <div key={group.title} className="space-y-1">
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">{group.title}</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.key;
-                    const badgeCount = item.key === 'kitchen' ? activeKitchenOrders.length : undefined;
-
-                    return (
-                      <button
-                        key={item.key}
-                        onClick={() => { navigateSection(item.key); setIsMobileMenuOpen(false); }}
-                        className={`flex items-center justify-between p-2 rounded-xl text-xs font-bold text-right transition-colors cursor-pointer ${
-                          isActive ? "bg-slate-900 text-white shadow-xs" : "bg-slate-50 text-slate-700 hover:bg-slate-100"
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Icon size={14} className={isActive ? "text-orange-400" : "text-slate-400"} />
-                          <span className="truncate">{item.label}</span>
-                        </div>
-                        {Boolean(badgeCount && badgeCount > 0) && (
-                          <span className="px-1.5 py-0.2 rounded-full bg-orange-600 text-white text-[9px] font-black shrink-0">
-                            {badgeCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             ))}
           </div>
         )}
@@ -1029,135 +989,56 @@ export const RestaurantPortal: React.FC<RestaurantPortalProps> = ({
           ════════════════════════════════════════════════════════════ */}
       <div className="flex flex-col md:flex-row gap-5 items-start">
         {/* 1. RIGHT SIDEBAR (Always on the right on md: 768px+) */}
-        <aside className="hidden md:block md:w-56 lg:w-60 bg-white rounded-2xl border border-slate-200 shrink-0 md:sticky md:top-[4.5rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto overflow-hidden overscroll-contain">
-          {/* Store Brand & Live Status */}
-          <div className="p-4 bg-gradient-to-b from-slate-50 to-white border-b border-slate-100">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200/80 flex items-center justify-center shrink-0 text-2xl shadow-2xs overflow-hidden">
+        <aside aria-label="قائمة المتجر" className="hidden md:flex flex-col md:w-60 lg:w-64 bg-white rounded-2xl border border-slate-200 shrink-0 md:sticky md:top-[4.5rem] md:max-h-[calc(100vh-5.5rem)] overflow-hidden">
+          <div className="p-3 border-b border-slate-200 shrink-0 space-y-3">
+            <div className="flex items-center gap-3 px-1">
+              <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
                 {activeLogo && (activeLogo.startsWith('http') || activeLogo.startsWith('data:') || activeLogo.startsWith('/')) ? (
-                  <img src={activeLogo} alt={userStore.name} className="w-full h-full object-contain p-1" />
+                  <img src={activeLogo} alt="" className="w-full h-full object-contain p-1" />
                 ) : (
                   <StoreIcon size={20} className="text-orange-600" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-[10px] font-black text-orange-600 uppercase tracking-wider block">بوابة الشريك المعتمد</span>
-                <h2 className="text-sm font-black text-slate-900 truncate" title={userStore.name}>
-                  {userStore.name}
-                </h2>
-                <p className="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
-                  <MapPin size={11} className="text-slate-400 shrink-0" />
-                  <span className="truncate">{userStore.locationInDistrict || userStore.address || "الموقع المعتمد للمتجر"}</span>
-                </p>
+                <h2 className="text-[15px] font-bold text-slate-900 truncate" title={userStore.name}>{userStore.name}</h2>
+                <p className="text-[12.5px] text-slate-500 truncate mb-0">{userStore.locationInDistrict || userStore.address || "الموقع غير مسجل"}</p>
               </div>
             </div>
-
-            {/* Store Status Toggle: Clean iOS switch with 3-state badge */}
-            <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-500">استقبال الطلبات:</span>
-                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                  userStore.status === "open"
-                    ? "bg-emerald-100 text-emerald-700"
-                    : userStore.status === "busy"
-                      ? "bg-amber-100 text-amber-800"
-                      : "bg-rose-100 text-rose-700"
-                }`}>
-                  {userStore.status === "open" ? "مفتوح" : userStore.status === "busy" ? "مشغول" : "مغلق"}
-                </span>
-              </div>
-              <button
-                type="button"
-                disabled={!canManage || !connected}
-                onClick={() => onToggleStoreStatus(userStore.id)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  userStore.status === "open"
-                    ? "bg-emerald-500"
-                    : userStore.status === "busy"
-                      ? "bg-amber-500"
-                      : "bg-slate-300"
-                }`}
-                title={
-                  userStore.status === "open"
-                    ? "مفتوح ويستقبل الطلبات - اضغط للإغلاق"
-                    : userStore.status === "busy"
-                      ? "مشغول مؤقتاً - اضغط للعودة لمفتوح"
-                      : "مغلق مؤقتاً - اضغط للفتح"
-                }
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                    userStore.status === "open"
-                      ? "-translate-x-5"
-                      : userStore.status === "busy"
-                        ? "-translate-x-2.5"
-                        : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </div>
-
-            {userStore.status === "closed" && (
-              <div className="mt-2.5 p-2 bg-rose-50 border border-rose-200/90 rounded-xl flex items-center justify-between text-rose-800">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                  <span className="text-[10px] font-bold">متوقف منذ:</span>
-                </div>
-                <span className="tabular-nums text-xs font-black text-rose-700" dir="ltr">
-                  {formatElapsed(elapsedSeconds)}
-                </span>
-              </div>
-            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={userStore.status === "open"}
+              className="store-switch"
+              data-state={userStore.status === "open" || userStore.status === "busy" ? userStore.status : "closed"}
+              disabled={!canManage || !connected}
+              onClick={() => onToggleStoreStatus(userStore.id)}
+              title={
+                userStore.status === "open"
+                  ? "مفتوح ويستقبل الطلبات - اضغط للإغلاق"
+                  : userStore.status === "busy"
+                    ? "مشغول مؤقتاً - اضغط للعودة لمفتوح"
+                    : "مغلق مؤقتاً - اضغط للفتح"
+              }
+            >
+              <span>
+                {userStore.status === "open" ? "يستقبل الطلبات" : userStore.status === "busy" ? "مشغول مؤقتًا" : "لا يستقبل الطلبات"}
+                {userStore.status === "closed" && <small>متوقف منذ <bdi dir="ltr">{formatElapsed(elapsedSeconds)}</bdi></small>}
+              </span>
+              <span className="store-switch-track" aria-hidden="true" />
+            </button>
           </div>
 
-          {/* Grouped Sidebar Navigation */}
-          <nav className="p-3 space-y-4">
-            {navigationGroups.map((group) => (
-              <div key={group.title} className="space-y-1">
-                <span className="px-3 text-[10px] font-black text-slate-400 tracking-wider uppercase block">
-                  {group.title}
-                </span>
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.key;
-                    const badgeCount = item.key === 'kitchen' ? activeKitchenOrders.length : undefined;
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 [scrollbar-width:thin]">
+            {sectionsNav()}
+          </div>
 
-                    return (
-                      <button
-                        key={item.key}
-                        onClick={() => navigateSection(item.key)}
-                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all text-right cursor-pointer ${
-                          isActive
-                            ? "bg-slate-900 text-white shadow-xs"
-                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Icon size={16} className={isActive ? "text-orange-400" : "text-slate-400"} />
-                          <span>{item.label}</span>
-                        </div>
-                        {Boolean(badgeCount && badgeCount > 0) && (
-                          <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black">
-                            {badgeCount} جديد
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          {/* Supervisor Footer */}
-          <div className="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
+          <div className="px-4 py-3 border-t border-slate-200 shrink-0 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <span className="text-[10px] text-slate-400 block font-bold">المشرف المسؤول:</span>
-              <span className="font-bold text-slate-700 truncate block text-[11px]">{currentProfile.fullName}</span>
+              <span className="text-[12px] text-slate-500 block">المشرف المسؤول</span>
+              <span className="text-[13.5px] font-semibold text-slate-800 truncate block">{currentProfile.fullName}</span>
             </div>
-            <span className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-black">
-              ★ {userStore.rating}
+            <span className="flex items-center gap-1 text-[13.5px] font-bold text-slate-800 tabular-nums" aria-label={`تقييم المتجر ${userStore.rating}`}>
+              <Star size={16} className="text-amber-500 fill-amber-500" aria-hidden="true" />{userStore.rating}
             </span>
           </div>
         </aside>

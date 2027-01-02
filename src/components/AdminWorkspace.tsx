@@ -26,34 +26,49 @@ import { AdminProductGalleryManager } from "./AdminProductGalleryManager";
 import { AdminServiceZonesManager } from "./AdminServiceZonesManager";
 import { AdminCourierAccounts } from "./AdminCourierAccounts";
 import { CallCenterWorkspace } from "./CallCenterWorkspace";
-import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon, Headset, HandCoins } from "lucide-react";
+import { LayoutDashboard, ChefHat, ClipboardList, ChevronLeft, Menu, X, ArrowUpRight, Radio, MapPin, ScrollText, UserRoundCog, PanelRightClose, PanelRightOpen, Store as StoreIcon, Package, Tag, TicketPercent, Handshake, Briefcase, PanelsTopLeft, Bike, Banknote, Bell, FolderTree, Gauge, Users, Image as ImageIcon, Headset, HandCoins, ShoppingBasket, ChartNoAxesColumn } from "lucide-react";
+import { PortalNav, type PortalNavGroup } from "./PortalNav";
 
-const sections = [
-  { id: "operations", group: "التشغيل اليومي", label: "مركز العمليات", hint: "ملخص اليوم ومؤشرات التشغيل", icon: LayoutDashboard },
-  { id: "call-center", label: "الكول سنتر والمتابعة", hint: "المكالمة الأولى والثانية والواتساب", icon: Headset },
-  { id: "couriers-map", label: "خريطة المناديب الحية", hint: "تتبع مواقع المناديب والطلبات النشطة", icon: Bike },
-  { id: "courier-accounts", label: "حسابات المناديب", hint: "الكاش مع المناديب والتسويات وعمولة التوصيل", icon: HandCoins },
-  { id: "fleet-intelligence", label: "مؤشرات الأسطول والمناديب", hint: "المتصدرون ومعدل الكيلومتر والإنتاجية", icon: Gauge },
-  { id: "finance", label: "التقارير المالية والمتاجر", hint: "الإيرادات والعمولات وتسوية الشركاء", icon: Banknote },
-  { id: "sangoub", label: "طلبات سنجوب", hint: "فطار وسوبرماركت الموقع", icon: ClipboardList },
-  { id: "orders", label: "الطلبات", hint: "المتابعة وتعيين المندوب", icon: ClipboardList },
-  { id: "kitchen", label: "متابعة التحضير", hint: "جاهزية المطاعم والسوبر ماركت", icon: ChefHat },
-  { id: "stores", group: "المتاجر والمنتجات", label: "المتاجر", hint: "البيانات والتوافر والتوصيل", icon: StoreIcon },
-  { id: "categories", label: "شجرة الأقسام والتصنيفات", hint: "الهيكل الهرمي للأقسام ومطابقة الـ POS", icon: FolderTree },
-  { id: "products", label: "المنتجات", hint: "المنيو والأسعار والصور", icon: Package },
-  { id: "product-gallery", label: "معرض صور الأصناف", hint: "مكتبة صور المنتجات المشتركة لجميع التجار", icon: ImageIcon },
-  { id: "notifications", group: "التسويق", label: "مركز الإشعارات الموحد", hint: "إرسال وتتبع إشعارات الموبايل والويب", icon: Bell },
-  { id: "offers", label: "عروض المنتجات", hint: "المنتجات المخفّضة على الموقع", icon: Tag },
-  { id: "visitors", label: "الزوار والتحليلات", hint: "الزيارات، المنصات، التحويل ومصادر الحملات", icon: LayoutDashboard },
-  { id: "content", label: "واجهة التطبيق والحملات", hint: "الأقسام والسلايدر والتشغيل", icon: PanelsTopLeft },
-  { id: "service-zones", label: "مناطق التغطية والخريطة", hint: "تقييد نطاق التوصيل على الخريطة", icon: MapPin },
-  { id: "coupons", label: "أكواد الخصم", hint: "قسائم خصم الطلبات", icon: TicketPercent },
-  { id: "users", group: "الحسابات والتشغيل", label: "الحسابات", hint: "المناديب والمتاجر والعملاء والإدارة", icon: UserRoundCog },
-  { id: "partners", label: "طلبات الشراكة", hint: "انضمام المتاجر والتعاقد", icon: Handshake },
-  { id: "jobs", label: "طلبات التوظيف", hint: "المتقدمون والمقابلات", icon: Briefcase },
-  { id: "customer-intelligence", group: "الرقابة", label: "تحليلات العملاء والأسعار", hint: "كبار العملاء (VIP) ومتابعة الأسعار ودوران المخزون", icon: Users },
-  { id: "audit", label: "سجل التدقيق", hint: "التغييرات والمنفّذون", icon: ScrollText },
+// What is opened all day comes first; the rest waits folded under its title.
+const navigation: PortalNavGroup[] = [
+  { title: "التشغيل اليومي", items: [
+    { id: "operations", label: "مركز العمليات", icon: LayoutDashboard },
+    { id: "orders", label: "الطلبات", icon: ClipboardList },
+    { id: "sangoub", label: "طلبات سنجوب", icon: ShoppingBasket },
+    { id: "kitchen", label: "متابعة التحضير", icon: ChefHat },
+    { id: "call-center", label: "الكول سنتر", icon: Headset },
+  ] },
+  { title: "المناديب والتوصيل", items: [
+    { id: "couriers-map", label: "خريطة المناديب", icon: Bike },
+    { id: "courier-accounts", label: "حسابات المناديب", icon: HandCoins },
+    { id: "fleet-intelligence", label: "أداء المناديب", icon: Gauge },
+    { id: "service-zones", label: "مناطق التوصيل", icon: MapPin },
+  ] },
+  { title: "المتاجر والمنتجات", items: [
+    { id: "stores", label: "المتاجر", icon: StoreIcon },
+    { id: "products", label: "المنتجات", icon: Package },
+    { id: "categories", label: "الأقسام والتصنيفات", icon: FolderTree },
+    { id: "product-gallery", label: "معرض الصور", icon: ImageIcon },
+    { id: "partners", label: "طلبات الشراكة", icon: Handshake },
+  ] },
+  { title: "التسويق", items: [
+    { id: "offers", label: "عروض المنتجات", icon: Tag },
+    { id: "coupons", label: "أكواد الخصم", icon: TicketPercent },
+    { id: "notifications", label: "الإشعارات", icon: Bell },
+    { id: "content", label: "واجهة التطبيق والحملات", icon: PanelsTopLeft },
+  ] },
+  { title: "المالية والتحليلات", items: [
+    { id: "finance", label: "التقارير المالية", icon: Banknote },
+    { id: "customer-intelligence", label: "تحليلات العملاء والأسعار", icon: Users },
+    { id: "visitors", label: "زوار الموقع", icon: ChartNoAxesColumn },
+  ] },
+  { title: "الإدارة", items: [
+    { id: "users", label: "الحسابات", icon: UserRoundCog },
+    { id: "jobs", label: "طلبات التوظيف", icon: Briefcase },
+    { id: "audit", label: "سجل التدقيق", icon: ScrollText },
+  ] },
 ];
+const sections = navigation.flatMap(group => group.items);
 
 const legacySections: Record<string, string> = { management: "orders", catalog: "products", settings: "users" };
 
@@ -179,6 +194,7 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
   const current = sections.find(section => section.id === tab)!;
   const pending = orders.filter(order => order.orderStatus === "received").length;
   const pendingOffersCount = products.filter(product => product.offerStatus === "pending_approval").length;
+  const waiting: Record<string, number> = { orders: pending, offers: pendingOffersCount, jobs: pendingJobsCount };
 
   useEffect(() => {
     if (currentUser?.staffDuty && window.location.pathname === "/admin") {
@@ -237,29 +253,23 @@ export function AdminWorkspace({ orders, stores, products, couriers, staff, coup
             <X size={18} />
           </button>
         </div>
-        <nav aria-label="أقسام إدارة التشغيل">
-          {sections.map(({ id, label, hint, group, icon: Icon }) => (
-            <div key={id} className="admin-nav-item">
-              {group && <p className="admin-nav-group">{group}</p>}
-              <button
-                title={label}
-                aria-label={label}
-                aria-pressed={id === tab}
-                aria-current={id === tab ? "page" : undefined}
-                onClick={() => navigate(id)}
-              >
-                <Icon size={20} />
-                <span><strong>{label}</strong><small>{hint}</small></span>
-                {id === "orders" && pending > 0 ? <b className="admin-nav-count">{pending}</b> : id === "offers" && pendingOffersCount > 0 ? <b className="admin-nav-count">{pendingOffersCount}</b> : id === "jobs" && pendingJobsCount > 0 ? <b className="admin-nav-count">{pendingJobsCount}</b> : id === tab ? <ChevronLeft size={15} /> : null}
-              </button>
-            </div>
-          ))}
-        </nav>
-        <div className="admin-sidebar-location"><MapPin size={17} /><div><strong>منصة سنجوب</strong><small>إدارة التجارة والتوصيل السريع</small></div></div>
-        <a className="admin-public-link" href="/">عرض الموقع الرئيسي <ArrowUpRight size={16} /></a>
-        <div className={`admin-connection ${connected ? "is-connected" : ""}`} role="status">
-          <Radio size={16} />
-          <span>{connected ? "متصل بالطلبات الحية" : "جارٍ تأكيد اتصال الطلبات"}</span>
+        <div className="admin-sidebar-scroll">
+          <PortalNav
+            label="أقسام إدارة التشغيل"
+            storageKey="sangoub-admin-nav-folded"
+            groups={navigation.map(group => ({ ...group, items: group.items.map(item => ({ ...item, count: waiting[item.id] })) }))}
+            startFolded={navigation.slice(3).map(group => group.title)}
+            current={tab}
+            iconsOnly={collapsed && !menuOpen}
+            onSelect={navigate}
+          />
+        </div>
+        <div className="admin-sidebar-foot">
+          <div className={`admin-connection ${connected ? "is-connected" : ""}`} role="status" title={connected ? "متصل بالطلبات الحية" : "جارٍ تأكيد اتصال الطلبات"}>
+            <Radio size={18} aria-hidden="true" />
+            <span>{connected ? "متصل بالطلبات الحية" : "جارٍ تأكيد اتصال الطلبات"}</span>
+          </div>
+          <a className="admin-public-link" href="/" title="عرض الموقع"><ArrowUpRight size={18} aria-hidden="true" /><span>عرض الموقع</span></a>
         </div>
       </aside>
       <main className="admin-content" id="admin-content" tabIndex={-1}>

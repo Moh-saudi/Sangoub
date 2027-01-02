@@ -1,0 +1,48 @@
+/* The sections list of the administration and the partners' dashboard. */
+.portal-nav { display: flex; flex-direction: column; gap: 10px; font-family: var(--font-heading); }
+.portal-nav ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.portal-nav button { display: flex; align-items: center; width: 100%; border: 0; text-align: start; font-family: inherit; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.portal-nav button:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.portal-nav button > span { flex: 1; min-width: 0; }
+
+.portal-nav .portal-nav-title { gap: 8px; min-height: 32px; padding: 4px 12px; border-radius: 8px; background: transparent; color: var(--color-muted); font-size: 12.5px; font-weight: 600; line-height: 1.5; }
+.portal-nav .portal-nav-title:hover { color: var(--color-ink); }
+.portal-nav-title > svg { flex-shrink: 0; transition: transform .18s ease-out; }
+.portal-nav-title[aria-expanded=false] > svg { transform: rotate(90deg); }
+
+.portal-nav .portal-nav-item { gap: 12px; min-height: 40px; padding: 6px 12px; border-radius: 10px; background: transparent; color: #334155; font-size: 14px; font-weight: 600; line-height: 1.5; }
+.portal-nav-item > svg { flex-shrink: 0; color: var(--color-muted); }
+.portal-nav .portal-nav-item:hover { background: #F1F5F9; color: var(--color-ink); }
+.portal-nav .portal-nav-item[aria-current=page] { background: var(--color-primary-soft); color: var(--color-primary-hover); font-weight: 700; }
+.portal-nav-item[aria-current=page] > svg { color: inherit; }
+
+.portal-nav-count { flex-shrink: 0; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--color-primary-hover); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* Icons alone: a line stands for the title of each group. */
+.portal-nav.is-icons { gap: 8px; }
+.portal-nav.is-icons .portal-nav-group + .portal-nav-group { padding-top: 8px; border-top: 1px solid var(--color-line); }
+.portal-nav.is-icons .portal-nav-item { position: relative; justify-content: center; padding: 6px; }
+.portal-nav.is-icons .portal-nav-item > span { display: none; }
+.portal-nav.is-icons .portal-nav-count { position: absolute; top: 2px; inset-inline-end: 4px; min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px; }
+
+/* Under the partner's store name: whether the store takes orders. */
+.store-switch { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 12px; font-family: var(--font-heading); font-size: 13.5px; font-weight: 700; text-align: start; cursor: pointer; background: #ECFDF5; color: #047857; }
+.store-switch:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.store-switch[data-state=busy] { background: #FFFBEB; color: #92400E; }
+.store-switch[data-state=closed] { background: #FFF1F2; color: #BE123C; }
+.store-switch > span:first-child { flex: 1; min-width: 0; }
+.store-switch small { display: block; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.store-switch-track { flex-shrink: 0; width: 42px; height: 24px; padding: 3px; border-radius: 12px; background: #94A3B8; }
+.store-switch-track::after { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .18s ease-out; }
+.store-switch[data-state=open] .store-switch-track { background: #047857; }
+.store-switch[data-state=open] .store-switch-track::after { transform: translateX(-18px); }
+.store-switch[data-state=busy] .store-switch-track { background: #B45309; }
+.store-switch[data-state=busy] .store-switch-track::after { transform: translateX(-9px); }
+
+@media (max-width: 800px) {
+  .portal-nav .portal-nav-title { min-height: 44px; font-size: 13.5px; }
+  .portal-nav .portal-nav-item { min-height: 46px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-nav button, .portal-nav-title > svg, .store-switch-track::after { transition: none; }
+}
