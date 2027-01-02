@@ -195,3 +195,6 @@ When preparing the next iOS / TestFlight release:
     - Apply the migration before the server is merged.
 25. **Smaller text for the cashier and the courier (added after iOS build `52`, needs the next build):**
     - The work sizes in `design/tokens.dart` are now 12, 13, 14, 15, 17 and 20 (were 13, 15, 16, 18, 20 and 24), and text grows by 15% at most on a phone set to large text (was 30%), so it does not outgrow the cards.
+26. **The switch on the courier's home is the real one (added after iOS build `52`, needs the next build):**
+    - It could not be pressed with an order in hand, nor by a store's courier on duty, and turning it off left the courier on duty. It now saves the same state as the switch in the account (`off_duty`), at any time; off means no new orders until it is on again.
+    - `20270105090000_dispatch_timing_and_missed.sql` was applied to production on `2027-01-02`.

@@ -165,87 +165,91 @@ class _Duty {
     required this.on,
     required this.title,
     required this.text,
-    required this.switchKey,
+    required this.waiting,
     this.busy = false,
     this.problem,
-    this.change,
+    required this.change,
   });
 
   final bool on;
   final bool busy;
   final String title;
   final String text;
-  final String switchKey;
+
+  /// What is said where the orders will be, while on.
+  final String waiting;
   final String? problem;
 
-  /// Null while it cannot be changed here.
-  final ValueChanged<bool>? change;
+  final ValueChanged<bool> change;
 
+  /// The same state as the switch in the account: off means off duty, and no
+  /// new order reaches the courier until it is on again.
   static _Duty of(BuildContext context, CourierController controller) {
     final ownStore = controller.profile?.storeCourier ?? false;
     final off = controller.offDuty;
-    final blocked = !controller.nearbyEnabled;
-    final problem = !ownStore || off ? controller.error : null;
+    final busy = controller.switching || controller.changingDuty;
+
+    _Duty duty({
+      required bool on,
+      required String title,
+      required String text,
+      String waiting = 'لا توجد طلبات الآن',
+    }) => _Duty(
+      on: on,
+      title: title,
+      text: text,
+      waiting: waiting,
+      busy: busy,
+      problem: controller.error,
+      change: (on) => changeDuty(context, controller, on),
+    );
+
+    if (controller.hasActiveTask) {
+      return duty(
+        on: !off,
+        title: 'لديك طلب جارٍ',
+        text: off
+            ? 'أكمل طلبك. لن تصلك طلبات جديدة بعده.'
+            : 'تصلك الطلبات الجديدة بعد التسليم.',
+      );
+    }
+    if (off) {
+      return duty(
+        on: false,
+        title: 'أنت خارج الخدمة',
+        text: ownStore ? 'يظهر للمتجر أنك غير متاح.' : 'لن تصلك طلبات جديدة.',
+      );
+    }
     if (controller.available) {
-      return _Duty(
+      return duty(
         on: true,
         title: 'أنت متصل',
         text: controller.lastShared == null
             ? 'جارٍ تحديد موقعك...'
             : 'آخر تحديث للموقع ${courierClock(controller.lastShared!)}',
-        switchKey: 'courier-available',
-        busy: controller.switching,
-        problem: problem,
-        change: (_) => controller.setAvailable(false),
+        waiting: 'جارٍ البحث عن طلبات قريبة',
       );
     }
-    if (controller.hasActiveTask) {
-      return _Duty(
-        on: !off,
-        title: 'لديك طلب جارٍ',
-        text: 'تصلك الطلبات الجديدة بعد التسليم.',
-        switchKey: 'courier-available',
-        problem: problem,
-      );
-    }
-    if (ownStore && !off) {
-      return const _Duty(
+    if (ownStore) {
+      return duty(
         on: true,
         title: 'أنت في الخدمة',
         text: 'تصلك طلبات متجرك تلقائيًا.',
-        switchKey: 'courier-available',
       );
     }
-    if (ownStore || off && blocked) {
-      return _Duty(
-        on: false,
-        title: 'أنت خارج الخدمة',
-        text: ownStore ? 'يظهر للمتجر أنك غير متاح.' : 'لن تصلك طلبات جديدة.',
-        switchKey: 'courier-start-work',
-        busy: controller.changingDuty,
-        problem: problem,
-        change: (_) => controller.setWorking(true),
-      );
-    }
-    if (blocked) {
-      return _Duty(
-        on: false,
+    if (!controller.nearbyEnabled) {
+      return duty(
+        on: controller.record != null,
         title: 'الطلبات القريبة متوقفة',
         text: 'أوقفتها الإدارة مؤقتًا. تصلك الطلبات المسندة إليك.',
-        switchKey: 'courier-available',
-        problem: problem,
       );
     }
-    return _Duty(
+    return duty(
       on: false,
       title: 'أنت غير متصل',
       text: controller.switching
           ? 'جارٍ تحديد موقعك...'
-          : 'لن تصلك طلبات توصيل.',
-      switchKey: 'courier-available',
-      busy: controller.switching,
-      problem: problem,
-      change: (_) => startReceiving(context, controller),
+          : 'فعّل المفتاح لتصلك الطلبات القريبة.',
     );
   }
 }
@@ -286,7 +290,7 @@ class _DutyRow extends StatelessWidget {
               KeyedSubtree(
                 key: const ValueKey('courier-duty-switch'),
                 child: DutySwitch(
-                  key: ValueKey(duty.switchKey),
+                  key: const ValueKey('courier-available'),
                   on: duty.on,
                   busy: duty.busy,
                   label: duty.on ? 'إيقاف استقبال الطلبات' : 'استقبال الطلبات',
@@ -414,9 +418,7 @@ class _Waiting extends StatelessWidget {
                   ),
                   const SizedBox(height: Gap.xs),
                   Text(
-                    duty.on
-                        ? 'جارٍ البحث عن طلبات قريبة'
-                        : 'فعّل الاتصال لاستقبال الطلبات',
+                    duty.on ? duty.waiting : 'فعّل الاتصال لاستقبال الطلبات',
                     style: context.type.title(),
                   ),
                   Text(
@@ -935,6 +937,21 @@ class _RouteStops extends StatelessWidget {
 }
 
 const _batteryTipKey = 'courier_battery_tip_shown_v1';
+
+/// Starts or stops the courier's work, from the home and from the account.
+Future<void> changeDuty(
+  BuildContext context,
+  CourierController controller,
+  bool on,
+) async {
+  final nearby =
+      controller.nearbyEnabled && !(controller.profile?.storeCourier ?? false);
+  if (on && nearby) {
+    await startReceiving(context, controller);
+  } else {
+    await controller.setWorking(on);
+  }
+}
 
 /// Starts nearby requests. The first time on Android, tells the courier to
 /// let Sangoub run without battery limits: otherwise the phone may stop the

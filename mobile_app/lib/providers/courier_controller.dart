@@ -520,6 +520,9 @@ class CourierController extends ChangeNotifier {
     }
     if (_switching || value == _available) return;
     if (value && _offDuty && !await setWorking(true)) return;
+    // With an order in hand the choice is kept, and nearby requests start
+    // once it is delivered.
+    if (value && hasActiveTask) return;
     _switching = true;
     _error = null;
     notifyListeners();

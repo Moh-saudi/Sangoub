@@ -39,9 +39,13 @@ class _Courier extends Fake with ChangeNotifier implements AuthProvider {
 String? _avatar;
 
 class _Profiles extends CourierProfileStore {
+  _Profiles({this.storeId});
+  final String? storeId;
+
   @override
   Future<CourierProfile?> load() async => CourierProfile(
     fullName: 'أيمن سعيد',
+    storeId: storeId,
     phone: '01012345678',
     courierStatus: 'active',
     avatarUrl: _avatar,
@@ -170,6 +174,7 @@ class _Server {
   List<Map<String, dynamic>> tasks = [];
   List<Map<String, dynamic>> requests = [];
   Map<String, dynamic>? delivered;
+  bool offDuty = false;
   Map<String, dynamic> missed = {'count': 0, 'net': 0};
 
   CourierService service() => CourierService(
@@ -177,6 +182,7 @@ class _Server {
     client: MockClient((request) async {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       if (body['action'] == 'deliver') delivered = body;
+      if (body['action'] == 'courier-duty') offDuty = body['working'] != true;
       final Object reply = switch (body['action']) {
         'portal-active' => {'items': tasks},
         'courier-dispatch-inbox' => {'enabled': true, 'requests': requests},
@@ -216,7 +222,7 @@ class _Server {
           'commissionPercent': 15,
           'cashLimit': 1500,
           'blocked': false,
-          'offDuty': false,
+          'offDuty': offDuty,
           'nationalId': '29501011234567',
           'drugTestStatus': 'passed',
           'entries': [
@@ -509,6 +515,60 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await close(tester, controller);
   }, skip: !_shots);
+
+  for (final (who, profiles) in [
+    ('Sangoub', _Profiles()),
+    ('a store', _Profiles(storeId: 's1')),
+  ]) {
+    testWidgets('a courier of $who stops and starts work with an order in '
+        'hand, and the account says the same', (tester) async {
+      final server = _Server()..tasks = [_order('o1', 'SG-1')];
+      final controller = await open(
+        tester,
+        server,
+        ready: CourierController(
+          service: server.service(),
+          profiles: profiles,
+          wantedAvailable: () async => false,
+          rememberAvailable: (_) async {},
+        ),
+      );
+      final button = find.byKey(const ValueKey('courier-available'));
+      DutySwitch shown() => tester.widget<DutySwitch>(button);
+      bool inAccount() => tester
+          .widget<AppSwitchRow>(
+            find.byKey(
+              const ValueKey('courier-setting-work'),
+              skipOffstage: false,
+            ),
+          )
+          .value;
+      Future<void> section(int index) async {
+        await tester.tap(find.byKey(ValueKey('courier-section-$index')));
+        await settle(tester);
+      }
+
+      expect(shown().on, isTrue);
+      await tester.tap(button);
+      await settle(tester);
+      expect(server.offDuty, isTrue);
+      expect(shown().on, isFalse);
+      expect(find.text('أكمل طلبك. لن تصلك طلبات جديدة بعده.'), findsOneWidget);
+      await _shot(tester, 'duty_off_with_order');
+      await section(3);
+      expect(inAccount(), isFalse);
+
+      await section(0);
+      await tester.tap(button);
+      await settle(tester);
+      expect(server.offDuty, isFalse);
+      expect(shown().on, isTrue);
+      expect(controller.available, isFalse);
+      await section(3);
+      expect(inAccount(), isTrue);
+      await close(tester, controller);
+    });
+  }
 
   testWidgets('on a phone set to large text the words fit their cards', (
     tester,
