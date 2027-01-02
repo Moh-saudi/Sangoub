@@ -1,7 +1,7 @@
 import type { Message } from 'firebase-admin/messaging';
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { firebaseMessagingService } from './firebaseAdmin.ts';
-import { appClosesOffers, offerCollapseId } from './customerNotificationDelivery.ts';
+import { appClosesOffers, offerCollapseId, phonesByLastUse } from './customerNotificationDelivery.ts';
 
 type Client = ReturnType<typeof supabaseAdminClient>;
 
@@ -46,11 +46,11 @@ export function closedOffers(rows: OfferRow[], orderId: string): ClosedOffer[] {
 
 export function closedOfferText(number: string, reason: CloseReason): { title: string; body: string } {
   return reason === 'cancelled'
-    ? { title: `الطلب #${number} اتلغى`, body: 'مش محتاج تعمل حاجة. هنبلغك بأول طلب جديد قريب منك.' }
-    : { title: `الطلب #${number} اتاخد`, body: 'مندوب تاني سبقك. هنبلغك بأول طلب جديد قريب منك.' };
+    ? { title: `الطلب #${number} أُلغي`, body: 'لا يلزمك أي إجراء. سنخبرك بأول طلب جديد قريب منك.' }
+    : { title: `الطلب #${number} قبله مندوب آخر`, body: 'سنخبرك بأول طلب جديد قريب منك.' };
 }
 
-interface Device { user_id: string; token: string; platform: string; muted: boolean | null }
+interface Device { user_id: string; token: string; platform: string; muted: boolean | null; last_seen_at?: string | null }
 
 /**
  * The silent message that ends an offer on one phone, or null when that
@@ -105,7 +105,7 @@ export async function notifyOfferClosed(client: Client, orderId: string, reason:
       .in('courier_id', couriers).in('status', live).gt('expires_at', now),
     client.from('orders').select('order_number').eq('id', orderId).maybeSingle(),
     client.from('courier_presence').select('courier_id,app_version').in('courier_id', couriers),
-    client.from('notification_devices').select('user_id,token,platform,muted').eq('enabled', true).in('user_id', couriers),
+    client.from('notification_devices').select('user_id,token,platform,muted,last_seen_at').eq('enabled', true).in('user_id', couriers),
   ]);
   const failed = requests.error || order.error || devices.error;
   if (failed) throw failed;
@@ -113,7 +113,8 @@ export async function notifyOfferClosed(client: Client, orderId: string, reason:
   const offers = new Map(closedOffers((requests.data || []) as unknown as OfferRow[], orderId).map(offer => [offer.courierId, offer]));
   const versions = new Map((presence.data || []).map((row: any) => [row.courier_id as string, row.app_version]));
   const named = { id: orderId, number: String(order.data?.order_number || orderId.slice(0, 8)) };
-  const messages = ((devices.data || []) as Device[]).flatMap(device => {
+  // The offer went to the phone last used, so its end does too.
+  const messages = phonesByLastUse((devices.data || []) as Device[]).flatMap(([device]) => {
     const offer = offers.get(device.user_id);
     const message = offer && closedOfferMessage(device, offer, named, reason, appClosesOffers(versions.get(device.user_id)));
     return message ? [message] : [];

@@ -150,6 +150,7 @@ class CourierHomeScreenState extends State<CourierHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_controller.refreshTasks());
+      unawaited(_controller.refreshMissed());
       if (_pushReady == false) unawaited(_checkPush());
     }
   }

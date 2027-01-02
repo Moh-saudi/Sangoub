@@ -64,7 +64,7 @@ export async function notifyItemsRemoved(
   if (!change.customerId) return;
   await sendPushToUsers([change.customerId], {
     title: `اتعدّل طلبك #${change.orderNumber}`,
-    body: `شلنا اللي مش موجود: ${change.names}. الإجمالي الجديد ${change.total} ج.م.`,
+    body: `حُذفت الأصناف غير المتوفرة: ${change.names}. الإجمالي الجديد ${change.total} ج.م.`,
     type: 'operational', targetScreen: 'track', targetId: orderId, data: { orderId },
   });
 }

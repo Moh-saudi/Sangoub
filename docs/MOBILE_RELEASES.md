@@ -8,6 +8,7 @@ This file is the single source of truth for mobile release versions, locally bui
 
 | Version | Build | Base Commit | Android Status | iOS Status | Notes |
 | --- | --- | --- | --- | --- | --- |
+| `1.0.14+52` | `52` | `11677f2` | Not built | TestFlight upload workflow succeeded (2027-01-02) | Courier and cashier homes, guides, standard wording. See notes 22 and 23 |
 | `1.0.14+51` | `51` | `5d67c4c` | Not built | TestFlight upload workflow succeeded (2027-01-02) | Support buttons, courier order on a full map. See notes 20 and 21 |
 | `1.0.14+50` | `50` | `main` before note 20 | Not built | TestFlight upload | Dock, courier picker map, icons. See note 19 |
 | `1.0.14+49` | `49` | `main` after the courier redesign | Not built | TestFlight upload, build number given to the workflow (`pubspec.yaml` stays at `47`) | Cashier and courier on the shared design. See note 18 |
@@ -188,3 +189,7 @@ When preparing the next iOS / TestFlight release:
     - The store's name and, under it, how many orders need the cashier now stand on the dark top with the Sangoub squirrel (`store_hero.dart`). Going down the list or to another stage folds it, so the orders keep their room.
     - A new order slides in above the open page on a light strip. The question mark and «حسابي» open a guide of five steps.
     - Cashier wording is standard Arabic: سجل العمل, قيد التجهيز, غير متوفر, رمز, المتجر.
+24. **Dispatch notifications, and what a courier missed (added after iOS build `52`; needs the next build, the server of the same commit and migration `20270105090000_dispatch_timing_and_missed.sql`):**
+    - Server and database only, for every installed app: reminders after 30 s (phones that ring once), 1.5 min and 4 min; the store is told after 1 min; an offer stays open during the whole search; a courier who starts receiving gets the waiting orders at once; a courier far away in the last 12 h is not asked; offers go to the phone last used.
+    - Needs the next build: the card on the courier home with the orders and earnings missed while away (`courier-missed`).
+    - Apply the migration before the server is merged.

@@ -33,14 +33,14 @@ test('each phone gets a message it can act on, and never a sound', () => {
   const android: any = closedOfferMessage(device('android'), offer, order, 'taken', true);
   assert.equal(android.notification, undefined, 'the app itself stops the ringing');
   assert.equal(android.android.priority, 'high');
-  assert.equal(android.data.title, 'الطلب #77 اتاخد');
+  assert.equal(android.data.title, 'الطلب #77 قبله مندوب آخر');
   assert.deepEqual([android.data.requestIds, android.data.orderIds, android.data.keepRinging], ['r1', 'o1', undefined]);
   assert.equal(closedOfferMessage(device('android'), offer, order, 'taken', false), null, 'an older app is left alone');
   const busy: any = closedOfferMessage(device('android'), { ...offer, stillOffered: true }, order, 'taken', true);
   assert.deepEqual([busy.data.keepRinging, busy.android.priority], ['1', 'normal']);
 
   const iphone: any = closedOfferMessage(device('ios'), offer, order, 'cancelled', false);
-  assert.equal(iphone.notification.title, 'الطلب #77 اتلغى');
+  assert.equal(iphone.notification.title, 'الطلب #77 أُلغي');
   assert.equal(iphone.apns.payload.aps.sound, undefined);
   const first: any = withCollapseId(customerNotificationDelivery('operational', 'courier-tasks'), 'offer-o1');
   assert.equal(iphone.apns.headers['apns-collapse-id'], first.apns.headers['apns-collapse-id'], 'it replaces the offer');

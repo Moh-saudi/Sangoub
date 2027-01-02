@@ -20,6 +20,7 @@ import type { PagesRequestContext } from './functions/api/_express.ts';
 import { withSecurityHeaders } from './src/security-headers.ts';
 import { supabaseAdminClient } from './server/supabaseAdmin.ts';
 import { runDispatchSweep } from './server/dispatchSweep.ts';
+import { tellMissed } from './server/courierMissed.ts';
 
 type Env = NonNullable<PagesRequestContext['env']> & {
   CATALOG_IMAGES: Parameters<typeof catalogImages>[0]['env']['CATALOG_IMAGES'];
@@ -72,7 +73,10 @@ export default {
   async scheduled(_event: unknown, _env: Env, execution?: { waitUntil(task: Promise<unknown>): void }): Promise<void> {
     const sweep = runDispatchSweep(supabaseAdminClient())
       .catch(error => console.warn('Dispatch sweep failed:', error?.message || error));
-    if (execution) execution.waitUntil(sweep);
-    await sweep;
+    const missed = tellMissed(supabaseAdminClient())
+      .catch(error => console.warn('Missed orders messages failed:', error?.message || error));
+    const work = Promise.all([sweep, missed]);
+    if (execution) execution.waitUntil(work);
+    await work;
   },
 };

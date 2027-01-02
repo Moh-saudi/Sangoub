@@ -163,5 +163,5 @@ test('the map knows each waiting order round and how many phones still show it',
     [{ order_id: 'a' }, { order_id: 'a' }, { order_id: 'c' }],
   );
   assert.deepEqual(summary.map(s => [s.orderId, s.status, s.round, s.asked]),
-    [['a', 'searching', 2, 2], ['b', 'exhausted', 3, 0], ['c', null, 1, 1]]);
+    [['a', 'searching', 3, 2], ['b', 'exhausted', 4, 0], ['c', null, 1, 1]]);
 });

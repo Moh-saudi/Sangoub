@@ -48,7 +48,7 @@ export function billWithout(order: any, storeId: string, removed: number, percen
 /** Works out the new bill and, unless it is only a preview, saves it. */
 export async function removeMissingItems(input: any, actorId: string) {
   const ids: string[] = Array.isArray(input.itemIds) ? [...new Set<string>(input.itemIds.map(String))] : [];
-  if (!ids.length || ids.length > 50) throw new AdminError(400, 'اختار الأصناف اللي هتتحذف.');
+  if (!ids.length || ids.length > 50) throw new AdminError(400, 'اختر الأصناف المطلوب حذفها.');
   const client = supabaseAdminClient();
   const [{ data: order, error }, { data: ticket, error: ticketError }] = await Promise.all([
     client.from('orders').select('*').eq('id', input.orderId).maybeSingle(),

@@ -170,6 +170,7 @@ class _Server {
   List<Map<String, dynamic>> tasks = [];
   List<Map<String, dynamic>> requests = [];
   Map<String, dynamic>? delivered;
+  Map<String, dynamic> missed = {'count': 0, 'net': 0};
 
   CourierService service() => CourierService(
     token: () async => 'token',
@@ -203,6 +204,11 @@ class _Server {
           ],
           'nextCursor': null,
         },
+        'courier-missed' when body['seen'] == true => missed = {
+          'count': 0,
+          'net': 0,
+        },
+        'courier-missed' => missed,
         'courier-handover-code' => {'code': '4821'},
         'courier-account' => {
           'balance': -85.5,
@@ -503,6 +509,29 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await close(tester, controller);
   }, skip: !_shots);
+
+  testWidgets('a courier back from a break sees what the area brought', (
+    tester,
+  ) async {
+    final server = _Server()..missed = {'count': 7, 'net': 161.5};
+    final controller = await open(
+      tester,
+      server,
+      ready: _Ready(server.service()),
+    );
+    await settle(tester);
+    expect(find.textContaining('7 طلبات وصلت إلى منطقتك'), findsOneWidget);
+    await _shot(tester, 'missed');
+    await tester.tap(find.byKey(const ValueKey('courier-missed-start')));
+    await settle(tester);
+    expect(controller.available, isTrue);
+    expect(find.byKey(const ValueKey('courier-missed')), findsNothing);
+    expect(server.missed['count'], 0, reason: 'the server counts from here');
+    await tester.runAsync(controller.refreshMissed);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('courier-missed')), findsNothing);
+    await close(tester, controller);
+  });
 
   testWidgets('the pages turn under the finger and the bar follows', (
     tester,

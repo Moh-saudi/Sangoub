@@ -60,6 +60,8 @@ class CourierTasksTab extends StatelessWidget {
               _hero(duty),
               _DutyRow(duty: duty),
               const Divider(height: 1, color: Palette.line),
+              if (controller.missed != null && tasks.isEmpty)
+                _Missed(controller: controller, duty: duty),
               if (reminder != null) padded(reminder!),
               if (tasks.isNotEmpty) ...[
                 padded(Text('الطلبات الجارية', style: context.type.title())),
@@ -95,7 +97,9 @@ class CourierTasksTab extends StatelessWidget {
                   action: 'إعادة المحاولة',
                   onAction: controller.refreshTasks,
                 )
-              else if (tasks.isEmpty && volt.isEmpty)
+              else if (tasks.isEmpty &&
+                  volt.isEmpty &&
+                  (controller.missed == null || duty.on))
                 _Waiting(duty: duty),
               const SizedBox(height: Gap.l),
               const ColoredBox(
@@ -299,6 +303,73 @@ class _DutyRow extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// What the courier's area brought while they were away, and the way back.
+class _Missed extends StatelessWidget {
+  const _Missed({required this.controller, required this.duty});
+  final CourierController controller;
+  final _Duty duty;
+
+  @override
+  Widget build(BuildContext context) {
+    final missed = controller.missed!;
+    final arrived = arabicCount(
+      missed.count,
+      one: 'وصل طلب واحد',
+      two: 'وصل طلبان',
+      few: 'طلبات وصلت',
+      many: 'طلبًا وصلت',
+    );
+    final start = duty.on || duty.busy ? null : duty.change;
+    return ColoredBox(
+      key: const ValueKey('courier-missed'),
+      color: Palette.primarySoft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('أثناء غيابك', style: context.type.title()),
+                ),
+                AppIconButton(
+                  key: const ValueKey('courier-missed-close'),
+                  icon: AppIcons.x,
+                  tooltip: 'إغلاق',
+                  onPressed: controller.closeMissed,
+                ),
+              ],
+            ),
+            if (missed.net > 0)
+              Text(
+                courierShortMoney(missed.net),
+                style: context.type.hero(color: Palette.primaryText),
+              ),
+            Text(
+              '$arrived إلى منطقتك، '
+              '${missed.net > 0 ? 'وفاتتك هذه الأرباح' : 'وأنت غير متصل'}.',
+              style: context.type.body(),
+            ),
+            if (start != null) ...[
+              const SizedBox(height: Gap.m),
+              AppButton(
+                key: const ValueKey('courier-missed-start'),
+                'ابدأ استقبال الطلبات',
+                main: true,
+                onPressed: () {
+                  unawaited(controller.closeMissed());
+                  start(true);
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// With no order in hand: what the app is doing, or how to start.

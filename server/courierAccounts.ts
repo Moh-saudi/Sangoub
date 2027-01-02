@@ -156,7 +156,7 @@ export function overCashLimit(balance: CourierBalance | undefined, settings: Cou
 }
 
 export const CASH_LIMIT_MESSAGE =
-  'معك كاش لسنجوب أكتر من الحد المسموح. سدّد المبلغ عشان توصلك طلبات جديدة.';
+  'لديك نقد مستحق لسنجوب يتجاوز الحد المسموح. سدّد المبلغ لتصلك طلبات جديدة.';
 
 /** Stops new requests to an independent courier who is over the cash limit. */
 export async function assertUnderCashLimit(client: Client, courierId: string, message = CASH_LIMIT_MESSAGE) {
