@@ -696,7 +696,7 @@ export function BulkProductImportModal({
               is_available: row.inStock,
               archived: false,
               image_url: finalImageUrl || null,
-              ...(row.optionGroups ? { options: row.optionGroups } : {}),
+              ...(row.optionGroups ? { merchant_options: row.optionGroups } : {}),
             });
 
             if (!sbError) {

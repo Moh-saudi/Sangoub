@@ -382,7 +382,7 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
       if (raw.imageUrl !== undefined || raw.image_url !== undefined) patch.image_url = raw.imageUrl || raw.image_url || null;
       if (raw.inStock !== undefined || raw.is_available !== undefined) patch.is_available = Boolean(raw.inStock ?? raw.is_available);
       if (raw.archived !== undefined) patch.archived = Boolean(raw.archived);
-      if (raw.options !== undefined) patch.options = raw.options;
+      if (raw.optionGroups !== undefined) patch.merchant_options = raw.optionGroups;
       if (raw.offerTitle !== undefined || raw.offer_title !== undefined) patch.offer_title = raw.offerTitle || raw.offer_title || null;
       if (raw.offerStatus !== undefined || raw.offer_status !== undefined) patch.offer_status = raw.offerStatus || raw.offer_status || null;
       if (raw.offerProposedPrice !== undefined || raw.offer_proposed_price !== undefined) {
@@ -397,11 +397,13 @@ export async function adminApi(endpoint: 'users' | 'data', body: any) {
         patch.store_id = resolveSupabaseStoreUuid(raw.storeId || raw.store_id);
       }
 
-      const { error } = await supabase.from('products').update(patch).eq('id', body.id);
+      const { data: saved, error } = await supabase.from('products').update(patch).eq('id', body.id).select('id');
       if (error) {
         console.warn('[adminApi] products update error:', error);
         throw error;
       }
+      // A new product: the server creates it.
+      if (!saved?.length) return await authenticatedApi('/api/admin-data', body);
       return { ok: true, id: body.id };
     }
   }

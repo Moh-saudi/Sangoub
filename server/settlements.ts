@@ -39,7 +39,10 @@ export function storeShare(order: Order, storeId: string, rate: number, ownPrice
   let atMerchantPrice = 0;
   for (const item of items) {
     const { price, merchantPrice } = item.product;
-    if (merchantPrice === undefined || ownPriceItems.has(item.id)) {
+    if (merchantPrice !== undefined && item.merchantExtra !== undefined) {
+      // Size and add-ons carried the percentage as well: nothing is left to take it from.
+      markup += (price + item.extraPrice - merchantPrice - item.merchantExtra) * item.quantity;
+    } else if (merchantPrice === undefined || ownPriceItems.has(item.id)) {
       atMerchantPrice += (price + item.extraPrice) * item.quantity;
     } else {
       markup += (price - merchantPrice) * item.quantity;
@@ -59,7 +62,7 @@ export function settlementAmounts(order: Order, storeId: string, rate: number, o
 
 const validRate = (rate: number) => Number.isFinite(rate) && rate >= 0 && rate <= 100;
 
-const SETTLEMENT_ORDER = 'id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,quantity,extra_price,selected_options,order_item_terms(merchant_price),product:products!order_items_product_id_fkey(options))';
+const SETTLEMENT_ORDER = 'id,status,subtotal,discount,payment_status,order_items(id,store_id,product_name,price,quantity,extra_price,selected_options,order_item_terms(merchant_price,merchant_extra),product:products!order_items_product_id_fkey(options))';
 
 function settlementOrder(row: any) {
   const order: Order = {
@@ -67,6 +70,7 @@ function settlementOrder(row: any) {
     subtotal: Number(row.subtotal) || 0, discount: Number(row.discount) || 0,
     items: (row.order_items || []).map((item: any) => ({
       id: item.id, quantity: Number(item.quantity) || 0, extraPrice: Number(item.extra_price) || 0,
+      ...(item.order_item_terms?.merchant_extra == null ? {} : { merchantExtra: Number(item.order_item_terms.merchant_extra) }),
       selectedOptions: {}, product: { id: item.id, storeId: item.store_id, name: item.product_name, price: Number(item.price) || 0,
         ...(item.order_item_terms?.merchant_price == null ? {} : { merchantPrice: Number(item.order_item_terms.merchant_price) }) },
     })),
