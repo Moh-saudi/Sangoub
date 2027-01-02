@@ -91,12 +91,12 @@ class AppType {
 
   /// For the cashier and the courier, who read at arm's length while moving.
   static const work = AppType._(
-    note: 13,
-    body: 15,
-    button: 16,
-    title: 18,
-    page: 20,
-    number: 24,
+    note: 12,
+    body: 13,
+    button: 14,
+    title: 15,
+    page: 17,
+    number: 20,
   );
 
   final double _note;

@@ -6,7 +6,7 @@ import { describePushFailures, pushFailureRecord, type PushFailure } from '../pu
 import { mobileCors } from '../mobileCors.ts';
 import { firebaseMessagingService } from '../firebaseAdmin.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
-import { appRingsUntilAnswered, canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, ringsUntilAnswered, withCollapseId } from '../customerNotificationDelivery.ts';
+import { appRingsUntilAnswered, canSendCustomerPush, customerNotificationDelivery, recipientNotificationData, ringingMessage, phonesByLastUse, ringsUntilAnswered, withCollapseId } from '../customerNotificationDelivery.ts';
 import { unsubscribeHeaders, unsubscribeSecret, unsubscribeUrl, withoutUnsubscribed } from '../emailUnsubscribe.ts';
 import {
   buildSangoubNotificationEmailHtml,
@@ -400,7 +400,13 @@ export async function sendCustomerOrderStage(
 export async function sendPushToUsers(
   userIds: string[],
   options: PushOptions,
-  { inboxAlreadyRecorded = false } = {},
+  {
+    inboxAlreadyRecorded = false,
+    /** Only the phone each person used last; an older one when that one is gone. */
+    lastPhoneOnly = false,
+    /** Leaves out the phones that are still ringing from the first message. */
+    skipRinging = false,
+  } = {},
 ) {
   if (!userIds.length) return { successCount: 0, failureCount: 0, recipientCount: 0, deviceCount: 0, fcmDeliveryStatus: 'recorded_only' };
   const admin = supabaseAdminClient();
@@ -437,12 +443,12 @@ export async function sendPushToUsers(
   }
 
   // 2. Fetch device FCM tokens
-  let devices: Array<{ id: string; user_id: string; token: string; platform: string; muted: boolean }> = [];
+  let devices: Array<{ id: string; user_id: string; token: string; platform: string; muted: boolean; last_seen_at: string | null }> = [];
   try {
     for (const userChunk of chunk(userIds, 500)) {
       devices.push(...await fetchAllRows((from, to) => admin
         .from('notification_devices')
-        .select('id,user_id,token,platform,muted')
+        .select('id,user_id,token,platform,muted,last_seen_at')
         .eq('enabled', true)
         .in('user_id', userChunk)
         .range(from, to)));
@@ -455,7 +461,19 @@ export async function sendPushToUsers(
     };
   }
 
+  const rings = (device: typeof devices[number]) => ringsUntilAnswered({
+    ring: options.ring, targetScreen, platform: device.platform, muted: device.muted === true,
+  });
   devices = devices.filter((device) => canSendCustomerPush(type, device.platform));
+  // With lastPhoneOnly the older phones wait here, in case the newest is gone.
+  const spare = new Map<string, typeof devices>();
+  if (lastPhoneOnly) {
+    devices = phonesByLastUse(devices).map(([first, ...others]) => {
+      spare.set(first.user_id, others);
+      return first;
+    });
+  }
+  if (skipRinging) devices = devices.filter((device) => !rings(device));
   if (!devices.length) {
     return { successCount: 0, failureCount: 0, recipientCount: userIds.length, deviceCount: 0, fcmDeliveryStatus: 'recorded_only' };
   }
@@ -470,10 +488,10 @@ export async function sendPushToUsers(
 
   try {
     const messaging = firebaseMessagingService();
-    for (const batch of chunk(devices, 500)) {
-      const response = await messaging.sendEach(batch.map((device) => (ringsUntilAnswered({
-        ring: options.ring, targetScreen, platform: device.platform, muted: device.muted === true,
-      }) ? {
+    const waves = chunk(devices, 500);
+    for (let batch = waves.shift(); batch; batch = waves.shift()) {
+      const sent = batch;
+      const response = await messaging.sendEach(sent.map((device) => (rings(device) ? {
         token: device.token,
         ...ringingMessage(cleanTitle, cleanBody, recipientNotificationData(dataPayload, device.user_id)),
       } : {
@@ -501,11 +519,20 @@ export async function sendPushToUsers(
       failureCount += response.failureCount;
       response.responses.forEach((result, index) => {
         const code = result.error?.code || '';
-        if (result.success) reachedUserIds.add(batch[index].user_id);
-        if (!result.success) failures.push({ platform: batch[index].platform, code, detail: result.error?.message });
+        if (result.success) reachedUserIds.add(sent[index].user_id);
+        if (!result.success) failures.push({ platform: sent[index].platform, code, detail: result.error?.message });
         if (!result.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(code))
-          invalidDeviceIds.push(batch[index].id);
+          invalidDeviceIds.push(sent[index].id);
       });
+      const next = response.responses.flatMap((result, index) => {
+        const gone = ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(result.error?.code || '');
+        const older = gone ? spare.get(sent[index].user_id)?.shift() : undefined;
+        return older ? [older] : [];
+      });
+      if (next.length) {
+        devices = [...devices, ...next];
+        waves.push(next);
+      }
     }
   } catch (error: any) {
     fcmError = error?.message || 'تعذر الاتصال بخدمة التنبيهات.';

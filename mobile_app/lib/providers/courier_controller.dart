@@ -237,6 +237,7 @@ class CourierController extends ChangeNotifier {
     unawaited(refreshEarnings());
     unawaited(refreshProfile());
     unawaited(refreshRecord());
+    unawaited(refreshMissed());
     _tasksTimer ??= Timer.periodic(_tasksEvery, (_) => refreshTasks());
     _inboxTimer ??= Timer.periodic(_inboxEvery, (_) => _checkInbox());
     unawaited(_reportPresence());
@@ -274,6 +275,34 @@ class CourierController extends ChangeNotifier {
       return _cachedVersion = '${info.version}+${info.buildNumber}';
     } catch (_) {
       return null;
+    }
+  }
+
+  ({int count, double net})? _missed;
+
+  /// What the courier missed while away; null when nothing.
+  ({int count, double net})? get missed => _missed;
+
+  Future<void> refreshMissed() async {
+    try {
+      final missed = await _service.missed();
+      if (_disposed) return;
+      _missed = missed.count > 0 ? missed : null;
+      notifyListeners();
+    } catch (_) {
+      // Asked again when the app is opened next.
+    }
+  }
+
+  /// The courier saw it: the count starts again from now.
+  Future<void> closeMissed() async {
+    if (_missed == null) return;
+    _missed = null;
+    notifyListeners();
+    try {
+      await _service.missedSeen();
+    } catch (_) {
+      // Shown once more next time.
     }
   }
 
@@ -491,6 +520,9 @@ class CourierController extends ChangeNotifier {
     }
     if (_switching || value == _available) return;
     if (value && _offDuty && !await setWorking(true)) return;
+    // With an order in hand the choice is kept, and nearby requests start
+    // once it is delivered.
+    if (value && hasActiveTask) return;
     _switching = true;
     _error = null;
     notifyListeners();

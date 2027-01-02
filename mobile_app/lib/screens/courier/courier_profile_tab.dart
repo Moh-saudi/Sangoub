@@ -11,6 +11,7 @@ import '../../providers/courier_controller.dart';
 import '../../widgets/courier_photo.dart';
 import '../../core/services/sangoub_support.dart';
 import '../../widgets/sangoub_contact.dart';
+import 'courier_tasks_tab.dart' show changeDuty;
 import 'courier_ui.dart';
 
 /// This phone's notification switches; tests replace it.
@@ -172,14 +173,13 @@ class _CourierProfileTabState extends State<CourierProfileTab>
   }
 
   Future<void> _setWorking(bool working) async {
-    final saved = await widget.controller.setWorking(working);
-    if (saved) {
-      _say(working ? 'أنت الآن في الخدمة.' : 'أنت الآن خارج الخدمة.');
+    await changeDuty(context, widget.controller, working);
+    if (!mounted) return;
+    final problem = widget.controller.error;
+    if (problem != null) {
+      _say(problem, error: true);
     } else {
-      _say(
-        widget.controller.error ?? 'تعذّر حفظ الحالة. أعد المحاولة.',
-        error: true,
-      );
+      _say(working ? 'أنت الآن في الخدمة.' : 'أنت الآن خارج الخدمة.');
     }
   }
 
@@ -418,9 +418,12 @@ class _CourierProfileTabState extends State<CourierProfileTab>
           title: controller.offDuty ? 'أنت خارج الخدمة' : 'أنت في الخدمة',
           subtitle: controller.offDuty
               ? 'فعّله عند عودتك لتصلك الطلبات'
-              : 'أوقفه وقت الراحة ليعلم المتجر',
+              : 'أوقفه وقت الراحة فلا تصلك طلبات جديدة',
           value: !controller.offDuty,
-          onChanged: controller.changingDuty || controller.record == null
+          onChanged:
+              controller.changingDuty ||
+                  controller.switching ||
+                  controller.record == null
               ? null
               : _setWorking,
         ),

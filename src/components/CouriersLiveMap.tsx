@@ -1096,7 +1096,7 @@ export function CouriersLiveMap({
                   {stuck
                     ? 'لم يقبل أحد، عيّن مندوبًا'
                     : dispatch?.status === 'searching'
-                    ? `البحث جارٍ، الجولة ${fmtInt(dispatch.round)} من 3`
+                    ? `البحث جارٍ، التنبيه ${fmtInt(dispatch.round)} من 4`
                     : dispatch
                     ? 'أُرسل للمناديب'
                     : 'لم يبدأ البحث'}

@@ -1,12 +1,14 @@
 import { supabaseAdminClient } from './supabaseAdmin.ts';
 import { sendPushToUsers } from './handlers/notifications.ts';
-import { appRingsUntilAnswered, offerCollapseId } from './customerNotificationDelivery.ts';
+import { appRingsUntilAnswered, offerCollapseId, OFFERS_COLLAPSE_ID } from './customerNotificationDelivery.ts';
 
 type Client = ReturnType<typeof supabaseAdminClient>;
 
 export interface DispatchOffer {
   orderId: string;
   courierId: string;
+  /** From the sweep: a first offer, or a reminder. A soft one is only for phones that rang once. */
+  kind?: 'new' | 'again' | 'soft';
 }
 
 export interface OfferGroup {
@@ -43,19 +45,41 @@ export function offerMessage(orders: Array<{ number: string; storeName: string }
   if (orders.length === 1) {
     return {
       title: `طلب توصيل جديد #${orders[0].number}`,
-      body: `${orders[0].storeName} يطلبك لتوصيل طلب. افتح التطبيق واقبله قبل ما مندوب تاني ياخده.`,
+      body: `${orders[0].storeName} يطلبك لتوصيل طلب. افتح التطبيق واقبله قبل أن يقبله مندوب آخر.`,
     };
   }
   const stores = [...new Set(orders.map(order => order.storeName))];
   const names = stores.slice(0, 3).join('، ');
   return {
-    title: `طلبات توصيل مستنياك: ${orders.length}`,
-    body: `من ${names}${stores.length > 3 ? ' ومحلات تانية' : ''}. افتح التطبيق واختار اللي يناسبك.`,
+    title: `طلبات توصيل بانتظارك: ${orders.length}`,
+    body: `من ${names}${stores.length > 3 ? ' ومتاجر أخرى' : ''}. افتح التطبيق واختر ما يناسبك.`,
   };
 }
 
+/**
+ * Sends one step of the search. Each courier gets one message: with a new
+ * order among theirs it is a first offer, and names the waiting ones too.
+ */
+export function splitByKind(offers: DispatchOffer[]): { fresh: DispatchOffer[]; again: DispatchOffer[]; soft: DispatchOffer[] } {
+  const couriers = (kind: (offer: DispatchOffer) => boolean) => new Set(offers.filter(kind).map(offer => offer.courierId));
+  const fresh = couriers(offer => offer.kind === 'new');
+  const again = couriers(offer => offer.kind !== 'new' && offer.kind !== 'soft');
+  return {
+    fresh: offers.filter(offer => fresh.has(offer.courierId)),
+    again: offers.filter(offer => !fresh.has(offer.courierId) && again.has(offer.courierId)),
+    soft: offers.filter(offer => !fresh.has(offer.courierId) && !again.has(offer.courierId)),
+  };
+}
+
+export async function notifySweepOffers(client: Client, offers: DispatchOffer[]): Promise<void> {
+  const { fresh, again, soft } = splitByKind(offers);
+  await notifyDispatchOffers(client, fresh);
+  await notifyDispatchOffers(client, again, { reminder: true });
+  await notifyDispatchOffers(client, soft, { soft: true });
+}
+
 /** Tells couriers about the orders offered to them, and records who was reached. */
-export async function notifyDispatchOffers(client: Client, offers: DispatchOffer[], { reminder = false } = {}): Promise<void> {
+export async function notifyDispatchOffers(client: Client, offers: DispatchOffer[], { reminder = false, soft = false } = {}): Promise<void> {
   if (!offers.length) return;
   const orderIds = [...new Set(offers.map(offer => offer.orderId))];
   const courierIds = [...new Set(offers.map(offer => offer.courierId))];
@@ -75,14 +99,14 @@ export async function notifyDispatchOffers(client: Client, offers: DispatchOffer
       ...offerMessage(details),
       type: 'operational', targetScreen: 'courier-tasks', targetId: single,
       data: { nearbyRequest: 'true', orderIds: group.orderIds.slice(0, 20).join(','), ...(single ? { orderId: single } : {}) },
-      ...(single ? { collapseId: offerCollapseId(single) } : {}),
+      collapseId: single ? offerCollapseId(single) : OFFERS_COLLAPSE_ID,
       urgent: true,
       ring: group.ring,
-    }, { inboxAlreadyRecorded: reminder }).catch(cause => {
+    }, { inboxAlreadyRecorded: reminder || soft, lastPhoneOnly: true, skipRinging: soft }).catch(cause => {
       console.warn('Dispatch push failed:', cause);
       return null;
     });
-    await recordPushStatus(client, group, result);
+    await recordPushStatus(client, group, result, soft);
   }
 }
 
@@ -97,8 +121,10 @@ export function pushStatuses(courierIds: string[], result: { deviceUserIds?: str
   return statuses;
 }
 
-async function recordPushStatus(client: Client, group: OfferGroup, result: any) {
+async function recordPushStatus(client: Client, group: OfferGroup, result: any, soft: boolean) {
   for (const [status, ids] of pushStatuses(group.courierIds, result)) {
+    // A soft reminder leaves phones out on purpose: that is not a failure.
+    if (soft && status !== 'sent') continue;
     const { error } = await client.from('nearby_dispatch_requests').update({ push_status: status })
       .in('order_id', group.orderIds).in('courier_id', ids);
     if (error) console.warn('Dispatch push status not recorded:', error.message);
@@ -128,17 +154,17 @@ export async function notifyUnansweredOrder(client: Client, alert: { orderId: st
   const team = await storeTeamIds(client, [alert.storeId]);
   const { data: admins, error } = await client.from('profiles').select('id').eq('role', 'admin');
   if (error) throw error;
-  const title = alert.final ? `مفيش مندوب أخد الطلب #${number}` : `الطلب #${number} لسه من غير مندوب`;
+  const title = alert.final ? `لم يقبل أي مندوب الطلب #${number}` : `الطلب #${number} بانتظار مندوب`;
   const common = { type: 'operational', targetScreen: 'merchant-orders', targetId: alert.orderId, data: { orderId: alert.orderId }, urgent: true };
   await sendPushToUsers(team, {
     ...common, title,
     body: alert.final
-      ? 'وقفنا البحث التلقائي. اختار مندوب بنفسك أو اتصل بسنجوب.'
-      : 'لسه بندوّر. تقدر تختار مندوب بنفسك من شاشة الطلب.',
+      ? 'توقف البحث التلقائي. اختر مندوبًا بنفسك أو اتصل بسنجوب.'
+      : 'ما زال البحث جاريًا. يمكنك اختيار مندوب بنفسك من شاشة الطلب.',
   });
   const teamIds = new Set(team);
   await sendPushToUsers((admins || []).map((row: any) => row.id as string).filter(id => !teamIds.has(id)), {
     ...common, title, targetScreen: 'home',
-    body: `${order?.restaurant_name || 'متجر'}: ${alert.final ? 'البحث وقف ومحتاج تدخل.' : 'بقاله دقيقتين ومحدش قبل.'}`,
+    body: `${order?.restaurant_name || 'متجر'}: ${alert.final ? 'توقف البحث ويحتاج الطلب إلى تدخل.' : 'مرّت دقيقة ولم يقبله أي مندوب.'}`,
   });
 }

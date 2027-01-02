@@ -598,6 +598,19 @@ class CourierService {
   Future<void> setWorking(bool working) =>
       _operation({'action': 'courier-duty', 'working': working});
 
+  /// The orders others delivered in the courier's area while they were away,
+  /// and their share of the delivery fees.
+  Future<({int count, double net})> missed() async {
+    final data = await _operation({'action': 'courier-missed'});
+    return (
+      count: (data['count'] as num?)?.toInt() ?? 0,
+      net: (data['net'] as num?)?.toDouble() ?? 0,
+    );
+  }
+
+  Future<void> missedSeen() =>
+      _operation({'action': 'courier-missed', 'seen': true});
+
   /// Tells the admin fleet map the app is running, including whether
   /// GPS/location permission is active and, for on-duty store couriers, their
   /// current position.

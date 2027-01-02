@@ -8,9 +8,10 @@ import { readPresencePoint, recordCourierPresence } from './courierPresence.ts';
 import { assertUnderCashLimit, CASH_LIMIT_MESSAGE, withTripPay } from './courierAccounts.ts';
 import { withOfferPlace } from './courierOfferPlace.ts';
 import { notifyOfferClosed } from './dispatchClosed.ts';
+import { courierHere } from './courierMissed.ts';
 import { withCourierPhotos } from './courierPhotos.ts';
 
-const BUSY_COURIER_MESSAGE = 'المندوب ده معاه كاش لسنجوب فوق الحد المسموح ومش متاح لطلبات جديدة. اختار مندوب تاني.';
+const BUSY_COURIER_MESSAGE = 'لدى هذا المندوب نقد مستحق لسنجوب يتجاوز الحد المسموح، ولا تصله طلبات جديدة. اختر مندوبًا آخر.';
 
 export const nearbyDispatchActions = [
   'nearby-dispatch-settings', 'save-nearby-dispatch-settings',
@@ -77,13 +78,13 @@ export async function broadcastOrderToNearbyCouriers(
 const errors: Record<string, [number, string]> = {
   DISPATCH_DISABLED: [409, 'الإسناد للمناديب القريبين متوقف حاليًا.'],
   STORE_LOCATION_MISSING: [409, 'حدّد موقع المتجر في لوحة الإدارة لعرض المناديب القريبين.'],
-  ORDER_NOT_READY: [409, 'الطلب لازم يكون جاهز للتسليم ومتاح للإسناد.'],
+  ORDER_NOT_READY: [409, 'يجب أن يكون الطلب جاهزًا للتسليم ومتاحًا للإسناد.'],
   ORDER_NOT_FOUND: [404, 'الطلب غير متاح لهذا المتجر.'],
   COURIER_UNAVAILABLE: [409, 'المندوب لم يعد متاحًا أو خرج من نطاق البحث.'],
   REQUEST_PENDING: [409, 'يوجد طلب إسناد بانتظار الرد.'],
   REQUEST_EXPIRED: [409, 'انتهت مهلة طلب الإسناد.'],
-  ORDER_TAKEN: [409, 'مندوب تاني سبقك وأخد الطلب ده.'],
-  COURIER_BUSY: [409, 'معاك طلب شغال. سلّمه الأول وبعدين اقبل طلب جديد.'],
+  ORDER_TAKEN: [409, 'قبل مندوب آخر هذا الطلب قبلك.'],
+  COURIER_BUSY: [409, 'لديك طلب جارٍ. سلّمه أولًا ثم اقبل طلبًا جديدًا.'],
   CASH_LIMIT: [409, CASH_LIMIT_MESSAGE],
   REQUEST_NOT_FOUND: [404, 'طلب الإسناد غير متاح لهذا الحساب.'],
 };
@@ -187,6 +188,7 @@ export async function nearbyDispatch(input: any, context: OperationIdentity, def
       point: input.available === true ? readPresencePoint(input.coordinates) : null,
       appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
     });
+    if (input.available === true) await courierHere(client, actor.uid, defer);
   }
   if (action === 'courier-dispatch-inbox' && Array.isArray(data?.requests)) {
     return withOfferDetails(client, data, actor.uid, profile?.store_id);

@@ -280,6 +280,9 @@ export type DispatchSearchSummary = {
   asked: number;
 };
 
+/** How many times couriers were called: at once, then at the steps of sangoub_dispatch_sweep that remind them. */
+export const dispatchRound = (step: number) => (step >= 6 ? 4 : step >= 3 ? 3 : step >= 1 ? 2 : 1);
+
 /** What the live map shows for the orders still waiting for a courier. */
 export function summarizeDispatchSearches(
   searches: Array<{ order_id: string; status: 'searching' | 'exhausted'; step: number; started_at: string }>,
@@ -288,7 +291,7 @@ export function summarizeDispatchSearches(
   const out = new Map<string, DispatchSearchSummary>();
   for (const row of searches) {
     out.set(row.order_id, {
-      orderId: row.order_id, status: row.status, round: Math.min(3, Math.floor(row.step / 3) + 1),
+      orderId: row.order_id, status: row.status, round: dispatchRound(row.step),
       startedAt: row.started_at, asked: 0,
     });
   }

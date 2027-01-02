@@ -11,6 +11,7 @@ import { broadcastOrderToNearbyCouriers, nearbyDispatch, nearbyDispatchActions, 
 import { handover, handoverActions } from '../handoverCode.ts';
 import { classifyPresence, isCourierVisibleOnLiveMap, readLocationStatus, readPresencePoint, recordCourierPresence, summarizeCourierDispatchStats, summarizeDispatchSearches, type PresenceRow } from '../courierPresence.ts';
 import { courierAccount } from '../courierAccount.ts';
+import { courierHere, courierMissed } from '../courierMissed.ts';
 import { voltActions, voltDelivery, voltNearbySummary } from '../voltDelivery.ts';
 import { createHash } from 'node:crypto';
 import { merchantActions, merchantAction } from '../merchantActions.ts';
@@ -61,15 +62,20 @@ async function notifyCouriersOrderReady(orderId: string, actorId?: string) {
   body: `طلب جاهز للاستلام من ${order?.restaurant_name || 'المتجر'}.`,
   type: 'operational', targetScreen: 'courier-tasks', targetId: orderId,
   data: { orderId },
- });
+ }, { lastPhoneOnly: true });
 }
 
-/** Tells the courier an order was handed to them; once per order and courier. */
+/** Tells the courier an order was handed to them; once per order and courier, and not when they accepted it themselves. */
 async function notifyAssignedCourier(orderId: string, courierId: string) {
  const client = supabaseAdminClient();
  const { data: earlier } = await client.from('notifications').select('id')
-  .eq('user_id', courierId).eq('target_screen', 'courier-tasks').contains('data', { orderId }).limit(1);
+  .eq('user_id', courierId).eq('target_screen', 'courier-tasks').contains('data', { orderId })
+  // An offer of this order is not the news that it is now theirs.
+  .is('data->>nearbyRequest', null).limit(1);
  if (earlier?.length) return;
+ const { data: accepted } = await client.from('nearby_dispatch_requests').select('id')
+  .eq('order_id', orderId).eq('courier_id', courierId).eq('status', 'accepted').limit(1);
+ if (accepted?.length) return;
  const { data: order } = await client.from('orders').select('order_number,restaurant_name').eq('id', orderId).maybeSingle();
  await sendPushToUsers([courierId], {
   title: `مهمة توصيل جديدة #${order?.order_number || orderId.slice(0, 8)}`,
@@ -345,6 +351,9 @@ export default async function handler(req: any, res: any) {
   if (input.action === 'courier-account' || input.action === 'courier-duty') {
    return res.status(200).json(await courierAccount(input, context));
   }
+  if (input.action === 'courier-missed') {
+   return res.status(200).json(await courierMissed(input, context));
+  }
   if (input.action === 'courier-presence') {
    requireOperationalAccess(context);
    if (role !== 'courier') throw new AdminError(403,'هذه العملية متاحة لحساب المندوب فقط.');
@@ -370,6 +379,7 @@ export default async function handler(req: any, res: any) {
     appVersion: typeof input.appVersion === 'string' ? input.appVersion : null,
     locationStatus: readLocationStatus(input.locationStatus),
    });
+   await courierHere(client, actor.uid, req.waitUntil);
    return res.status(200).json({ok:true});
   }
   if (input.action === 'courier-location') {
@@ -387,6 +397,7 @@ export default async function handler(req: any, res: any) {
    const {error} = await client.from('courier_locations').upsert({courier_id:actor.uid,latitude:point.latitude,longitude:point.longitude,is_online:input.active,updated_at:new Date().toISOString()},{onConflict:'courier_id'});
    if (error) throw new AdminError(503,'تعذر حفظ موقع المندوب.');
    await recordCourierPresence(client, actor.uid, { point: readPresencePoint(point) });
+   await courierHere(client, actor.uid, req.waitUntil);
    return res.status(200).json({ok:true});
   }
   if (input.action==='store-stage') {

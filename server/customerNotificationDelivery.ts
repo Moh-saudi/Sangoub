@@ -87,10 +87,30 @@ export const appRingsUntilAnswered = (appVersion: unknown) => buildAtLeast(appVe
 /** Whether that app understands that an offer is over. */
 export const appClosesOffers = (appVersion: unknown) => buildAtLeast(appVersion, FIRST_CLOSING_BUILD);
 
-/** On an iPhone, a later message about the same offer takes the place of the earlier one. */
+/** A later message about the same offer takes the place of the earlier one, and sounds again. */
 export const offerCollapseId = (orderId: string) => `offer-${orderId}`;
 
-export function withCollapseId<T extends { apns: ApnsConfig }>(delivery: T, collapseId?: string): T {
+/** The same for one message about several orders. */
+export const OFFERS_COLLAPSE_ID = 'offers';
+
+/**
+ * Each account's phones, the one to use first at the head: the phone last
+ * opened, then the older ones, then browsers. A courier who signed in on
+ * several phones is called on the one in their hand.
+ */
+export function phonesByLastUse<T extends { user_id: string; platform: string; last_seen_at?: string | null }>(devices: T[]): T[][] {
+  const byUser = new Map<string, T[]>();
+  for (const device of devices) byUser.set(device.user_id, [...(byUser.get(device.user_id) ?? []), device]);
+  const seen = (device: T) => Date.parse(device.last_seen_at ?? '') || 0;
+  return [...byUser.values()].map(phones => phones.sort((a, b) =>
+    Number(a.platform === 'web') - Number(b.platform === 'web') || seen(b) - seen(a)));
+}
+
+export function withCollapseId<T extends { android: AndroidConfig; apns: ApnsConfig }>(delivery: T, collapseId?: string): T {
   if (!collapseId) return delivery;
-  return { ...delivery, apns: { ...delivery.apns, headers: { ...delivery.apns.headers, 'apns-collapse-id': collapseId } } };
+  return {
+    ...delivery,
+    android: { ...delivery.android, notification: { ...delivery.android.notification, tag: collapseId } },
+    apns: { ...delivery.apns, headers: { ...delivery.apns.headers, 'apns-collapse-id': collapseId } },
+  };
 }

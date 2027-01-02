@@ -87,7 +87,7 @@ export async function portalOrders(input: any, context: OperationIdentity) {
 
   if (input.action === 'courier-account') {
     if (role !== 'courier') throw new AdminError(403, 'هذه الصفحة لحساب المندوب.');
-    if (profile?.store_id || staff?.storeId) throw new AdminError(403, 'حسابك مع المتجر اللي بتشتغل معاه، مش مع سنجوب.');
+    if (profile?.store_id || staff?.storeId) throw new AdminError(403, 'حسابك مع المتجر الذي تعمل معه، وليس مع سنجوب.');
     return courierAccount(supabaseAdminClient(), actor.uid);
   }
 
