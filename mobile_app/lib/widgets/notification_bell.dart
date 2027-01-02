@@ -8,6 +8,12 @@ import '../models/notification_destination.dart';
 import '../models/notification_tap.dart';
 import '../providers/notification_inbox_provider.dart';
 
+/// Keeps an order's number in one piece, with its # in front.
+String _whole(String text) => text.replaceAllMapped(
+  RegExp(r'#[A-Za-z0-9-]+'),
+  (match) => '\u2066${match[0]!.replaceAll('-', '\u2060-\u2060')}\u2069',
+);
+
 /// The bell of a header: how many notifications are unread, and a curtain
 /// that comes down with all of them.
 class NotificationBell extends StatelessWidget {
@@ -66,12 +72,7 @@ class NotificationBell extends StatelessWidget {
             unread > 99 ? '99+' : '$unread',
             style: context.type.note(color: Palette.surface, strong: true),
           ),
-          child: Icon(
-            unread > 0
-                ? AppIcons.bell
-                : AppIcons.bell,
-            size: 26,
-          ),
+          child: Icon(unread > 0 ? AppIcons.bell : AppIcons.bell, size: 26),
         ),
       ),
     );
@@ -156,17 +157,17 @@ class _Notifications extends StatelessWidget {
           inbox?.errorMessage != null
               ? AppNotice(
                   icon: AppIcons.wifiOff,
-                  title: 'الإشعارات ما اتحمّلتش',
-                  text: 'اتأكد من الإنترنت وحاول تاني.',
-                  action: 'حاول تاني',
+                  title: 'تعذّر تحميل الإشعارات',
+                  text: 'تحقق من الاتصال بالإنترنت ثم أعد المحاولة.',
+                  action: 'إعادة المحاولة',
                   onAction: inbox!.refresh,
                 )
               : inbox?.isLoading == true
               ? const AppLoading()
               : const AppNotice(
                   icon: AppIcons.bell,
-                  title: 'مفيش إشعارات',
-                  text: 'الطلبات الجديدة ورسايل الإدارة هتظهر هنا.',
+                  title: 'لا توجد إشعارات',
+                  text: 'تظهر هنا الطلبات الجديدة ورسائل الإدارة.',
                 )
         else
           Flexible(
@@ -221,7 +222,7 @@ class _Notifications extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title,
+                      _whole(item.title),
                       style: context.type.body(strong: !item.isRead),
                     ),
                     if (item.body.isNotEmpty)

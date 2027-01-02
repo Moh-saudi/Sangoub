@@ -193,3 +193,5 @@ When preparing the next iOS / TestFlight release:
     - Server and database only, for every installed app: reminders after 30 s (phones that ring once), 1.5 min and 4 min; the store is told after 1 min; an offer stays open during the whole search; a courier who starts receiving gets the waiting orders at once; a courier far away in the last 12 h is not asked; offers go to the phone last used.
     - Needs the next build: the card on the courier home with the orders and earnings missed while away (`courier-missed`).
     - Apply the migration before the server is merged.
+25. **Smaller text for the cashier and the courier (added after iOS build `52`, needs the next build):**
+    - The work sizes in `design/tokens.dart` are now 12, 13, 14, 15, 17 and 20 (were 13, 15, 16, 18, 20 and 24), and text grows by 15% at most on a phone set to large text (was 30%), so it does not outgrow the cards.

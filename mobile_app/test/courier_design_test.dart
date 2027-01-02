@@ -56,7 +56,7 @@ class _Inbox extends Fake
   List<CustomerNotification> notifications = [
     CustomerNotification.fromMap({
       'id': 'n1',
-      'title': 'طلب جديد معاك',
+      'title': 'طلب توصيل جديد #SNG-D014B565CE58',
       'body': 'كشري التحرير جهّز الطلب. روح استلمه.',
       'target_screen': 'courier-tasks',
       'targetId': 'o1',
@@ -510,6 +510,24 @@ void main() {
     await close(tester, controller);
   }, skip: !_shots);
 
+  testWidgets('on a phone set to large text the words fit their cards', (
+    tester,
+  ) async {
+    final server = _Server()..tasks = [_order('o1', 'SNG-19F9C5756F1C')];
+    final controller = await open(tester, server, textScale: 1.35);
+    await _shot(tester, 'large_1_home');
+    await tester.tap(find.byKey(const ValueKey('courier-section-2')));
+    await settle(tester);
+    await _shot(tester, 'large_2_wallet');
+    await tester.tap(find.byKey(const ValueKey('courier-section-3')));
+    await settle(tester);
+    await _shot(tester, 'large_3_account');
+    // A button that breaks its words in two lines is taller than one line.
+    final button = find.widgetWithText(OutlinedButton, 'تغيير الصورة');
+    expect(tester.getSize(button).height, 48);
+    await close(tester, controller);
+  });
+
   testWidgets('a courier back from a break sees what the area brought', (
     tester,
   ) async {
@@ -798,7 +816,7 @@ void main() {
     final controller = await open(tester, server);
     await tester.tap(find.byTooltip('الإشعارات'));
     await settle(tester);
-    await tester.tap(find.text('طلب جديد معاك'));
+    await tester.tap(find.textContaining('طلب توصيل جديد'));
     await settle(tester);
     expect(find.byType(CourierOrderScreen), findsOneWidget);
     Navigator.of(home.currentContext!).popUntil((route) => route.isFirst);

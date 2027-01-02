@@ -4,14 +4,16 @@ import '../core/theme/app_theme.dart';
 import 'tokens.dart';
 
 /// Turns the unified design on for everything inside: text shows in its real
-/// size and grows with the phone's own setting, up to a third more.
+/// size and grows a little with the phone's own setting.
 class DesignScope extends StatelessWidget {
   const DesignScope({super.key, required this.type, required this.child});
 
   final AppType type;
   final Widget child;
 
-  static const maxTextScale = 1.3;
+  /// Cards, buttons and icons keep their size, so text may not outgrow them
+  /// on a phone set to large text.
+  static const maxTextScale = 1.15;
 
   static AppType typeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_TypeScope>()?.type ??
