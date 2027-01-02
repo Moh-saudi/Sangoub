@@ -4,6 +4,7 @@ import { GeideaGateway } from '../integrations.ts';
 import { requireAdmin, adminError, AdminError, validId } from '../adminRequest.ts';
 import { readHome, validateHome, validatePromotion } from '../appContent.ts';
 import { activeLaunchPopup, deleteLaunchPopup, launchPopupList, saveLaunchPopup } from '../launchPopup.ts';
+import { saveAnnouncementInto, saveStoreListInto } from '../../src/lib/homeExtrasRules.ts';
 import { mobileCors } from '../mobileCors.ts';
 import { supabaseAdminClient } from '../supabaseAdmin.ts';
 import { instapayPaymentLink, walletPaymentNumber } from '../transferPayments.ts';
@@ -160,13 +161,15 @@ export default async function handler(req: any, res: any) {
         archivedStoreIds: Array.isArray(local.archivedStoreIds) ? local.archivedStoreIds : [],
         categoryOverrides: local.categoryOverrides || {},
         launchPopups: launchPopupList(local),
+        announcement: local.announcement || null,
+        storeList: local.storeList || null,
         platformTransferPayment: readPlatformTransfer(local),
         operationsEnabled: true,
         operationsReady: true
       });
     }
 
-    if (!['save-home', 'save-campaign', 'delete-campaign', 'toggle-campaign', 'save-gallery', 'add-to-gallery', 'delete-from-gallery', 'save-operations', 'save-mart-banner', 'save-category-config', 'save-launch-popup', 'delete-launch-popup', 'save-platform-transfer'].includes(input.action)) {
+    if (!['save-home', 'save-campaign', 'delete-campaign', 'toggle-campaign', 'save-gallery', 'add-to-gallery', 'delete-from-gallery', 'save-operations', 'save-mart-banner', 'save-category-config', 'save-launch-popup', 'delete-launch-popup', 'save-announcement', 'save-store-list', 'save-platform-transfer'].includes(input.action)) {
       throw new AdminError(400, 'عملية غير صالحة.');
     }
 
@@ -189,6 +192,17 @@ export default async function handler(req: any, res: any) {
       };
       await saveAppContent(local);
       return res.status(200).json({ ok: true, platformTransferPayment: readPlatformTransfer(local) });
+    }
+
+    if (input.action === 'save-announcement' || input.action === 'save-store-list') {
+      try {
+        if (input.action === 'save-announcement') saveAnnouncementInto(local, input.announcement);
+        else saveStoreListInto(local, input.storeList);
+      } catch (error: any) {
+        throw new AdminError(400, error?.message || 'حقول غير صالحة.');
+      }
+      await saveAppContent(local);
+      return res.status(200).json({ ok: true, announcement: local.announcement || null, storeList: local.storeList || null });
     }
 
     if (input.action === 'save-launch-popup') {

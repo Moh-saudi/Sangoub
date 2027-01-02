@@ -10,6 +10,7 @@ import { getCuratedProductImageSync } from '../utils/productImageFinder';
 import { PRODUCT_TERMS, STORE_TERMS, withPrivateTerms } from '../utils/privateTerms';
 import { isCategoryAllowedForStore } from '../utils/catalogFiltering';
 import { deleteLaunchPopupFrom, launchPopupList, saveLaunchPopupInto } from './launchPopupRules';
+import { saveAnnouncementInto, saveStoreListInto } from './homeExtrasRules';
 
 function mapOrderRow(row: any, productImgMap?: Map<string, string>) {
   const appStatus = row.status === 'assigned' ? 'ready'
@@ -1029,9 +1030,25 @@ export async function operationsApi(endpoint: 'operations' | 'app-content', body
         disabledCategories: content.disabledCategories || [],
         categoryOverrides: content.categoryOverrides || {},
         launchPopups: launchPopupList(content),
+        announcement: content.announcement || null,
+        storeList: content.storeList || null,
         operationsReady: true,
         operationsEnabled: true,
       };
+    }
+
+    if (body.action === 'save-announcement') {
+      const content = await getStoredContent();
+      const announcement = saveAnnouncementInto(content, body.announcement);
+      await persistContent(content);
+      return { ok: true, announcement };
+    }
+
+    if (body.action === 'save-store-list') {
+      const content = await getStoredContent();
+      const storeList = saveStoreListInto(content, body.storeList);
+      await persistContent(content);
+      return { ok: true, storeList };
     }
 
     if (body.action === 'save-launch-popup') {

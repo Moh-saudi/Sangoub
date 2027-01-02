@@ -173,6 +173,51 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       List.unmodifiable(_homeSections);
   Map<String, dynamic> get martBanner => Map.unmodifiable(_martBanner);
 
+  Map<String, dynamic>? _announcement;
+  Timer? _announcementTimer;
+
+  /// The dashboard's one-line notice, only while it is on and inside its
+  /// dates. The phone checks the dates itself, so content saved on the
+  /// device cannot keep an ended notice on screen.
+  Map<String, dynamic>? get announcement {
+    final saved = _announcement;
+    return saved != null && saved['enabled'] == true && _inDates(saved)
+        ? saved
+        : null;
+  }
+
+  String _storeListTitle = '';
+  List<String> _storeListIds = const [];
+  String get storeListTitle => _storeListTitle;
+
+  /// The stores the admin chose for the home page, in the admin's order.
+  List<String> get storeListIds => _storeListIds;
+
+  /// Redraws the home when the notice starts or ends while the app is open.
+  void _watchAnnouncement() {
+    _announcementTimer?.cancel();
+    final saved = _announcement;
+    if (_disposed || saved == null || saved['enabled'] != true) return;
+    final now = DateTime.now();
+    Duration? next;
+    for (final key in const ['startsAt', 'endsAt']) {
+      final wait = DateTime.tryParse('${saved[key] ?? ''}')?.difference(now);
+      if (wait == null || wait.isNegative) continue;
+      if (next == null || wait < next) next = wait;
+    }
+    if (next == null) return;
+    // A browser cannot wait longer than 24 days in one timer.
+    const longest = Duration(hours: 12);
+    _announcementTimer = Timer(
+      next < longest ? next + const Duration(seconds: 1) : longest,
+      () {
+        if (_disposed) return;
+        notifyListeners();
+        _watchAnnouncement();
+      },
+    );
+  }
+
   List<Map<String, dynamic>> _launchPopups = const [];
   int _contentRevision = 0;
 
@@ -350,6 +395,8 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
     'categoryOverrides',
     'launchPopup',
     'launchPopups',
+    'announcement',
+    'storeList',
   };
 
   final SharedPreferences? _preferences;
@@ -453,6 +500,7 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _retryTimer?.cancel();
+    _announcementTimer?.cancel();
     final channel = _contentChannel;
     if (channel != null) {
       unawaited(_supabase.client.removeChannel(channel));
@@ -559,6 +607,20 @@ class AppConfigProvider with ChangeNotifier, WidgetsBindingObserver {
       }
     }
 
+    final announcement = content['announcement'];
+    _announcement =
+        announcement is Map && '${announcement['text'] ?? ''}'.trim().isNotEmpty
+        ? Map<String, dynamic>.unmodifiable(announcement)
+        : null;
+    _watchAnnouncement();
+    final storeList = content['storeList'];
+    final listOn = storeList is Map && storeList['enabled'] == true;
+    _storeListTitle = listOn ? '${storeList['title'] ?? ''}'.trim() : '';
+    _storeListIds = listOn && storeList['storeIds'] is List
+        ? List.unmodifiable(
+            (storeList['storeIds'] as List).map((id) => '$id').toSet(),
+          )
+        : const [];
     _launchPopups = _everyonePopups(content);
     _contentRevision++;
     _offersBanners = _activeCampaigns(
